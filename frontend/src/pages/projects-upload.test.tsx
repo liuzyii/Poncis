@@ -78,11 +78,11 @@ it("shows successful count and current page while uploading natural page order a
   mount(<ProjectPage />);
   await screen.findByText("old.jpg");
   await select([new File(["jpeg"], "page10.jpg", { type: "image/jpeg" }), new File(["jpeg"], "page2.jpg", { type: "image/jpeg" }), new File(["jpeg"], "page1.jpg")]);
-  expect(await screen.findByText("正在上传 0 / 3 · page1.jpg")).toBeTruthy();
+  expect(await screen.findByText("正在上传 0 / 3 · page1")).toBeTruthy();
   expect((screen.getByRole("button", { name: "上传" }) as HTMLButtonElement).disabled).toBe(true);
   await waitFor(() => expect(pending.has("page1.jpg")).toBe(true));
   await act(async () => pending.get("page1.jpg")!(json({ id: "711" })));
-  expect(await screen.findByText("正在上传 1 / 3 · page2.jpg")).toBeTruthy();
+  expect(await screen.findByText("正在上传 1 / 3 · page2")).toBeTruthy();
   await waitFor(() => expect(pending.has("page2.jpg")).toBe(true));
   await act(async () => pending.get("page2.jpg")!(json({ id: "712" })));
   await screen.findByText("3 个文件已放进项目。");

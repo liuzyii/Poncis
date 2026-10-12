@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   FileImage,
   FileText,
@@ -8,7 +8,9 @@ import {
   MoreHorizontal,
 } from "lucide-react";
 import { api, ApiError } from "../lib/api";
-import type { FileDetail, ProjectFile, SignedURL } from "../lib/types";
+import { assetCacheTime, useAssetURL } from "../lib/asset-url";
+import { fileDisplayName } from "../lib/file-name";
+import type { FileDetail, ProjectFile } from "../lib/types";
 import { Button } from "./ui";
 
 export function FilePreview({
@@ -26,10 +28,11 @@ export function FilePreview({
   onManage?: () => void;
   count?: number;
 }) {
-  const ref = useRef<HTMLDivElement>(null),
+  const name = fileDisplayName(file),
+    client = useQueryClient(),
+    ref = useRef<HTMLDivElement>(null),
     [visible, setVisible] = useState(false),
-    [failed, setFailed] = useState(false),
-    [ratio, setRatio] = useState(2 / 3);
+    [failed, setFailed] = useState(false);
   useEffect(() => {
     const observer = new IntersectionObserver(
       ([entry]) => setVisible(entry.isIntersecting),
@@ -43,23 +46,21 @@ export function FilePreview({
     queryKey: ["file", id],
     queryFn: ({ signal }) => api<FileDetail>(`/files/${id}`, { signal }),
     enabled: visible && !!id,
+    gcTime: assetCacheTime,
   });
   const version = detail.data?.versions.find(
     (v) => v.id === detail.data?.file.active_version_id,
   );
   const detailDenied = detail.error instanceof ApiError && [401, 403, 404].includes(detail.error.status);
-  const image = useQuery({
-    queryKey: ["asset-url", version?.asset_id, "cover"],
-    queryFn: ({ signal }) =>
-      api<SignedURL>(`/assets/${version?.asset_id}/access?variant=cover`, { signal }),
-    enabled: visible && !!version?.asset_id && !detailDenied,
-    refetchInterval: (q) =>
-      visible && q.state.data
-        ? Math.max(
-            10000,
-            new Date(q.state.data.expires_at).getTime() - Date.now() - 30000,
-          )
-        : false,
+  const image = useAssetURL(version?.asset_id || undefined, "cover", visible && !detailDenied);
+  // Dimensions are page metadata, not server state. Keeping them alongside the
+  // cached URL prevents the card from changing shape when the route remounts.
+  const ratioKey = ["asset-ratio", version?.asset_id];
+  const ratio = useQuery<number>({
+    queryKey: ratioKey,
+    queryFn: skipToken,
+    enabled: false,
+    gcTime: assetCacheTime,
   });
   const denied = detailDenied || (image.error instanceof ApiError && [401, 403, 404].includes(image.error.status));
   useEffect(() => setFailed(false), [image.data?.url]);
@@ -67,21 +68,21 @@ export function FilePreview({
     <div ref={ref} className="file-preview-card">
       <button
         className="file-preview-image"
-        style={{ aspectRatio: ratio }}
+        style={{ aspectRatio: ratio.data ?? 2 / 3 }}
         onClick={onOpen}
-        aria-label={`打开 ${file.name}`}
+        aria-label={`打开 ${name}`}
       >
         {image.data && !failed && !denied ? (
           <img
             src={image.data.url}
-            alt={file.name}
+            alt={name}
             loading="lazy"
             decoding="async"
             onError={() => setFailed(true)}
             onLoad={(e) => {
               const { naturalWidth, naturalHeight } = e.currentTarget;
               if (naturalWidth && naturalHeight)
-                setRatio(naturalWidth / naturalHeight);
+                client.setQueryData(ratioKey, naturalWidth / naturalHeight);
             }}
           />
         ) : (
@@ -116,7 +117,7 @@ export function FilePreview({
       </button>
       <div className="file-preview-caption">
         <button onClick={onOpen}>
-          <strong>{file.name}</strong>
+          <strong>{name}</strong>
           <small>
             <span className="preview-page-number">{String(index + 1).padStart(2, "0")}</span>
             <span aria-hidden="true">·</span>
@@ -133,7 +134,7 @@ export function FilePreview({
           <Button
             size="icon"
             variant="ghost"
-            aria-label={`管理 ${file.name}`}
+            aria-label={`管理 ${name}`}
             onClick={onManage}
           >
             <MoreHorizontal size={17} />

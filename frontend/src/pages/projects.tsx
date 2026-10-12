@@ -26,6 +26,7 @@ import { Select } from "../components/select";
 import { BackLink } from "../components/back";
 import { ProjectAutomation } from "../components/project-automation";
 import { visibleProjectFiles } from "../lib/page-order";
+import { fileDisplayName } from "../lib/file-name";
 import { useWorkspace } from "../lib/store";
 import {
   useFiles,
@@ -398,7 +399,7 @@ export function ProjectPage() {
         <SearchField label="搜索页面" value={search} onValueChange={setSearch}/>
       </div>
       {uploading && uploadProgress?.scope === uploadScope && <p className="muted small" role="status">
-        正在上传 {uploadProgress.completed} / {uploadProgress.total} · {uploadProgress.name}
+        正在上传 {uploadProgress.completed} / {uploadProgress.total} · {fileDisplayName({ name: uploadProgress.name, kind: "image" })}
       </p>}
       <ErrorNotice error={files.error || (upload.variables?.scope === uploadScope ? upload.error : null)} />
       {files.isPending ? (
@@ -447,6 +448,7 @@ export function ProjectPage() {
       <TasksPanel projectId={projectId} />
       {selectedFile && <FileManagement key={`${uploadScope}:${selectedFile.id}`}
         file={files.data?.find(file => file.id === selectedFile.id) || selectedFile}
+        editable={can("file.edit")}
         renamable={!archived}
         onClose={() => setFileSelection(null)} onRefresh={() => files.refetch()}
         onChanged={() => Promise.all([
@@ -475,11 +477,11 @@ function FileListRow({ file, number, targetId, onOpen, onManage }: {
     unread = progress.isError ? "未能读取" : "—";
   return <div className="file-table-row" role="row">
     <span className="file-page-number" role="cell">{String(number).padStart(2, "0")}</span>
-    <span className="file-name-cell" role="cell"><button className="file-name" onClick={onOpen} title={file.name}>{file.name}</button></span>
+    <span className="file-name-cell" role="cell"><button className="file-name" onClick={onOpen} title={fileDisplayName(file)}>{fileDisplayName(file)}</button></span>
     <span className={`file-progress${value?.pending_recognition_count ? " file-progress-pending" : ""}`} role="cell">
       {value?.pending_recognition_count ? "待识别" : value ? `${value.translated_count} / ${value.required_count}` : unread}
     </span>
     <span className="file-progress" role="cell">{value ? `${value.selected_count} / ${value.required_count}` : unread}</span>
-    <span className="file-actions" role="cell">{onManage && <Button variant="ghost" size="icon" aria-label={`管理 ${file.name}`} onClick={onManage}><MoreHorizontal size={17} /></Button>}</span>
+    <span className="file-actions" role="cell">{onManage && <Button variant="ghost" size="icon" aria-label={`管理 ${fileDisplayName(file)}`} onClick={onManage}><MoreHorizontal size={17} /></Button>}</span>
   </div>;
 }

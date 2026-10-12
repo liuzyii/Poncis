@@ -45,6 +45,8 @@ it("coalesces a batch of collaboration events without cancelling active reads or
   const predicate = refresh.mock.calls[0][0]!.predicate!;
   expect(predicate({ queryKey: ["task", "prefill", "1"] } as never)).toBe(false);
   expect(predicate({ queryKey: ["me"] } as never)).toBe(false);
+  expect(predicate({ queryKey: ["asset-url", "image", "cover"] } as never)).toBe(false);
+  expect(predicate({ queryKey: ["asset-ratio", "image"] } as never)).toBe(false);
   expect(predicate({ queryKey: ["progress", "chapter"] } as never)).toBe(true);
 });
 

@@ -34,6 +34,13 @@ func (w *editingWriter) LoadSource(ctx context.Context, id int64) (editing.Sourc
 func (w *editingWriter) StoreSource(ctx context.Context, change editing.SourceChange) (editing.Source, error) {
 	client := postgres.ORM(w.tx)
 	value := change.Value
+	if change.OrderPosition != nil && !value.Archived {
+		position, err := w.compactSources(ctx, value.FileVersionID, value.ID, change.OrderPosition)
+		if err != nil {
+			return editing.Source{}, err
+		}
+		value.OrderKey = position
+	}
 	update := client.Source.UpdateOneID(value.ID).
 		SetContent(value.Content).
 		SetOrderKey(value.OrderKey).
@@ -82,7 +89,7 @@ func (w *editingWriter) StoreSource(ctx context.Context, change editing.SourceCh
 		}
 	}
 	if change.CompactOrder {
-		if err = w.compactSources(ctx, stored.FileVersionID); err != nil {
+		if _, err = w.compactSources(ctx, stored.FileVersionID, 0, nil); err != nil {
 			return editing.Source{}, err
 		}
 	}
@@ -129,9 +136,31 @@ func (w *editingWriter) recordSources(ctx context.Context, rows []editing.Source
 	return err
 }
 
-// compactSources renumbers the surviving lines of a page to 1..N and records the history of every
-// line whose position actually moved. The ranked window is the reviewed storage-side statement.
-func (w *editingWriter) compactSources(ctx context.Context, versionID int64) error {
+// compactSources preserves the reading order of the other live lines, optionally leaving one
+// logical position for an inserted or moved line. Only changed positions receive a revision.
+// The caller already holds the page lock and writes the inserted/moved line in this transaction.
+func (w *editingWriter) compactSources(ctx context.Context, versionID, excludedID int64, requested *int64) (int64, error) {
+	otherLines := entsql.And(
+		entsql.EQ(source.FieldFileVersionID, versionID),
+		entsql.EQ(source.FieldArchived, false),
+		entsql.NEQ(source.FieldID, excludedID),
+	)
+	var position int64
+	if requested != nil {
+		position = *requested
+		count, err := postgres.ORM(w.tx).Source.Query().Where(func(s *entsql.Selector) {
+			s.Where(otherLines)
+		}).Count(ctx)
+		if err != nil {
+			return 0, err
+		}
+		if position == 0 {
+			position = int64(count) + 1
+		}
+		if position > int64(count)+1 {
+			position = int64(count) + 1
+		}
+	}
 	target := entsql.Table(source.Table)
 	ranked := entsql.With("ranked", source.FieldID, "position")
 	positions := postgres.EntSelect(source.Table, source.FieldID)
@@ -139,13 +168,15 @@ func (w *editingWriter) compactSources(ctx context.Context, versionID int64) err
 		b.WriteString("row_number() OVER (ORDER BY ")
 		b.Ident(source.FieldOrderKey).WriteString(", ").Ident(source.FieldID).WriteString(")")
 	}), "position")
-	positions.Where(entsql.And(
-		entsql.EQ(source.FieldFileVersionID, versionID),
-		entsql.EQ(source.FieldArchived, false),
-	))
-	rankedPosition := entsql.Dialect(dialect.Postgres).
-		Select(ranked.C("position")).
-		From(entsql.Table(ranked.Name()))
+	positions.Where(otherLines)
+	rankedPosition := entsql.Dialect(dialect.Postgres).Select().From(entsql.Table(ranked.Name()))
+	rankedPosition.AppendSelectExpr(entsql.ExprFunc(func(b *entsql.Builder) {
+		b.Ident(ranked.C("position"))
+		if position > 0 {
+			b.WriteString(" + CASE WHEN ").Ident(ranked.C("position")).WriteString(" >= ").Arg(position)
+			b.WriteString(" THEN 1 ELSE 0 END")
+		}
+	}))
 	rankedPosition.Where(entsql.ColumnsEQ(ranked.C(source.FieldID), target.C(source.FieldID)))
 	statement, args := entsql.Dialect(dialect.Postgres).
 		Update(source.Table).
@@ -155,8 +186,7 @@ func (w *editingWriter) compactSources(ctx context.Context, versionID int64) err
 		})).
 		Add(source.FieldVersion, 1).
 		Where(entsql.And(
-			entsql.EQ(source.FieldFileVersionID, versionID),
-			entsql.EQ(source.FieldArchived, false),
+			otherLines,
 			entsql.P(func(b *entsql.Builder) {
 				b.Ident(target.C(source.FieldOrderKey)).WriteString(" <> (")
 				b.Join(rankedPosition).WriteByte(')')
@@ -166,36 +196,36 @@ func (w *editingWriter) compactSources(ctx context.Context, versionID int64) err
 		Query()
 	rows, err := w.tx.Query(ctx, statement, args...)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	moved := []int64{}
 	for rows.Next() {
 		var id int64
 		if err = rows.Scan(&id); err != nil {
 			rows.Close()
-			return err
+			return 0, err
 		}
 		moved = append(moved, id)
 	}
 	rows.Close()
 	if err = rows.Err(); err != nil {
-		return err
+		return 0, err
 	}
 	if len(moved) == 0 {
-		return nil
+		return position, nil
 	}
 	compacted, err := postgres.ORM(w.tx).Source.Query().
 		Where(source.IDIn(moved...)).
 		Order(source.ByOrderKey(), source.ByID()).
 		All(ctx)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	values := make([]editing.Source, 0, len(compacted))
 	for _, row := range compacted {
 		values = append(values, sourceValue(row))
 	}
-	return w.recordSources(ctx, values)
+	return position, w.recordSources(ctx, values)
 }
 
 // invalidateProofreading withdraws the confirmation of the translations of a changed line: text

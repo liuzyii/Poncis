@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, MessageSquare, Pencil, RotateCcw, Save } from "lucide-react";
 import { api, ApiError } from "../lib/api";
 import { draftKey, sourceDraftKey, useWorkspace } from "../lib/store";
-import { withTranslationReceipt } from "../lib/translation-cache";
+import { saveTranslationDraft } from "../lib/editing-drafts";
 import type { Source, Translation } from "../lib/types";
 import { Button, ErrorNotice, IconButton } from "./ui";
 import { SourceInput } from "./source-input";
@@ -25,6 +25,7 @@ export function TranslationCard({
   onRefresh,
   onEditorFocus,
   onSourceWord,
+  pageSaving = false,
 }: {
   source: Source;
   number: number;
@@ -37,6 +38,7 @@ export function TranslationCard({
   onRefresh: () => void | Promise<unknown>;
   onEditorFocus?: (insert: (text: string) => boolean) => void;
   onSourceWord?: (text: string) => void;
+  pageSaving?: boolean;
 }) {
   const selected = useWorkspace((s) => s.selectedSource),
     user = useWorkspace((s) => s.user),
@@ -95,7 +97,7 @@ export function TranslationCard({
         </div>
       </div>
       {editingSource ? <SourceInput source={source} number={number} fileKind={fileKind}
-        editable={editable && permissions.includes("source.edit")} onSaved={onSourceSaved} onRefresh={onRefresh}/>
+        editable={editable && permissions.includes("source.edit")} onSaved={onSourceSaved} onRefresh={onRefresh} pageSaving={pageSaving}/>
         : (originalDraft?.content || source.content) && <div className="source-content" onMouseUp={e => {
           if (!editable || originalDraft || !onSourceWord) return;
           const selection = window.getSelection(), text = selection?.toString().trim() || "";
@@ -112,6 +114,7 @@ export function TranslationCard({
           loading={query.isPending}
           number={number}
           onEditorFocus={onEditorFocus}
+          pageSaving={pageSaving}
         />
       )}
       {!required && (
@@ -143,6 +146,7 @@ export function TranslationInput({
   loading = false,
   number,
   onEditorFocus,
+  pageSaving = false,
 }: {
   source: Source;
   targetId: string;
@@ -152,6 +156,7 @@ export function TranslationInput({
   loading?: boolean;
   number: number;
   onEditorFocus?: (insert: (text: string) => boolean) => void;
+  pageSaving?: boolean;
 }) {
   const user = useWorkspace((s) => s.user),
     // The draft belongs to the signed-in account, but the record is shared by everyone.
@@ -164,7 +169,7 @@ export function TranslationInput({
     dirty = !!draft,
     stale = !!record && record.source_text_version !== source.text_version,
     // Human saves are last-write-wins: a newer server copy never blocks this draft.
-    canSave = editable && !!targetId && !loading && (dirty || stale);
+    canSave = editable && !!targetId && !loading && !pageSaving && (dirty || stale);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const highlights = useTextCheckHighlights(source.id, content),
     [inputScroll, setInputScroll] = useState(0);
@@ -189,36 +194,11 @@ export function TranslationInput({
     observer.observe(container);
     return () => observer.disconnect();
   }, [content]);
-  const update = (tr: Translation) => {
-    client.setQueryData<Translation[]>(
-      ["translations", source.id, targetId],
-      current => withTranslationReceipt(current, tr),
-    );
-    void client.invalidateQueries({ queryKey: ["progress"] });
-  };
   const save = useMutation({
-    mutationFn: async (actorId: string | undefined) => {
-      // Snapshot what this request actually sends so a later receipt can only clear this content.
-      const live = useWorkspace.getState().drafts[key];
+    mutationKey: ["save-translation", source.id, targetId, user?.id],
+    mutationFn: (actorId: string) => {
       if (!canSave) throw new Error("当前无法保存这份译文。");
-      const sent = live?.content ?? record?.content ?? "";
-      // The last commit wins, so a human save sends only what it wants stored.
-      const out = await api<Translation>(`/sources/${source.id}/translation`, {
-        method: "PUT",
-        body: {
-          target_id: targetId,
-          content: sent,
-        },
-      });
-      return { out, sent, actorId };
-    },
-    onSuccess: ({ out, sent, actorId }) => {
-      if (useWorkspace.getState().user?.id !== actorId) return;
-      update(out);
-      clearDraft(key, sent);
-      const remaining = useWorkspace.getState().drafts[key];
-      // Keep going after the receipt: the draft baseline simply tracks the stored version.
-      if (remaining) setDraft(key, { ...remaining, baseVersion: out.version });
+      return saveTranslationDraft(client, source, targetId, actorId, record);
     },
     onError: async (e, actorId) => {
       if (useWorkspace.getState().user?.id !== actorId) return;
@@ -278,7 +258,7 @@ export function TranslationInput({
         })}
         onChange={(e) => {
           // While a request is in flight every keystroke stays a draft, even typed back to the stored text.
-          if (!save.isPending && e.target.value === (record?.content || "")) clearDraft(key);
+          if (!save.isPending && !pageSaving && e.target.value === (record?.content || "")) clearDraft(key);
           else
             setDraft(key, {
               content: e.target.value,
@@ -293,7 +273,7 @@ export function TranslationInput({
             !save.isPending
           ) {
             e.preventDefault();
-            save.mutate(useWorkspace.getState().user?.id);
+            save.mutate(useWorkspace.getState().user?.id || "");
           }
         }}
       />
@@ -309,7 +289,7 @@ export function TranslationInput({
               aria-label={`第 ${number} 条校对完成`}
               aria-checked={record.selected}
               aria-busy={select.isPending}
-              disabled={dirty || stale || save.isPending || select.isPending}
+              disabled={dirty || stale || save.isPending || pageSaving || select.isPending}
               title={dirty || stale ? "保存译文后才能校对" : record.selected ? "取消校对" : "标记为已校对"}
               onClick={() => select.mutate(useWorkspace.getState().user?.id)}
             >
@@ -322,7 +302,7 @@ export function TranslationInput({
               <Button
                 size="dense"
                 variant="ghost"
-                disabled={save.isPending}
+                disabled={save.isPending || pageSaving}
                 onClick={() => {
                   clearDraft(key);
                   save.reset();
@@ -338,7 +318,7 @@ export function TranslationInput({
                 variant={dirty ? "default" : "ghost"}
                 disabled={!canSave}
                 busy={save.isPending}
-                onClick={() => save.mutate(useWorkspace.getState().user?.id)}
+                onClick={() => save.mutate(useWorkspace.getState().user?.id || "")}
               >
                 <Save size={13} />
                 保存

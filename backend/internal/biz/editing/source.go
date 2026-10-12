@@ -58,16 +58,20 @@ type SourcePatch struct {
 
 // SourceChange tells persistence which consistency work belongs to this single edit.
 type SourceChange struct {
-	Value        Source
-	TextChanged  bool
-	Structural   bool
-	CompactOrder bool
+	Value         Source
+	OrderPosition *int64
+	TextChanged   bool
+	Structural    bool
+	CompactOrder  bool
 }
 
 const maxSourceBytes = 100000
 
 // Validate applies the rules an original text line must satisfy for its page kind.
 func (s Source) Validate(kind string) error {
+	if s.OrderKey < 0 {
+		return &biz.Error{Code: biz.CodeInvalid, Message: "Source order must be a positive position"}
+	}
 	if len(s.Content) > maxSourceBytes {
 		return &biz.Error{Code: biz.CodeInvalid, Message: "Source content too large"}
 	}
@@ -109,6 +113,9 @@ func (p SourcePage) Apply(in SourcePatch) (SourceChange, error) {
 	}
 	if in.ExpectedVersion != p.Source.Version {
 		return SourceChange{}, &biz.Error{Code: biz.CodeConflict, Message: "Source version changed"}
+	}
+	if in.OrderKey != nil && *in.OrderKey < 1 {
+		return SourceChange{}, &biz.Error{Code: biz.CodeInvalid, Message: "Source order must be a positive position"}
 	}
 	if p.Source.Archived && (in.Archived == nil || *in.Archived) {
 		return SourceChange{}, &biz.Error{Code: biz.CodeConflict, Message: "An archived line can only be restored"}
@@ -161,10 +168,15 @@ func (p SourcePage) Apply(in SourcePatch) (SourceChange, error) {
 	if err := next.Validate(p.Kind); err != nil {
 		return SourceChange{}, err
 	}
+	var orderPosition *int64
+	if in.OrderKey != nil {
+		orderPosition = new(*in.OrderKey)
+	}
 	return SourceChange{
-		Value:        next,
-		TextChanged:  textChanged,
-		Structural:   structural,
-		CompactOrder: in.Archived != nil && *in.Archived,
+		Value:         next,
+		OrderPosition: orderPosition,
+		TextChanged:   textChanged,
+		Structural:    structural,
+		CompactOrder:  in.Archived != nil && *in.Archived,
 	}, nil
 }

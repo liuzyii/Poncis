@@ -102,7 +102,7 @@ it("corrects recognized text and marker type inline without replaying coordinate
   expect(fetch.mock.calls[0][0]).toBe("/api/sources/source");
   expect(fetch.mock.calls[0][1]?.method).toBe("PATCH");
   expect(JSON.parse(fetch.mock.calls[0][1]?.body as string)).toEqual({ expected_version: 1, content: "修正した原文", position_type: "outside" });
-  expect(original().value).toBe("修正した原文");
+  await waitFor(() => expect(original().value).toBe("修正した原文"));
   expect(type().textContent).toBe("框外");
   expect(screen.queryByRole("dialog")).toBeNull();
 });
@@ -182,7 +182,7 @@ it("keeps an invalid raw order typed after a 409 and restores the stored order o
   expect(useWorkspace.getState().drafts[key].content).toBe(source.content);
   fireEvent.click(screen.getByRole("button", { name: "撤销第 1 条原文草稿" }));
   expect(useWorkspace.getState().drafts[key]).toBeUndefined();
-  expect(order.value).toBe("3");
+  expect(order.value).toBe("1");
   expect(order.getAttribute("aria-invalid")).toBeNull();
 });
 

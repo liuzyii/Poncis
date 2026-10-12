@@ -368,15 +368,19 @@ func (w *documentWriter) StoreNoText(ctx context.Context, version editing.FileVe
 	return versionValue(row), nil
 }
 
-// CreateSource appends one line to a locked page: the row, the page's source-set version, the
-// no-text flag it clears, and the immutable history revision all belong to this transaction.
+// CreateSource inserts one line at its logical position on a locked page. The new row, shifted
+// lines, page's structural version, no-text flag and history all belong to this transaction.
 func (w *documentWriter) CreateSource(ctx context.Context, page editing.PageState, value editing.Source) (editing.Source, error) {
 	client := postgres.ORM(w.tx)
+	position, err := w.compactSources(ctx, page.Version.ID, 0, &value.OrderKey)
+	if err != nil {
+		return editing.Source{}, err
+	}
 	// The database owns archived, text_version and version for a new line.
 	row, err := client.Source.Create().
 		SetFileVersionID(page.Version.ID).
 		SetProjectID(page.File.ProjectID).
-		SetOrderKey(value.OrderKey).
+		SetOrderKey(position).
 		SetContent(value.Content).
 		SetNillableX(value.X).
 		SetNillableY(value.Y).

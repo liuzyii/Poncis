@@ -127,19 +127,211 @@ function mount(multipleVersions = false, kind: "image" | "text" | "attachment" =
     client.setQueryData(["translations", source.id, "203"], [translation(source)]);
   }
   const content = <QueryClientProvider client={client}><NoticeProvider><EditorPage /></NoticeProvider></QueryClientProvider>;
-  return render(options.strict ? <StrictMode>{content}</StrictMode> : content);
+  return { ...render(options.strict ? <StrictMode>{content}</StrictMode> : content), client, detail };
 }
+
+function mockPageRequests(initial: FileDetail) {
+  let detail = initial;
+  const records = new Map(initial.sources.map(source => [source.id, translation(source)]));
+  const writes: { path: string; method: string; body: Record<string, unknown> }[] = [];
+  const fetch = vi.mocked(globalThis.fetch).mockImplementation(async (input, options) => {
+    const path = String(input), method = options?.method || "GET";
+    const original = detail.sources.find(source => path.startsWith(`/api/sources/${source.id}/`) || path === `/api/sources/${source.id}`);
+    if (method !== "GET") {
+      const body = JSON.parse(options!.body as string) as Record<string, unknown>;
+      writes.push({ path, method, body });
+      if (method === "PATCH" && original && path === `/api/sources/${original.id}`) {
+        if (body.expected_version !== original.version)
+          return new Response(JSON.stringify({ error: { code: "conflict", message: "原文版本已变化" } }), { status: 409 });
+        const { expected_version: _expected, ...changes } = body;
+        const updated = { ...original, ...changes, version: original.version + 1,
+          text_version: original.text_version + Number(body.content !== original.content) } as Source;
+        if (typeof body.order_key === "number") {
+          const ordered = detail.sources.filter(source => source.id !== updated.id).sort((a, b) => a.order_key - b.order_key);
+          ordered.splice(Math.min(ordered.length, body.order_key - 1), 0, updated);
+          detail = { ...detail, sources: ordered.map((source, index) => ({
+            ...source, order_key: index + 1,
+            version: source.version + Number(source.id !== updated.id && source.order_key !== index + 1),
+          })) };
+        } else detail = { ...detail, sources: detail.sources.map(source => source.id === updated.id ? updated : source) };
+        return new Response(JSON.stringify(updated));
+      }
+      if (method === "PUT" && original && path === `/api/sources/${original.id}/translation`) {
+        const previous = records.get(original.id)!;
+        const updated = { ...previous, content: String(body.content), version: previous.version + 1,
+          source_text_version: original.text_version };
+        records.set(original.id, updated);
+        return new Response(JSON.stringify(updated));
+      }
+      throw new Error(`Unexpected write ${method} ${path}`);
+    }
+    if (path === `/api/files/${detail.file.id}`) return new Response(JSON.stringify(detail));
+    if (path.startsWith("/api/projects/201/progress?")) return new Response(JSON.stringify({
+      required_count: detail.sources.length, translated_count: records.size, selected_count: 0,
+    }));
+    if (original && path === `/api/sources/${original.id}/translations?target_id=203`)
+      return new Response(JSON.stringify([records.get(original.id)]));
+    throw new Error(`Unexpected read ${path}`);
+  });
+  return { fetch, writes };
+}
+
+function pageSave() { return screen.getByRole("button", { name: "保存修改" }) as HTMLButtonElement; }
+
+function pageDraft(source: Source, content: string, original = false) {
+  useWorkspace.getState().setDraft(original ? sourceDraftKey(source.id, "801") : draftKey(source.id, "203", "801"), {
+    content, baseVersion: source.version,
+  });
+}
+
+it("saves current-page source and translation drafts, including an unmounted fifty-first entry, and leaves other scopes intact", async () => {
+  const originals = Array.from({ length: 51 }, (_, index) => ({ ...currentSource, id: `source-${index + 1}`, order_key: index + 1 }));
+  const outsideKeys = [draftKey("other-page", "203", "801"), sourceDraftKey("other-page", "801"),
+    draftKey(originals[0].id, "203", "other-account"), sourceDraftKey(originals[0].id, "other-account"),
+    draftKey(originals[0].id, "other-target", "801")];
+  for (const key of outsideKeys) useWorkspace.getState().setDraft(key, { content: "其他范围草稿", baseVersion: 1 });
+  pageDraft(originals[0], "修正后的原文", true);
+  pageDraft(originals[0], "第一条译文");
+  pageDraft(originals[50], "未挂载的第五十一条译文");
+  const view = mount(false, "image", originals), io = mockPageRequests(view.detail);
+  expect(screen.queryByRole("textbox", { name: "译文 · 第 51 条" })).toBeNull();
+  expect(pageSave().classList.contains("page-save-pending")).toBe(true);
+  fireEvent.click(pageSave());
+  await waitFor(() => expect(pageSave().disabled).toBe(true));
+  await waitFor(() => expect(pageSave().classList.contains("page-save-pending")).toBe(false));
+  expect(io.writes.map(write => [write.method, write.path])).toEqual([
+    ["PATCH", "/api/sources/source-1"], ["PUT", "/api/sources/source-1/translation"], ["PUT", "/api/sources/source-51/translation"],
+  ]);
+  expect(io.writes[1].body).toEqual({ target_id: "203", content: "第一条译文" });
+  expect(view.client.getQueryData<Translation[]>(["translations", originals[0].id, "203"])?.[0].source_text_version).toBe(2);
+  expect(useWorkspace.getState().drafts).toEqual(Object.fromEntries(outsideKeys.map(key => [key, { content: "其他范围草稿", baseVersion: 1 }])));
+});
+
+it("keeps failed page edits highlighted and available for retry", async () => {
+  pageDraft(currentSource, "待提交译文");
+  const view = mount(), io = mockPageRequests(view.detail), process = io.fetch.getMockImplementation()!;
+  io.fetch.mockImplementation((path, options) => options?.method === "PUT"
+    ? Promise.reject(new Error("网络暂时不可用")) : process(path, options));
+  fireEvent.click(pageSave());
+  await screen.findByText("网络暂时不可用");
+  await waitFor(() => expect(pageSave().disabled).toBe(false));
+  expect(pageSave().classList.contains("page-save-pending")).toBe(true);
+  expect(useWorkspace.getState().drafts[draftKey(currentSource.id, "203", "801")]?.content).toBe("待提交译文");
+});
+
+it("saves a peer text draft after a position move revises that peer, using the acknowledged new revision", async () => {
+  const originals = [currentSource, { ...currentSource, id: "second-original", order_key: 2 },
+    { ...currentSource, id: "third-original", order_key: 3 }];
+  useWorkspace.getState().setDraft(sourceDraftKey(currentSource.id, "801"), {
+    content: currentSource.content, baseVersion: 1, sourceOrderInput: "3",
+  });
+  pageDraft(originals[1], "第二条人工修正", true);
+  const view = mount(false, "image", originals), io = mockPageRequests(view.detail);
+  fireEvent.click(pageSave());
+  await waitFor(() => expect(pageSave().classList.contains("page-save-pending")).toBe(false));
+  expect(io.writes.map(write => [write.path, write.body.expected_version])).toEqual([
+    ["/api/sources/502", 1], ["/api/sources/second-original", 2],
+  ]);
+  expect(view.client.getQueryData<FileDetail>(["file", "302"])?.sources.map(source => source.id)).toEqual([
+    "second-original", "third-original", "502",
+  ]);
+  expect(useWorkspace.getState().drafts).toEqual({});
+  expect(screen.queryByText("原文版本已变化")).toBeNull();
+  expect(pageSave().disabled).toBe(true);
+});
+
+it("preserves typing back the former stored text while a page save is in flight", async () => {
+  pageDraft(currentSource, "正在提交的译文");
+  const view = mount(), io = mockPageRequests(view.detail), process = io.fetch.getMockImplementation()!;
+  let finish!: () => void;
+  const gate = new Promise<void>(resolve => { finish = resolve; });
+  io.fetch.mockImplementation(async (path, options) => {
+    if (options?.method === "PUT") await gate;
+    return process(path, options);
+  });
+  fireEvent.click(pageSave());
+  await waitFor(() => expect(io.fetch.mock.calls.some(([, options]) => options?.method === "PUT")).toBe(true));
+  fireEvent.change(screen.getByRole("textbox", { name: "译文 · 第 1 条" }), { target: { value: "当前译文" } });
+  await act(async () => finish());
+  await waitFor(() => expect(pageSave().disabled).toBe(false));
+  expect(useWorkspace.getState().drafts[draftKey(currentSource.id, "203", "801")]).toEqual({ content: "当前译文", baseVersion: 2 });
+  expect(pageSave().classList.contains("page-save-pending")).toBe(true);
+});
+
+it("keeps original edits made during page save even when the original editor is opened after submitting", async () => {
+  pageDraft(currentSource, "正在提交的原文", true);
+  const view = mount(), io = mockPageRequests(view.detail), process = io.fetch.getMockImplementation()!;
+  let finish!: () => void;
+  const gate = new Promise<void>(resolve => { finish = resolve; });
+  io.fetch.mockImplementation(async (path, options) => {
+    if (options?.method === "PATCH") await gate;
+    return process(path, options);
+  });
+  fireEvent.click(pageSave());
+  await waitFor(() => expect(io.fetch.mock.calls.some(([, options]) => options?.method === "PATCH")).toBe(true));
+  fireEvent.click(screen.getByRole("button", { name: "编辑第 1 条原文" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "原文 · 第 1 条" }), { target: { value: "当前原文" } });
+  await act(async () => finish());
+  await waitFor(() => expect(pageSave().disabled).toBe(false));
+  expect(useWorkspace.getState().drafts[sourceDraftKey(currentSource.id, "801")]).toEqual({
+    content: "当前原文", baseVersion: 2, sourceChanges: {},
+  });
+  expect(pageSave().classList.contains("page-save-pending")).toBe(true);
+  expect((screen.getByRole("textbox", { name: "原文 · 第 1 条" }) as HTMLTextAreaElement).value).toBe("当前原文");
+});
+
+it.each(["page", "account"])("stops remaining page writes after switching the %s during the first source save", async scope => {
+  pageDraft(currentSource, "原文修改", true);
+  pageDraft(currentSource, "不应继续提交的译文");
+  const second = { ...currentSource, id: "another-original", order_key: 2 };
+  pageDraft(second, "不应继续提交的原文", true);
+  const view = mount(false, "image", [currentSource, second]), io = mockPageRequests(view.detail), process = io.fetch.getMockImplementation()!;
+  let finish!: () => void;
+  const gate = new Promise<void>(resolve => { finish = resolve; });
+  io.fetch.mockImplementation(async (path, options) => {
+    if (options?.method === "PATCH") await gate;
+    return process(path, options);
+  });
+  fireEvent.click(pageSave());
+  await waitFor(() => expect(io.fetch.mock.calls.some(([, options]) => options?.method === "PATCH")).toBe(true));
+  if (scope === "account") act(() => useWorkspace.getState().setUser({ id: "other", name: "新账号", email: "other@example.invalid", admin: false, disabled: false, is_placeholder: false }));
+  else {
+    state.fileId = "301";
+    const neighbor = { ...view.detail, file: { ...pages.find(page => page.id === "301")! }, sources: [] };
+    view.client.setQueryData(["file", "301"], neighbor);
+    view.client.setQueryData(["progress", "201", "203", "301"], { required_count: 0, translated_count: 0, selected_count: 0 });
+    view.rerender(<QueryClientProvider client={view.client}><NoticeProvider><EditorPage /></NoticeProvider></QueryClientProvider>);
+  }
+  await act(async () => finish());
+  expect(io.fetch.mock.calls.filter(([, options]) => options?.method && options.method !== "GET")).toHaveLength(1);
+  expect(io.writes).toHaveLength(1);
+  expect(io.writes[0].path).toBe("/api/sources/502");
+  expect(screen.queryByText("本页修改已保存。")).toBeNull();
+});
+
+it("does not send any part of a page save when a pending order is invalid", async () => {
+  pageDraft(currentSource, "译文草稿");
+  useWorkspace.getState().setDraft(sourceDraftKey(currentSource.id, "801"), {
+    content: "原文草稿", baseVersion: 1, sourceOrderInput: "",
+  });
+  const view = mount(), io = mockPageRequests(view.detail);
+  fireEvent.click(pageSave());
+  await screen.findByText("条目顺序需为正整数，请先修正。");
+  expect(io.writes).toEqual([]);
+  expect(Object.keys(useWorkspace.getState().drafts)).toHaveLength(2);
+  expect(pageSave().classList.contains("page-save-pending")).toBe(true);
+});
 it("keeps archived originals and translations readable without write or paid automation controls", async () => {
   state.status = "archived";
   state.permissions.push("translation.prefill");
   mount(true);
   expect((screen.getByRole("textbox", { name: "译文 · 第 1 条" }) as HTMLTextAreaElement).value).toBe("当前译文");
   expect((screen.getByRole("textbox", { name: "译文 · 第 1 条" }) as HTMLTextAreaElement).disabled).toBe(true);
-  for (const name of ["添加条目", "更新原稿", "编辑第 1 条原文", "删除第 1 条", "自动翻译", "标记并提取原文"])
+  for (const name of ["添加条目", "保存修改", "更新原稿", "编辑第 1 条原文", "删除第 1 条", "自动翻译", "标记并提取原文"])
     expect(screen.queryByRole("button", { name })).toBeNull();
   expect((screen.getByRole("button", { name: "文本检查" }) as HTMLButtonElement).disabled).toBe(true);
   expect(screen.getByRole("button", { name: "放大原稿" })).toBeTruthy();
-  fireEvent.change(screen.getByLabelText("上传新原稿版本"), { target: { files: [new File(["image"], "new.jpg", { type: "image/jpeg" })] } });
+  expect(screen.queryByLabelText("上传新原稿版本")).toBeNull();
   const user = userEvent.setup();
   screen.getByRole("combobox", { name: "查看原稿版本" }).focus();
   await user.keyboard("{Enter}{End}{Enter}");
@@ -164,18 +356,12 @@ it("does not apply a late original activation or refetch its page after the acco
   expect(screen.queryByText("已切换当前原稿。")).toBeNull();
   expect(fetch).toHaveBeenCalledOnce();
 });
-it("starts an original upload in StrictMode and stops it when navigating away from the page",async()=>{
- let finish!:(value:Response)=>void;
- const fetch=vi.spyOn(globalThis,"fetch").mockImplementation(()=>new Promise(resolve=>{finish=resolve;}));
- const view=mount(false, "image", [currentSource], { strict: true });
- fireEvent.change(screen.getByLabelText("上传新原稿版本"),{target:{files:[new File(["jpg"],"new.jpg",{type:"image/jpeg"})]}});
- await waitFor(()=>expect(finish).toBeDefined());
- expect(fetch.mock.calls[0][0]).toBe("/api/projects/201/assets");
- const signal=fetch.mock.calls[0][1]?.signal as AbortSignal;
- view.unmount();
- expect(signal.aborted).toBe(true);
- await act(async()=>finish(new Response(JSON.stringify({id:"new-asset"}))));
- expect(fetch.mock.calls.some(([path])=>String(path).includes("/versions"))).toBe(false);
+it("keeps original replacement outside the translation workbench, including in StrictMode",()=>{
+ mount(false, "image", [currentSource], { strict: true });
+ expect(screen.queryByLabelText("上传新原稿版本")).toBeNull();
+ expect(screen.queryByRole("button",{name:"更新原稿"})).toBeNull();
+ expect((screen.getByRole("button",{name:"保存修改"}) as HTMLButtonElement).disabled).toBe(true);
+ expect(vi.mocked(globalThis.fetch)).not.toHaveBeenCalled();
 });
 it("downloads an attachment through a temporary connected link without an asynchronous popup",async()=>{
  vi.spyOn(globalThis,"fetch").mockResolvedValue(new Response(JSON.stringify({url:"https://example.invalid/attachment"})));
@@ -200,28 +386,35 @@ it("keeps other page, version, target and account drafts outside the current pag
   ];
   for (const key of keys) useWorkspace.getState().setDraft(key, { content: "保留其他范围的草稿", baseVersion: 1 });
   const drafts = useWorkspace.getState().drafts, view = mount(false, "image", [currentSource, archived]);
-  expect(view.container.querySelector(".translation-save-status")?.textContent).toBe("已保存");
+  expect(view.container.querySelector(".translation-save-status")).toBeNull();
+  const save = screen.getByRole("button", { name: "保存修改" }) as HTMLButtonElement;
+  expect(save.disabled).toBe(true);
+  expect(save.classList.contains("page-save-pending")).toBe(false);
+  fireEvent.click(save);
   expect(useWorkspace.getState().drafts).toEqual(drafts);
   expect(vi.mocked(globalThis.fetch)).not.toHaveBeenCalled();
 });
 
-it("counts current original and translation drafts even with the original editor closed, then updates after each save", () => {
+it("highlights page save for current original and translation drafts, including a closed original editor", () => {
   const originalKey = sourceDraftKey(currentSource.id, "801"), targetKey = draftKey(currentSource.id, "203", "801"),
     neighborKey = draftKey("neighbor-page-source", "203", "801");
   useWorkspace.getState().setDraft(neighborKey, { content: "其他页草稿", baseVersion: 1 });
-  const view = mount(), status = view.container.querySelector(".translation-save-status")!;
+  const view = mount(), save = screen.getByRole("button", { name: "保存修改" }) as HTMLButtonElement;
+  expect(view.container.querySelector(".translation-save-status")).toBeNull();
   fireEvent.change(screen.getByRole("textbox", { name: "译文 · 第 1 条" }), { target: { value: "本页译文草稿" } });
-  expect(status.textContent).toBe("1 处草稿尚未保存");
+  expect(save.classList.contains("page-save-pending")).toBe(true);
+  expect(save.disabled).toBe(false);
   fireEvent.click(screen.getByRole("button", { name: "编辑第 1 条原文" }));
   fireEvent.change(screen.getByRole("textbox", { name: "原文 · 第 1 条" }), { target: { value: "本页原文草稿" } });
-  expect(status.textContent).toBe("2 处草稿尚未保存");
+  expect(save.classList.contains("page-save-pending")).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "编辑第 1 条原文" }));
   expect(screen.queryByRole("textbox", { name: "原文 · 第 1 条" })).toBeNull();
-  expect(status.textContent).toBe("2 处草稿尚未保存");
+  expect(save.classList.contains("page-save-pending")).toBe(true);
   act(() => useWorkspace.getState().clearDraft(originalKey));
-  expect(status.textContent).toBe("1 处草稿尚未保存");
+  expect(save.classList.contains("page-save-pending")).toBe(true);
   act(() => useWorkspace.getState().clearDraft(targetKey));
-  expect(status.textContent).toBe("已保存");
+  expect(save.classList.contains("page-save-pending")).toBe(false);
+  expect(save.disabled).toBe(true);
   expect(useWorkspace.getState().drafts).toEqual({ [neighborKey]: { content: "其他页草稿", baseVersion: 1 } });
   expect(vi.mocked(globalThis.fetch)).not.toHaveBeenCalled();
 });
@@ -293,12 +486,12 @@ it.each([
   { orders: [], expected: "1" },
   { orders: [0, 0, 0, 0, 0, 0, 0], expected: "8" },
   { orders: [1, 2, 3, 4, 5, 6, 7], expected: "8" },
-  { orders: [1, 20], expected: "21" },
-])("defaults a new original to $expected after existing order keys $orders", ({ orders, expected }) => {
+  { orders: [1, 20], expected: "3" },
+])("defaults a new original to displayed position $expected after existing order keys $orders", ({ orders, expected }) => {
   const originals = orders.map((order, index) => ({ ...currentSource, id: `original-${index + 1}`, order_key: order }));
   mount(false, "image", originals);
   fireEvent.click(screen.getByRole("button", { name: "添加条目" }));
-  const image = screen.getByRole("img", { name: "page-2.jpg 原稿" });
+  const image = screen.getByRole("img", { name: "page-2 原稿" });
   vi.spyOn(image.parentElement!, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 800, 1200));
   fireEvent.click(image, { clientX: 400, clientY: 600 });
   const dialog = screen.getByRole("dialog", { name: "添加原文条目" });
@@ -315,7 +508,7 @@ it("keeps chapter navigation above and groups original actions and image control
   expect(header).not.toBeNull();
   expect(within(header).getByText(project.project.name)).toBeTruthy();
   expect(header.textContent).not.toContain("page-2.jpg");
-  expect(within(original).getByRole("img", { name: "page-2.jpg 原稿" })).toBeTruthy();
+  expect(within(original).getByRole("img", { name: "page-2 原稿" })).toBeTruthy();
   expect(screen.queryByRole("combobox", { name: "译文目标语言" })).toBeNull();
   expect(screen.queryByText("繁体中文")).toBeNull();
   expect(screen.queryByRole("combobox", { name: "查看原稿版本" })).toBeNull();
@@ -327,7 +520,7 @@ it("keeps chapter navigation above and groups original actions and image control
   const tools = within(original).getByRole("toolbar", { name: "原稿工具" });
   expect(header.contains(navigation)).toBe(true);
   expect(header.contains(tools)).toBe(false);
-  for (const name of ["添加条目", "更新原稿", "缩小原稿", "放大原稿", "适应画布"]) {
+  for (const name of ["添加条目", "保存修改", "缩小原稿", "放大原稿", "适应画布"]) {
     const button = within(tools).getByRole("button", { name });
     expect(header.contains(button)).toBe(false);
     expect(button.textContent?.trim()).toBe("");
@@ -371,6 +564,7 @@ it("shows navigation without write buttons for a reader", () => {
   expect(within(original).getByRole("button", { name: "上一页" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "添加条目" })).toBeNull();
   expect(screen.queryByRole("button", { name: "更新原稿" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "保存修改" })).toBeNull();
   expect(screen.queryByRole("button", { name: "编辑第 1 条原文" })).toBeNull();
   expect(screen.queryByRole("button", { name: "删除第 1 条" })).toBeNull();
   expect(screen.queryByRole("button", { name: "保存" })).toBeNull();
@@ -410,14 +604,16 @@ it("renders and scrolls to a requested text-check line beyond the first fifty wi
 });
 
 it.each([
-  { permissions: ["source.edit"], visible: "添加条目", hidden: "更新原稿" },
-  { permissions: ["file.edit"], visible: "更新原稿", hidden: "添加条目" },
-])("keeps $visible scoped to its own write permission", ({ permissions, visible, hidden }) => {
+  { permissions: ["source.edit"], canAdd: true, canSave: true },
+  { permissions: ["translation.edit"], canAdd: false, canSave: true },
+  { permissions: ["file.edit"], canAdd: false, canSave: false },
+])("shows source and translation save controls only with their own write permissions ($permissions)", ({ permissions, canAdd, canSave }) => {
   state.permissions = permissions;
   mount();
   const tools = screen.getByRole("toolbar", { name: "原稿工具" });
-  expect(within(tools).getByRole("button", { name: visible })).toBeTruthy();
-  expect(within(tools).queryByRole("button", { name: hidden })).toBeNull();
+  expect(!!within(tools).queryByRole("button", { name: "添加条目" })).toBe(canAdd);
+  expect(!!within(tools).queryByRole("button", { name: "保存修改" })).toBe(canSave);
+  expect(within(tools).queryByRole("button", { name: "更新原稿" })).toBeNull();
 });
 
 it.each(["翻译", "校对"])("shows an inline highlight in %s and dismisses it without changing the draft", async stage => {
@@ -486,7 +682,7 @@ it("keeps original write tools on text pages without image zoom actions", () => 
   mount(false, "text");
   const tools = screen.getByRole("toolbar", { name: "原稿工具" });
   expect(within(tools).getByRole("button", { name: "添加条目" })).toBeTruthy();
-  expect(within(tools).getByRole("button", { name: "更新原稿" })).toBeTruthy();
+  expect(within(tools).getByRole("button", { name: "保存修改" })).toBeTruthy();
   for (const name of ["缩小原稿", "放大原稿", "适应画布"]) {
     expect(within(tools).queryByRole("button", { name })).toBeNull();
   }

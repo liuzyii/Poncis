@@ -84,9 +84,23 @@ it.each([0, -1])("lets legacy order %j receive a text-only correction without re
   const legacy = { ...source, order_key: legacyOrder };
   const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ ...legacy, content: "修正", version: 2 })));
   setup(legacy);
+  expect(order().value).toBe("1");
   fireEvent.change(original(), { target: { value: "修正" } });
   expect(save().disabled).toBe(false);
   fireEvent.click(save());
   await waitFor(() => expect(useWorkspace.getState().drafts[key]).toBeUndefined());
   expect(JSON.parse(fetch.mock.calls[0][1]?.body as string)).toEqual({ expected_version: 1, content: "修正" });
+});
+
+it("shows the displayed position instead of the legacy storage key and treats returning to it as no change", () => {
+  const fetch = vi.spyOn(globalThis, "fetch");
+  setup({ ...source, order_key: 30 });
+  expect(order().value).toBe("1");
+  fireEvent.change(order(), { target: { value: "5" } });
+  expect(save().disabled).toBe(false);
+  fireEvent.change(order(), { target: { value: "1" } });
+  expect(save().disabled).toBe(true);
+  expect(useWorkspace.getState().drafts[key]).toBeUndefined();
+  fireEvent.click(save());
+  expect(fetch).not.toHaveBeenCalled();
 });

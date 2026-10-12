@@ -6,7 +6,7 @@ import {
   type CSSProperties,
 } from "react";
 import { useNavigate, useParams } from "@tanstack/react-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ChevronLeft,
   ChevronRight,
@@ -25,14 +25,17 @@ import { api, ApiError, errorMessage } from "../lib/api";
 import { useCollaboration, useFiles, useProject } from "../lib/queries";
 import { visibleProjectFiles } from "../lib/page-order";
 import { draftKey, sourceDraftKey, useWorkspace } from "../lib/store";
-import { uploadVersion } from "../lib/upload";
+import { useAssetURL } from "../lib/asset-url";
+import { saveSourceDraft, saveTranslationDraft } from "../lib/editing-drafts";
+import { parseSourceOrder, shiftedSourceVersions } from "../lib/source-order";
+import { fileDisplayName } from "../lib/file-name";
 import type {
   FileDetail,
   FileVersion,
   Progress,
-  ProjectFile,
   SignedURL,
   Source,
+  Translation,
 } from "../lib/types";
 import {
   Button,
@@ -71,21 +74,19 @@ export function EditorPage() {
     [stage, setStage] = useState<EditorStage>("translation"),
     [termWord, setTermWord] = useState("");
   const insertTerm = useRef<((text: string) => boolean) | null>(null);
-  const uploadInput = useRef<HTMLInputElement>(null),
-    drafts = useWorkspace((s) => s.drafts),
+  const drafts = useWorkspace((s) => s.drafts),
     userId = useWorkspace((s) => s.user?.id || ""),
+    identityVersion = useWorkspace((s) => s.identityVersion),
     teamId = useWorkspace((s) => s.activeTeamId),
     selected = useWorkspace((s) => s.selectedSource),
     zoom = useWorkspace((s) => s.zoom),
     setZoom = useWorkspace((s) => s.setZoom);
-  const editorScope = [userId, teamId, projectId, fileId].join(":"),
-    currentEditorScope = useRef(editorScope),
-    uploadController = useRef<AbortController | null>(null);
+  const editorScope = [identityVersion, userId, teamId, projectId, fileId].join(":"),
+    currentEditorScope = useRef(editorScope);
   currentEditorScope.current = editorScope;
   useEffect(() => {
     currentEditorScope.current = editorScope;
     return () => {
-      uploadController.current?.abort();
       if (currentEditorScope.current === editorScope) currentEditorScope.current = "";
     };
   }, [editorScope]);
@@ -124,6 +125,10 @@ export function EditorPage() {
   const pendingDraftCount = userId ? sources.reduce((count, source) => count +
     Number(!!drafts[sourceDraftKey(source.id, userId)]) +
     Number(!!target && !!drafts[draftKey(source.id, target.id, userId)]), 0) : 0;
+  const individualSaves = useIsMutating({ predicate: mutation => {
+    const [kind, sourceId] = mutation.options.mutationKey || [];
+    return ["save-source", "save-translation"].includes(String(kind)) && sources.some(source => source.id === sourceId);
+  }});
   useEffect(() => { insertTerm.current = null; setTermWord(""); }, [fileId, target?.id, historical, stage]);
   const progress = useQuery({
     queryKey: ["progress", projectId, target?.id, fileId],
@@ -133,18 +138,7 @@ export function EditorPage() {
       ),
     enabled: !!target && fileMatchesProject,
   });
-  const image = useQuery({
-    queryKey: ["asset-url", version?.asset_id],
-    queryFn: () => api<SignedURL>(`/assets/${version?.asset_id}/access`),
-    enabled: !!version?.asset_id && fileMatchesProject && file.data?.file.kind === "image",
-    refetchInterval: (q) =>
-      q.state.data
-        ? Math.max(
-            10000,
-            new Date(q.state.data.expires_at).getTime() - Date.now() - 30000,
-          )
-        : false,
-  });
+  const image = useAssetURL(version?.asset_id || undefined, "original", fileMatchesProject && file.data?.file.kind === "image");
   useLayoutEffect(() => {
     const workspace = workspaceElement.current, canvas = canvasElement.current;
     if (!workspace || !canvas) return;
@@ -195,10 +189,14 @@ export function EditorPage() {
     client.invalidateQueries({ queryKey: ["progress", ownerId] }),
   ]);
   const refresh = () => refreshPage(fileId, projectId);
-  const sourceSaved = async (updated: Source) => {
+  const sourceSaved = async (updated: Source, before = sources) => {
+    const reordered = !before.some(source => source.id === updated.id) ||
+      useWorkspace.getState().drafts[sourceDraftKey(updated.id, userId)]?.sourceOrderInput !== undefined;
     client.setQueryData<FileDetail>(["file", fileId], detail => detail && ({
       ...detail,
-      sources: [...detail.sources.filter(s => s.id !== updated.id), ...(updated.archived ? [] : [updated])].sort((a, b) => a.order_key - b.order_key || a.id.localeCompare(b.id, "en", { numeric: true })),
+      // Sibling positions and revisions come from the authoritative page refresh.
+      sources: detail.sources.filter(s => s.id !== updated.id || !updated.archived)
+        .map(s => s.id === updated.id && s.version <= updated.version ? updated : s),
     }));
     await Promise.all([
       refresh(),
@@ -206,6 +204,15 @@ export function EditorPage() {
       client.invalidateQueries({ queryKey: ["source-history", updated.id] }),
       client.invalidateQueries({ queryKey: ["project-terms", projectId] }),
     ]);
+    if (!reordered || currentEditorScope.current !== editorScope) return;
+    const after = client.getQueryData<FileDetail>(["file", fileId])?.sources || [];
+    // A position shift caused by our own accepted write does not invalidate a peer text draft.
+    // Extra revisions or any peer content/marker change still require conflict resolution.
+    for (const [id, revision] of shiftedSourceVersions(before, after, updated)) {
+      const state = useWorkspace.getState(), key = sourceDraftKey(id, userId), draft = state.drafts[key];
+      if (draft && draft.baseVersion === before.find(source => source.id === id)?.version)
+        state.setDraft(key, { ...draft, baseVersion: revision });
+    }
   };
   const activate = useMutation({
     mutationFn: (sent: { scope: string; userId: string; fileId: string; projectId: string; versionId: string; expectedVersion: number }) =>
@@ -224,30 +231,39 @@ export function EditorPage() {
       notice("已切换当前原稿。");
     },
   });
-  const upload = useMutation({
-    mutationFn: async (sent: { raw: File; file: ProjectFile; scope: string; userId: string; teamId: string; sourceEditable: boolean }) => {
-      const controller = new AbortController();
-      uploadController.current = controller;
-      if (sent.scope !== currentEditorScope.current || useWorkspace.getState().user?.id !== sent.userId || useWorkspace.getState().activeTeamId !== sent.teamId) controller.abort();
-      controller.signal.throwIfAborted();
-      await uploadVersion(sent.file.project_id, sent.file, sent.raw, sent.sourceEditable, controller.signal);
+  const savePage = useMutation({
+    mutationKey: ["save-page", editorScope],
+    mutationFn: async (sent: { scope: string; userId: string; targetId: string; fileId: string; projectId: string }) => {
+      const pending = useWorkspace.getState().drafts;
+      const originals = sources.filter(source => pending[sourceDraftKey(source.id, sent.userId)]);
+      const translations = sources.filter(source => pending[draftKey(source.id, sent.targetId, sent.userId)]);
+      if ((originals.length && !can("source.edit")) || (translations.length && !can("translation.edit")))
+        throw new Error("当前权限无法保存本页的部分修改，请联系团队管理员。");
+      // Check the whole form before sending any known-invalid order.
+      for (const source of originals) {
+        const order = pending[sourceDraftKey(source.id, sent.userId)].sourceOrderInput;
+        if (order !== undefined && parseSourceOrder(order) === null) throw new Error("条目顺序需为正整数，请先修正。");
+      }
+      const current = () => currentEditorScope.current === sent.scope;
+      for (const source of originals) {
+        if (!current()) return;
+        const before = client.getQueryData<FileDetail>(["file", sent.fileId])?.sources || sources;
+        await saveSourceDraft(client, source, sent.userId, undefined, updated => sourceSaved(updated, before));
+      }
+      for (const source of translations) {
+        if (!current()) return;
+        const record = client.getQueryData<Translation[]>(["translations", source.id, sent.targetId])?.[0];
+        await saveTranslationDraft(client, source, sent.targetId, sent.userId, record);
+      }
     },
     onSuccess: (_out, sent) => {
-      if (currentEditorScope.current !== sent.scope || useWorkspace.getState().user?.id !== sent.userId) return;
-      refresh();
-      notice("新原稿已保存，旧版本仍保留。");
+      if (currentEditorScope.current === sent.scope) notice("本次修改已保存。");
     },
     onSettled: (_out, _error, sent) => {
-      if (useWorkspace.getState().user?.id !== sent.userId) return;
-      void client.invalidateQueries({ queryKey: ["file", sent.file.id] });
-      void client.invalidateQueries({ queryKey: ["files", sent.file.project_id] });
-      void client.invalidateQueries({ queryKey: ["progress", sent.file.project_id] });
-      if (currentEditorScope.current !== sent.scope) return;
-      uploadController.current = null;
-      if (uploadInput.current) uploadInput.current.value = "";
+      if (useWorkspace.getState().user?.id === sent.userId) void refreshPage(sent.fileId, sent.projectId);
     },
   });
-  useEffect(() => { upload.reset(); }, [editorScope, upload.reset]);
+  useEffect(() => { savePage.reset(); }, [editorScope, savePage.reset]);
   const position = useMutation({
     mutationFn: ({ source, x, y }: { source: Source; x: number; y: number; scope: string; userId: string; fileId: string; projectId: string }) =>
       api(`/sources/${source.id}`, {
@@ -351,20 +367,8 @@ export function EditorPage() {
                 <ChevronRight size={18} />
               </IconButton>
             </nav>
-            <input
-              ref={uploadInput}
-              type="file"
-              accept={kind === "image" ? "image/*" : ".txt,text/plain"}
-              className="sr-only"
-              aria-label="上传新原稿版本"
-              onChange={(e) => {
-                if (e.target.files?.[0] && !archived && can("file.edit") && !upload.isPending) upload.mutate({
-                  raw: e.target.files[0], file: file.data!.file, scope: editorScope, userId, teamId, sourceEditable: can("source.edit"),
-                });
-              }}
-            />
           </header>
-          <ErrorNotice error={upload.error} />
+          <ErrorNotice error={savePage.error} />
           <div ref={canvasElement} className={`canvas-scroll ${addMode ? "placing-marker" : ""}`}>
             {kind === "image" ? (
               image.isPending && version?.asset_id ? (
@@ -396,7 +400,7 @@ export function EditorPage() {
                   <img
                     className="original-image"
                     src={image.data.url}
-                    alt={`${file.data.file.name} 原稿`}
+                    alt={`${fileDisplayName(file.data.file)} 原稿`}
                     draggable={false}
                     onLoad={(e) => {
                       const img = e.currentTarget;
@@ -414,7 +418,7 @@ export function EditorPage() {
                         }
                         selected={selected === s.id}
                         editable={
-                          editable && can("source.edit") && !position.isPending
+                          editable && can("source.edit") && !position.isPending && !savePage.isPending
                         }
                         onMove={async (x, y) => {
                           await position.mutateAsync({ source: s, x, y, scope: editorScope, userId, fileId, projectId });
@@ -429,7 +433,7 @@ export function EditorPage() {
                   <p>
                     {version?.asset_id
                       ? "文件可能尚未核验、已被封禁，或访问暂时失败。"
-                      : "当前原稿没有关联图片，可上传新的原稿版本。"}
+                      : "当前原稿没有关联图片，可在项目文件设置中更换图片。"}
                   </p>
                   <ErrorNotice error={image.error} />
                   {version?.asset_id && (
@@ -445,7 +449,7 @@ export function EditorPage() {
             ) : (
               <div className="text-original">
                 <FileText size={30} />
-                <h3>{file.data.file.name}</h3>
+                <h3>{fileDisplayName(file.data.file)}</h3>
                 {sources.map((s, i) => (
                   <p key={s.id}>
                     <span>{i + 1}</span>
@@ -456,21 +460,23 @@ export function EditorPage() {
             )}
           </div>
           <div className="canvas-controls">
-            {(kind === "image" || (editable && can("source.edit")) || (!archived && can("file.edit"))) && <div className="original-tools" role="toolbar" aria-label="原稿工具" aria-orientation="vertical">
+            {(kind === "image" || (editable && (can("source.edit") || can("translation.edit")))) && <div className="original-tools" role="toolbar" aria-label="原稿工具" aria-orientation="vertical">
               {editable && can("source.edit") && (
-                <IconButton size="icon-lg" tooltip={addMode ? "取消添加" : "添加条目"} active={addMode} aria-pressed={addMode}
+                <IconButton size="icon-lg" tooltip={addMode ? "取消添加" : "添加条目"} active={addMode} aria-pressed={addMode} disabled={savePage.isPending}
                   onClick={() => { if (kind === "image") setAddMode(!addMode); else setSourceInput({}); }}>
                   {addMode ? <X size={18} /> : <Plus size={18} />}
                 </IconButton>
               )}
-              {!archived && can("file.edit") && (
-                <IconButton size="icon-lg" tooltip="更新原稿" busy={upload.isPending}
-                  onClick={() => uploadInput.current?.click()}>
-                  {!upload.isPending && <Upload size={18} />}
+              {editable && (can("source.edit") || can("translation.edit")) && (
+                <IconButton size="icon-lg" tooltip="保存修改" busy={savePage.isPending}
+                  className={pendingDraftCount ? "page-save-pending" : ""}
+                  disabled={!pendingDraftCount || !!individualSaves || position.isPending}
+                  onClick={() => savePage.mutate({ scope: editorScope, userId, targetId: target?.id || "", fileId, projectId })}>
+                  <Upload size={18} />
                 </IconButton>
               )}
               {kind === "image" && <>
-                {((editable && can("source.edit")) || (!archived && can("file.edit"))) && <span className="original-tools-divider" aria-hidden="true" />}
+                {editable && (can("source.edit") || can("translation.edit")) && <span className="original-tools-divider" aria-hidden="true" />}
                 <IconButton size="icon-lg" aria-label="缩小原稿" tooltip={`缩小原稿 · 当前 ${zoom}%`} disabled={zoom <= 100} onClick={() => setZoom(zoom - 20)}>
                   <ZoomOut size={18} />
                 </IconButton>
@@ -531,6 +537,7 @@ export function EditorPage() {
                     onRefresh={refresh}
                     onEditorFocus={insert => { insertTerm.current = insert; }}
                     onSourceWord={setTermWord}
+                    pageSaving={savePage.isPending}
                   />
                 ))
             )}
@@ -544,13 +551,6 @@ export function EditorPage() {
               </Button>
             )}
             {kind !== "image" && <><TermsPanel projectId={projectId} projectSetId={project.data.project.project_set_id} fileId={fileId} targetId={target?.id || ""} targetLanguage={target?.language_code || ""} sources={sources} editable={editable} word={termWord} onWordClear={() => setTermWord("")} onInsert={text => { if (!insertTerm.current?.(text)) notice("先点击要填写的译文，再插入术语。"); }}/><TasksPanel projectId={projectId} /></>}
-          </div>
-          <div className="translation-save-status" aria-live="polite" title="Ctrl / ⌘ + Enter 保存当前条">
-            <span>
-              {pendingDraftCount
-                ? `${pendingDraftCount} 处草稿尚未保存`
-                : "已保存"}
-            </span>
           </div>
         </section>
         {kind === "image" && (
@@ -578,7 +578,7 @@ export function EditorPage() {
           onClose={() => setSourceInput(null)}
           versionId={version.id}
           fileKind={kind}
-          order={Math.max(sources.length, ...sources.map(s => s.order_key)) + 1}
+          order={sources.length + 1}
           onSaved={sourceSaved}
         />
       )}
@@ -617,7 +617,7 @@ function AttachmentView({
       >
         返回文件目录
       </BackLink>
-      <Empty title={detail.file.name} description="参考附件供伙伴阅读与下载。">
+      <Empty title={fileDisplayName(detail.file)} description="参考附件供伙伴阅读与下载。">
         <Button
           disabled={!active?.asset_id}
           busy={download.isPending}

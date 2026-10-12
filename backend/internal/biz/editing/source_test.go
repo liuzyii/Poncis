@@ -37,6 +37,15 @@ func TestOriginalEditsDistinguishTextMarkersAndStructure(t *testing.T) {
 	if err != nil || !removed.Value.Archived || !removed.Structural || !removed.CompactOrder {
 		t.Fatal("deletion did not request atomic renumbering")
 	}
+	position := int64(5)
+	moved, err := p.Apply(SourcePatch{ExpectedVersion: 4, OrderKey: &position})
+	if err != nil || moved.OrderPosition == nil || *moved.OrderPosition != 5 || !moved.Structural || moved.TextChanged {
+		t.Fatalf("explicit order intent lost: %+v %v", moved, err)
+	}
+	position = 9
+	if *moved.OrderPosition != 5 {
+		t.Fatal("accepted order position aliases caller input")
+	}
 }
 func TestOriginalTextWhitespaceTransitions(t *testing.T) {
 	p := originalPage()
@@ -73,6 +82,8 @@ func TestOriginalPatchRejectsStaleUnavailableAndInvalidValues(t *testing.T) {
 		{"half marker", func(p *SourcePage) { p.Source.X = nil; p.Source.Y = nil }, SourcePatch{ExpectedVersion: 4, X: pointer(0.5)}, biz.CodeInvalid},
 		{"position", nil, SourcePatch{ExpectedVersion: 4, PositionType: pointer("other")}, biz.CodeInvalid},
 		{"requirement", nil, SourcePatch{ExpectedVersion: 4, Requirement: pointer("")}, biz.CodeInvalid},
+		{"zero order", nil, SourcePatch{ExpectedVersion: 4, OrderKey: pointer(int64(0))}, biz.CodeInvalid},
+		{"negative order", nil, SourcePatch{ExpectedVersion: 4, OrderKey: pointer(int64(-2))}, biz.CodeInvalid},
 		{"byte limit", nil, SourcePatch{ExpectedVersion: 4, Content: pointer(strings.Repeat("あ", 33334))}, biz.CodeInvalid},
 		{"blank required text", func(p *SourcePage) { p.Kind = "text" }, SourcePatch{ExpectedVersion: 4, Content: pointer(" "), Requirement: pointer("required")}, biz.CodeInvalid},
 	}

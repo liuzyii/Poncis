@@ -1631,21 +1631,7 @@ input.input-xl, select.input-xl { height: var(--input-xl); min-height: var(--inp
   flex: none;
 }
 .source-history[open] > summary::before { transform: rotate(45deg); }
-.translation-save-status {
-  position: absolute;
-  bottom: var(--space-3);
-  right: var(--space-3);
-  z-index: 6;
-  display: flex;
-  gap: var(--space-1);
-  align-items: center;
-  justify-content: flex-end;
-  padding: var(--space-1) var(--space-2);
-  font-size: var(--text-list-meta);
-  color: var(--secondary-text-color);
-  background: var(--panel);
-  border-radius: var(--radius-control);
-}
+.original-tools .page-save-pending { color: var(--accent); }
 kbd {
   font: 8px inherit;
   padding: var(--space-half) var(--space-1);

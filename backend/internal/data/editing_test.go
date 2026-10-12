@@ -224,6 +224,7 @@ func TestSharedTranslationPostgresAtomicity(t *testing.T) {
 		t.Fatal("concurrent saves did not retain exactly the last shared current text")
 	}
 	t.Run("original-proofreading-and-restore", func(t *testing.T) { verifyOriginalEditing(t, ctx, pool, service, first, second, project, target) })
+	t.Run("source-insertion-and-moving", func(t *testing.T) { verifySourceOrdering(t, ctx, pool, service, first, project, target) })
 	t.Run("entry-grants-and-isolation", func(t *testing.T) {
 		verifyAccessGrants(t, ctx, pool, first, second, team, set, project, source, created.ID)
 	})

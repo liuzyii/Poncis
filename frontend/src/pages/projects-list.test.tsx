@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { NoticeProvider } from "../components/ui";
 import { useWorkspace } from "../lib/store";
+import { fileDisplayName } from "../lib/file-name";
 import type { Progress, ProjectDetail, ProjectFile } from "../lib/types";
 import { ProjectPage } from "./projects";
 
@@ -15,7 +16,7 @@ vi.mock("@tanstack/react-router", () => ({
     (url, [key, value]) => url.replace(`$${key}`, String(value)), to) + (search ? `?${new URLSearchParams(search)}` : "")}>{children}</a>,
 }));
 vi.mock("../lib/queries", async importOriginal => ({ ...await importOriginal<typeof import("../lib/queries")>(), useCollaboration: collaboration }));
-vi.mock("../components/file-preview", () => ({ FilePreview: ({ file, index }: { file: ProjectFile; index: number }) => <div data-testid={`preview-${file.id}`}>{index + 1} · {file.name}</div> }));
+vi.mock("../components/file-preview", () => ({ FilePreview: ({ file, index }: { file: ProjectFile; index: number }) => <div data-testid={`preview-${file.id}`}>{index + 1} · {fileDisplayName(file)}</div> }));
 vi.mock("../components/tasks", async importOriginal => ({ ...await importOriginal<typeof import("../components/tasks")>(), PrefillButton: () => null, TasksPanel: () => null, ExportDialog: () => null }));
 
 const chapter: ProjectDetail = {
@@ -68,7 +69,7 @@ async function openList() {
 it("closes the previous project's file dialog when the project route changes", async () => {
   const { client, rerender } = mount();
   const table = await openList();
-  fireEvent.click(within(table).getByRole("button", { name: "管理 i-0005.jpg" }));
+  fireEvent.click(within(table).getByRole("button", { name: "管理 i-0005" }));
   expect(screen.getByRole("dialog", { name: "文件设置" })).toBeTruthy();
   act(() => {
     client.setQueryData(["project", "102"], { ...chapter, project: { ...chapter.project, id: "102", name: "另一话" },
@@ -90,9 +91,9 @@ it("keeps archived exports, overview and explicit page deletion while blocking u
   expect(screen.getByRole("link", { name: "概况" }).getAttribute("href")).toBe("/projects/101/settings");
   expect(screen.queryByRole("button", { name: "自动化" })).toBeNull();
   fireEvent.change(screen.getByLabelText("选择上传文件"), { target: { files: [new File(["jpg"], "new.jpg", { type: "image/jpeg" })] } });
-  fireEvent.click(within(table).getByRole("button", { name: "管理 i-0005.jpg" }));
+  fireEvent.click(within(table).getByRole("button", { name: "管理 i-0005" }));
   expect((screen.getByLabelText("文件名称") as HTMLInputElement).disabled).toBe(true);
-  expect((screen.getByRole("button", { name: "保存名称" }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole("button", { name: "保存" }) as HTMLButtonElement).disabled).toBe(true);
   fireEvent.submit(screen.getByLabelText("文件名称").closest("form")!);
   fireEvent.click(screen.getByRole("button", { name: "删除页面" }));
   expect((screen.getByRole("button", { name: "确认删除" }) as HTMLButtonElement).disabled).toBe(false);
@@ -137,12 +138,12 @@ it("uses bigint IDs to break equal page order and hides descendants of archived 
     folder, { ...page, id: "801", name: "hidden.jpg", parent_id: folder.id },
   ] });
   await screen.findByTestId("preview-9007199254740992");
-  expect(screen.getByTestId("preview-9007199254740992").textContent).toBe("1 · z.jpg");
-  expect(screen.getByTestId("preview-9007199254740993").textContent).toBe("2 · a.jpg");
+  expect(screen.getByTestId("preview-9007199254740992").textContent).toBe("1 · z");
+  expect(screen.getByTestId("preview-9007199254740993").textContent).toBe("2 · a");
   expect(screen.queryByText(/hidden.jpg/)).toBeNull();
 });
 function row(table: HTMLElement, name: string) {
-  return within(table).getByRole("button", { name }).closest<HTMLElement>('[role="row"]')!;
+  return within(table).getByRole("button", { name: fileDisplayName({ name, kind: "image" }) }).closest<HTMLElement>('[role="row"]')!;
 }
 function cells(table: HTMLElement, name: string) {
   return within(row(table, name)).getAllByRole("cell").map(cell => cell.textContent);
@@ -157,28 +158,28 @@ it("shows page order, filename and current translation/proofread counts without 
   const { fetch } = mount({ fileProgress: fileId => Promise.resolve(json(values[fileId])) });
   const table = await openList();
   expect(within(table).getAllByRole("columnheader").map(header => header.textContent)).toEqual(["页序", "文件名", "翻译", "校对", "操作"]);
-  await waitFor(() => expect(cells(table, "i-0005.jpg").slice(0, 4)).toEqual(["01", "i-0005.jpg", "2 / 5", "1 / 5"]));
-  expect(cells(table, "i-0006.jpg").slice(0, 4)).toEqual(["02", "i-0006.jpg", "5 / 5", "5 / 5"]);
-  expect(cells(table, "lines.txt").slice(0, 4)).toEqual(["03", "lines.txt", "1 / 2", "0 / 2"]);
-  expect(cells(table, "i-0008.jpg").slice(0, 4)).toEqual(["04", "i-0008.jpg", "—", "—"]);
-  expect(cells(table, "notes.pdf").slice(0, 4)).toEqual(["05", "notes.pdf", "—", "—"]);
+  await waitFor(() => expect(cells(table, "i-0005").slice(0, 4)).toEqual(["01", "i-0005", "2 / 5", "1 / 5"]));
+  expect(cells(table, "i-0006").slice(0, 4)).toEqual(["02", "i-0006", "5 / 5", "5 / 5"]);
+  expect(cells(table, "lines").slice(0, 4)).toEqual(["03", "lines", "1 / 2", "0 / 2"]);
+  expect(cells(table, "i-0008").slice(0, 4)).toEqual(["04", "i-0008", "—", "—"]);
+  expect(cells(table, "notes").slice(0, 4)).toEqual(["05", "notes", "—", "—"]);
   expect(within(table).queryByRole("img")).toBeNull();
   for (const text of ["类型", "原稿", "已有原稿", "点击进入翻译工作台", "archived.jpg"]) expect(within(table).queryByText(text)).toBeNull();
   const scoped = fetch.mock.calls.map(([path]) => new URL(String(path), location.origin)).filter(url => url.searchParams.has("scope_file_id"));
   expect(scoped.map(url => url.searchParams.get("scope_file_id")).sort()).toEqual(["401", "402", "406"]);
   expect(scoped.every(url => url.searchParams.get("target_id") === "701")).toBe(true);
-  fireEvent.click(within(table).getByRole("button", { name: "i-0006.jpg" }));
+  fireEvent.click(within(table).getByRole("button", { name: "i-0006" }));
   expect(navigate).toHaveBeenCalledWith({ to: "/projects/$projectId/files/$fileId", params: { projectId: "101", fileId: "402" } });
-  expect(within(table).getByRole("button", { name: "管理 i-0006.jpg" })).toBeTruthy();
+  expect(within(table).getByRole("button", { name: "管理 i-0006" })).toBeTruthy();
 });
 
 it("keeps page numbers stable in list and grid when searching instead of renumbering the result", async () => {
   mount();const table = await openList();
   fireEvent.change(screen.getByRole("searchbox", { name: "搜索页面" }), { target: { value: "i-0006" } });
   expect(within(table).getAllByRole("row")).toHaveLength(2);
-  expect(cells(table, "i-0006.jpg")[0]).toBe("02");
+  expect(cells(table, "i-0006")[0]).toBe("02");
   fireEvent.click(screen.getByRole("button", { name: "图片网格" }));
-  expect(screen.getByTestId("preview-402").textContent).toBe("2 · i-0006.jpg");
+  expect(screen.getByTestId("preview-402").textContent).toBe("2 · i-0006");
 });
 
 it("does not show a fabricated zero while progress is loading and uses the editor's same scoped cache", async () => {
@@ -205,5 +206,5 @@ it("reports a failed progress read without hiding the filename or turning it int
   mount({ files: [page], fileProgress: () => Promise.resolve(json({ error: { message: "暂时不可用" } }, 500)) });
   const table = await openList();
   await waitFor(() => expect(cells(table, page.name).slice(2, 4)).toEqual(["未能读取", "未能读取"]));
-  expect(within(table).getByRole("button", { name: page.name })).toBeTruthy();
+  expect(within(table).getByRole("button", { name: fileDisplayName(page) })).toBeTruthy();
 });

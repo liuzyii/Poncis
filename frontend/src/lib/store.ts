@@ -32,6 +32,7 @@ function restoreTasks(userId: string): TrackedTask[] {
 }
 interface WorkspaceState {
   user: User | null;
+  identityVersion: number;
   activeTeamId: string;
   setActiveTeam: (id:string)=>void;
   selectedSource: string | null;
@@ -48,6 +49,7 @@ interface WorkspaceState {
 }
 export const useWorkspace = create<WorkspaceState>((set) => ({
   user: null,
+  identityVersion: 0,
   activeTeamId: "",
   // Remembering the choice is per account, so a refresh, a new sign-in or another tab returns to it.
   setActiveTeam: (activeTeamId) =>
@@ -69,7 +71,7 @@ export const useWorkspace = create<WorkspaceState>((set) => ({
   tasks: [],
   setUser: (user) =>
     set((s) => {
-      if (!user) return { user, tasks: [], activeTeamId: "", drafts: {}, selectedSource: null, zoom: 100 };
+      if (!user) return { user, identityVersion: s.identityVersion + 1, tasks: [], activeTeamId: "", drafts: {}, selectedSource: null, zoom: 100 };
       if (s.user?.id === user.id) return { user };
       // A different account starts from its own remembered team, never the previous account's.
       let remembered = "";
@@ -80,6 +82,7 @@ export const useWorkspace = create<WorkspaceState>((set) => ({
       }
       return {
         user,
+        identityVersion: s.identityVersion + 1,
         tasks: restoreTasks(user.id),
         activeTeamId: remembered,
         drafts: {},
@@ -138,14 +141,15 @@ export const useWorkspace = create<WorkspaceState>((set) => ({
       return { tasks: tracked };
     }),
   reset: () =>
-    set({
+    set((s) => ({
       user: null,
+      identityVersion: s.identityVersion + 1,
       activeTeamId:"",
       drafts: {},
       tasks: [],
       selectedSource: null,
       zoom: 100,
-    }),
+    })),
 }));
 export const draftKey = (sourceId: string, targetId: string, userId: string) =>
   `${sourceId}:${targetId}:${userId}`;

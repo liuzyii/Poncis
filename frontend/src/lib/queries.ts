@@ -94,8 +94,8 @@ export function useCollaboration(projectId: string) {
         refreshRequested = false;
         refreshing = true;
         void client.invalidateQueries({
-          // Tasks have their own polling and keep terminal results in cache.
-          predicate: (q) => !["me", "task"].includes(String(q.queryKey[0])),
+          // Signed URLs follow their expiry, not edits to the page's text or markers.
+          predicate: (q) => !["me", "task", "asset-url", "asset-ratio"].includes(String(q.queryKey[0])),
         }, { cancelRefetch: false }).finally(() => {
           refreshing = false;
           if (!stopped && refreshRequested) refresh();

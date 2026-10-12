@@ -1,7 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check, RotateCcw, Save } from "lucide-react";
-import { api, ApiError } from "../lib/api";
+import { ApiError } from "../lib/api";
+import { saveSourceDraft } from "../lib/editing-drafts";
 import { parseSourceOrder } from "../lib/source-order";
 import { sourceDraftKey, useWorkspace, type Draft } from "../lib/store";
 import type { Source } from "../lib/types";
@@ -10,20 +11,21 @@ import { Select } from "./select";
 
 type Changes = NonNullable<Draft["sourceChanges"]>;
 
-export function SourceInput({ source, number, fileKind, editable, onSaved, onRefresh }: {
+export function SourceInput({ source, number, fileKind, editable, onSaved, onRefresh, pageSaving = false }: {
   source: Source;
   number: number;
   fileKind: string;
   editable: boolean;
   onSaved: (source: Source) => void | Promise<unknown>;
   onRefresh: () => void | Promise<unknown>;
+  pageSaving?: boolean;
 }) {
   const user = useWorkspace(s => s.user),
     key = sourceDraftKey(source.id, user?.id || ""),
     draft = useWorkspace(s => s.drafts[key]),
     setDraft = useWorkspace(s => s.setDraft),
     clearDraft = useWorkspace(s => s.clearDraft),
-    notice = useNotice();
+    notice = useNotice(), client = useQueryClient();
   const [rejected, setRejected] = useState(false), orderErrorId = useId();
   const content = draft?.content ?? source.content,
     changes = draft?.sourceChanges || {},
@@ -31,9 +33,8 @@ export function SourceInput({ source, number, fileKind, editable, onSaved, onRef
     rawOrder = draft?.sourceOrderInput,
     parsedOrder = rawOrder === undefined ? null : parseSourceOrder(rawOrder),
     orderInvalid = rawOrder !== undefined && parsedOrder === null,
-    orderValue = rawOrder !== undefined ? rawOrder : String(source.order_key),
-    dirty = !!draft,
-    conflict = dirty && (rejected || draft.baseVersion !== source.version);
+    orderValue = rawOrder !== undefined ? rawOrder : String(number),
+    dirty = !!draft;
   const input = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
     const field = input.current;
@@ -49,51 +50,11 @@ export function SourceInput({ source, number, fileKind, editable, onSaved, onRef
     return () => observer.disconnect();
   }, [content]);
   const save = useMutation({
-    mutationFn: async (actorId: string | undefined) => {
-      // Snapshot from the live draft: the render closure may predate edits made while a save was in flight.
-      const live = useWorkspace.getState().drafts[key],
-        sentOrder = live?.sourceOrderInput,
-        sentParsedOrder = sentOrder === undefined ? null : parseSourceOrder(sentOrder);
-      // The button and the shortcut are guarded too; this keeps an invalid value out of every request path.
-      if (sentOrder !== undefined && sentParsedOrder === null) throw new Error("条目顺序需为正整数");
-      // Only send edited fields; text correction must not replay old marker coordinates.
-      const sentChanges: Changes = { ...(live?.sourceChanges || {}) };
-      delete sentChanges.order_key;
-      if (sentParsedOrder !== null && sentParsedOrder !== source.order_key) sentChanges.order_key = sentParsedOrder;
-      const sent: Draft = {
-        content: live?.content ?? source.content,
-        baseVersion: live?.baseVersion ?? source.version,
-        sourceChanges: sentChanges,
-        ...(sentOrder === undefined ? {} : { sourceOrderInput: sentOrder }),
-      };
-      const out = await api<Source>(`/sources/${source.id}`, {
-        method: "PATCH",
-        body: { expected_version: sent.baseVersion, content: sent.content, ...sentChanges },
-      });
-      return { sent, out, actorId };
-    },
-    onSuccess: async ({ sent, out, actorId }) => {
+    mutationKey: ["save-source", source.id, user?.id],
+    mutationFn: (actorId: string) => saveSourceDraft(client, source, actorId, key, onSaved),
+    onSuccess: (_out, actorId) => {
       if (useWorkspace.getState().user?.id !== actorId) return;
-      const remaining = useWorkspace.getState().drafts[key];
-      if (remaining) {
-        // Anything edited while the request was in flight is not acknowledged by this receipt.
-        const keepContent = remaining.content !== sent.content,
-          keepOrder = remaining.sourceOrderInput !== sent.sourceOrderInput,
-          nextChanges: Changes = { ...remaining.sourceChanges };
-        for (const field of Object.keys(nextChanges) as (keyof Changes)[]) {
-          if (nextChanges[field] === out[field]) delete nextChanges[field];
-        }
-        if (!keepContent && !keepOrder && !Object.keys(nextChanges).length) clearDraft(key);
-        else setDraft(key, {
-          content: remaining.content,
-          baseVersion: out.version,
-          sourceChanges: nextChanges,
-          ...(keepOrder ? { sourceOrderInput: remaining.sourceOrderInput } : {}),
-        });
-      }
       setRejected(false);
-      await onSaved(out);
-      if (useWorkspace.getState().user?.id !== actorId) return;
       notice("原文已保存。");
     },
     onError: async (error, actorId) => {
@@ -104,6 +65,8 @@ export function SourceInput({ source, number, fileKind, editable, onSaved, onRef
       }
     },
   });
+  const saving = save.isPending || pageSaving,
+    conflict = dirty && !saving && (rejected || draft.baseVersion !== source.version);
   useEffect(() => { setRejected(false); save.reset(); }, [user?.id, save.reset]);
   const edit = (nextContent: string, nextChanges: Changes = changes,
     nextOrderInput: string | undefined = draft?.sourceOrderInput) => {
@@ -111,12 +74,12 @@ export function SourceInput({ source, number, fileKind, editable, onSaved, onRef
     // The order always travels as raw text; a numeric order_key here could only be a stale default.
     delete fields.order_key;
     for (const field of Object.keys(fields) as (keyof Changes)[]) {
-      if (!save.isPending && fields[field] === source[field]) delete fields[field];
+      if (!saving && fields[field] === source[field]) delete fields[field];
     }
     // Typing back the stored order is not an edit; edits made while a save is in flight are always kept.
-    const storedOrder = nextOrderInput !== undefined && parseSourceOrder(nextOrderInput) === source.order_key,
-      nextOrder = !save.isPending && storedOrder ? undefined : nextOrderInput;
-    if (!save.isPending && nextContent === source.content && !Object.keys(fields).length && nextOrder === undefined) {
+    const storedOrder = nextOrderInput !== undefined && parseSourceOrder(nextOrderInput) === number,
+      nextOrder = !saving && storedOrder ? undefined : nextOrderInput;
+    if (!saving && nextContent === source.content && !Object.keys(fields).length && nextOrder === undefined) {
       clearDraft(key);
       return;
     }
@@ -133,8 +96,8 @@ export function SourceInput({ source, number, fileKind, editable, onSaved, onRef
       aria-label={`原文 · 第 ${number} 条`} placeholder="填写原文…" value={content} disabled={!editable}
       onChange={e => edit(e.target.value)}
       onKeyDown={e => {
-        if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && editable && dirty && !conflict && !orderInvalid && !save.isPending) {
-          e.preventDefault(); save.mutate(useWorkspace.getState().user?.id);
+        if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && editable && dirty && !conflict && !orderInvalid && !saving) {
+          e.preventDefault(); save.mutate(useWorkspace.getState().user?.id || "");
         }
       }} />
     {editable && <div className="source-inline-controls">
@@ -151,15 +114,15 @@ export function SourceInput({ source, number, fileKind, editable, onSaved, onRef
     <div className="translation-input-actions">
       <span className={dirty ? "draft-status" : "saved-status"}>{dirty ? "未保存" : <><Check size={12}/>已保存</>}</span>
       {editable && <div>
-        {dirty && <Button size="sm" variant="ghost" disabled={save.isPending} aria-label={`撤销第 ${number} 条原文草稿`}
+        {dirty && <Button size="sm" variant="ghost" disabled={saving} aria-label={`撤销第 ${number} 条原文草稿`}
           onClick={() => { clearDraft(key); setRejected(false); save.reset(); }}><RotateCcw size={13}/></Button>}
-        <Button size="sm" variant={dirty ? "default" : "ghost"} busy={save.isPending} disabled={!dirty || conflict || orderInvalid}
-          onClick={() => save.mutate(useWorkspace.getState().user?.id)}><Save size={13}/>保存原文</Button>
+        <Button size="sm" variant={dirty ? "default" : "ghost"} busy={save.isPending} disabled={!dirty || conflict || orderInvalid || pageSaving}
+          onClick={() => save.mutate(useWorkspace.getState().user?.id || "")}><Save size={13}/>保存原文</Button>
       </div>}
     </div>
     {conflict ? <div className="conflict-notice" role="alert">
       <strong>原文或标记已被修改</strong><p>草稿仍保留。最新保存的原文：</p><blockquote>{source.content || "（空白）"}</blockquote>
-      <Button size="sm" variant="outline" disabled={save.isPending} onClick={() => {
+      <Button size="sm" variant="outline" disabled={saving} onClick={() => {
         setDraft(key, { ...draft, baseVersion: source.version }); setRejected(false); save.reset();
       }}>保留原文草稿，以最新版本继续编辑</Button>
     </div> : <ErrorNotice error={save.error}/>}
