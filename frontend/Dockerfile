@@ -11,7 +11,7 @@ COPY frontend/src ./src
 COPY frontend/public ./public
 RUN npm run build
 
-FROM ${NGINX_IMAGE} AS runtime
+FROM ${NGINX_IMAGE} AS runtime-base
 ARG PONCIS_REVISION
 RUN printf '%s\n' \
     'worker_processes 1;' \
@@ -32,9 +32,8 @@ RUN printf '%s\n' \
     '  include /etc/nginx/conf.d/*.conf;' \
     '}' > /etc/nginx/nginx.conf
 COPY deploy/nginx/production.conf /etc/nginx/conf.d/default.conf
-COPY --from=build /app/dist /usr/share/nginx/html
 RUN printf '%s' "$PONCIS_REVISION" | grep -Eq '^[0-9a-f]{40}$' \
-    && printf '%s\n' "$PONCIS_REVISION" > /usr/share/nginx/html/poncis-revision.txt
+    && printf '%s\n' "$PONCIS_REVISION" > /usr/share/poncis-revision.txt
 USER nginx
 EXPOSE 8080 8443
 HEALTHCHECK --interval=15s --timeout=3s --start-period=5s --retries=3 \
@@ -42,3 +41,14 @@ HEALTHCHECK --interval=15s --timeout=3s --start-period=5s --retries=3 \
 # Bypass root-oriented template/IPv6 startup scripts; run the stock nginx binary.
 ENTRYPOINT ["nginx"]
 CMD ["-g", "daemon off;"]
+
+# CI supplies only dist from this commit's successful validation job. This target
+# does not execute the Node build stage or include its dependency/source layers.
+FROM runtime-base AS validated
+COPY --from=frontend-dist / /usr/share/nginx/html
+COPY --from=runtime-base /usr/share/poncis-revision.txt /usr/share/nginx/html/poncis-revision.txt
+
+# Keep the normal local Docker build self-contained and source-based.
+FROM runtime-base AS runtime
+COPY --from=build /app/dist /usr/share/nginx/html
+COPY --from=runtime-base /usr/share/poncis-revision.txt /usr/share/nginx/html/poncis-revision.txt

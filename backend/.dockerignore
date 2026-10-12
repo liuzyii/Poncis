@@ -1,6 +1,7 @@
 bin
 coverage
 coverage.out
+**/*_test.go
 .tmp
 .env
 **/.env
