@@ -1,5 +1,7 @@
 # syntax=docker/dockerfile:1.7
-FROM golang:1.26.8-bookworm AS build
+ARG GO_IMAGE=golang:1.26.8-bookworm
+ARG ALPINE_IMAGE=alpine:3.23
+FROM ${GO_IMAGE} AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=secret,id=proxy_ca \
@@ -9,7 +11,7 @@ COPY . .
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 go build -tags=nomsgpack -trimpath -ldflags='-s -w' -o /out/poncis ./cmd
 
-FROM alpine:3.23
+FROM ${ALPINE_IMAGE}
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build --chmod=0555 /out/poncis /poncis
 RUN mkdir /data && chown 65532:65532 /data && chmod 0750 /data
