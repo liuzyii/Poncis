@@ -193,8 +193,8 @@ func verifyProjectStatistics(t *testing.T, ctx context.Context, pool *pgxpool.Po
 	asset := func(projectID int64, purpose, status string, size any) int64 {
 		t.Helper()
 		id := fixtureID()
-		exec(`INSERT INTO assets(id,project_id,purpose,display_name,oss_region,oss_bucket,oss_key,status,size_bytes)
-VALUES($1,$2,$3,'statistics asset','local','local',$4,$5,$6)`, id, projectID, purpose, "stats/"+strconv.FormatInt(id, 10), status, size)
+		exec(`INSERT INTO assets(id,project_id,purpose,name,display_name,oss_region,oss_bucket,oss_key,status,size_bytes)
+VALUES($1,$2,$3,'statistics asset','statistics asset','local','local',$4,$5,$6)`, id, projectID, purpose, "stats/"+strconv.FormatInt(id, 10), status, size)
 		return id
 	}
 	sharedAsset := asset(chapter, "page", "ready", int64(10))
@@ -210,7 +210,7 @@ VALUES($1,$2,$3,'statistics asset','local','local',$4,$5,$6)`, id, projectID, pu
 	file := func(kind string, parentID *int64, archived bool) int64 {
 		t.Helper()
 		id := fixtureID()
-		exec(`INSERT INTO files(id,project_id,name,kind,parent_id,archived) VALUES($1,$2,$3,$4,$5,$6)`, id, chapter, "stats-"+strconv.FormatInt(id, 10), kind, parentID, archived)
+		exec(`INSERT INTO files(id,project_id,name,display_name,kind,parent_id,archived) VALUES($1,$2,$3,$3,$4,$5,$6)`, id, chapter, "stats-"+strconv.FormatInt(id, 10), kind, parentID, archived)
 		return id
 	}
 	version := func(fileID, assetID int64, number int, active bool) int64 {

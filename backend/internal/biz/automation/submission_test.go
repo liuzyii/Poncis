@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"poncis/backend/internal/biz"
 	"testing"
 
 	"poncis/backend/internal/biz/editing"
@@ -44,7 +45,7 @@ func (f *submissionFixture) FinishTask(_ context.Context, _ PrefillTask, filled,
 	f.filled, f.skipped = filled, skipped
 	return nil
 }
-func (f *submissionFixture) FinishAnalysis(_ context.Context, _ AnalysisTask, filled, skipped int) error {
+func (f *submissionFixture) FinishAnalysis(_ context.Context, _ AnalysisTask, filled, skipped int, _ map[string]int64) error {
 	f.filled, f.skipped = filled, skipped
 	return nil
 }
@@ -79,7 +80,7 @@ func TestPrefillNeverReplacesManualTranslationWrittenDuringInference(t *testing.
 	}
 	task := PrefillTask{Input: Input{Sources: []SourceInput{{Source: source, Current: &CurrentText{ID: 10, Version: 5, Content: "旧译文"}}}}}
 	result := ModelResult{Items: []Item{{ItemKey: "line", SourceID: new(int64(1)), Translation: "机器译文"}}}
-	if err := (&Service{}).apply(context.Background(), fixture, task, result); err != nil {
+	if err := (&Service{}).apply(context.Background(), fixture, task, result, biz.Actor{ID: 9}); err != nil {
 		t.Fatal(err)
 	}
 	if fixture.writes != 0 || fixture.filled != 0 || fixture.skipped != 1 || fixture.pair.Current.Content != "人工译文" {
@@ -139,7 +140,7 @@ func TestInitialDiscoveriesKeepReadingOrderForOriginalEditing(t *testing.T) {
 			fixture := &discoverySubmissionFixture{submissionFixture: &submissionFixture{}}
 			var err error
 			if workflow == "prefill" {
-				err = (&Service{}).apply(context.Background(), fixture, PrefillTask{Input: Input{InitialPage: true, FileVersionID: 4}, TargetID: 3}, result)
+				err = (&Service{}).apply(context.Background(), fixture, PrefillTask{Input: Input{InitialPage: true, FileVersionID: 4}, TargetID: 3}, result, biz.Actor{ID: 9})
 			} else {
 				err = (&Service{}).applyAnalysis(context.Background(), fixture, AnalysisTask{Snapshot: AnalysisSnapshot{InitialPage: true}, FileVersionID: 4, Arguments: AnalyzeArguments{Mode: workflow}}, result)
 			}

@@ -7,7 +7,7 @@ import { useWorkspace } from "../lib/store";
 import type { ProjectFile } from "../lib/types";
 
 const page: ProjectFile = {
-  id: "12", project_id: "8", parent_id: null, name: "01.jpg", kind: "image",
+  id: "12", project_id: "8", parent_id: null, name: "01.jpg", display_name: "01", kind: "image",
   order_key: 1, active_version_id: "13", archived: false, version: 3,
 };
 const onClose = vi.fn(), onChanged = vi.fn(), onRefresh = vi.fn();
@@ -20,7 +20,7 @@ beforeEach(() => {
   });
   vi.spyOn(globalThis, "fetch").mockImplementation(async (_path, options) =>
     options?.method === "PATCH"
-      ? new Response(JSON.stringify({ ...page, name: JSON.parse(options.body as string).name, version: 4 }))
+      ? new Response(JSON.stringify({ ...page, display_name: JSON.parse(options.body as string).display_name, version: 4 }))
       : new Response(null, { status: 204 }));
 });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
@@ -37,12 +37,12 @@ function mount(file = page, options: { editable?: boolean; renamable?: boolean }
 it("requires a second confirmation and cancelling preserves the name draft without a request", () => {
   mount();
   expect(screen.queryByText("归档文件")).toBeNull();
-  fireEvent.change(screen.getByLabelText("文件名称"), { target: { value: "更名" } });
+  fireEvent.change(screen.getByLabelText("显示名称"), { target: { value: "更名" } });
   fireEvent.click(screen.getByRole("button", { name: "删除页面" }));
   expect(screen.getByText(/共享术语表保留/)).toBeTruthy();
   expect(fetch).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "取消" }));
-  expect((screen.getByLabelText("文件名称") as HTMLInputElement).value).toBe("更名");
+  expect((screen.getByLabelText("显示名称") as HTMLInputElement).value).toBe("更名");
   expect(fetch).not.toHaveBeenCalled();
 });
 
@@ -57,12 +57,12 @@ it("deletes the confirmed page with its version and refreshes only on success", 
 
 it("keeps rename separate from deletion and never submits an archive flag", async () => {
   mount();
-  expect((screen.getByLabelText("文件名称") as HTMLInputElement).value).toBe("01");
-  fireEvent.change(screen.getByLabelText("文件名称"), { target: { value: "新名" } });
+  expect((screen.getByLabelText("显示名称") as HTMLInputElement).value).toBe("01");
+  fireEvent.change(screen.getByLabelText("显示名称"), { target: { value: "新名" } });
   fireEvent.click(screen.getByRole("button", { name: "保存" }));
   await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
   expect(fetch).toHaveBeenCalledWith("/api/files/12", expect.objectContaining({
-    method: "PATCH", body: JSON.stringify({ expected_version: 3, name: "新名.jpg" }),
+    method: "PATCH", body: JSON.stringify({ expected_version: 3, display_name: "新名" }),
   }));
 });
 
@@ -99,12 +99,12 @@ it("does not close or refresh a different file when an earlier rename finishes",
   let finish!: (response: Response) => void;
   vi.mocked(fetch).mockImplementation(() => new Promise(resolve => { finish = resolve; }));
   const view = mount();
-  fireEvent.change(screen.getByLabelText("文件名称"), { target: { value: "更名" } });
+  fireEvent.change(screen.getByLabelText("显示名称"), { target: { value: "更名" } });
   fireEvent.click(screen.getByRole("button", { name: "保存" }));
   await waitFor(() => expect(finish).toBeDefined());
-  view.update({ ...page, id: "14", name: "02.jpg" });
+  view.update({ ...page, id: "14", name: "02.jpg", display_name: "02" });
   await act(async () => finish(new Response(null, { status: 204 })));
-  expect((screen.getByLabelText("文件名称") as HTMLInputElement).value).toBe("02");
+  expect((screen.getByLabelText("显示名称") as HTMLInputElement).value).toBe("02");
   expect(onChanged).not.toHaveBeenCalled();
   expect(onClose).not.toHaveBeenCalled();
 });
@@ -132,7 +132,7 @@ it.each(["team", "unmount", "account"])("keeps old resource cache refresh separa
   const view = mount();
   const keys = [["files", page.project_id], ["file", page.id], ["progress", page.project_id], ["project-terms", page.project_id]];
   keys.forEach(key => view.client.setQueryData(key, { cached: true }));
-  fireEvent.change(screen.getByLabelText("文件名称"), { target: { value: "更名" } });
+  fireEvent.change(screen.getByLabelText("显示名称"), { target: { value: "更名" } });
   fireEvent.click(screen.getByRole("button", { name: "保存" }));
   await waitFor(() => expect(finish).toBeDefined());
   if (change === "unmount") view.unmount();
@@ -146,7 +146,7 @@ it.each(["team", "unmount", "account"])("keeps old resource cache refresh separa
   expect(onChanged).not.toHaveBeenCalled();
   expect(onClose).not.toHaveBeenCalled();
   expect(onRefresh).not.toHaveBeenCalled();
-  if (change !== "unmount") expect((screen.getByLabelText("文件名称") as HTMLInputElement).value).toBe("01");
+  if (change !== "unmount") expect((screen.getByLabelText("显示名称") as HTMLInputElement).value).toBe("01");
 });
 
 function selectReplacement() {
@@ -181,13 +181,13 @@ it("uploads the selected local image only after saving and refreshes the new cur
 
 it("retains a successful rename receipt when replacement fails and retries only the remaining upload", async () => {
   mount();
-  fireEvent.change(screen.getByLabelText("文件名称"), { target: { value: "新的页名" } });
+  fireEvent.change(screen.getByLabelText("显示名称"), { target: { value: "新的页名" } });
   selectReplacement();
   let uploads = 0;
   vi.mocked(fetch).mockImplementation(async (path, options) => {
     if (path === "/api/files/12") {
-      expect(JSON.parse(options?.body as string)).toEqual({ expected_version: 3, name: "新的页名.jpg" });
-      return new Response(JSON.stringify({ ...page, name: "新的页名.jpg", version: 4 }));
+      expect(JSON.parse(options?.body as string)).toEqual({ expected_version: 3, display_name: "新的页名" });
+      return new Response(JSON.stringify({ ...page, display_name: "新的页名", version: 4 }));
     }
     if (path === "/api/projects/8/assets") return ++uploads === 1
       ? new Response('{"error":{"message":"上传失败"}}', { status: 500 })
@@ -209,7 +209,7 @@ it("retains a successful rename receipt when replacement fails and retries only 
 
 it.each([{ editable: false }, { renamable: false }])("disables replacing and renaming when page edits are unavailable: %j", options => {
   mount(page, options);
-  expect((screen.getByLabelText("文件名称") as HTMLInputElement).disabled).toBe(true);
+  expect((screen.getByLabelText("显示名称") as HTMLInputElement).disabled).toBe(true);
   expect((screen.getByLabelText("更换图片") as HTMLInputElement).disabled).toBe(true);
   expect((screen.getByRole("button", { name: "保存" }) as HTMLButtonElement).disabled).toBe(true);
   expect(fetch).not.toHaveBeenCalled();
@@ -243,17 +243,27 @@ it("cancels an old page upload when the file changes without creating a version 
   });
   fireEvent.click(screen.getByRole("button", { name: "保存" }));
   await waitFor(() => expect(finish).toBeDefined());
-  view.update({ ...page, id: "14", name: "02.jpg" });
+  view.update({ ...page, id: "14", name: "02.jpg", display_name: "02" });
   expect(signal.aborted).toBe(true);
   await act(async () => finish(new Response('{"id":"31"}')));
   expect(fetch).toHaveBeenCalledOnce();
   expect(onChanged).not.toHaveBeenCalled();
   expect(onClose).not.toHaveBeenCalled();
-  expect((screen.getByLabelText("文件名称") as HTMLInputElement).value).toBe("02");
+  expect((screen.getByLabelText("显示名称") as HTMLInputElement).value).toBe("02");
   expect(screen.queryByText("已选择：updated")).toBeNull();
 });
 
 it("offers replacement only for image pages", () => {
   mount({ ...page, kind: "folder", active_version_id: null });
   expect(screen.queryByLabelText("更换图片")).toBeNull();
+});
+
+it("edits the independent display name without changing or deriving the original filename",async()=>{
+ mount({...page,display_name:"封面.初稿"});
+ expect((screen.getByLabelText("显示名称") as HTMLInputElement).value).toBe("封面.初稿");
+ expect((screen.getByLabelText("显示名称") as HTMLInputElement).maxLength).toBe(255);
+ fireEvent.change(screen.getByLabelText("显示名称"),{target:{value:"封面.修订"}});
+ fireEvent.click(screen.getByRole("button",{name:"保存"}));
+ await waitFor(()=>expect(onChanged).toHaveBeenCalledOnce());
+ expect(fetch).toHaveBeenCalledWith("/api/files/12",expect.objectContaining({method:"PATCH",body:JSON.stringify({expected_version:3,display_name:"封面.修订"})}));
 });

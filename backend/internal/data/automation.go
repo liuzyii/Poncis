@@ -129,6 +129,16 @@ func analysisValue(row *entmodel.AnalysisTask) (automation.AnalysisTask, error) 
 		}
 		value.Result = &result
 	}
+	if len(row.AppliedItems) > 0 {
+		var applied map[string]jsonID
+		if err := json.Unmarshal(row.AppliedItems, &applied); err != nil {
+			return automation.AnalysisTask{}, err
+		}
+		value.Applied = make(map[string]int64, len(applied))
+		for key, id := range applied {
+			value.Applied[key] = int64(id)
+		}
+	}
 	if len(row.ModelRequestMetadata) > 0 {
 		metadata := automation.ModelMetadata{}
 		if err := json.Unmarshal(row.ModelRequestMetadata, &metadata); err != nil {

@@ -1,10 +1,10 @@
 import { create } from "zustand";
-import type { Source, TrackedTask, User } from "./types";
+import type { Source, TrackedTask, User, Task, ModelResult, ProposedTerm, TermExtractionResult, Term } from "./types";
 
 export interface Draft {
   content: string;
   baseVersion: number;
-  sourceChanges?: Partial<Pick<Source, "position_type" | "requirement" | "order_key" | "line_break_after">>;
+  sourceChanges?: Partial<Pick<Source, "position_type" | "requirement" | "order_key" | "line_break_after" | "x" | "y">>;
   /** Raw manual order input; keep empty/invalid edits in the draft, never in API JSON. */
   sourceOrderInput?: string;
 }
@@ -30,6 +30,8 @@ function restoreTasks(userId: string): TrackedTask[] {
     return [];
   }
 }
+export interface AutomationDraft { kind: "analysis"|"prefill"; task: Task; result: ModelResult }
+export interface TermDraft { key: string; projectId: string; fileId: string; versionId: string; userId: string; teamId: string; baseId: string; proposals: ProposedTerm[]; savedTerms?: Term[]; receipt: TermExtractionResult }
 interface WorkspaceState {
   user: User | null;
   identityVersion: number;
@@ -39,6 +41,10 @@ interface WorkspaceState {
   zoom: number;
   drafts: Record<string, Draft>;
   tasks: TrackedTask[];
+  automationDrafts: Record<string,AutomationDraft>;
+  termDrafts: Record<string,TermDraft>;
+  setAutomationDraft: (key:string,draft:AutomationDraft|null)=>void;
+  setTermDraft: (key:string,draft:TermDraft|null)=>void;
   setUser: (user: User | null) => void;
   selectSource: (id: string | null) => void;
   setZoom: (zoom: number) => void;
@@ -69,9 +75,12 @@ export const useWorkspace = create<WorkspaceState>((set) => ({
   zoom: 100,
   drafts: {},
   tasks: [],
+  automationDrafts: {}, termDrafts: {},
+  setAutomationDraft: (key,draft)=>set(s=>{const automationDrafts={...s.automationDrafts};if(draft)automationDrafts[key]=draft;else delete automationDrafts[key];return {automationDrafts};}),
+  setTermDraft: (key,draft)=>set(s=>{const termDrafts={...s.termDrafts};if(draft)termDrafts[key]=draft;else delete termDrafts[key];return {termDrafts};}),
   setUser: (user) =>
     set((s) => {
-      if (!user) return { user, identityVersion: s.identityVersion + 1, tasks: [], activeTeamId: "", drafts: {}, selectedSource: null, zoom: 100 };
+      if (!user) return { user, identityVersion: s.identityVersion + 1, tasks: [], automationDrafts: {}, termDrafts: {}, activeTeamId: "", drafts: {}, selectedSource: null, zoom: 100 };
       if (s.user?.id === user.id) return { user };
       // A different account starts from its own remembered team, never the previous account's.
       let remembered = "";
@@ -84,6 +93,7 @@ export const useWorkspace = create<WorkspaceState>((set) => ({
         user,
         identityVersion: s.identityVersion + 1,
         tasks: restoreTasks(user.id),
+        automationDrafts: {}, termDrafts: {},
         activeTeamId: remembered,
         drafts: {},
         selectedSource: null,
@@ -147,6 +157,7 @@ export const useWorkspace = create<WorkspaceState>((set) => ({
       activeTeamId:"",
       drafts: {},
       tasks: [],
+      automationDrafts: {}, termDrafts: {},
       selectedSource: null,
       zoom: 100,
     })),

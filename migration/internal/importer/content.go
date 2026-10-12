@@ -25,6 +25,18 @@ func fileKind(d Document) string {
 		return "attachment"
 	}
 }
+
+// displayName initializes the title without changing the original filename or OSS key.
+func displayName(name, kind string) string {
+	if kind == "folder" {
+		return name
+	}
+	if dot := strings.LastIndexByte(name, '.'); dot > 0 && dot < len(name)-1 {
+		return name[:dot]
+	}
+	return name
+}
+
 func (p *Plan) files() {
 	visited, visiting := map[string]bool{}, map[string]bool{}
 	var folder func(string)
@@ -53,7 +65,7 @@ func (p *Plan) files() {
 		if parent != "" {
 			parentID = p.id("File", parent, "file")
 		}
-		p.add("File", d, "file", "files", map[string]any{"project_id": p.ref("Project", text(d["project"]), "project"), "parent_id": parentID, "name": text(d["name"]), "kind": "folder", "order_key": int64(len(visited) + 1)})
+		p.add("File", d, "file", "files", map[string]any{"project_id": p.ref("Project", text(d["project"]), "project"), "parent_id": parentID, "name": text(d["name"]), "display_name": displayName(text(d["name"]), "folder"), "kind": "folder", "order_key": int64(len(visited) + 1)})
 		visited[id] = true
 		delete(visiting, id)
 	}
@@ -143,7 +155,7 @@ func (p *Plan) files() {
 				p.issue("File", logicalOld, "parent", "Parent must be folder", true)
 			}
 		}
-		p.add("File", first, "file", "files", map[string]any{"project_id": p.ref("Project", projectID, "project"), "parent_id": parentID, "name": text(first["name"]), "kind": fileKind(first), "order_key": int64(len(p.rows))})
+		p.add("File", first, "file", "files", map[string]any{"project_id": p.ref("Project", projectID, "project"), "parent_id": parentID, "name": text(first["name"]), "display_name": displayName(text(first["name"]), fileKind(first)), "kind": fileKind(first), "order_key": int64(len(p.rows))})
 		active := []string{}
 		for i, d := range versions {
 			id := text(d["_id"])
@@ -177,7 +189,7 @@ func (p *Plan) files() {
 					access = "blocked"
 				}
 				asset = p.id("File", id, "asset")
-				p.add("File", d, "asset", "assets", map[string]any{"project_id": p.ref("Project", projectID, "project"), "purpose": map[string]string{"image": "source_image", "text": "source_text", "attachment": "attachment"}[fileKind(d)], "display_name": text(d["name"]), "oss_region": p.Manifest.OSSRegion, "oss_bucket": p.Manifest.OSSBucket, "oss_key": p.Manifest.FilePrefix + save, "status": status, "access_state": access, "unavailable_reason": reason, "retention": "protected"})
+				p.add("File", d, "asset", "assets", map[string]any{"project_id": p.ref("Project", projectID, "project"), "purpose": map[string]string{"image": "source_image", "text": "source_text", "attachment": "attachment"}[fileKind(d)], "name": text(d["name"]), "display_name": displayName(text(d["name"]), fileKind(d)), "oss_region": p.Manifest.OSSRegion, "oss_bucket": p.Manifest.OSSBucket, "oss_key": p.Manifest.FilePrefix + save, "status": status, "access_state": access, "unavailable_reason": reason, "retention": "protected"})
 				p.metadata = append(p.metadata, metadataRow{Table: "asset_origins", Values: map[string]any{"asset_id": asset, "legacy_md5": text(d["md5"])}})
 			}
 			p.add("File", d, "file_version", "file_versions", map[string]any{"file_id": logicalID, "project_id": p.ref("Project", projectID, "project"), "version_no": i + 1, "previous_version_id": nil, "asset_id": asset, "created_at": nil})
@@ -201,7 +213,8 @@ func (p *Plan) files() {
 			p.issue("File", logicalOld, "activated", "No active version; historical group retained", false)
 		}
 		if chosen != "" && !p.existing["File/"+logicalOld+"/file"] {
-			p.updates = append(p.updates, update{`UPDATE files SET active_version_id=$2 WHERE id=$1`, []any{logicalID, p.id("File", chosen, "file_version")}})
+			name := text(p.index["File"][chosen]["name"])
+			p.updates = append(p.updates, update{`UPDATE files SET active_version_id=$2,name=$3,display_name=$4 WHERE id=$1`, []any{logicalID, p.id("File", chosen, "file_version"), name, displayName(name, fileKind(first))}})
 		}
 	}
 }
@@ -417,7 +430,7 @@ func (p *Plan) artifacts() {
 			status = "unavailable"
 			reason = "storage_location_unconfigured"
 		}
-		p.add("Output", d, "asset", "assets", map[string]any{"project_id": p.ref("Project", projectID, "project"), "purpose": "export", "display_name": text(d["file_name"]), "oss_region": p.Manifest.OSSRegion, "oss_bucket": p.Manifest.OSSBucket, "oss_key": p.Manifest.OutputPrefix + id + "/" + text(d["file_name"]), "status": status, "unavailable_reason": reason, "retention": "protected"})
+		p.add("Output", d, "asset", "assets", map[string]any{"project_id": p.ref("Project", projectID, "project"), "purpose": "export", "name": text(d["file_name"]), "display_name": displayName(text(d["file_name"]), "attachment"), "oss_region": p.Manifest.OSSRegion, "oss_bucket": p.Manifest.OSSBucket, "oss_key": p.Manifest.OutputPrefix + id + "/" + text(d["file_name"]), "status": status, "unavailable_reason": reason, "retention": "protected"})
 		p.add("Output", d, "legacy_artifact", "legacy_artifacts", map[string]any{"project_id": p.ref("Project", projectID, "project"), "target_id": p.ref("Target", text(d["target"]), "target"), "asset_id": p.id("Output", id, "asset")})
 	}
 }

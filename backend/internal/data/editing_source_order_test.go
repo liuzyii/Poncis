@@ -21,7 +21,7 @@ func verifySourceOrdering(t *testing.T, ctx context.Context, pool *pgxpool.Pool,
 		}
 	}
 	pageID, versionID := fixtureID(), fixtureID()
-	exec(`INSERT INTO files(id,project_id,name,kind) VALUES($1,$2,'ordered.jpg','image')`, pageID, projectID)
+	exec(`INSERT INTO files(id,project_id,name,display_name,kind) VALUES($1,$2,'ordered.jpg','ordered','image')`, pageID, projectID)
 	exec(`INSERT INTO file_versions(id,file_id,project_id,version_no) VALUES($1,$2,$3,1)`, versionID, pageID, projectID)
 	exec(`UPDATE files SET active_version_id=$1 WHERE id=$2`, versionID, pageID)
 	ids := make([]int64, 6)

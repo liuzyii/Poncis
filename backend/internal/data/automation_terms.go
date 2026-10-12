@@ -109,8 +109,7 @@ func (w *automationWriter) ExtractionState(ctx context.Context, projectID int64,
 	return state, nil
 }
 
-// TermInput is what the model is asked about and what the cache key covers: the selected pairs whose
-// source text is still current, plus the thin snapshot of the shared bank.
+// TermInput covers saved originals and optional current translations, plus the shared bank.
 func (w *automationWriter) TermInput(ctx context.Context, projectID int64, targetID int64, lock bool) (automation.TermExtractionInput, error) {
 	client := postgres.ORM(w.tx)
 	in := automation.TermExtractionInput{ProjectID: projectID, TargetID: targetID, Pairs: []automation.TermPair{}, Existing: automation.TermBankSnapshot{Terms: []automation.TermReference{}}}
@@ -175,7 +174,7 @@ func (w *automationWriter) TermInput(ctx context.Context, projectID int64, targe
 		bySource[row.ID] = row
 		ids = append(ids, row.ID)
 	}
-	query := client.Translation.Query().Where(translation.TargetIDEQ(targetID), translation.ProjectIDEQ(projectID), translation.SourceIDIn(ids...), translation.SelectedEQ(true), translation.ContentNEQ("")).Order(translation.ByCreatedAt(), translation.ByID())
+	query := client.Translation.Query().Where(translation.TargetIDEQ(targetID), translation.ProjectIDEQ(projectID), translation.SourceIDIn(ids...), translation.ContentNEQ("")).Order(translation.ByCreatedAt(), translation.ByID())
 	if lock {
 		query = query.ForUpdate()
 	}
@@ -183,12 +182,19 @@ func (w *automationWriter) TermInput(ctx context.Context, projectID int64, targe
 	if err != nil {
 		return automation.TermExtractionInput{}, err
 	}
+	byTranslation := make(map[int64]*entmodel.Translation, len(rows))
 	for _, row := range rows {
-		original := bySource[row.SourceID]
-		if original.TextVersion != row.SourceTextVersion || strings.TrimSpace(original.Content) == "" || strings.TrimSpace(row.Content) == "" {
+		byTranslation[row.SourceID] = row
+	}
+	for _, original := range sources {
+		if strings.TrimSpace(original.Content) == "" {
 			continue
 		}
-		in.Pairs = append(in.Pairs, automation.TermPair{SourceID: row.SourceID, SourceTextVersion: row.SourceTextVersion, TranslationVersion: row.Version, Source: original.Content, Target: row.Content})
+		pair := automation.TermPair{SourceID: original.ID, SourceTextVersion: original.TextVersion, Source: original.Content}
+		if current := byTranslation[original.ID]; current != nil && current.SourceTextVersion == original.TextVersion && strings.TrimSpace(current.Content) != "" {
+			pair.Target, pair.TranslationVersion = current.Content, current.Version
+		}
+		in.Pairs = append(in.Pairs, pair)
 	}
 	// Narrative order is independent of the stable ID order used to acquire locks.
 	slices.SortFunc(in.Pairs, func(a, b automation.TermPair) int {

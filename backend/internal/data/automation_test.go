@@ -70,7 +70,7 @@ func verifyAutomationWorkflow(t *testing.T, ctx context.Context, pool *pgxpool.P
 	makePage := func(name string, order int) (int64, int64) {
 		t.Helper()
 		fileID, versionID, sourceID := fixtureID(), fixtureID(), fixtureID()
-		exec(`INSERT INTO files(id,project_id,name,kind,order_key) VALUES($1,$2,$3,'text',$4)`, fileID, projectID, name, order)
+		exec(`INSERT INTO files(id,project_id,name,display_name,kind,order_key) VALUES($1,$2,$3,$3,'text',$4)`, fileID, projectID, name, order)
 		exec(`INSERT INTO file_versions(id,file_id,project_id,version_no) VALUES($1,$2,$3,1)`, versionID, fileID, projectID)
 		exec(`UPDATE files SET active_version_id=$1 WHERE id=$2`, versionID, fileID)
 		exec(`INSERT INTO sources(id,file_version_id,project_id,content) VALUES($1,$2,$3,'original text')`, sourceID, versionID, projectID)
@@ -105,7 +105,7 @@ func verifyAutomationWorkflow(t *testing.T, ctx context.Context, pool *pgxpool.P
 	if err != nil || len(ids) != 2 {
 		t.Fatal("translation-only capability cannot admit two original-text pages", ids, err)
 	}
-	if err = service.Run(ctx, ids[0]); err != nil {
+	if err = runPrefillAndApply(ctx, service, ids[0]); err != nil {
 		t.Fatal("first translation without an image or current row failed", err)
 	}
 	var original, translation string
@@ -129,7 +129,7 @@ func verifyAutomationWorkflow(t *testing.T, ctx context.Context, pool *pgxpool.P
 			t.Fatal(err)
 		}
 	}
-	if err = service.Run(ctx, ids[1]); err != nil {
+	if err = runPrefillAndApply(ctx, service, ids[1]); err != nil {
 		t.Fatal(err)
 	}
 	model.beforeReturn = nil
@@ -150,7 +150,7 @@ func verifyAutomationWorkflow(t *testing.T, ctx context.Context, pool *pgxpool.P
 		exec(`CREATE FUNCTION app.reject_automation_notification() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic final failure'; END $$; CREATE TRIGGER reject_automation_notification BEFORE INSERT ON outbox FOR EACH ROW EXECUTE FUNCTION app.reject_automation_notification()`)
 	}
 	before := model.calls
-	if err = service.Run(ctx, third[0]); err == nil {
+	if err = runPrefillAndApply(ctx, service, third[0]); err == nil {
 		t.Fatal("final notification failure swallowed")
 	}
 	model.beforeReturn = nil
@@ -166,7 +166,7 @@ func verifyAutomationWorkflow(t *testing.T, ctx context.Context, pool *pgxpool.P
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = offline.Run(ctx, third[0]); err != nil || model.calls != before+1 {
+	if err = runPrefillAndApply(ctx, offline, third[0]); err != nil || model.calls != before+1 {
 		t.Fatal("retry made another paid model call", model.calls, before, err)
 	}
 	if err = pool.QueryRow(ctx, `SELECT content FROM translations WHERE source_id=$1 AND target_id=$2`, thirdSource, targetID).Scan(&translation); err != nil || translation != "model text" {
@@ -213,7 +213,7 @@ func verifyAutomationWorkflow(t *testing.T, ctx context.Context, pool *pgxpool.P
 		}
 	}
 	before = model.calls
-	err = service.Run(ctx, automatic[0])
+	err = runPrefillAndApply(ctx, service, automatic[0])
 	model.beforeGenerate, model.beforeReturn = nil, nil
 	if err != nil || model.calls != before+1 {
 		t.Fatal("automatic translation was not one page-level model batch", model.calls, before, err)
@@ -247,7 +247,7 @@ func verifyAutomationWorkflow(t *testing.T, ctx context.Context, pool *pgxpool.P
 		t.Fatal("archived project admitted automatic translation")
 	}
 	before = model.calls
-	if err = service.Run(ctx, archiveIDs[0]); err == nil || model.calls != before {
+	if err = runPrefillAndApply(ctx, service, archiveIDs[0]); err == nil || model.calls != before {
 		t.Fatal("archived prefill made a new paid call", err, model.calls, before)
 	}
 	exec(`UPDATE projects SET status='active' WHERE id=$1`, projectID)
@@ -255,7 +255,7 @@ func verifyAutomationWorkflow(t *testing.T, ctx context.Context, pool *pgxpool.P
 		t.Fatal(err)
 	}
 	model.beforeReturn = func() { exec(`UPDATE projects SET status='archived' WHERE id=$1`, projectID) }
-	err = service.Run(ctx, archiveIDs[0])
+	err = runPrefillAndApply(ctx, service, archiveIDs[0])
 	model.beforeReturn = nil
 	if err == nil || model.calls != before+1 {
 		t.Fatal("prefill wrote a project archived during inference", err)
@@ -275,7 +275,7 @@ func verifyAutomationWorkflow(t *testing.T, ctx context.Context, pool *pgxpool.P
 	if _, err = service.Retry(ctx, admission.Actor, archiveIDs[0]); err != nil {
 		t.Fatal(err)
 	}
-	if err = offline.Run(ctx, archiveIDs[0]); err != nil || model.calls != before+1 {
+	if err = runPrefillAndApply(ctx, offline, archiveIDs[0]); err != nil || model.calls != before+1 {
 		t.Fatal("restored project did not reuse its paid prefill response", err)
 	}
 	// An already admitted task stays usable after its initiator is disabled; new entry auth is separate.
@@ -286,7 +286,7 @@ func verifyAutomationWorkflow(t *testing.T, ctx context.Context, pool *pgxpool.P
 	}
 	exec(`UPDATE users SET disabled=true WHERE id=$1`, actorID)
 	defer exec(`UPDATE users SET disabled=false WHERE id=$1`, actorID)
-	if err = service.Run(ctx, fourth[0]); err != nil {
+	if err = runPrefillAndApply(ctx, service, fourth[0]); err != nil {
 		t.Fatal("admitted worker repeated account authorization", err)
 	}
 }
@@ -305,7 +305,7 @@ func verifyAutomationRepository(t *testing.T, ctx context.Context, pool *pgxpool
 	if err := pool.QueryRow(ctx, `SELECT id FROM targets WHERE project_id=$1`, projectID).Scan(&targetID); err != nil {
 		t.Fatal(err)
 	}
-	exec(`INSERT INTO files(id,project_id,name,kind,order_key) VALUES($1,$2,'page.jpg','image',10)`, fileID, projectID)
+	exec(`INSERT INTO files(id,project_id,name,display_name,kind,order_key) VALUES($1,$2,'page.jpg','page','image',10)`, fileID, projectID)
 	exec(`INSERT INTO file_versions(id,file_id,project_id,version_no) VALUES($1,$2,$3,1)`, versionID, fileID, projectID)
 	exec(`UPDATE files SET active_version_id=$1 WHERE id=$2`, versionID, fileID)
 	exec(`INSERT INTO sources(id,project_id,file_version_id,content) VALUES($1,$2,$3,'東京')`, sourceID, projectID, versionID)
@@ -442,10 +442,10 @@ func verifyAutomationRepository(t *testing.T, ctx context.Context, pool *pgxpool
 	if err != nil || analysis.Status != "cancelled" || analysis.Result == nil || analysis.Error != nil {
 		t.Fatal("late paid analysis receipt overwrote cancellation", analysis, err)
 	}
-	if err = service.Run(ctx, taskID); err != nil {
+	if err = runPrefillAndApply(ctx, service, taskID); err != nil {
 		t.Fatal("cancelled prefill reran", err)
 	}
-	if err = service.RunAnalysis(ctx, analysisID); err != nil {
+	if err = runAnalysisAndApply(ctx, service, analysisID); err != nil {
 		t.Fatal("cancelled analysis reran", err)
 	}
 }

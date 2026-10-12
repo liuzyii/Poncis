@@ -6,7 +6,7 @@ import { FilePreview } from "./file-preview";
 import { ApiError } from "../lib/api";
 
 const file: ProjectFile = {
-  id: "101", project_id: "201", parent_id: null, name: "i-0005.jpg", kind: "image",
+  id: "101", project_id: "201", parent_id: null, name: "i-0005.jpg", display_name: "i-0005", kind: "image",
   order_key: 0, active_version_id: "301", archived: false, version: 1,
 };
 const displayName = "i-0005";

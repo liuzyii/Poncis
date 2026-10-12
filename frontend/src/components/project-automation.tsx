@@ -13,7 +13,7 @@ type Mode = "both";
 const labels: Record<Mode, string> = { both: "批量标记并提取原文" };
 const descriptions = {
   analysis: "按整个项目的页面展示顺序，逐页识别可用图片中的文字与位置，补充原文条目和标记。搜索筛选不影响处理范围；保留已有原文、标记及手工修改，不生成译文。任务可在任务列表查看和取消。",
-  terms: "汇总本项目已保存并选定校对、且与当前原文版本一致的原文和译文，提取专名等术语并写入所属项目集的共享术语表。已有术语保留，冲突不覆盖；内容未变化时复用上次结果。",
+  terms: "汇总本项目已保存的当前原文，提取专名等术语并写入所属项目集的共享术语表。结果先生成草稿，在工作台点击“保存修改”后生效。术语译文可稍后补充。已有术语保留，冲突不覆盖；内容未变化时复用上次结果。",
   retry: "重新查询本项目已有自动化任务的执行状态，不会创建新任务或重新调用识别模型。读取成功后，按实际任务进度恢复可执行的操作。",
 };
 interface Command { scope: string; userId: string; teamId: string; projectId: string; mode: Mode; key: string }
@@ -61,13 +61,19 @@ export function ProjectAutomation({ projectId, targetId, permissions, hasImages,
       api<TermExtractionResult>(`/projects/${input.projectId}/extract-terms`, { method: "POST", body: { target_id: input.targetId, force: false } }),
     onSuccess: (out, input) => {
       if (useWorkspace.getState().user?.id !== input.userId) return;
-      for (const key of ["term-base", "terms", "project-terms", "project", "project-set"]) void client.invalidateQueries({ queryKey: [key] });
       if (!isCurrent(input)) return;
-      notice(out.cached ? "内容无变化，无需重新提取。" : `术语提取完成：新增 ${out.added.count}，已有 ${out.existed}${out.conflicts.length ? `，${out.conflicts.length} 项冲突已保留既有术语` : ""}。`);
+      const key=[input.userId,input.teamId,input.projectId,"","","terms"].join(":");
+      if(out.proposals.length){
+        const state=useWorkspace.getState(),previous=state.termDrafts[key];
+        const proposals=previous ? [...previous.proposals,...out.proposals.filter(item=>!previous.proposals.some(term=>term.source===item.source))] : structuredClone(out.proposals);
+        state.setTermDraft(key,{key,projectId:input.projectId,fileId:"",versionId:"",userId:input.userId,teamId:input.teamId,
+          baseId:out.base_id,proposals,savedTerms:previous?.savedTerms,receipt:out});
+      }
+      notice(out.cached ? "内容无变化。提取的术语仍需点击保存修改后生效。" : `术语提取完成：待保存 ${out.proposals.length}，已有 ${out.existed}${out.conflicts.length ? `，${out.conflicts.length} 项冲突已保留既有术语` : ""}。`);
     },
     onError: (error, input) => {
-      if (isCurrent(input)) notice(error instanceof ApiError && error.message === "No eligible selected source/translation pairs"
-        ? "请先保存并选定校对译文，再提取术语。" : errorMessage(error));
+      if (isCurrent(input)) notice(error instanceof ApiError && error.message === "No eligible saved original text"
+        ? "本话没有可提取的已保存原文，请先提取或填写原文并保存。" : errorMessage(error));
     },
   });
   useEffect(() => {

@@ -91,6 +91,7 @@ type ExportRecord struct {
 }
 type Artifact struct {
 	Name        string
+	DisplayName string
 	ContentType string
 	Checksum    string
 	Size        int64
@@ -344,8 +345,10 @@ func (s *ExportService) run(ctx context.Context, id int64) error {
 		return fail("storage_failed", probe)
 	}
 	location.VersionID = meta.VersionID
+	name := exportFileName(snapshot.Project, ext)
 	artifact := Artifact{
-		Name:        exportFileName(snapshot.Project, ext),
+		Name:        name,
+		DisplayName: biz.FileDisplayName(name, "attachment"),
 		ContentType: contentType,
 		Checksum:    checksum,
 		Size:        size,

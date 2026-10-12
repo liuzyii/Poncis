@@ -4,8 +4,8 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { NoticeProvider } from "../components/ui";
-import { draftKey, sourceDraftKey, useWorkspace } from "../lib/store";
-import type { FileDetail, FileVersion, Progress, ProjectDetail, ProjectFile, Source, Translation } from "../lib/types";
+import { draftKey, sourceDraftKey, useWorkspace, type AutomationDraft } from "../lib/store";
+import type { FileDetail, FileVersion, Progress, ProjectDetail, ProjectFile, Source, Translation, Task, AnalysisTask, ModelResult, Term } from "../lib/types";
 import { EditorPage } from "./editor";
 
 const state = vi.hoisted(() => ({
@@ -46,7 +46,7 @@ const project: ProjectDetail = {
 };
 function page(id: string, order: number, changes: Partial<ProjectFile> = {}): ProjectFile {
   return {
-    id, project_id: "201", parent_id: null, name: `page-${order}.jpg`, kind: "image",
+    id, project_id: "201", parent_id: null, name: `page-${order}.jpg`, display_name: `page-${order}`, kind: "image",
     order_key: order, active_version_id: "402", archived: false, version: 1, ...changes,
   };
 }
@@ -733,4 +733,192 @@ it("retains historical original selection and makes its source and translation r
   expect(within(tools).getByRole("button", { name: "放大原稿" })).toBeTruthy();
   fireEvent.click(screen.getByRole("tab", { name: "校对" }));
   expect(screen.queryByRole("checkbox", { name: "第 1 条校对完成" })).toBeNull();
+});
+
+function candidate(kind: "analysis" | "prefill" = "analysis", existing = false) {
+  const result: ModelResult = { items: [{ item_key: "candidate", ...(existing ? { source_id: currentSource.id } : {}),
+    content: "识别原文", x: 0.2, y: 0.3, position_type: "inside", translation: "自动译文" }] };
+  const task: AnalysisTask = { id: "pending-review", project_id: "201", file_id: "302", file_version_id: "402", target_id: "203",
+    status: "awaiting_save", error: null, result, captured_sources: existing ? [currentSource] : [],
+    captured_translations: existing ? { [currentSource.id]: translation(currentSource) } : {},
+    arguments: { file_version_id: "402", source_set_version: 1, mode: "both", overwrite: true } };
+  const key = `801:101:201:302:402:${kind}:${task.id}`;
+  const draft: AutomationDraft = { kind, task, result };
+  useWorkspace.getState().setAutomationDraft(key, draft);
+  return { key, draft };
+}
+function automationRequests(initial: FileDetail, generated: ReturnType<typeof candidate>) {
+  let detail = initial;
+  const records = new Map(initial.sources.map(source => [source.id, translation(source)]));
+  const writes: { path: string; body: unknown }[] = [];
+  const fetch = vi.mocked(globalThis.fetch).mockImplementation(async (input, options) => {
+    const path = String(input), method = options?.method || "GET";
+    if (method === "POST" && path.endsWith("/apply")) {
+      const body = JSON.parse(options!.body as string) as { result: ModelResult };
+      writes.push({ path, body });
+      const applied: Record<string, string> = {};
+      for (const item of body.result.items) {
+        const id = item.source_id || "new-source";
+        const previous = detail.sources.find(source => source.id === id);
+        const source = generated.draft.kind === "prefill" && previous ? previous : { ...currentSource, ...previous,
+          id, content: item.content!, x: item.x!, y: item.y!, position_type: item.position_type!, version: (previous?.version || 0) + 1 };
+        detail = { ...detail, sources: [...detail.sources.filter(value => value.id !== id), source] };
+        if (generated.draft.kind === "prefill") records.set(id, { ...translation(source), content: item.translation, version: 2 });
+        applied[item.item_key] = id;
+      }
+      return new Response(JSON.stringify({ ...generated.draft.task, status: "succeeded", applied_items: applied } satisfies Task));
+    }
+    if (path === "/api/files/302") return new Response(JSON.stringify(detail));
+    if (path.startsWith("/api/projects/201/progress?")) return new Response(JSON.stringify({ required_count: detail.sources.length, translated_count: records.size, selected_count: 0 }));
+    const match = path.match(/^\/api\/sources\/([^/]+)\/translations\?target_id=203$/);
+    if (match) return new Response(JSON.stringify(records.has(match[1]) ? [records.get(match[1])] : []));
+    throw new Error(`Unexpected ${method} ${path}`);
+  });
+  return { fetch, writes };
+}
+
+it("keeps automation editable in the page and submits only its reviewed draft on explicit page Save", async () => {
+  const generated = candidate(), view = mount(false, "image", []), io = automationRequests(view.detail, generated);
+  const original = await screen.findByRole("textbox", { name: "第 1 条原文草稿" });
+  expect(io.writes).toEqual([]);
+  expect(pageSave().classList.contains("page-save-pending")).toBe(true);
+  fireEvent.change(original, { target: { value: "修正后的识别原文" } });
+  expect(io.writes).toEqual([]);
+  fireEvent.click(pageSave());
+  await waitFor(() => expect(useWorkspace.getState().automationDrafts[generated.key]).toBeUndefined());
+  expect(io.writes).toEqual([{ path: "/api/analysis-tasks/pending-review/apply", body: { result: { items: [{
+    ...generated.draft.result.items[0], content: "修正后的识别原文" }]} } }]);
+  expect(view.client.getQueryData<FileDetail>(["file", "302"])?.sources[0].content).toBe("修正后的识别原文");
+  await waitFor(() => expect(pageSave().classList.contains("page-save-pending")).toBe(false));
+});
+
+it("retains automation edits after a failed explicit Save and makes no automatic retry", async () => {
+  const generated = candidate(), view = mount(false, "image", []), io = automationRequests(view.detail, generated);
+  const ordinary = io.fetch.getMockImplementation()!;
+  io.fetch.mockImplementation((input, options) => options?.method === "POST" ? Promise.reject(new Error("提交失败，请重试")) : ordinary(input, options));
+  fireEvent.change(await screen.findByRole("textbox", { name: "第 1 条原文草稿" }), { target: { value: "仍待保存的原文" } });
+  fireEvent.click(pageSave());
+  await screen.findByText("提交失败，请重试");
+  expect(useWorkspace.getState().automationDrafts[generated.key].result.items[0].content).toBe("仍待保存的原文");
+  expect(io.fetch.mock.calls.filter(([, options]) => options?.method === "POST")).toHaveLength(1);
+  expect(pageSave().classList.contains("page-save-pending")).toBe(true);
+});
+
+it("preserves automation typing during an in-flight Save as a draft on the acknowledged new source", async () => {
+  const generated = candidate(), view = mount(false, "image", []), io = automationRequests(view.detail, generated);
+  const ordinary = io.fetch.getMockImplementation()!;
+  let finish!: () => void;
+  io.fetch.mockImplementation((input, options) => options?.method === "POST" ? new Promise<Response>(resolve => {
+    finish = () => { void ordinary(input, options).then(resolve); };
+  }) : ordinary(input, options));
+  const original = await screen.findByRole("textbox", { name: "第 1 条原文草稿" });
+  fireEvent.click(pageSave());
+  await waitFor(() => expect(finish).toBeTypeOf("function"));
+  fireEvent.change(original, { target: { value: "保存期间继续输入" } });
+  await act(async () => finish());
+  await waitFor(() => expect(useWorkspace.getState().automationDrafts[generated.key]).toBeUndefined());
+  expect(useWorkspace.getState().drafts[sourceDraftKey("new-source", "801")]).toMatchObject({ content: "保存期间继续输入", baseVersion: 1 });
+  expect(io.writes).toHaveLength(1);
+  expect(pageSave().classList.contains("page-save-pending")).toBe(true);
+});
+
+it("saves automation translations using a human draft and lets the user clear a generated translation", async () => {
+  const generated = candidate("prefill", true);
+  pageDraft(currentSource, "人工译文优先");
+  const view = mount(), io = automationRequests(view.detail, generated);
+  const input = await screen.findByRole("textbox", { name: "第 1 条译文草稿" });
+  expect((input as HTMLTextAreaElement).value).toBe("人工译文优先");
+  fireEvent.change(input, { target: { value: "" } });
+  expect(io.writes).toEqual([]);
+  fireEvent.click(pageSave());
+  await waitFor(() => expect(useWorkspace.getState().automationDrafts[generated.key]).toBeUndefined());
+  expect(io.writes).toEqual([{ path: "/api/prefill-tasks/pending-review/apply", body: { result: { items: [{
+    ...generated.draft.result.items[0], content: currentSource.content, x: currentSource.x, y: currentSource.y, translation: "" }]} } }]);
+  expect(useWorkspace.getState().drafts[draftKey(currentSource.id, "203", "801")]).toBeUndefined();
+});
+
+it("submits terminology proposals only from explicit page Save and keeps them after a failed request", async () => {
+  state.permissions.push("project.manage");
+  const termDraft = { key: "term-draft", projectId: "201", fileId: "302", versionId: "402", userId: "801", teamId: "101", baseId: "bank",
+    proposals: [{ source: "東京", target: "", tip: "地名" }], receipt: { base_id: "bank", proposals: [], existed: 0, conflicts: [], filtered: 0, cached: false } };
+  useWorkspace.getState().setTermDraft(termDraft.key, termDraft);
+  const view = mount(), io = mockPageRequests(view.detail), ordinary = io.fetch.getMockImplementation()!;
+  io.fetch.mockImplementation((input, options) => options?.method === "POST" ? Promise.reject(new Error("术语保存失败")) : ordinary(input, options));
+  expect(io.writes).toEqual([]);
+  fireEvent.click(pageSave());
+  await screen.findByText("术语保存失败");
+  expect(io.fetch.mock.calls.filter(([, options]) => options?.method === "POST").map(([path, options]) => [path, JSON.parse(options!.body as string)])).toEqual([
+    ["/api/projects/201/extracted-terms/apply", { base_id: "bank", terms: termDraft.proposals }],
+  ]);
+  expect(useWorkspace.getState().termDrafts[termDraft.key]).toEqual(termDraft);
+});
+
+it.each(["actor", "team", "page", "version"])("does not project automation candidates from another %s scope", kind => {
+  const generated = candidate(), state = useWorkspace.getState();
+  state.setAutomationDraft(generated.key, null);
+  const pieces = generated.key.split(":");
+  pieces[{ actor: 0, team: 1, page: 3, version: 4 }[kind]!] = "different";
+  state.setAutomationDraft(pieces.join(":"), generated.draft);
+  mount();
+  expect(screen.queryByRole("textbox", { name: "第 1 条原文草稿" })).toBeNull();
+  expect(pageSave().classList.contains("page-save-pending")).toBe(false);
+});
+
+it("shows readonly automation originals without source permission and blocks applying them", async () => {
+  state.permissions = ["file.edit", "translation.edit"];
+  const generated = candidate(), view = mount(false, "image", []), io = automationRequests(view.detail, generated);
+  expect((await screen.findByRole("textbox", { name: "第 1 条原文草稿" }) as HTMLTextAreaElement).disabled).toBe(true);
+  expect((screen.getByRole("button", { name: "丢弃第 1 条候选" }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(pageSave());
+  await screen.findByText("当前权限无法保存本页的部分修改，请联系团队管理员。");
+  expect(io.writes).toEqual([]);
+});
+
+it("keeps terminology typing during Save and edits the newly accepted term on the next explicit Save", async () => {
+  state.permissions.push("project.manage");
+  const draft = { key: "term-draft", projectId: "201", fileId: "302", versionId: "402", userId: "801", teamId: "101", baseId: "bank",
+    proposals: [{ source: "東京", target: "", tip: "地名" }], receipt: { base_id: "bank", proposals: [], existed: 0, conflicts: [], filtered: 0, cached: false } };
+  useWorkspace.getState().setTermDraft(draft.key, draft);
+  const saved: Term = { id: "new-term", term_base_id: "bank", source: "東京", target: "", tip: "地名", origin: 1,
+    last_editor_name: "成员", created_at: "now", edit_time: "now", version: 1 };
+  const view = mount(), io = mockPageRequests(view.detail), ordinary = io.fetch.getMockImplementation()!;
+  const writes: { path: string; body: unknown }[] = [];
+  let finish!: () => void;
+  io.fetch.mockImplementation((input, options) => {
+    const path = String(input);
+    if (options?.method === "POST") {
+      writes.push({ path, body: JSON.parse(options.body as string) });
+      return new Promise<Response>(resolve => { finish = () => resolve(new Response(JSON.stringify({ ...draft.receipt, added: { count: 1, terms: [saved] } }))); });
+    }
+    if (options?.method === "PATCH") {
+      const body = JSON.parse(options.body as string);
+      writes.push({ path, body });
+      return Promise.resolve(new Response(JSON.stringify({ ...saved, ...body, version: 2 })));
+    }
+    return ordinary(input, options);
+  });
+  fireEvent.click(pageSave());
+  await waitFor(() => expect(finish).toBeTypeOf("function"));
+  act(() => useWorkspace.getState().setTermDraft(draft.key, { ...draft, proposals: [{ ...draft.proposals[0], target: "东京" }] }));
+  await act(async () => finish());
+  await waitFor(() => expect(useWorkspace.getState().termDrafts[draft.key]?.savedTerms).toEqual([saved]));
+  await waitFor(() => expect(pageSave().disabled).toBe(false));
+  fireEvent.click(pageSave());
+  await waitFor(() => expect(useWorkspace.getState().termDrafts[draft.key]).toBeUndefined());
+  expect(writes).toEqual([
+    { path: "/api/projects/201/extracted-terms/apply", body: { base_id: "bank", terms: draft.proposals } },
+    { path: "/api/terms/new-term", body: { source: "東京", target: "东京", tip: "地名", expected_version: 1 } },
+  ]);
+});
+
+it("prechecks terminology management permission before committing any automation candidate", async () => {
+  const generated = candidate();
+  useWorkspace.getState().setTermDraft("terms", { key: "terms", projectId: "201", fileId: "302", versionId: "402", userId: "801", teamId: "101", baseId: "bank",
+    proposals: [{ source: "東京", target: "", tip: "" }], receipt: { base_id: "bank", proposals: [], existed: 0, conflicts: [], filtered: 0, cached: false } });
+  const view = mount(false, "image", []), io = automationRequests(view.detail, generated);
+  fireEvent.click(pageSave());
+  await screen.findByText("当前权限无法保存本页的部分修改，请联系团队管理员。");
+  expect(io.writes).toEqual([]);
+  expect(useWorkspace.getState().automationDrafts[generated.key]).toBeTruthy();
+  expect(useWorkspace.getState().termDrafts.terms).toBeTruthy();
 });

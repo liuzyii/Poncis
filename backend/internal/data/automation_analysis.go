@@ -15,7 +15,7 @@ import (
 // ClaimAnalysis moves one analysis task to running, but never re-runs a terminal one.
 func (r *AutomationRepository) ClaimAnalysis(ctx context.Context, id int64) (automation.AnalysisTask, bool, error) {
 	claimed, err := postgres.ORM(r.db).AnalysisTask.UpdateOneID(id).
-		Where(analysistask.StatusNotIn("cancelled", "succeeded", "failed")).
+		Where(analysistask.StatusNotIn("cancelled", "succeeded", "failed", "awaiting_save")).
 		SetStatus("running").
 		ClearError().
 		Save(ctx)
@@ -62,7 +62,7 @@ func (r *AutomationRepository) SaveAnalysisResponse(ctx context.Context, id int6
 // FailAnalysis records one failure without ever overwriting a terminal analysis task.
 func (r *AutomationRepository) FailAnalysis(ctx context.Context, id int64, code string) error {
 	err := postgres.ORM(r.db).AnalysisTask.Update().
-		Where(analysistask.IDEQ(id), analysistask.StatusNotIn("cancelled", "succeeded")).
+		Where(analysistask.IDEQ(id), analysistask.StatusNotIn("cancelled", "succeeded", "awaiting_save")).
 		SetStatus("failed").
 		SetError(code).
 		Exec(ctx)
@@ -119,14 +119,39 @@ func (w *automationWriter) ChangeAnalysis(ctx context.Context, value automation.
 	return analysisValue(row)
 }
 
-// FinishAnalysis stores the counts and the terminal status of one analysis task in this one transaction.
-func (w *automationWriter) FinishAnalysis(ctx context.Context, value automation.AnalysisTask, filled int, skipped int) error {
+// StageAnalysis records a reusable draft while leaving the saved page untouched.
+func (w *automationWriter) StageAnalysis(ctx context.Context, value automation.AnalysisTask) error {
 	if err := postgres.ORM(w.tx).AnalysisTask.UpdateOneID(value.ID).
+		SetStatus("awaiting_save").ClearError().Exec(ctx); err != nil {
+		return err
+	}
+	return postgres.Notify(ctx, w.tx, value.ProjectID, value.ID, "analysis")
+}
+
+// FinishAnalysis commits the user's accepted result and applied identities with the page changes.
+func (w *automationWriter) FinishAnalysis(ctx context.Context, value automation.AnalysisTask, filled int, skipped int, applied map[string]int64) error {
+	stored := make(map[string]jsonID, len(applied))
+	for key, id := range applied {
+		stored[key] = jsonID(id)
+	}
+	encoded, err := json.Marshal(stored)
+	if err != nil {
+		return err
+	}
+	update := postgres.ORM(w.tx).AnalysisTask.UpdateOneID(value.ID).
 		SetStatus("succeeded").
 		SetFilledCount(filled).
 		SetSkippedCount(skipped).
-		ClearError().
-		Exec(ctx); err != nil {
+		SetAppliedItems(encoded).
+		ClearError()
+	if value.Result != nil {
+		result, err := json.Marshal(value.Result)
+		if err != nil {
+			return err
+		}
+		update.SetResultJSON(result)
+	}
+	if err := update.Exec(ctx); err != nil {
 		return err
 	}
 	return postgres.Notify(ctx, w.tx, value.ProjectID, value.ID, "analysis")

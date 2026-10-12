@@ -32,6 +32,8 @@ type AnalysisTask struct {
 	InputJSON json.RawMessage `json:"input_json,omitempty"`
 	// ResultJSON holds the value of the "result_json" field.
 	ResultJSON json.RawMessage `json:"result_json,omitempty"`
+	// AppliedItems holds the value of the "applied_items" field.
+	AppliedItems json.RawMessage `json:"applied_items,omitempty"`
 	// ModelRequestMetadata holds the value of the "model_request_metadata" field.
 	ModelRequestMetadata json.RawMessage `json:"model_request_metadata,omitempty"`
 	// Status holds the value of the "status" field.
@@ -52,7 +54,7 @@ func (*AnalysisTask) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case analysistask.FieldArguments, analysistask.FieldInputJSON, analysistask.FieldResultJSON, analysistask.FieldModelRequestMetadata:
+		case analysistask.FieldArguments, analysistask.FieldInputJSON, analysistask.FieldResultJSON, analysistask.FieldAppliedItems, analysistask.FieldModelRequestMetadata:
 			values[i] = new([]byte)
 		case analysistask.FieldID, analysistask.FieldProjectID, analysistask.FieldFileID, analysistask.FieldFileVersionID, analysistask.FieldInitiatedBy, analysistask.FieldFilledCount, analysistask.FieldSkippedCount:
 			values[i] = new(sql.NullInt64)
@@ -127,6 +129,14 @@ func (_m *AnalysisTask) assignValues(columns []string, values []any) error {
 			} else if value != nil && len(*value) > 0 {
 				if err := json.Unmarshal(*value, &_m.ResultJSON); err != nil {
 					return fmt.Errorf("unmarshal field result_json: %w", err)
+				}
+			}
+		case analysistask.FieldAppliedItems:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field applied_items", values[i])
+			} else if value != nil && len(*value) > 0 {
+				if err := json.Unmarshal(*value, &_m.AppliedItems); err != nil {
+					return fmt.Errorf("unmarshal field applied_items: %w", err)
 				}
 			}
 		case analysistask.FieldModelRequestMetadata:
@@ -224,6 +234,9 @@ func (_m *AnalysisTask) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("result_json=")
 	builder.WriteString(fmt.Sprintf("%v", _m.ResultJSON))
+	builder.WriteString(", ")
+	builder.WriteString("applied_items=")
+	builder.WriteString(fmt.Sprintf("%v", _m.AppliedItems))
 	builder.WriteString(", ")
 	builder.WriteString("model_request_metadata=")
 	builder.WriteString(fmt.Sprintf("%v", _m.ModelRequestMetadata))

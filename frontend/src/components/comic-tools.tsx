@@ -48,7 +48,7 @@ export function ComicTools({ projectId, fileId, version, hasSources = true }: {
     queryKey: ["task", "analysis", active],
     queryFn: ({ signal }) => api<AnalysisTask>(`/analysis-tasks/${active}`, { signal }),
     enabled: q => !!active && (!q.state.data || ["queued", "running"].includes(q.state.data.status)),
-    refetchInterval: (q) => q.state.data && ["succeeded", "failed", "cancelled"].includes(q.state.data.status) ? false : 1000,
+    refetchInterval: (q) => q.state.data && ["succeeded", "awaiting_save", "failed", "cancelled"].includes(q.state.data.status) ? false : 1000,
   });
   useEffect(() => {
     if (task.data?.status === "succeeded") {
@@ -60,17 +60,19 @@ export function ComicTools({ projectId, fileId, version, hasSources = true }: {
     onSuccess: (call, input) => {
       const state = useWorkspace.getState();
       if ((state.user?.id || "") !== input.userId) return;
-      state.addTasks([{ id: call.id, kind: "analysis", title: labels[input.mode], projectId: input.projectId }]);
+      state.addTasks([{ id: call.id, kind: "analysis", title: labels[input.mode], projectId: input.projectId, fileId: input.fileId }]);
       void client.invalidateQueries({ queryKey: ["file", input.fileId] });
       if (currentScope.current !== input.scope || state.activeTeamId !== input.teamId) return;
       if (request.current?.key === input.key) request.current = null;
       setTracked({ scope: input.scope, id: call.id });
-      if (call.status === "succeeded") {
+      if (call.status === "awaiting_save") {
+        notice("识别结果已生成，请检查并保存修改。");
+      } else if (call.status === "succeeded") {
         notice(call.filled_count ? `已识别 ${call.filled_count} 个条目。` : "没有需要补充的原文或标记。");
       } else if (call.status === "failed" || call.status === "cancelled") {
         notice(call.status === "failed" ? "识别未完成，请查看任务列表。" : "识别已取消。");
       } else {
-        notice("已开始识别当前页，完成后自动更新。期间的人工修改会保留。");
+        notice("已开始识别当前页，完成后生成待保存草稿。期间的人工修改会保留。");
       }
     },
     onError: (_error, input) => {

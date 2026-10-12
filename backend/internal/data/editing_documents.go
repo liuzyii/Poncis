@@ -28,6 +28,7 @@ func fileValue(row *entmodel.File) editing.File {
 		ID:              row.ID,
 		ProjectID:       row.ProjectID,
 		Name:            row.Name,
+		DisplayName:     row.DisplayName,
 		Kind:            row.Kind,
 		ParentID:        row.ParentID,
 		ActiveVersionID: row.ActiveVersionID,
@@ -53,13 +54,25 @@ func versionValue(row *entmodel.FileVersion) editing.FileVersion {
 	return value
 }
 
-// ActivateVersion updates only the active page and revision, without changing the file tree.
+// ActivateVersion switches the original filename with the page, preserving the user's display name.
 func (w *documentWriter) ActivateVersion(ctx context.Context, value editing.File, versionID int64) (editing.File, error) {
 	client := postgres.ORM(w.tx)
-	row, err := client.File.UpdateOneID(value.ID).
+	version, err := client.FileVersion.Query().Where(fileversion.IDEQ(versionID)).
+		Select(fileversion.FieldAssetID).Only(ctx)
+	if err != nil {
+		return editing.File{}, err
+	}
+	update := client.File.UpdateOneID(value.ID).
 		SetActiveVersionID(versionID).
-		AddVersion(1).
-		Save(ctx)
+		AddVersion(1)
+	if version.AssetID != nil {
+		original, err := client.Asset.Query().Where(asset.IDEQ(*version.AssetID)).Select(asset.FieldName).Only(ctx)
+		if err != nil {
+			return editing.File{}, err
+		}
+		update.SetName(original.Name)
+	}
+	row, err := update.Save(ctx)
 	if err != nil {
 		return editing.File{}, err
 	}
@@ -263,6 +276,7 @@ func (w *documentWriter) Asset(ctx context.Context, projectID int64, assetID int
 	}
 	reference := editing.AssetReference{
 		ID:          row.ID,
+		Name:        row.Name,
 		Status:      row.Status,
 		AccessState: row.AccessState,
 		Purpose:     row.Purpose,
@@ -293,6 +307,7 @@ func (w *documentWriter) CreateFile(ctx context.Context, draft editing.FileDraft
 	row, err := client.File.Create().
 		SetProjectID(draft.ProjectID).
 		SetName(draft.Name).
+		SetDisplayName(draft.DisplayName).
 		SetKind(draft.Kind).
 		SetOrderKey(draft.OrderKey).
 		Save(ctx)
@@ -306,11 +321,11 @@ func (w *documentWriter) CreateFile(ctx context.Context, draft editing.FileDraft
 	return fileValue(row), nil
 }
 
-// StoreFile writes only the accepted name and order, preserving page and legacy parent references.
+// StoreFile writes the editable title and order, preserving the original filename and page.
 func (w *documentWriter) StoreFile(ctx context.Context, value editing.File) (editing.File, error) {
 	client := postgres.ORM(w.tx)
 	update := client.File.UpdateOneID(value.ID).
-		SetName(value.Name).
+		SetDisplayName(value.DisplayName).
 		SetOrderKey(value.OrderKey).
 		AddVersion(1)
 	row, err := update.Save(ctx)
@@ -349,7 +364,15 @@ func (w *documentWriter) CreateVersion(ctx context.Context, file editing.File, a
 	if err != nil {
 		return editing.FileVersion{}, err
 	}
-	if err := client.File.UpdateOneID(file.ID).SetActiveVersionID(row.ID).AddVersion(1).Exec(ctx); err != nil {
+	update := client.File.UpdateOneID(file.ID).SetActiveVersionID(row.ID).AddVersion(1)
+	if assetID != nil {
+		original, err := client.Asset.Query().Where(asset.IDEQ(*assetID)).Select(asset.FieldName).Only(ctx)
+		if err != nil {
+			return editing.FileVersion{}, err
+		}
+		update.SetName(original.Name)
+	}
+	if err := update.Exec(ctx); err != nil {
 		return editing.FileVersion{}, err
 	}
 	return versionValue(row), nil

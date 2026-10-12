@@ -32,6 +32,73 @@ func TestPasswordSchemeUsesOnlyUnifiedPBKDF2(t *testing.T) {
 	}
 }
 
+func TestDisplayNamePreservesFilenameBoundaries(t *testing.T) {
+	for _, tc := range []struct{ name, kind, want string }{
+		{"001.png", "image", "001"},
+		{"chapter.scan.JPG", "image", "chapter.scan"},
+		{".env", "attachment", ".env"},
+		{"scan.", "image", "scan."},
+		{"chapter", "text", "chapter"},
+		{"vol.1", "folder", "vol.1"},
+	} {
+		if got := displayName(tc.name, tc.kind); got != tc.want {
+			t.Fatalf("displayName(%q, %q) = %q, want %q", tc.name, tc.kind, got, tc.want)
+		}
+	}
+}
+
+func TestImportRealNameDisplayNameAndVersionMapping(t *testing.T) {
+	ctx, db := importTestDatabase(t)
+	dir, manifest := fixture(t)
+	data, m, err := Load(dir, manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data["User"][0]["email"] = m.SourceInstance + "@migration.test"
+	data["File"][0]["name"] = "chapter.scan.jpg"
+	data["File"][0]["activated"] = false
+	data["File"] = append(data["File"], Document{"_id": "file2", "project": "project1", "type": float64(2), "name": "replacement.PNG", "save_name": "unchanged-object-key.png", "activated": true, "revision": float64(2), "old_revision": "file1"})
+	m.FileGroups = map[string]string{"file1": "page", "file2": "page"}
+	m.PermissionMap = map[string][]string{"project:1110": {"translation.edit_own", "translation.edit_others"}}
+	plan, err := Build(ctx, db, data, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.Blocked() {
+		t.Fatal(plan.Report.Issues)
+	}
+	if err := plan.Apply(ctx); err != nil {
+		t.Fatal(err)
+	}
+	fileID := plan.id("File", "file1", "file")
+	var name, display, key string
+	var active int64
+	if err := db.QueryRow(ctx, `SELECT name,display_name,active_version_id FROM files WHERE id=$1`, fileID).Scan(&name, &display, &active); err != nil || name != "replacement.PNG" || display != "replacement" || active != plan.id("File", "file2", "file_version") {
+		t.Fatal("active version name mapping", name, display, active, err)
+	}
+	for _, tc := range []struct{ old, name, display, key string }{
+		{"file1", "chapter.scan.jpg", "chapter.scan", "actual-prefix/原来 storage name.png"},
+		{"file2", "replacement.PNG", "replacement", "actual-prefix/unchanged-object-key.png"},
+	} {
+		if err := db.QueryRow(ctx, `SELECT name,display_name,oss_key FROM assets WHERE id=$1`, plan.id("File", tc.old, "asset")).Scan(&name, &display, &key); err != nil || name != tc.name || display != tc.display || key != tc.key {
+			t.Fatal("asset filename mapping", name, display, key, err)
+		}
+	}
+	if _, err := db.Exec(ctx, `UPDATE files SET display_name='人工名称.v2' WHERE id=$1`, fileID); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Build(ctx, db, data, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := again.Apply(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(ctx, `SELECT name,display_name FROM files WHERE id=$1`, fileID).Scan(&name, &display); err != nil || name != "replacement.PNG" || display != "人工名称.v2" {
+		t.Fatal("repeat import overwrote user title", name, display, err)
+	}
+}
+
 func importTestDatabase(t *testing.T) (context.Context, *pgxpool.Pool) {
 	t.Helper()
 	dsn := os.Getenv("PONCIS_IMPORT_TEST_DSN")

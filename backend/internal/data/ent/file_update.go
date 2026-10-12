@@ -90,6 +90,20 @@ func (_u *FileUpdate) SetNillableName(v *string) *FileUpdate {
 	return _u
 }
 
+// SetDisplayName sets the "display_name" field.
+func (_u *FileUpdate) SetDisplayName(v string) *FileUpdate {
+	_u.mutation.SetDisplayName(v)
+	return _u
+}
+
+// SetNillableDisplayName sets the "display_name" field if the given value is not nil.
+func (_u *FileUpdate) SetNillableDisplayName(v *string) *FileUpdate {
+	if v != nil {
+		_u.SetDisplayName(*v)
+	}
+	return _u
+}
+
 // SetKind sets the "kind" field.
 func (_u *FileUpdate) SetKind(v string) *FileUpdate {
 	_u.mutation.SetKind(v)
@@ -270,6 +284,9 @@ func (_u *FileUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if value, ok := _u.mutation.Name(); ok {
 		_spec.SetField(file.FieldName, field.TypeString, value)
 	}
+	if value, ok := _u.mutation.DisplayName(); ok {
+		_spec.SetField(file.FieldDisplayName, field.TypeString, value)
+	}
 	if value, ok := _u.mutation.Kind(); ok {
 		_spec.SetField(file.FieldKind, field.TypeString, value)
 	}
@@ -386,6 +403,20 @@ func (_u *FileUpdateOne) SetName(v string) *FileUpdateOne {
 func (_u *FileUpdateOne) SetNillableName(v *string) *FileUpdateOne {
 	if v != nil {
 		_u.SetName(*v)
+	}
+	return _u
+}
+
+// SetDisplayName sets the "display_name" field.
+func (_u *FileUpdateOne) SetDisplayName(v string) *FileUpdateOne {
+	_u.mutation.SetDisplayName(v)
+	return _u
+}
+
+// SetNillableDisplayName sets the "display_name" field if the given value is not nil.
+func (_u *FileUpdateOne) SetNillableDisplayName(v *string) *FileUpdateOne {
+	if v != nil {
+		_u.SetDisplayName(*v)
 	}
 	return _u
 }
@@ -599,6 +630,9 @@ func (_u *FileUpdateOne) sqlSave(ctx context.Context) (_node *File, err error) {
 	}
 	if value, ok := _u.mutation.Name(); ok {
 		_spec.SetField(file.FieldName, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.DisplayName(); ok {
+		_spec.SetField(file.FieldDisplayName, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.Kind(); ok {
 		_spec.SetField(file.FieldKind, field.TypeString, value)

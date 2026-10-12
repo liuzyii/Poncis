@@ -99,7 +99,9 @@ func (w *PrefillBatchWorker) Work(ctx context.Context, job *river.Job[PrefillBat
 // resumes; ordinary paid failures do not block the next page. Unrecorded infrastructure failures
 // return to River so unfinished calls can resume, while cancellation stops immediately.
 func runTaskBatch(ctx context.Context, ids []int64, status func(context.Context, int64) (string, error), run func(context.Context, int64) error) error {
-	terminal := func(value string) bool { return value == "succeeded" || value == "failed" || value == "cancelled" }
+	terminal := func(value string) bool {
+		return value == "awaiting_save" || value == "succeeded" || value == "failed" || value == "cancelled"
+	}
 	missing := func(err error) bool {
 		var failure *biz.Error
 		return errors.As(err, &failure) && failure.Code == biz.CodeNotFound

@@ -42,7 +42,7 @@ func verifyDocuments(t *testing.T, ctx context.Context, pool *pgxpool.Pool, acto
 	// Historical directory rows are injected only as a compatibility fixture; document commands
 	// create flat pages and never offer a folder or a directory move.
 	folder := editing.File{ID: fixtureID(), ProjectID: chapterID, Name: "documents", Kind: "folder", Version: 1}
-	exec(`INSERT INTO files(id,project_id,name,kind) VALUES($1,$2,$3,'folder')`, folder.ID, chapterID, folder.Name)
+	exec(`INSERT INTO files(id,project_id,name,display_name,kind) VALUES($1,$2,$3,$3,'folder')`, folder.ID, chapterID, folder.Name)
 	child, err := service.CreateFile(ctx, actor, editing.FileDraft{ProjectID: chapterID, Name: "page.txt", Kind: "text"})
 	if err != nil {
 		t.Fatal(err)
@@ -236,7 +236,7 @@ func verifyArchivedProjectEditing(t *testing.T, ctx context.Context, pool *pgxpo
 			return err
 		}},
 		{"rename file", func() error {
-			_, err := docs.EditFile(ctx, actor, editing.FileEdit{ID: fileID, ExpectedVersion: file.Version, Name: &name})
+			_, err := docs.EditFile(ctx, actor, editing.FileEdit{ID: fileID, ExpectedVersion: file.Version, DisplayName: &name})
 			return err
 		}},
 		{"new version", func() error {

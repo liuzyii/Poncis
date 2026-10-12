@@ -106,7 +106,7 @@ it("rejects a file from another project without reading its image or translation
   } satisfies ProjectDetail);
   client.setQueryData(["files", "project"], []);
   client.setQueryData(["file", "foreign-file"], {
-    file: { id: "foreign-file", project_id: "other-project", parent_id: null, name: "其他项目原稿.jpg", kind: "image", order_key: 1, active_version_id: "version", archived: false, version: 1 },
+    file: { id: "foreign-file", project_id: "other-project", parent_id: null, name: "其他项目原稿.jpg", display_name: "其他项目原稿", kind: "image", order_key: 1, active_version_id: "version", archived: false, version: 1 },
     versions: [{ id: "version", file_id: "foreign-file", version_no: 1, previous_version_id: null, asset_id: "asset", source_set_version: 1, no_text: false, created_at: "" }],
     sources: [{ ...source, content: "其他项目原文" }],
   } satisfies FileDetail);
@@ -152,7 +152,7 @@ it("turns pages across visible folders in project order with exact bigint ties a
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity }, mutations: { retry: false } } });
   const earlier = "90071992547409932", tiedFirst = "90071992547409930", tiedLast = "90071992547409931";
   const file = (id: string, order: number, parent: string | null, changes: Partial<ProjectFile> = {}): ProjectFile => ({
-    id, project_id: "project", parent_id: parent, name: `${id}.txt`, kind: "text", order_key: order,
+    id, project_id: "project", parent_id: parent, name: `${id}.txt`, display_name: id, kind: "text", order_key: order,
     active_version_id: `version-${id}`, archived: false, version: 1, ...changes,
   });
   const files = [

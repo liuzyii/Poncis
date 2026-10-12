@@ -42,7 +42,7 @@ func TestInferenceCapabilitiesRetainMetadataAfterInvalidOutput(t *testing.T) {
 			_, meta, err := client.GenerateTranslations(context.Background(), automation.TranslationInput{})
 			return meta, err
 		}},
-		{"terminology", "term-extraction-v2", func() (automation.ModelMetadata, error) {
+		{"terminology", "term-extraction-v3", func() (automation.ModelMetadata, error) {
 			_, meta, err := client.ExtractTerms(context.Background(), automation.TermExtractionInput{})
 			return meta, err
 		}},

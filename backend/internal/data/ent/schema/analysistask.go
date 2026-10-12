@@ -25,6 +25,7 @@ func (AnalysisTask) Fields() []ent.Field {
 		field.JSON("arguments", json.RawMessage{}),
 		field.JSON("input_json", json.RawMessage{}),
 		field.JSON("result_json", json.RawMessage{}).Optional(),
+		field.JSON("applied_items", json.RawMessage{}).Optional(),
 		field.JSON("model_request_metadata", json.RawMessage{}).Optional(),
 		field.String("status").Optional(),
 		field.Int("filled_count").Optional(),

@@ -29,7 +29,7 @@ func (w *automationWriter) EmptyDiscovery(ctx context.Context, version editing.F
 // ClaimTask moves one task to running, but never re-runs a terminal task.
 func (r *AutomationRepository) ClaimTask(ctx context.Context, id int64) (automation.PrefillTask, bool, error) {
 	claimed, err := postgres.ORM(r.db).PrefillTask.UpdateOneID(id).
-		Where(prefilltask.StatusNotIn("cancelled", "succeeded", "failed")).
+		Where(prefilltask.StatusNotIn("cancelled", "succeeded", "failed", "awaiting_save")).
 		SetStatus("running").
 		AddAttempt(1).
 		ClearError().
@@ -78,7 +78,7 @@ func (r *AutomationRepository) SaveTaskResponse(ctx context.Context, id int64, r
 // FailTask records one failure without ever overwriting a terminal task.
 func (r *AutomationRepository) FailTask(ctx context.Context, id int64, code string) error {
 	err := postgres.ORM(r.db).PrefillTask.Update().
-		Where(prefilltask.IDEQ(id), prefilltask.StatusNotIn("cancelled", "succeeded")).
+		Where(prefilltask.IDEQ(id), prefilltask.StatusNotIn("cancelled", "succeeded", "awaiting_save")).
 		SetStatus("failed").
 		SetError(code).
 		Exec(ctx)
@@ -156,6 +156,15 @@ func (w *automationWriter) CancelTask(ctx context.Context, value automation.Pref
 	return taskValue(row)
 }
 
+// StageTask records model completion without changing saved originals or translations.
+func (w *automationWriter) StageTask(ctx context.Context, value automation.PrefillTask) error {
+	if err := postgres.ORM(w.tx).PrefillTask.UpdateOneID(value.ID).
+		SetStatus("awaiting_save").ClearError().Exec(ctx); err != nil {
+		return err
+	}
+	return postgres.Notify(ctx, w.tx, value.ProjectID, value.ID, "prefill")
+}
+
 // FinishTask stores the applied item keys, the counts, the terminal status and the notification in
 // this one transaction.
 func (w *automationWriter) FinishTask(ctx context.Context, value automation.PrefillTask, filled int, skipped int, applied map[string]int64) error {
@@ -167,13 +176,20 @@ func (w *automationWriter) FinishTask(ctx context.Context, value automation.Pref
 	if err != nil {
 		return err
 	}
-	if err := postgres.ORM(w.tx).PrefillTask.UpdateOneID(value.ID).
+	update := postgres.ORM(w.tx).PrefillTask.UpdateOneID(value.ID).
 		SetStatus("succeeded").
 		SetFilledCount(filled).
 		SetSkippedCount(skipped).
 		SetAppliedItems(encoded).
-		ClearError().
-		Exec(ctx); err != nil {
+		ClearError()
+	if value.Result != nil {
+		result, err := json.Marshal(value.Result)
+		if err != nil {
+			return err
+		}
+		update.SetResultJSON(result)
+	}
+	if err := update.Exec(ctx); err != nil {
 		return err
 	}
 	return postgres.Notify(ctx, w.tx, value.ProjectID, value.ID, "prefill")

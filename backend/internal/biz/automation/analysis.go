@@ -126,7 +126,7 @@ func captureAnalysis(ctx context.Context, w Writer, actorID int64, state editing
 		return AnalysisTask{}, false, err
 	}
 	if finished {
-		if err := w.FinishAnalysis(ctx, call, 0, skipped); err != nil {
+		if err := w.FinishAnalysis(ctx, call, 0, skipped, map[string]int64{}); err != nil {
 			return AnalysisTask{}, false, err
 		}
 	}
@@ -173,12 +173,11 @@ func (s *Service) ChangeAnalysis(ctx context.Context, actor biz.Actor, id int64,
 	return value, nil
 }
 
-// RunAnalysis executes one admitted page analysis. The snapshot decides what may be written, and the
-// model call stays outside every transaction.
+// RunAnalysis stages one admitted page analysis for review; only ApplyAnalysis writes originals.
 func (s *Service) RunAnalysis(ctx context.Context, id int64) error {
 	return s.runExclusive(ctx, "analysis", id, func() error { return s.runAnalysis(ctx, id) }, func() (bool, error) {
 		call, err := s.repository.Analysis(ctx, id)
-		return call.Status == "queued" || call.Status == "running" || call.Status == "succeeded", err
+		return call.Status == "queued" || call.Status == "running" || call.Status == "awaiting_save" || call.Status == "succeeded", err
 	})
 }
 
@@ -202,7 +201,7 @@ func (s *Service) runAnalysis(ctx context.Context, id int64) error {
 			if err != nil {
 				return err
 			}
-			if current.Status == "cancelled" || current.Status == "succeeded" {
+			if current.Status == "cancelled" || current.Status == "succeeded" || current.Status == "awaiting_save" {
 				finished = true
 				return nil
 			}
@@ -240,7 +239,7 @@ func (s *Service) runAnalysis(ctx context.Context, id int64) error {
 			}
 			if writable == 0 {
 				finished = true
-				return w.FinishAnalysis(ctx, current, 0, len(current.Snapshot.Sources))
+				return w.FinishAnalysis(ctx, current, 0, len(current.Snapshot.Sources), map[string]int64{})
 			}
 			return nil
 		})
@@ -286,13 +285,16 @@ func (s *Service) runAnalysis(ctx context.Context, id int64) error {
 		if err != nil {
 			return err
 		}
-		if current.Status == "cancelled" || current.Status == "succeeded" {
+		if current.Status == "cancelled" || current.Status == "succeeded" || current.Status == "awaiting_save" {
 			return nil
 		}
 		if err = checkAnalysisPage(ctx, w, current); err != nil {
 			return err
 		}
-		return s.applyAnalysis(ctx, w, current, result)
+		if len(result.Items) == 0 {
+			return w.FinishAnalysis(ctx, current, 0, len(current.Snapshot.Sources), map[string]int64{})
+		}
+		return w.StageAnalysis(ctx, current)
 	})
 	if err != nil {
 		return s.failAnalysis(ctx, call, "commit_failed", err)
@@ -303,6 +305,7 @@ func (s *Service) runAnalysis(ctx context.Context, id int64) error {
 // applyAnalysis writes only what the captured page allows: the captured source identifiers, or the
 // discovered ones of an initial page, and only the fields the caller's mode applies.
 func (s *Service) applyAnalysis(ctx context.Context, w analysisSubmission, call AnalysisTask, result ModelResult) error {
+	applied := map[string]int64{}
 	mode := call.Arguments.Mode
 	known := map[int64]editing.Source{}
 	for _, source := range call.Snapshot.Sources {
@@ -317,8 +320,8 @@ func (s *Service) applyAnalysis(ctx context.Context, w analysisSubmission, call 
 				skipped++
 				continue
 			}
-			content := strings.TrimSpace(deref(item.Content))
-			if content == "" || item.X == nil || item.Y == nil || item.PositionType == nil {
+			content := deref(item.Content)
+			if strings.TrimSpace(content) == "" || item.X == nil || item.Y == nil || item.PositionType == nil {
 				skipped++
 				continue
 			}
@@ -330,9 +333,11 @@ func (s *Service) applyAnalysis(ctx context.Context, w analysisSubmission, call 
 				PositionType: item.PositionType,
 				Requirement:  "required",
 			}
-			if _, err := editing.AddSource(ctx, w, editing.SourceDraft{VersionID: call.FileVersionID, Source: source}); err != nil {
+			created, err := editing.AddSource(ctx, w, editing.SourceDraft{VersionID: call.FileVersionID, Source: source})
+			if err != nil {
 				return err
 			}
+			applied[item.ItemKey] = created.ID
 			filled++
 			continue
 		}
@@ -375,9 +380,41 @@ func (s *Service) applyAnalysis(ctx context.Context, w analysisSubmission, call 
 		if _, err := editing.EditSource(ctx, w, editing.EditSourceCommand{ID: previous.ID, Patch: patch}); err != nil {
 			return err
 		}
+		applied[item.ItemKey] = previous.ID
 		filled++
 	}
-	return w.FinishAnalysis(ctx, call, filled, skipped)
+	return w.FinishAnalysis(ctx, call, filled, skipped, applied)
+}
+
+// ApplyAnalysis saves the reviewed result explicitly; inference itself never edits originals.
+func (s *Service) ApplyAnalysis(ctx context.Context, actor biz.Actor, id int64, result ModelResult) (AnalysisTask, error) {
+	err := s.repository.Within(ctx, actor.ID, func(w Writer) error {
+		current, err := w.LockAnalysis(ctx, id)
+		if err != nil {
+			return err
+		}
+		if current.Status == "succeeded" {
+			return nil
+		}
+		if current.Status != "awaiting_save" {
+			return &biz.Error{Code: biz.CodeConflict, Message: "Analysis is not awaiting save"}
+		}
+		if err := validateReviewedResult(current.Result, result); err != nil {
+			return err
+		}
+		if err := validateAnalysisResult(current.Snapshot, result); err != nil {
+			return err
+		}
+		if err := checkAnalysisPage(ctx, w, current); err != nil {
+			return err
+		}
+		current.Result = &result
+		return s.applyAnalysis(ctx, w, current, result)
+	})
+	if err != nil {
+		return AnalysisTask{}, err
+	}
+	return s.repository.Analysis(ctx, id)
 }
 
 func (s *Service) failAnalysis(ctx context.Context, call AnalysisTask, code string, cause error) error {

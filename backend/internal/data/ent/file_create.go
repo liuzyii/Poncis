@@ -45,6 +45,12 @@ func (_c *FileCreate) SetName(v string) *FileCreate {
 	return _c
 }
 
+// SetDisplayName sets the "display_name" field.
+func (_c *FileCreate) SetDisplayName(v string) *FileCreate {
+	_c.mutation.SetDisplayName(v)
+	return _c
+}
+
 // SetKind sets the "kind" field.
 func (_c *FileCreate) SetKind(v string) *FileCreate {
 	_c.mutation.SetKind(v)
@@ -153,6 +159,9 @@ func (_c *FileCreate) check() error {
 	if _, ok := _c.mutation.Name(); !ok {
 		return &ValidationError{Name: "name", err: errors.New(`ent: missing required field "File.name"`)}
 	}
+	if _, ok := _c.mutation.DisplayName(); !ok {
+		return &ValidationError{Name: "display_name", err: errors.New(`ent: missing required field "File.display_name"`)}
+	}
 	if _, ok := _c.mutation.Kind(); !ok {
 		return &ValidationError{Name: "kind", err: errors.New(`ent: missing required field "File.kind"`)}
 	}
@@ -204,6 +213,10 @@ func (_c *FileCreate) createSpec() (*File, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.Name(); ok {
 		_spec.SetField(file.FieldName, field.TypeString, value)
 		_node.Name = value
+	}
+	if value, ok := _c.mutation.DisplayName(); ok {
+		_spec.SetField(file.FieldDisplayName, field.TypeString, value)
+		_node.DisplayName = value
 	}
 	if value, ok := _c.mutation.Kind(); ok {
 		_spec.SetField(file.FieldKind, field.TypeString, value)

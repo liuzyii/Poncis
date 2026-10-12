@@ -21,6 +21,7 @@ func (Asset) Fields() []ent.Field {
 		field.Int64("team_id").Optional().Nillable(),
 		field.Int64("user_id").Optional().Nillable(),
 		field.String("purpose"),
+		field.String("name"),
 		field.String("display_name"),
 		field.String("oss_region"),
 		field.String("oss_bucket"),

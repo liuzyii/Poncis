@@ -34,6 +34,7 @@ type documentDeleteWriter struct {
 	editing.DocumentWriter
 	repository *documentDeleteRepository
 	deleted    bool
+	stored     *editing.File
 }
 
 func (r *documentDeleteRepository) File(context.Context, int64) (editing.File, error) {
@@ -50,6 +51,9 @@ func (r *documentDeleteRepository) WithinDocument(ctx context.Context, _ int64, 
 		return err
 	}
 	r.deleted = w.deleted
+	if w.stored != nil {
+		r.file = *w.stored
+	}
 	return nil
 }
 
@@ -63,11 +67,16 @@ func (w *documentDeleteWriter) DeleteFile(context.Context, editing.File) error {
 	return nil
 }
 func (w *documentDeleteWriter) Notify(context.Context, int64, int64, string) error { return nil }
+func (w *documentDeleteWriter) StoreFile(_ context.Context, in editing.File) (editing.File, error) {
+	in.Version++
+	w.stored = &in
+	return in, nil
+}
 
 func documentWriteRouter(t *testing.T, allowed bool) (*gin.Engine, *documentDeleteRepository, *documentAccess) {
 	t.Helper()
 	gin.SetMode(gin.ReleaseMode)
-	repository := &documentDeleteRepository{file: editing.File{ID: 11, ProjectID: 2, Name: "page.jpg", Kind: "image", Version: 3}}
+	repository := &documentDeleteRepository{file: editing.File{ID: 11, ProjectID: 2, Name: "page.jpg", DisplayName: "page", Kind: "image", Version: 3}}
 	documents, err := editing.NewDocumentService(repository)
 	if err != nil {
 		t.Fatal(err)
@@ -99,6 +108,7 @@ func TestDocumentWritesRejectDirectoriesAndPerFileArchival(t *testing.T) {
 		{"PATCH", "/api/files/11", `{"expected_version":3,"move_to_root":true}`},
 		{"PATCH", "/api/files/11", `{"expected_version":3,"archived":true}`},
 		{"PATCH", "/api/files/11", `{"expected_version":3,"archived":false}`},
+		{"PATCH", "/api/files/11", `{"expected_version":3,"name":"changed.png"}`},
 	} {
 		t.Run(row.method+row.body, func(t *testing.T) {
 			router, repository, policy := documentWriteRouter(t, true)
@@ -110,6 +120,21 @@ func TestDocumentWritesRejectDirectoriesAndPerFileArchival(t *testing.T) {
 				t.Fatalf("unsupported write was not rejected at its boundary: %d, %s, %+v", response.Code, response.Body.String(), repository)
 			}
 		})
+	}
+}
+
+func TestFileDisplayNameEditDoesNotChangePhysicalFilename(t *testing.T) {
+	router, repository, _ := documentWriteRouter(t, true)
+	request := httptest.NewRequest("PATCH", "/api/files/11", strings.NewReader(`{"expected_version":3,"display_name":"第一页"}`))
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	if response.Code != 200 || repository.file.Name != "page.jpg" || repository.file.DisplayName != "第一页" || repository.file.Version != 4 {
+		t.Fatalf("rename changed filename or did not save display name: %d, %s, %+v", response.Code, response.Body.String(), repository.file)
+	}
+	var body fileResponse
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil || body.Name != "page.jpg" || body.DisplayName != "第一页" {
+		t.Fatal("filename and display name DTO contract", response.Body.String(), err)
 	}
 }
 

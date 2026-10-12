@@ -28,22 +28,22 @@ it("opens a prefilled inline term form from selected original text",async()=>{
  expect((await screen.findByLabelText("术语原文") as HTMLInputElement).value).toBe("東京");expect(screen.queryByRole("dialog")).toBeNull();
 });
 it("posts the chapter extraction command with explicit force and shows only a concise cached receipt",async()=>{
- const requests:{url:string;body:unknown}[]=[];vi.spyOn(globalThis,"fetch").mockImplementation(async(url,options)=>{requests.push({url:String(url),body:JSON.parse(options!.body as string)});return new Response(JSON.stringify({added:{count:3,terms:[term("old-term","旧术语")]},existed:1,conflicts:[{source:"旧冲突",existing:"旧译法",proposed:"缓存提议"}],filtered:2,cached:true}));});
+ const requests:{url:string;body:unknown}[]=[];vi.spyOn(globalThis,"fetch").mockImplementation(async(url,options)=>{requests.push({url:String(url),body:JSON.parse(options!.body as string)});return new Response(JSON.stringify({base_id:"bank",proposals:[term("old-term","旧术语")],existed:1,conflicts:[{source:"旧冲突",existing:"旧译法",proposed:"缓存提议"}],filtered:2,cached:true}));});
  mount(<ExtractTermsButton projectId="101" targetId="102" enabled/>);
  const checkbox = screen.getByRole("checkbox", { name: "忽略缓存重新提取" }) as HTMLInputElement, user = userEvent.setup();
  checkbox.focus();await user.keyboard(" ");
  expect(checkbox.checked).toBe(true);
  expect(document.getElementById(checkbox.getAttribute("aria-describedby")!)?.textContent).toBe("重新调用模型提取本话术语，保留既有术语。");
  fireEvent.click(screen.getByRole("button",{name:"从本话提取术语"}));
- expect(await screen.findByText("内容无变化，无需重新提取。")).toBeTruthy();expect(requests).toEqual([{url:"/api/projects/101/extract-terms",body:{target_id:"102",force:true}}]);
- expect(screen.getByRole("status").textContent).toBe("内容无变化，无需重新提取。");
+ expect(await screen.findByText("内容无变化。提取的术语仍需点击保存修改后生效。")).toBeTruthy();expect(requests).toEqual([{url:"/api/projects/101/extract-terms",body:{target_id:"102",force:true}}]);
+ expect(screen.getByRole("status").textContent).toBe("内容无变化。提取的术语仍需点击保存修改后生效。");
  expect(screen.queryByText(/新增|已有|过滤|旧术语|旧冲突/)).toBeNull();
 });
 it("shows a concise extraction receipt and conflicts without repeating the term list",async()=>{
- vi.spyOn(globalThis,"fetch").mockResolvedValue(new Response(JSON.stringify({added:{count:1,terms:[term("new-term","東京","东京")]},existed:2,conflicts:[{source:"大阪",existing:"大阪",proposed:"大坂"}],filtered:5,cached:false})));
+ vi.spyOn(globalThis,"fetch").mockResolvedValue(new Response(JSON.stringify({base_id:"bank",proposals:[term("new-term","東京","东京")],existed:2,conflicts:[{source:"大阪",existing:"大阪",proposed:"大坂"}],filtered:5,cached:false})));
  mount(<ExtractTermsButton projectId="101" targetId="102" enabled/>);
  fireEvent.click(screen.getByRole("button",{name:"从本话提取术语"}));
- expect(await screen.findByText("提取完成。 新增 1 · 已有 2")).toBeTruthy();
+ expect(await screen.findByText("提取完成。 待保存 1 · 已有 2")).toBeTruthy();
  expect(screen.queryByText("東京 → 东京")).toBeNull();
  expect(screen.getByText("保留既有术语")).toBeTruthy();
  expect(screen.getByText("既有：大阪")).toBeTruthy();expect(screen.getByText("本次：大坂")).toBeTruthy();
@@ -72,7 +72,7 @@ it.each(["account","team","project","target"])("aborts a pending extraction afte
  expect(signal?.aborted).toBe(true);
  expect((screen.getByRole("button",{name:"从本话提取术语"}) as HTMLButtonElement).disabled).toBe(false);
  expect((screen.getByLabelText("忽略缓存重新提取") as HTMLInputElement).checked).toBe(false);
- await act(async()=>finish(new Response(JSON.stringify({added:{count:1,terms:[term("late","迟到术语")]},existed:0,conflicts:[],filtered:0,cached:false}))));
+ await act(async()=>finish(new Response(JSON.stringify({base_id:"bank",proposals:[term("late","迟到术语")],existed:0,conflicts:[],filtered:0,cached:false}))));
  expect(screen.queryByText(/迟到术语|提取完成/)).toBeNull();
  expect(fetch).toHaveBeenCalledOnce();
 });
@@ -88,10 +88,10 @@ it.each(["account","team"])("hides a late extraction failure after changing %s",
  expect((screen.getByRole("button",{name:"从本话提取术语"}) as HTMLButtonElement).disabled).toBe(false);
 });
 it("explains how to recover missing originals before extracting terminology",async()=>{
- vi.spyOn(globalThis,"fetch").mockResolvedValue(new Response(JSON.stringify({error:{code:"invalid",message:"No eligible selected source/translation pairs"}}),{status:400}));
+ vi.spyOn(globalThis,"fetch").mockResolvedValue(new Response(JSON.stringify({error:{code:"invalid",message:"No eligible saved original text"}}),{status:400}));
  mount(<ExtractTermsButton projectId="101" targetId="102" enabled/>);
  fireEvent.click(screen.getByRole("button",{name:"从本话提取术语"}));
- expect(await screen.findByText(/请先提取原文，核对并保存译文/)).toBeTruthy();
+ expect(await screen.findByText("本话没有可提取的已保存原文，请先提取或填写原文并保存。")).toBeTruthy();
  expect(screen.queryByText(/提取完成/)).toBeNull();
 });
 it("keeps the inline edit after a CAS conflict and never changes origin",async()=>{
@@ -346,4 +346,55 @@ it.each(["bank","account"] as const)("does not clear a new term confirmation or 
  await act(async()=>finish(new Response(null,{status:204})));
  expect(screen.getByRole("button",{name:"确认删除"})).toBeTruthy();
  expect(client.getQueryState(oldKey)?.isInvalidated).toBe(changed!=="account");
+});
+
+it("saves an original terminology entry before its translation is available",async()=>{
+ const fetch=vi.spyOn(globalThis,"fetch").mockResolvedValue(new Response(JSON.stringify(term("term","東京",""))));
+ const close=vi.fn();mount(<TermForm bank={{id:"bank"} as any} projectSetId="work" targetLanguage="zh-CN" onClose={close}/>);
+ expect((screen.getByLabelText("术语译文") as HTMLInputElement).required).toBe(false);
+ expect(screen.getByText("译文可稍后补充。")).toBeTruthy();
+ fireEvent.change(screen.getByLabelText("术语原文"),{target:{value:"東京"}});
+ fireEvent.click(screen.getByRole("button",{name:"保存术语"}));
+ await waitFor(()=>expect(close).toHaveBeenCalledOnce());
+ expect(fetch).toHaveBeenCalledWith("/api/term-bases/bank/terms",expect.objectContaining({method:"POST",body:JSON.stringify({source:"東京",target:"",tip:""})}));
+});
+
+it("matches saved originals without a translation and does not insert an empty terminology translation",async()=>{
+ const fetch=vi.spyOn(globalThis,"fetch").mockResolvedValue(new Response(JSON.stringify(context([term("term","東京","")]))));
+ const insert=vi.fn();mountPanel({sources:[original("source","東京へようこそ")],onInsert:insert});
+ const match=await screen.findByRole("button",{name:/東京.*待补充译文/});
+ expect((match as HTMLButtonElement).disabled).toBe(true);
+ expect(screen.getByText("1 条匹配")).toBeTruthy();
+ fireEvent.click(match);expect(insert).not.toHaveBeenCalled();
+ expect(fetch.mock.calls.map(([path])=>path)).toEqual(["/api/projects/project/terms?target_id=target"]);
+});
+
+it("starts the first extraction into an empty shared term base using saved originals alone",async()=>{
+ let extracted=false;
+ const fetch=vi.spyOn(globalThis,"fetch").mockImplementation(async(path,options)=>{
+  if(path==="/api/projects/project/extract-terms"){
+   expect(JSON.parse(options!.body as string)).toEqual({target_id:"target",force:false});
+   extracted=true;return new Response(JSON.stringify({base_id:"bank",proposals:[term("term","東京","")],existed:0,conflicts:[],filtered:0,cached:false}));
+  }
+  expect(path).toBe("/api/projects/project/terms?target_id=target");
+  return new Response(JSON.stringify(context(extracted?[term("term","東京","")]:[])));
+ });
+ mountPanel({sources:[original("source","東京へようこそ")]});
+ await screen.findByText("本页暂无匹配术语。");
+ const button=screen.getByRole("button",{name:"从本话提取术语"});
+ expect((button as HTMLButtonElement).disabled).toBe(false);
+ fireEvent.click(button);
+ expect(await screen.findByText("提取完成。 待保存 1 · 已有 0")).toBeTruthy();
+ expect((await screen.findByLabelText("候选 1 原文") as HTMLInputElement).value).toBe("東京");
+ expect(screen.getByText("本页暂无匹配术语。")).toBeTruthy();
+ expect(fetch.mock.calls.some(([path])=>String(path).includes("/translations"))).toBe(false);
+});
+
+it("keeps an empty extraction result out of pending drafts and sends no term apply", async () => {
+ const fetch = vi.spyOn(globalThis,"fetch").mockResolvedValue(new Response(JSON.stringify({base_id:"bank",proposals:[],existed:0,conflicts:[],filtered:0,cached:false})));
+ mount(<ExtractTermsButton projectId="101" targetId="102" enabled/>);
+ fireEvent.click(screen.getByRole("button",{name:"从本话提取术语"}));
+ await screen.findByText("提取完成。 待保存 0 · 已有 0");
+ expect(useWorkspace.getState().termDrafts).toEqual({});
+ expect(fetch).toHaveBeenCalledOnce();
 });

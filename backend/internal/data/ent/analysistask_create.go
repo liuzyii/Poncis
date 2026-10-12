@@ -63,6 +63,12 @@ func (_c *AnalysisTaskCreate) SetResultJSON(v json.RawMessage) *AnalysisTaskCrea
 	return _c
 }
 
+// SetAppliedItems sets the "applied_items" field.
+func (_c *AnalysisTaskCreate) SetAppliedItems(v json.RawMessage) *AnalysisTaskCreate {
+	_c.mutation.SetAppliedItems(v)
+	return _c
+}
+
 // SetModelRequestMetadata sets the "model_request_metadata" field.
 func (_c *AnalysisTaskCreate) SetModelRequestMetadata(v json.RawMessage) *AnalysisTaskCreate {
 	_c.mutation.SetModelRequestMetadata(v)
@@ -261,6 +267,10 @@ func (_c *AnalysisTaskCreate) createSpec() (*AnalysisTask, *sqlgraph.CreateSpec)
 	if value, ok := _c.mutation.ResultJSON(); ok {
 		_spec.SetField(analysistask.FieldResultJSON, field.TypeJSON, value)
 		_node.ResultJSON = value
+	}
+	if value, ok := _c.mutation.AppliedItems(); ok {
+		_spec.SetField(analysistask.FieldAppliedItems, field.TypeJSON, value)
+		_node.AppliedItems = value
 	}
 	if value, ok := _c.mutation.ModelRequestMetadata(); ok {
 		_spec.SetField(analysistask.FieldModelRequestMetadata, field.TypeJSON, value)

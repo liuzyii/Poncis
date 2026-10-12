@@ -3,7 +3,6 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { NoticeProvider } from "../components/ui";
 import { useWorkspace } from "../lib/store";
-import { fileDisplayName } from "../lib/file-name";
 import type { Progress, ProjectDetail, ProjectFile } from "../lib/types";
 import { ProjectPage } from "./projects";
 
@@ -16,7 +15,7 @@ vi.mock("@tanstack/react-router", () => ({
     (url, [key, value]) => url.replace(`$${key}`, String(value)), to) + (search ? `?${new URLSearchParams(search)}` : "")}>{children}</a>,
 }));
 vi.mock("../lib/queries", async importOriginal => ({ ...await importOriginal<typeof import("../lib/queries")>(), useCollaboration: collaboration }));
-vi.mock("../components/file-preview", () => ({ FilePreview: ({ file, index }: { file: ProjectFile; index: number }) => <div data-testid={`preview-${file.id}`}>{index + 1} · {fileDisplayName(file)}</div> }));
+vi.mock("../components/file-preview", () => ({ FilePreview: ({ file, index }: { file: ProjectFile; index: number }) => <div data-testid={`preview-${file.id}`}>{index + 1} · {file.display_name}</div> }));
 vi.mock("../components/tasks", async importOriginal => ({ ...await importOriginal<typeof import("../components/tasks")>(), PrefillButton: () => null, TasksPanel: () => null, ExportDialog: () => null }));
 
 const chapter: ProjectDetail = {
@@ -24,13 +23,13 @@ const chapter: ProjectDetail = {
   targets: [{ id: "701", project_id: "101", language_code: "zh-TW", description: "", version: 1 }],
   permissions: ["project.read", "file.read", "file.edit"],
 };
-const page: ProjectFile = { id: "401", project_id: "101", parent_id: null, name: "i-0005.jpg", kind: "image", order_key: 0, active_version_id: "501", archived: false, version: 1 };
+const page: ProjectFile = { id: "401", project_id: "101", parent_id: null, name: "i-0005.jpg", display_name: "i-0005", kind: "image", order_key: 0, active_version_id: "501", archived: false, version: 1 };
 const pages: ProjectFile[] = [
-  { ...page, id: "402", name: "i-0006.jpg", order_key: 3 },
-  { ...page, id: "403", name: "archived.jpg", order_key: 4, archived: true },
-  { ...page, id: "404", name: "notes.pdf", order_key: 20, kind: "attachment" },
-  { ...page, id: "405", name: "i-0008.jpg", order_key: 10, active_version_id: null },
-  { ...page, id: "406", name: "lines.txt", order_key: 5, kind: "text" },
+  { ...page, id: "402", name: "i-0006.jpg", display_name: "i-0006", order_key: 3 },
+  { ...page, id: "403", name: "archived.jpg", display_name: "archived", order_key: 4, archived: true },
+  { ...page, id: "404", name: "notes.pdf", display_name: "notes", order_key: 20, kind: "attachment" },
+  { ...page, id: "405", name: "i-0008.jpg", display_name: "i-0008", order_key: 10, active_version_id: null },
+  { ...page, id: "406", name: "lines.txt", display_name: "lines", order_key: 5, kind: "text" },
   page,
 ];
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
@@ -92,9 +91,9 @@ it("keeps archived exports, overview and explicit page deletion while blocking u
   expect(screen.queryByRole("button", { name: "自动化" })).toBeNull();
   fireEvent.change(screen.getByLabelText("选择上传文件"), { target: { files: [new File(["jpg"], "new.jpg", { type: "image/jpeg" })] } });
   fireEvent.click(within(table).getByRole("button", { name: "管理 i-0005" }));
-  expect((screen.getByLabelText("文件名称") as HTMLInputElement).disabled).toBe(true);
+  expect((screen.getByLabelText("显示名称") as HTMLInputElement).disabled).toBe(true);
   expect((screen.getByRole("button", { name: "保存" }) as HTMLButtonElement).disabled).toBe(true);
-  fireEvent.submit(screen.getByLabelText("文件名称").closest("form")!);
+  fireEvent.submit(screen.getByLabelText("显示名称").closest("form")!);
   fireEvent.click(screen.getByRole("button", { name: "删除页面" }));
   expect((screen.getByRole("button", { name: "确认删除" }) as HTMLButtonElement).disabled).toBe(false);
   expect(fetch.mock.calls.every(([, options]) => !options?.method || options.method === "GET")).toBe(true);
@@ -133,9 +132,9 @@ it("keeps realtime collaboration active while leaving the title clear and groupi
 it("uses bigint IDs to break equal page order and hides descendants of archived folders", async () => {
   const folder = { ...page, id: "800", kind: "folder" as const, archived: true, active_version_id: null };
   mount({ files: [
-    { ...page, id: "9007199254740993", name: "a.jpg", order_key: 1 },
-    { ...page, id: "9007199254740992", name: "z.jpg", order_key: 1 },
-    folder, { ...page, id: "801", name: "hidden.jpg", parent_id: folder.id },
+    { ...page, id: "9007199254740993", name: "a.jpg", display_name: "a", order_key: 1 },
+    { ...page, id: "9007199254740992", name: "z.jpg", display_name: "z", order_key: 1 },
+    folder, { ...page, id: "801", name: "hidden.jpg", display_name: "hidden", parent_id: folder.id },
   ] });
   await screen.findByTestId("preview-9007199254740992");
   expect(screen.getByTestId("preview-9007199254740992").textContent).toBe("1 · z");
@@ -143,7 +142,7 @@ it("uses bigint IDs to break equal page order and hides descendants of archived 
   expect(screen.queryByText(/hidden.jpg/)).toBeNull();
 });
 function row(table: HTMLElement, name: string) {
-  return within(table).getByRole("button", { name: fileDisplayName({ name, kind: "image" }) }).closest<HTMLElement>('[role="row"]')!;
+  return within(table).getByRole("button", { name }).closest<HTMLElement>('[role="row"]')!;
 }
 function cells(table: HTMLElement, name: string) {
   return within(row(table, name)).getAllByRole("cell").map(cell => cell.textContent);
@@ -187,17 +186,17 @@ it("does not show a fabricated zero while progress is loading and uses the edito
   const { client } = mount({ files: [page], fileProgress: () => new Promise(resolve => { finish = resolve; }) });
   const table = await openList();
   await waitFor(() => expect(finish).toBeDefined());
-  expect(cells(table, page.name).slice(2, 4)).toEqual(["—", "—"]);
+  expect(cells(table, page.display_name).slice(2, 4)).toEqual(["—", "—"]);
   await act(async () => finish(json({ required_count: 0, translated_count: 0, selected_count: 0, pending_recognition_count: 1 })));
-  await waitFor(() => expect(cells(table, page.name).slice(2, 4)).toEqual(["待识别", "0 / 0"]));
+  await waitFor(() => expect(cells(table, page.display_name).slice(2, 4)).toEqual(["待识别", "0 / 0"]));
   await act(async () => client.setQueryData(["progress", "101", "701", "401"], { required_count: 0, translated_count: 0, selected_count: 0, pending_recognition_count: 0 }));
-  await waitFor(() => expect(cells(table, page.name).slice(2, 4)).toEqual(["0 / 0", "0 / 0"]));
+  await waitFor(() => expect(cells(table, page.display_name).slice(2, 4)).toEqual(["0 / 0", "0 / 0"]));
 });
 
 it.each([true, false])("keeps reader management hidden with target=%s and only fetches progress for an available target", async (hasTarget) => {
   const { fetch } = mount({ detail: { ...chapter, targets: hasTarget ? chapter.targets : [], permissions: ["project.read", "file.read"] }, files: [page] });
   const table = await openList();
-  await waitFor(() => expect(cells(table, page.name).slice(2, 4)).toEqual(hasTarget ? ["0 / 0", "0 / 0"] : ["—", "—"]));
+  await waitFor(() => expect(cells(table, page.display_name).slice(2, 4)).toEqual(hasTarget ? ["0 / 0", "0 / 0"] : ["—", "—"]));
   expect(within(table).queryByRole("button", { name: /管理/ })).toBeNull();
   expect(fetch.mock.calls.some(([path]) => String(path).includes("scope_file_id"))).toBe(hasTarget);
 });
@@ -205,6 +204,17 @@ it.each([true, false])("keeps reader management hidden with target=%s and only f
 it("reports a failed progress read without hiding the filename or turning it into completed zero", async () => {
   mount({ files: [page], fileProgress: () => Promise.resolve(json({ error: { message: "暂时不可用" } }, 500)) });
   const table = await openList();
-  await waitFor(() => expect(cells(table, page.name).slice(2, 4)).toEqual(["未能读取", "未能读取"]));
-  expect(within(table).getByRole("button", { name: fileDisplayName(page) })).toBeTruthy();
+  await waitFor(() => expect(cells(table, page.display_name).slice(2, 4)).toEqual(["未能读取", "未能读取"]));
+  expect(within(table).getByRole("button", { name: page.display_name })).toBeTruthy();
+});
+
+it("displays and searches the editable name independently of the real filename",async()=>{
+ mount({files:[{...page,display_name:"自定义.封面"}]});
+ const table=await openList();
+ expect(within(table).getByRole("button",{name:"自定义.封面"})).toBeTruthy();
+ expect(within(table).queryByText(page.name)).toBeNull();
+ fireEvent.change(screen.getByRole("searchbox",{name:"搜索页面"}),{target:{value:"封面"}});
+ expect(within(table).getByRole("button",{name:"自定义.封面"})).toBeTruthy();
+ fireEvent.change(screen.getByRole("searchbox",{name:"搜索页面"}),{target:{value:"i-0005"}});
+ expect(screen.queryByRole("button",{name:"自定义.封面"})).toBeNull();
 });

@@ -27,8 +27,9 @@ import { visibleProjectFiles } from "../lib/page-order";
 import { draftKey, sourceDraftKey, useWorkspace } from "../lib/store";
 import { useAssetURL } from "../lib/asset-url";
 import { saveSourceDraft, saveTranslationDraft } from "../lib/editing-drafts";
+import { automationRows, editAutomationItem, usePageAutomation } from "../lib/automation-drafts";
+import { AutomationDraftCard } from "../components/automation-draft-card";
 import { parseSourceOrder, shiftedSourceVersions } from "../lib/source-order";
-import { fileDisplayName } from "../lib/file-name";
 import type {
   FileDetail,
   FileVersion,
@@ -36,6 +37,9 @@ import type {
   SignedURL,
   Source,
   Translation,
+  Task,
+  TermExtractionResult,
+  Term,
 } from "../lib/types";
 import {
   Button,
@@ -81,15 +85,6 @@ export function EditorPage() {
     selected = useWorkspace((s) => s.selectedSource),
     zoom = useWorkspace((s) => s.zoom),
     setZoom = useWorkspace((s) => s.setZoom);
-  const editorScope = [identityVersion, userId, teamId, projectId, fileId].join(":"),
-    currentEditorScope = useRef(editorScope);
-  currentEditorScope.current = editorScope;
-  useEffect(() => {
-    currentEditorScope.current = editorScope;
-    return () => {
-      if (currentEditorScope.current === editorScope) currentEditorScope.current = "";
-    };
-  }, [editorScope]);
   const workspaceElement = useRef<HTMLDivElement>(null),
     canvasElement = useRef<HTMLDivElement>(null);
   const [pageRatio, setPageRatio] = useState(2 / 3),
@@ -122,9 +117,25 @@ export function EditorPage() {
     can = (p: string) => permissions.includes(p),
     archived = project.data?.project.status === "archived",
     editable = !historical && !archived;
-  const pendingDraftCount = userId ? sources.reduce((count, source) => count +
+  const editorScope = [identityVersion, userId, teamId, projectId, fileId, version?.id || ""].join(":"),
+    currentEditorScope = useRef(editorScope);
+  currentEditorScope.current = editorScope;
+  useEffect(() => {
+    currentEditorScope.current = editorScope;
+    return () => {
+      if (currentEditorScope.current === editorScope) currentEditorScope.current = "";
+    };
+  }, [editorScope]);
+  const automation=usePageAutomation(projectId,fileId,version?.id||"",target?.id||"",editable&&fileMatchesProject),
+    automaticRows=automationRows(automation,sources,target?.id||"",userId,client),
+    displayedSources=sources.map(source=>automaticRows.find(row=>row.source.id===source.id)?.source||source)
+      .concat(automaticRows.filter(row=>!sources.some(source=>source.id===row.source.id)).map(row=>row.source));
+  const termDrafts=useWorkspace(state=>state.termDrafts),
+    pageTerms=Object.values(termDrafts).filter(draft=>draft.userId===userId&&draft.teamId===teamId&&draft.projectId===projectId&&
+      (!draft.fileId||(draft.fileId===fileId&&draft.versionId===version?.id)));
+  const pendingDraftCount = automation.length+pageTerms.length+(userId ? sources.reduce((count, source) => count +
     Number(!!drafts[sourceDraftKey(source.id, userId)]) +
-    Number(!!target && !!drafts[draftKey(source.id, target.id, userId)]), 0) : 0;
+    Number(!!target && !!drafts[draftKey(source.id, target.id, userId)]), 0) : 0);
   const individualSaves = useIsMutating({ predicate: mutation => {
     const [kind, sourceId] = mutation.options.mutationKey || [];
     return ["save-source", "save-translation"].includes(String(kind)) && sources.some(source => source.id === sourceId);
@@ -234,26 +245,135 @@ export function EditorPage() {
   const savePage = useMutation({
     mutationKey: ["save-page", editorScope],
     mutationFn: async (sent: { scope: string; userId: string; targetId: string; fileId: string; projectId: string }) => {
-      const pending = useWorkspace.getState().drafts;
+      const pending = structuredClone(useWorkspace.getState().drafts);
       const originals = sources.filter(source => pending[sourceDraftKey(source.id, sent.userId)]);
       const translations = sources.filter(source => pending[draftKey(source.id, sent.targetId, sent.userId)]);
-      if ((originals.length && !can("source.edit")) || (translations.length && !can("translation.edit")))
+      const unauthorizedAutomation = automation.some(([, draft]) => draft.kind === "analysis" ? !can("source.edit") :
+        !can("translation.edit") || (draft.result.items.some(item => !item.source_id) && !can("source.edit")));
+      if (unauthorizedAutomation || (pageTerms.length > 0 && !can("project.manage")) || (originals.length && !can("source.edit")) || (translations.length && !can("translation.edit")))
         throw new Error("当前权限无法保存本页的部分修改，请联系团队管理员。");
       // Check the whole form before sending any known-invalid order.
       for (const source of originals) {
         const order = pending[sourceDraftKey(source.id, sent.userId)].sourceOrderInput;
         if (order !== undefined && parseSourceOrder(order) === null) throw new Error("条目顺序需为正整数，请先修正。");
       }
+      for(const term of pageTerms.flatMap(draft=>draft.proposals))if(!term.source.trim())throw new Error("术语原文不能为空，请先修正候选。");
       const current = () => currentEditorScope.current === sent.scope;
-      for (const source of originals) {
+      const committedOriginals = new Map<string, { source: Source; content: boolean; marker: boolean }>();
+      const committedTranslations = new Set<string>();
+      for (const [key, generated] of automation) {
         if (!current()) return;
-        const before = client.getQueryData<FileDetail>(["file", sent.fileId])?.sources || sources;
-        await saveSourceDraft(client, source, sent.userId, undefined, updated => sourceSaved(updated, before));
+        const latest = useWorkspace.getState().automationDrafts[key];
+        if (!latest) continue;
+        const entries = Object.entries(useWorkspace.getState().automationDrafts).filter(([candidate]) => automation.some(([owned]) => owned === candidate));
+        const beforeSources = client.getQueryData<FileDetail>(["file", sent.fileId])?.sources || sources;
+        const rows = automationRows(entries, beforeSources, sent.targetId, sent.userId, client).filter(row => row.key === key);
+        const result = { items: rows.map(row => row.item) };
+        for (const row of rows) if (row.appliesOriginal && !row.item.content?.trim())
+          throw new Error("自动化原文不能为空，请先修正或丢弃候选。");
+        const receipt = await api<Task>(`/${generated.kind}-tasks/${generated.task.id}/apply`, { method: "POST", body: { result } });
+        if (!current()) return;
+        client.setQueryData(["task", generated.kind, generated.task.id], receipt);
+        await refresh();
+        if (!current()) return;
+        const refreshed = client.getQueryState(["file", sent.fileId]);
+        if (refreshed?.status === "error") throw refreshed.error;
+        const acknowledged = client.getQueryData<FileDetail>(["file", sent.fileId])?.sources || [];
+        const currentDraft = useWorkspace.getState().automationDrafts[key];
+        for (const row of rows) {
+          const item = row.item, id = receipt.applied_items?.[item.item_key];
+          if (!id) continue;
+          const source = acknowledged.find(source => source.id === id);
+          if (!source) continue;
+          const rawSent = latest.result.items.find(value => value.item_key === item.item_key)!;
+          const remaining = currentDraft?.result.items.find(value => value.item_key === item.item_key);
+          const state = useWorkspace.getState(), originalKey = sourceDraftKey(id, sent.userId), human = state.drafts[originalKey];
+          const sourceApplied = row.appliesOriginal || row.appliesMarker;
+          if (sourceApplied) {
+            committedOriginals.set(id, { source, content: row.appliesOriginal, marker: row.appliesMarker });
+            // Only a draft based on our submitted revision may follow our acknowledged revision.
+            if (human && human.baseVersion === row.source.version) state.setDraft(originalKey, { ...human, baseVersion: source.version });
+            if (remaining && row.appliesOriginal && remaining.content !== rawSent.content)
+              state.setDraft(originalKey, { content: remaining.content ?? source.content, baseVersion: source.version,
+                sourceChanges: human?.sourceChanges, sourceOrderInput: human?.sourceOrderInput });
+            else if (human?.baseVersion === row.source.version && !human.sourceOrderInput && item.content === source.content &&
+              Object.entries(human.sourceChanges || {}).every(([field, value]) => source[field as keyof Source] === value))
+              state.clearDraft(originalKey, item.content);
+            if (remaining && row.appliesMarker && (remaining.x !== rawSent.x || remaining.y !== rawSent.y || remaining.position_type !== rawSent.position_type)) {
+              const live = state.drafts[originalKey];
+              state.setDraft(originalKey, { content: live?.content ?? remaining.content ?? source.content, baseVersion: source.version,
+                sourceChanges: { ...live?.sourceChanges, x: remaining.x ?? source.x, y: remaining.y ?? source.y,
+                  position_type: remaining.position_type ?? source.position_type }, sourceOrderInput: live?.sourceOrderInput });
+            }
+          }
+          if (generated.kind === "prefill") {
+            committedTranslations.add(id);
+            const translationKey = draftKey(id, sent.targetId, sent.userId);
+            if (remaining && remaining.translation !== rawSent.translation)
+              state.setDraft(translationKey, { content: remaining.translation, baseVersion: 0 });
+            else state.clearDraft(translationKey, item.translation);
+            await client.invalidateQueries({ queryKey: ["translations", id, sent.targetId] });
+          }
+        }
+        useWorkspace.getState().setAutomationDraft(key, null);
       }
-      for (const source of translations) {
+      for (const generated of pageTerms) {
         if (!current()) return;
+        const latest = useWorkspace.getState().termDrafts[generated.key];
+        if (!latest) continue;
+        const terms = structuredClone(latest.proposals), accepted = [...latest.savedTerms || []];
+        // Edits made during a preceding save follow that term's normal versioned edit command.
+        for (const term of terms) {
+          const saved = accepted.find(saved => saved.source === term.source);
+          if (!saved) continue;
+          const updated = await api<Term>(`/terms/${saved.id}`, { method: "PATCH", body: { ...term, expected_version: saved.version } });
+          if (!current()) return;
+          accepted.splice(accepted.indexOf(saved), 1, updated);
+          const live = useWorkspace.getState().termDrafts[generated.key];
+          if (live) useWorkspace.getState().setTermDraft(generated.key, { ...live, savedTerms: [...accepted] });
+        }
+        const proposals = terms.filter(term => !latest.savedTerms?.some(saved => saved.source === term.source));
+        if (proposals.length) {
+          const receipt = await api<TermExtractionResult>(`/projects/${sent.projectId}/extracted-terms/apply`, {
+            method: "POST", body: { base_id: latest.baseId, terms: proposals },
+          });
+          if (!current()) return;
+          accepted.push(...receipt.added?.terms || []);
+          const live = useWorkspace.getState().termDrafts[generated.key];
+          if (live) useWorkspace.getState().setTermDraft(generated.key, { ...live, savedTerms: [...accepted] });
+        }
+        const remaining = useWorkspace.getState().termDrafts[generated.key];
+        if (remaining && JSON.stringify(remaining.proposals) === JSON.stringify(terms))
+          useWorkspace.getState().setTermDraft(generated.key, null);
+        else if (remaining) useWorkspace.getState().setTermDraft(generated.key, { ...remaining, savedTerms: accepted,
+          proposals: remaining.proposals.filter(term => !accepted.some(saved => saved.source === term.source && saved.target === term.target && saved.tip === term.tip)),
+        });
+        await client.invalidateQueries({ queryKey: ["project-terms", sent.projectId] });
+        await client.invalidateQueries({ queryKey: ["terms", latest.baseId] });
+      }
+      for (const original of originals) {
+        if (!current()) return;
+        const source=client.getQueryData<FileDetail>(["file",sent.fileId])?.sources.find(source=>source.id===original.id)||original;
+        const before = client.getQueryData<FileDetail>(["file", sent.fileId])?.sources || sources;
+        const snapshot = { ...pending[sourceDraftKey(source.id, sent.userId)] };
+        const committed = committedOriginals.get(source.id);
+        if (committed) {
+          if (committed.content) snapshot.content = committed.source.content;
+          if (committed.marker) {
+            snapshot.sourceChanges = { ...snapshot.sourceChanges };
+            delete snapshot.sourceChanges.x; delete snapshot.sourceChanges.y; delete snapshot.sourceChanges.position_type;
+          }
+          if (snapshot.content === committed.source.content && !snapshot.sourceOrderInput && !Object.keys(snapshot.sourceChanges || {}).length) continue;
+        }
+        await saveSourceDraft(client, source, sent.userId, undefined, updated => sourceSaved(updated, before), snapshot);
+      }
+      for (const original of translations) {
+        if (!current()) return;
+        const source=client.getQueryData<FileDetail>(["file",sent.fileId])?.sources.find(source=>source.id===original.id)||original;
+        if (committedTranslations.has(source.id)) continue;
+        if(!useWorkspace.getState().drafts[draftKey(source.id,sent.targetId,sent.userId)])continue;
         const record = client.getQueryData<Translation[]>(["translations", source.id, sent.targetId])?.[0];
-        await saveTranslationDraft(client, source, sent.targetId, sent.userId, record);
+        await saveTranslationDraft(client, source, sent.targetId, sent.userId, record, pending[draftKey(source.id, sent.targetId, sent.userId)]);
       }
     },
     onSuccess: (_out, sent) => {
@@ -263,6 +383,13 @@ export function EditorPage() {
       if (useWorkspace.getState().user?.id === sent.userId) void refreshPage(sent.fileId, sent.projectId);
     },
   });
+  const discardAutomation=useMutation({mutationFn:async(sent:{scope:string})=>{
+    for(const [key,draft] of automation){
+      const receipt=await api<Task>(`/${draft.kind}-tasks/${draft.task.id}/cancel`,{method:"POST",body:{}});
+      if(currentEditorScope.current!==sent.scope)return;
+      client.setQueryData(["task",draft.kind,draft.task.id],receipt);useWorkspace.getState().setAutomationDraft(key,null);
+    }
+  },onError:error=>notice(errorMessage(error))});
   useEffect(() => { savePage.reset(); }, [editorScope, savePage.reset]);
   const position = useMutation({
     mutationFn: ({ source, x, y }: { source: Source; x: number; y: number; scope: string; userId: string; fileId: string; projectId: string }) =>
@@ -400,28 +527,34 @@ export function EditorPage() {
                   <img
                     className="original-image"
                     src={image.data.url}
-                    alt={`${fileDisplayName(file.data.file)} 原稿`}
+                    alt={`${file.data.file.display_name} 原稿`}
                     draggable={false}
                     onLoad={(e) => {
                       const img = e.currentTarget;
                       if (img.naturalWidth && img.naturalHeight) setPageRatio(img.naturalWidth / img.naturalHeight);
                     }}
                   />
-                  {sources
+                  {displayedSources
                     .filter((s) => !s.archived && s.x !== null && s.y !== null)
                     .map((s) => (
                       <Marker
                         key={s.id}
                         source={s}
                         number={
-                          sources.findIndex((item) => item.id === s.id) + 1
+                          displayedSources.findIndex((item) => item.id === s.id) + 1
                         }
                         selected={selected === s.id}
                         editable={
-                          editable && can("source.edit") && !position.isPending && !savePage.isPending
+                          editable && can("source.edit") && !position.isPending && (!savePage.isPending || !!automation.length)
                         }
                         onMove={async (x, y) => {
-                          await position.mutateAsync({ source: s, x, y, scope: editorScope, userId, fileId, projectId });
+                          const row=automaticRows.find(row=>row.source.id===s.id);
+                          if (row?.appliesMarker) editAutomationItem(row, { x, y });
+                          else if (automation.length) {
+                            const state = useWorkspace.getState(), key = sourceDraftKey(s.id, userId), draft = state.drafts[key];
+                            state.setDraft(key, { content: draft?.content ?? s.content, baseVersion: draft?.baseVersion ?? s.version,
+                              sourceChanges: { ...draft?.sourceChanges, x, y }, sourceOrderInput: draft?.sourceOrderInput });
+                          } else await position.mutateAsync({ source: s, x, y, scope: editorScope, userId, fileId, projectId });
                         }}
                       />
                     ))}
@@ -449,8 +582,8 @@ export function EditorPage() {
             ) : (
               <div className="text-original">
                 <FileText size={30} />
-                <h3>{fileDisplayName(file.data.file)}</h3>
-                {sources.map((s, i) => (
+                <h3>{file.data.file.display_name}</h3>
+                {displayedSources.map((s, i) => (
                   <p key={s.id}>
                     <span>{i + 1}</span>
                     {s.content || "（空白行）"}
@@ -512,19 +645,23 @@ export function EditorPage() {
             </div>
           </div>
           <div id="editor-stage-panel" className="translation-scroll" role="tabpanel" aria-labelledby={`stage-${stage}`}>
+            {!!automation.length&&<div className="automation-draft-heading"><p className="stale-note">自动化结果待保存，请检查后点击保存修改。</p>
+              <Button size="sm" variant="ghost" busy={discardAutomation.isPending} disabled={savePage.isPending} onClick={()=>discardAutomation.mutate({scope:editorScope})}>丢弃本页自动化草稿</Button></div>}
             {kind !== "image" && translationActions && <div className="text-check-inline">{translationActions}</div>}
             {historical && old.isPending ? (
               <Loading />
-            ) : !sources.length ? (
+            ) : !displayedSources.length ? (
               <Empty
                 title={discoveredEmptyImage ? "本页未发现可读文字" : "暂无条目"}
                 description={discoveredEmptyImage ? "如有遗漏，可重新识别或手动添加。" : kind === "image" ? "使用“标记并提取原文”建立条目，也可以点击原稿手动添加。" : "点击“添加条目”填写原文。"}
               />
             ) : (
-              sources
+              displayedSources
                 .slice(0, visible)
-                .map((s, i) => (
-                  <TranslationCard
+                .map((s, i) => {
+                  const row=automaticRows.find(row=>row.source.id===s.id);
+                  return row?<AutomationDraftCard key={s.id} row={row} number={i+1} targetId={target?.id||""} editable={editable&&can(row.draft.kind==="analysis"?"source.edit":"translation.edit")} sourceEditable={editable&&can("source.edit")}
+                    onEditorFocus={insert=>{insertTerm.current=insert;}}/>:(<TranslationCard
                     key={`${s.id}:${target?.id}`}
                     source={s}
                     number={i + 1}
@@ -537,11 +674,11 @@ export function EditorPage() {
                     onRefresh={refresh}
                     onEditorFocus={insert => { insertTerm.current = insert; }}
                     onSourceWord={setTermWord}
-                    pageSaving={savePage.isPending}
-                  />
-                ))
+                    pageSaving={savePage.isPending||!!automation.length}
+                  />);
+                })
             )}
-            {sources.length > visible && (
+            {displayedSources.length > visible && (
               <Button
                 variant="outline"
                 className="full-width"
@@ -550,7 +687,7 @@ export function EditorPage() {
                 继续显示 50 个条目
               </Button>
             )}
-            {kind !== "image" && <><TermsPanel projectId={projectId} projectSetId={project.data.project.project_set_id} fileId={fileId} targetId={target?.id || ""} targetLanguage={target?.language_code || ""} sources={sources} editable={editable} word={termWord} onWordClear={() => setTermWord("")} onInsert={text => { if (!insertTerm.current?.(text)) notice("先点击要填写的译文，再插入术语。"); }}/><TasksPanel projectId={projectId} /></>}
+            {kind !== "image" && <><TermsPanel projectId={projectId} projectSetId={project.data.project.project_set_id} fileId={fileId} versionId={version?.id||""} targetId={target?.id || ""} targetLanguage={target?.language_code || ""} sources={sources} editable={editable} word={termWord} onWordClear={() => setTermWord("")} onInsert={text => { if (!insertTerm.current?.(text)) notice("先点击要填写的译文，再插入术语。"); }}/><TasksPanel projectId={projectId} /></>}
           </div>
         </section>
         {kind === "image" && (
@@ -566,7 +703,7 @@ export function EditorPage() {
                   {translationActions}
                 </div>
               )}
-              <TermsPanel projectId={projectId} projectSetId={project.data.project.project_set_id} fileId={fileId} targetId={target?.id || ""} targetLanguage={target?.language_code || ""} sources={sources} editable={editable} word={termWord} onWordClear={() => setTermWord("")} onInsert={text => { if (!insertTerm.current?.(text)) notice("先点击要填写的译文，再插入术语。"); }}/>
+              <TermsPanel projectId={projectId} projectSetId={project.data.project.project_set_id} fileId={fileId} versionId={version?.id||""} targetId={target?.id || ""} targetLanguage={target?.language_code || ""} sources={sources} editable={editable} word={termWord} onWordClear={() => setTermWord("")} onInsert={text => { if (!insertTerm.current?.(text)) notice("先点击要填写的译文，再插入术语。"); }}/>
               <TasksPanel projectId={projectId} />
             </div>
           </aside>
@@ -617,7 +754,7 @@ function AttachmentView({
       >
         返回文件目录
       </BackLink>
-      <Empty title={fileDisplayName(detail.file)} description="参考附件供伙伴阅读与下载。">
+      <Empty title={detail.file.display_name} description="参考附件供伙伴阅读与下载。">
         <Button
           disabled={!active?.asset_id}
           busy={download.isPending}

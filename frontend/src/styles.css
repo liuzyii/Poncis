@@ -2784,6 +2784,11 @@ kbd {
 .term-match button:disabled { cursor: default; }
 .term-match small { margin-left: auto; color: var(--secondary-text-color); font-size: var(--text-list-meta); }
 .term-match p, .term-match details { margin: var(--space-1) 0; color: var(--secondary-text-color); font-family: var(--font-reading); font-size: var(--text-list-meta); }
+.term-proposals { width: 100%; display: grid; gap: var(--space-3); border-left: 2px solid var(--accent); padding-left: var(--space-3); }
+.term-proposals > p { margin: 0; }
+.term-proposal { display: grid; gap: var(--space-2); padding-block: var(--space-3); border-top: 1px solid var(--line); }
+.term-proposal .field { margin: 0; }
+.term-proposal .button { justify-self: start; }
 .term-extraction { margin-top: var(--space-5); }
 .term-panel .term-extraction .inline-form { flex-direction: column; align-items: start; gap: var(--space-2); }
 .term-panel .term-extraction { margin-top: 0; width: 100%; }

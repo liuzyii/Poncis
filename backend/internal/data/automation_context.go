@@ -54,7 +54,7 @@ func (w *automationWriter) Pages(ctx context.Context, projectID int64, scope *in
  SELECT f.* FROM files f JOIN visible parent ON f.parent_id=parent.id
  WHERE f.project_id=$1 AND NOT f.archived
 )
-SELECT id,project_id,name,kind,parent_id,active_version_id,order_key,version,archived
+SELECT id,project_id,name,display_name,kind,parent_id,active_version_id,order_key,version,archived
 FROM visible
 WHERE kind IN('image','text') AND active_version_id IS NOT NULL
  AND ($2::bigint IS NULL OR id=$2::bigint)
@@ -66,7 +66,7 @@ ORDER BY order_key,id LIMIT 5001`, projectID, scope)
 	values := []editing.File{}
 	for rows.Next() {
 		var row entmodel.File
-		if err := rows.Scan(&row.ID, &row.ProjectID, &row.Name, &row.Kind, &row.ParentID, &row.ActiveVersionID, &row.OrderKey, &row.Version, &row.Archived); err != nil {
+		if err := rows.Scan(&row.ID, &row.ProjectID, &row.Name, &row.DisplayName, &row.Kind, &row.ParentID, &row.ActiveVersionID, &row.OrderKey, &row.Version, &row.Archived); err != nil {
 			return nil, err
 		}
 		values = append(values, fileValue(&row))

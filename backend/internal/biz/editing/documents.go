@@ -13,6 +13,7 @@ type File struct {
 	ID              int64
 	ProjectID       int64
 	Name            string
+	DisplayName     string
 	Kind            string
 	ParentID        *int64
 	ActiveVersionID *int64
@@ -62,6 +63,7 @@ type PageState struct {
 type AssetReference struct {
 	ID          int64
 	ProjectID   int64
+	Name        string
 	Status      string
 	AccessState string
 	Purpose     string
@@ -78,15 +80,16 @@ type ProgressQuery struct {
 	FileID    *int64
 }
 type FileDraft struct {
-	ProjectID int64
-	Name      string
-	Kind      string
-	OrderKey  int64
+	ProjectID   int64
+	Name        string
+	DisplayName string
+	Kind        string
+	OrderKey    int64
 }
 type FileEdit struct {
 	ID              int64
 	ExpectedVersion int64
-	Name            *string
+	DisplayName     *string
 	OrderKey        *int64
 }
 type FileDelete struct {
@@ -212,10 +215,13 @@ func NewDocumentService(repository DocumentRepository) (*DocumentService, error)
 	return &DocumentService{repository: repository}, nil
 }
 
-// Validate applies the node's own name and kind rules; the name is stored exactly as written.
+// Validate keeps the physical filename and editable display label separate.
 func (f File) Validate() error {
 	if strings.TrimSpace(f.Name) == "" || len(f.Name) > 255 || f.Name == "." || f.Name == ".." || strings.ContainsAny(f.Name, "/\\\x00\r\n") {
 		return &biz.Error{Code: biz.CodeInvalid, Message: "Invalid file name"}
+	}
+	if strings.TrimSpace(f.DisplayName) == "" || len(f.DisplayName) > 255 || f.DisplayName == "." || f.DisplayName == ".." || strings.ContainsAny(f.DisplayName, "/\\\x00\r\n") {
+		return &biz.Error{Code: biz.CodeInvalid, Message: "Invalid display name"}
 	}
 	if f.Kind != "folder" && f.Kind != "image" && f.Kind != "text" && f.Kind != "attachment" {
 		return &biz.Error{Code: biz.CodeInvalid, Message: "Invalid file kind"}
@@ -353,7 +359,8 @@ func (s *DocumentService) CreateFile(ctx context.Context, actor biz.Actor, in Fi
 	if in.Kind != "image" && in.Kind != "text" && in.Kind != "attachment" {
 		return File{}, &biz.Error{Code: biz.CodeInvalid, Message: "File kind must be image, text or attachment"}
 	}
-	draft := File{ProjectID: in.ProjectID, Name: in.Name, Kind: in.Kind, OrderKey: in.OrderKey}
+	in.DisplayName = biz.FileDisplayName(in.Name, in.Kind)
+	draft := File{ProjectID: in.ProjectID, Name: in.Name, DisplayName: in.DisplayName, Kind: in.Kind, OrderKey: in.OrderKey}
 	if err := draft.Validate(); err != nil {
 		return File{}, err
 	}
@@ -382,7 +389,8 @@ func (s *DocumentService) CreateFile(ctx context.Context, actor biz.Actor, in Fi
 	return created, nil
 }
 
-// EditFile changes a document's name and order. The chapter is locked before the file;
+// EditFile changes a document's display name and order, preserving its physical filename.
+// The chapter is locked before the file;
 // directory moves and per-file archival are not document commands.
 func (s *DocumentService) EditFile(ctx context.Context, actor biz.Actor, in FileEdit) (File, error) {
 	if in.ExpectedVersion < 1 {
@@ -409,8 +417,8 @@ func (s *DocumentService) EditFile(ctx context.Context, actor biz.Actor, in File
 			return &biz.Error{Code: biz.CodeConflict, Message: "File version changed"}
 		}
 		next := current
-		if in.Name != nil {
-			next.Name = *in.Name
+		if in.DisplayName != nil {
+			next.DisplayName = *in.DisplayName
 		}
 		if in.OrderKey != nil {
 			next.OrderKey = *in.OrderKey
@@ -546,7 +554,7 @@ func (s *DocumentService) Activate(ctx context.Context, actor biz.Actor, in Acti
 		if !exists {
 			return &biz.Error{Code: biz.CodeInvalid, Message: "Version does not belong to this file"}
 		}
-		// Only the active page and the revision change; the file tree is not part of an activation.
+		// Persistence restores the active asset's physical filename while preserving the display name.
 		value, err := w.ActivateVersion(ctx, current, in.VersionID)
 		if err != nil {
 			return err

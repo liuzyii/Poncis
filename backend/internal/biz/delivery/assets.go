@@ -17,6 +17,7 @@ type Asset struct {
 	TeamID            *int64
 	UserID            *int64
 	Purpose           string
+	Name              string
 	DisplayName       string
 	Location          ObjectRef
 	SizeBytes         *int64
@@ -34,6 +35,7 @@ type Asset struct {
 type UploadInput struct {
 	ProjectID   int64
 	Name        string
+	DisplayName string
 	Kind        string
 	RequestKey  string
 	Checksum    string
@@ -118,12 +120,12 @@ func (s *AssetService) Access(ctx context.Context, id int64, variant string) (Si
 		}
 		options.Style = s.options.CoverStyle
 	case "download":
-		options.DownloadName = value.DisplayName
+		options.DownloadName = value.Name
 	default:
 		return SignedURL{}, &biz.Error{Code: biz.CodeInvalid, Message: "Invalid asset variant"}
 	}
 	if value.Purpose == "export" {
-		options.DownloadName = value.DisplayName
+		options.DownloadName = value.Name
 	}
 	signed, err := s.store.SignRead(ctx, value.Location, options)
 	if err != nil {
@@ -147,6 +149,7 @@ func (s *AssetService) Upload(ctx context.Context, actor biz.Actor, in UploadInp
 	if err != nil {
 		return Asset{}, err
 	}
+	in.DisplayName = biz.FileDisplayName(in.Name, in.Kind)
 	operationKey := strconv.FormatInt(actor.ID, 10) + ":" + in.RequestKey
 	value := Asset{}
 	err = s.repository.WithinAssets(ctx, actor.ID, func(w AssetWriter) error {
@@ -155,7 +158,7 @@ func (s *AssetService) Upload(ctx context.Context, actor biz.Actor, in UploadInp
 			return err
 		}
 		if found {
-			if existing.Checksum == nil || *existing.Checksum != in.Checksum || existing.DisplayName != in.Name || existing.Purpose != purpose {
+			if existing.Checksum == nil || *existing.Checksum != in.Checksum || existing.Name != in.Name || existing.Purpose != purpose {
 				return &biz.Error{Code: biz.CodeConflict, Message: "Upload key was used with different content"}
 			}
 			value = existing

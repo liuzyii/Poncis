@@ -27,12 +27,14 @@ type Writer interface {
 	CancelTask(context.Context, PrefillTask) (PrefillTask, error)
 	RetryTask(context.Context, PrefillTask) (PrefillTask, error)
 	FinishTask(context.Context, PrefillTask, int, int, map[string]int64) error
+	StageTask(context.Context, PrefillTask) error
 	CreateAnalysis(context.Context, int64, int64, int64, AnalyzeArguments, AnalysisSnapshot, int) (AnalysisTask, error)
 	EnqueueAnalysis(context.Context, int64) error
 	EnqueueAnalysisBatch(context.Context, []int64) error
 	LockAnalysis(context.Context, int64) (AnalysisTask, error)
 	ChangeAnalysis(context.Context, AnalysisTask, bool) (AnalysisTask, error)
-	FinishAnalysis(context.Context, AnalysisTask, int, int) error
+	FinishAnalysis(context.Context, AnalysisTask, int, int, map[string]int64) error
+	StageAnalysis(context.Context, AnalysisTask) error
 }
 type Repository interface {
 	delivery.AssetReader
@@ -59,5 +61,5 @@ type prefillSubmission interface {
 type analysisSubmission interface {
 	editing.SourceWriter
 	editing.SourceCreator
-	FinishAnalysis(context.Context, AnalysisTask, int, int) error
+	FinishAnalysis(context.Context, AnalysisTask, int, int, map[string]int64) error
 }

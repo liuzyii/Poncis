@@ -132,7 +132,7 @@ func newExportAPI(t *testing.T, actor iam.Account, permission string) (*gin.Engi
 	gin.SetMode(gin.ReleaseMode)
 	repo := &exportAPIRepository{
 		record: delivery.ExportRecord{Task: delivery.ExportTask{ID: exportAPITaskID, ProjectID: exportAPIProjectID, TargetID: exportAPITargetID, CreatedBy: exportAPIActorID, Status: "succeeded", ArtifactAssetID: new(exportAPIAssetID)}, Snapshot: delivery.Snapshot{Files: []delivery.ExportFile{}, Warnings: []delivery.Warning{}}},
-		asset:  delivery.Asset{ID: exportAPIAssetID, ProjectID: new(exportAPIProjectID), Purpose: "export", DisplayName: "作品.zip", Status: "ready", AccessState: "open", Location: delivery.ObjectRef{Bucket: "private-bucket", Key: "private-key"}},
+		asset:  delivery.Asset{ID: exportAPIAssetID, ProjectID: new(exportAPIProjectID), Purpose: "export", Name: "作品.zip", DisplayName: "用户展示名", Status: "ready", AccessState: "open", Location: delivery.ObjectRef{Bucket: "private-bucket", Key: "private-key"}},
 	}
 	store := &exportAPIStore{}
 	assets, err := delivery.NewAssetService(repo, store, delivery.AssetOptions{URLTTL: 15 * time.Minute})

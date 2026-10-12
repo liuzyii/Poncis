@@ -178,13 +178,12 @@ func (s *Service) Start(ctx context.Context, admission Admission, projectID int6
 	return ids, nil
 }
 
-// Run executes one admitted prefill. The account and its capability were decided at admission, so the
-// worker only re-checks the page it works on; the model call stays outside every transaction, and the
-// first stored response is reused by a retry instead of paying twice.
+// Run stages one admitted prefill for review. The model call stays outside transactions, and retries
+// reuse the first stored response; only Apply writes the page.
 func (s *Service) Run(ctx context.Context, id int64) error {
 	return s.runExclusive(ctx, "prefill", id, func() error { return s.runPrefill(ctx, id) }, func() (bool, error) {
 		task, err := s.repository.Task(ctx, id)
-		return task.Status == "queued" || task.Status == "running" || task.Status == "succeeded", err
+		return task.Status == "queued" || task.Status == "running" || task.Status == "awaiting_save" || task.Status == "succeeded", err
 	})
 }
 
@@ -196,7 +195,7 @@ func (s *Service) runPrefill(ctx context.Context, id int64) error {
 	if !claimed {
 		return nil
 	}
-	// A stored answer is the paid answer: it is validated and submitted without calling the model
+	// A stored answer is the paid answer: it is validated and staged without calling the model
 	// again and without reading the image, so a retry never pays twice and never needs a provider.
 	if task.Result == nil {
 		if s.generator == nil {
@@ -213,7 +212,7 @@ func (s *Service) runPrefill(ctx context.Context, id int64) error {
 				if err != nil {
 					return err
 				}
-				if current.Status == "cancelled" || current.Status == "succeeded" {
+				if current.Status == "cancelled" || current.Status == "succeeded" || current.Status == "awaiting_save" {
 					return nil
 				}
 				return w.FinishTask(ctx, current, 0, len(current.Input.Sources), map[string]int64{})
@@ -254,13 +253,16 @@ func (s *Service) runPrefill(ctx context.Context, id int64) error {
 		if err != nil {
 			return err
 		}
-		if current.Status == "cancelled" || current.Status == "succeeded" {
+		if current.Status == "cancelled" || current.Status == "succeeded" || current.Status == "awaiting_save" {
 			return nil
 		}
 		if err = compatiblePage(ctx, w, current.ProjectID, current.TargetID, current.Input); err != nil {
 			return err
 		}
-		return s.apply(ctx, w, current, result)
+		if len(result.Items) == 0 {
+			return w.FinishTask(ctx, current, 0, len(current.Input.Sources), map[string]int64{})
+		}
+		return w.StageTask(ctx, current)
 	})
 	if err != nil {
 		return s.failTask(ctx, task, "commit_failed", err)
@@ -278,7 +280,7 @@ func (s *Service) preflight(ctx context.Context, task PrefillTask) (bool, error)
 		if err != nil {
 			return err
 		}
-		if current.Status == "cancelled" || current.Status == "succeeded" {
+		if current.Status == "cancelled" || current.Status == "succeeded" || current.Status == "awaiting_save" {
 			return nil
 		}
 		if err = compatiblePage(ctx, w, current.ProjectID, current.TargetID, current.Input); err != nil {
@@ -323,22 +325,21 @@ func (s *Service) preflight(ctx context.Context, task PrefillTask) (bool, error)
 	return eligible, nil
 }
 
-// apply writes the accepted answer through the shared editing commands, so a machine submission and a
-// human edit obey exactly the same rules. A draft written while inference ran is never overwritten.
-func (s *Service) apply(ctx context.Context, w prefillSubmission, task PrefillTask, result ModelResult) error {
+// apply saves the reviewed answer through the shared editing commands. A manual revision written
+// after capture is never overwritten.
+func (s *Service) apply(ctx context.Context, w prefillSubmission, task PrefillTask, result ModelResult, actor biz.Actor) error {
 	applied := map[string]int64{}
 	known := make(map[int64]SourceInput, len(task.Input.Sources))
 	for _, entry := range task.Input.Sources {
 		known[entry.Source.ID] = entry
 	}
 	filled, skipped := 0, 0
-	actor := biz.Actor{ID: task.InitiatedBy}
 	for _, item := range result.Items {
 		if task.Input.InitialPage {
 			// A discovered line is created first and answered second: both writes go through the shared
 			// editing commands, and only a genuinely new bubble is created here.
 			// Result validation has already required text and a complete marker for each discovery.
-			content := strings.TrimSpace(*item.Content)
+			content := deref(item.Content)
 			created, err := editing.AddSource(ctx, w, editing.SourceDraft{
 				VersionID: task.Input.FileVersionID,
 				Source: editing.Source{
@@ -394,6 +395,37 @@ func (s *Service) apply(ctx context.Context, w prefillSubmission, task PrefillTa
 		filled++
 	}
 	return w.FinishTask(ctx, task, filled, skipped, applied)
+}
+
+// Apply saves a reviewed prefill through the editing commands under the current user's attribution.
+func (s *Service) Apply(ctx context.Context, actor biz.Actor, id int64, result ModelResult) (PrefillTask, error) {
+	err := s.repository.Within(ctx, actor.ID, func(w Writer) error {
+		current, err := w.LockTask(ctx, id)
+		if err != nil {
+			return err
+		}
+		if current.Status == "succeeded" {
+			return nil
+		}
+		if current.Status != "awaiting_save" {
+			return &biz.Error{Code: biz.CodeConflict, Message: "Translation is not awaiting save"}
+		}
+		if err := validateReviewedResult(current.Result, result); err != nil {
+			return err
+		}
+		if err := validateTranslationResult(current.Input, result, true); err != nil {
+			return err
+		}
+		if err := compatiblePage(ctx, w, current.ProjectID, current.TargetID, current.Input); err != nil {
+			return err
+		}
+		current.Result = &result
+		return s.apply(ctx, w, current, result, actor)
+	})
+	if err != nil {
+		return PrefillTask{}, err
+	}
+	return s.repository.Task(ctx, id)
 }
 
 func (s *Service) failTask(ctx context.Context, task PrefillTask, code string, cause error) error {

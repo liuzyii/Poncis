@@ -15,7 +15,7 @@ CREATE TABLE app.terms (
     created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
     CONSTRAINT terms_origin_check CHECK ((origin = ANY (ARRAY[0, 1, 2]))),
     CONSTRAINT terms_source_check1 CHECK ((((char_length(source) >= 1) AND (char_length(source) <= 40)) AND (btrim(source) <> ''::text))),
-    CONSTRAINT terms_target_check CHECK ((((char_length(target) >= 1) AND (char_length(target) <= 40)) AND (btrim(target) <> ''::text))),
+    CONSTRAINT terms_target_check CHECK (char_length(target) <= 40 AND (target = '' OR btrim(target) <> '')),
     CONSTRAINT terms_tip_check CHECK ((char_length(tip) <= 140)),
     CONSTRAINT terms_version_check CHECK ((version > 0))
 );

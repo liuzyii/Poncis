@@ -13,7 +13,7 @@ vi.mock("@tanstack/react-router", () => ({
   Link: ({ to, params, search, children, ...props }: any) => <a {...props} href={Object.entries(params || {}).reduce((url, [key, value]) => url.replace(`$${key}`, String(value)), to) + (search ? `?${new URLSearchParams(search)}` : "")}>{children}</a>,
 }));
 vi.mock("../lib/queries", async importOriginal => ({ ...await importOriginal<typeof import("../lib/queries")>(), useCollaboration: () => false }));
-vi.mock("../components/file-preview", () => ({ FilePreview: ({ file }: { file: ProjectFile }) => <div>{file.name}</div> }));
+vi.mock("../components/file-preview", () => ({ FilePreview: ({ file }: { file: ProjectFile }) => <div>{file.display_name}</div> }));
 vi.mock("../components/tasks", async importOriginal => ({ ...await importOriginal<typeof import("../components/tasks")>(), PrefillButton: () => null, TasksPanel: () => null, ExportDialog: () => null }));
 
 const work: ProjectSet = { id: "201", team_id: "301", name: "示例作品", description: "", source_language: "ja", target_language: "zh-TW", version: 1 };
@@ -21,7 +21,7 @@ const chapter: ProjectDetail = {
   project: { id: "101", project_set_id: work.id, team_id: work.team_id, name: "第340话", description: "", source_language: "ja", tags: [], status: "active", created_at: "", version: 1 },
   project_set: work, targets: [], permissions: ["project.read", "file.read", "file.edit", "source.edit"],
 };
-const existing: ProjectFile = { id: "401", project_id: chapter.project.id, parent_id: null, name: "old.jpg", kind: "image", order_key: 41, active_version_id: "501", archived: false, version: 2 };
+const existing: ProjectFile = { id: "401", project_id: chapter.project.id, parent_id: null, name: "old.jpg", display_name: "old", kind: "image", order_key: 41, active_version_id: "501", archived: false, version: 2 };
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
 
 beforeEach(() => {
@@ -41,7 +41,7 @@ function requests(uploadAsset?: (raw: File) => Promise<Response>, initial = [exi
     if (route === "/api/projects/101") return json(progress ? { ...chapter, targets: [{ id: "701", project_id: chapter.project.id, language_code: "zh-TW", description: "", version: 1 }] } : chapter);
     if (route.startsWith("/api/projects/101/files") && method === "GET") return json(pages);
     if (route === "/api/projects/101/files" && method === "POST") {
-      const body = JSON.parse(options?.body as string), page = { ...existing, ...body, id: String(800 + pages.length), active_version_id: null, version: 1 };
+      const body = JSON.parse(options?.body as string), page = { ...existing, ...body, display_name: body.name.slice(0, body.name.lastIndexOf(".")), id: String(800 + pages.length), active_version_id: null, version: 1 };
       pages.push(page);return json(page);
     }
     if (route === "/api/projects/101/assets") {
@@ -61,7 +61,7 @@ it("aborts a pending upload and does not create a page version after changing ac
  let finish!:(value:Response)=>void;
  const fetch=requests(()=>new Promise(resolve=>{finish=resolve;}));
  mount(<ProjectPage/>);
- await screen.findByText("old.jpg");
+ await screen.findByText("old");
  await select([new File(["jpeg"],"page1.jpg",{type:"image/jpeg"})]);
  await waitFor(()=>expect(finish).toBeDefined());
  const assetRequest=fetch.mock.calls.find(([path])=>path==="/api/projects/101/assets")!;
@@ -76,7 +76,7 @@ it("shows successful count and current page while uploading natural page order a
   const pending = new Map<string, (response: Response) => void>();
   const fetch = requests(raw => raw.name === "page10.jpg" ? Promise.resolve(json({ id: "710" })) : new Promise(resolve => pending.set(raw.name, resolve)));
   mount(<ProjectPage />);
-  await screen.findByText("old.jpg");
+  await screen.findByText("old");
   await select([new File(["jpeg"], "page10.jpg", { type: "image/jpeg" }), new File(["jpeg"], "page2.jpg", { type: "image/jpeg" }), new File(["jpeg"], "page1.jpg")]);
   expect(await screen.findByText("正在上传 0 / 3 · page1")).toBeTruthy();
   expect((screen.getByRole("button", { name: "上传" }) as HTMLButtonElement).disabled).toBe(true);
@@ -100,7 +100,7 @@ it("continues after one upload fails and reports partial success with filenames 
   mount(<ProjectPage />);await screen.findByText("暂无文件");
   await select([new File([], "00-empty.jpg"), new File(["jpeg"], "01-failed.jpg", { type: "image/jpeg" }), new File(["jpeg"], "02-good.jpg", { type: "image/jpeg" })]);
   expect(await screen.findByText(/已上传 1 \/ 3 个文件。未完成：/)).toBeTruthy();
-  expect(screen.getByRole("alert").textContent).toContain("00-empty.jpg");expect(screen.getByRole("alert").textContent).toContain("01-failed.jpg：网络暂时不可用");
+  expect(screen.getByRole("alert").textContent).toContain("00-empty");expect(screen.getByRole("alert").textContent).toContain("01-failed：网络暂时不可用");
   const writes = fetch.mock.calls.filter(([path, options]) => path === "/api/projects/101/files" && options?.method === "POST").map(([, options]) => JSON.parse(options!.body as string));
   expect(writes.map(body => body.name)).toEqual(["01-failed.jpg", "02-good.jpg"]);
   expect(writes.map(body => body.order_key)).toEqual([0, 1]);
@@ -110,7 +110,7 @@ it("continues after one upload fails and reports partial success with filenames 
 });
 
 it("distinguishes an empty search from an empty project without suggesting uploading more pages", async () => {
-  requests();mount(<ProjectPage />);await screen.findByText("old.jpg");
+  requests();mount(<ProjectPage />);await screen.findByText("old");
   fireEvent.change(screen.getByRole("searchbox", { name: "搜索页面" }), { target: { value: "not-found" } });
   expect(screen.getByText("没有找到页面")).toBeTruthy();
   expect(screen.queryByText("上传原稿开始翻译。")).toBeNull();

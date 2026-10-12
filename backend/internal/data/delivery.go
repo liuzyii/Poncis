@@ -56,6 +56,7 @@ func assetValue(row *entmodel.Asset) delivery.Asset {
 		TeamID:      row.TeamID,
 		UserID:      row.UserID,
 		Purpose:     row.Purpose,
+		Name:        row.Name,
 		DisplayName: row.DisplayName,
 		Location: delivery.ObjectRef{
 			Region:    row.OssRegion,
@@ -195,7 +196,8 @@ func (w *assetWriter) CreateUpload(ctx context.Context, in delivery.UploadInput,
 		SetID(id).
 		SetProjectID(in.ProjectID).
 		SetPurpose(purpose).
-		SetDisplayName(in.Name).
+		SetName(in.Name).
+		SetDisplayName(in.DisplayName).
 		SetOssRegion(location.Region).
 		SetOssBucket(location.Bucket).
 		SetOssKey(location.Key).
@@ -495,7 +497,8 @@ func (w *exportWriter) CompleteExport(ctx context.Context, value delivery.Export
 	artifactRow, err := client.Asset.Create().
 		SetProjectID(value.ProjectID).
 		SetPurpose("export").
-		SetDisplayName(artifact.Name).
+		SetName(artifact.Name).
+		SetDisplayName(artifact.DisplayName).
 		SetOssRegion(artifact.Location.Region).
 		SetOssBucket(artifact.Location.Bucket).
 		SetOssKey(artifact.Location.Key).

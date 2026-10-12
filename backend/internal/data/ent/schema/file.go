@@ -20,6 +20,7 @@ func (File) Fields() []ent.Field {
 		field.Int64("project_id"),
 		field.Int64("parent_id").Optional().Nillable(),
 		field.String("name"),
+		field.String("display_name"),
 		field.String("kind"),
 		field.Int64("order_key").Optional(),
 		field.Int64("active_version_id").Optional().Nillable(),

@@ -115,9 +115,9 @@ func NewService(repository Repository) (*Service, error) {
 // or case folding here would silently change what a translator sees. Blank input is only a
 // validation question, never a rewrite.
 func (d Draft) Validate() error {
-	if strings.TrimSpace(d.Source) == "" || strings.TrimSpace(d.Target) == "" ||
+	if strings.TrimSpace(d.Source) == "" || (d.Target != "" && strings.TrimSpace(d.Target) == "") ||
 		utf8.RuneCountInString(d.Source) > 40 || utf8.RuneCountInString(d.Target) > 40 || utf8.RuneCountInString(d.Tip) > 140 {
-		return &biz.Error{Code: biz.CodeInvalid, Message: "Terms require 1-40 characters and tips at most 140 characters"}
+		return &biz.Error{Code: biz.CodeInvalid, Message: "Source terms require 1-40 characters, translations at most 40 and tips at most 140"}
 	}
 	return nil
 }

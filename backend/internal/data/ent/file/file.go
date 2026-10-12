@@ -17,6 +17,8 @@ const (
 	FieldParentID = "parent_id"
 	// FieldName holds the string denoting the name field in the database.
 	FieldName = "name"
+	// FieldDisplayName holds the string denoting the display_name field in the database.
+	FieldDisplayName = "display_name"
 	// FieldKind holds the string denoting the kind field in the database.
 	FieldKind = "kind"
 	// FieldOrderKey holds the string denoting the order_key field in the database.
@@ -37,6 +39,7 @@ var Columns = []string{
 	FieldProjectID,
 	FieldParentID,
 	FieldName,
+	FieldDisplayName,
 	FieldKind,
 	FieldOrderKey,
 	FieldActiveVersionID,
@@ -80,6 +83,11 @@ func ByParentID(opts ...sql.OrderTermOption) OrderOption {
 // ByName orders the results by the name field.
 func ByName(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldName, opts...).ToFunc()
+}
+
+// ByDisplayName orders the results by the display_name field.
+func ByDisplayName(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldDisplayName, opts...).ToFunc()
 }
 
 // ByKind orders the results by the kind field.

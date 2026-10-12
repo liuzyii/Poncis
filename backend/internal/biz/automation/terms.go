@@ -43,12 +43,12 @@ func NewTermExtractionService(repository TermExtractionRepository, extractor Ter
 	return &TermExtractionService{repository: repository, extractor: extractor}, nil
 }
 
-// ExtractTerms reads the selected translations of a chapter, asks the model for terminology and
-// merges the answer into the work's own bank. The claim token makes a concurrent request fail
+// ExtractTerms reads the saved originals and returns reviewed proposals without writing terms.
+// The claim token makes a concurrent request fail
 // instead of paying twice, the input hash makes changed text fail instead of writing terminology
 // that no longer matches, and the model call runs outside any transaction.
 func (s *TermExtractionService) ExtractTerms(ctx context.Context, actor biz.Actor, projectID int64, in ExtractTermsArguments) (TermExtractionResult, error) {
-	out := TermExtractionResult{Added: AddedTerms{Terms: []terminology.Term{}}, Conflicts: []terminology.Conflict{}}
+	out := TermExtractionResult{Proposals: []ProposedTerm{}, Added: AddedTerms{Terms: []terminology.Term{}}, Conflicts: []terminology.Conflict{}}
 	if in.TargetID <= 0 {
 		return out, &biz.Error{Code: biz.CodeInvalid, Message: "target_id required"}
 	}
@@ -69,7 +69,7 @@ func (s *TermExtractionService) ExtractTerms(ctx context.Context, actor biz.Acto
 			return err
 		}
 		if len(input.Pairs) == 0 {
-			return &biz.Error{Code: biz.CodeInvalid, Message: "No eligible selected source/translation pairs"}
+			return &biz.Error{Code: biz.CodeInvalid, Message: "No eligible saved original text"}
 		}
 		if !in.Force && extractionHash(input) == state.Hash && state.Result != nil {
 			out = *state.Result
@@ -97,13 +97,13 @@ func (s *TermExtractionService) ExtractTerms(ctx context.Context, actor biz.Acto
 	if err != nil {
 		return out, &biz.Error{Code: biz.CodeUnavailable, Message: "Term extraction failed; retry explicitly", Cause: err}
 	}
-	valid, filtered, err := ValidateProposedTerms(proposed, input.Pairs)
+	valid, filtered, err := ValidateProposedTerms(proposed, input)
 	if err != nil {
 		return out, &biz.Error{Code: biz.CodeUnavailable, Message: "Invalid term extraction result; nothing was written", Cause: err}
 	}
 	out.Filtered = filtered
 	err = s.repository.WithinExtraction(ctx, actor.ID, func(w ExtractionWriter) error {
-		// The selected text and the bank may both have moved while the model was running.
+		// The original text, optional translations and bank may have moved while the model ran.
 		now, err := w.TermInput(ctx, projectID, in.TargetID, true)
 		if err != nil {
 			return err
@@ -111,30 +111,17 @@ func (s *TermExtractionService) ExtractTerms(ctx context.Context, actor biz.Acto
 		if now.Existing.BaseID == 0 {
 			return &biz.Error{Code: biz.CodeConflict, Message: "Term bank is not available"}
 		}
-		writer, err := w.Terms(ctx, now.Existing.BaseID)
-		if err != nil {
-			return err
+		if extractionHash(now) != extractionHash(input) {
+			return &biz.Error{Code: biz.CodeConflict, Message: "Original text, translations or terms changed during extraction"}
 		}
-		locked, err := w.TermInput(ctx, projectID, in.TargetID, true)
-		if err != nil {
-			return err
+		out.BaseID, out.Proposals = now.Existing.BaseID, valid
+		for _, term := range valid {
+			if slices.ContainsFunc(now.Existing.Terms, func(current TermReference) bool { return current.Source == term.Source }) {
+				out.Existed++
+			}
 		}
-		if extractionHash(locked) != extractionHash(input) {
-			return &biz.Error{Code: biz.CodeConflict, Message: "Selected text or terms changed during extraction"}
-		}
-		merged, err := terminology.Merge(ctx, writer, proposals(valid))
-		if err != nil {
-			return err
-		}
-		out.Added = AddedTerms{Count: len(merged.Added), Terms: merged.Added}
-		out.Existed = merged.Existed
-		out.Conflicts = merged.Conflicts
-		after, err := w.TermInput(ctx, projectID, in.TargetID, true)
-		if err != nil {
-			return err
-		}
-		// Caching the result and releasing the claim land together, and only this token may do it.
-		return w.CacheExtraction(ctx, projectID, token, extractionHash(after), out)
+		// Only proposals and the workflow cache are written; the formal term bank is untouched.
+		return w.CacheExtraction(ctx, projectID, token, extractionHash(now), out)
 	})
 	if err != nil {
 		return TermExtractionResult{}, err
@@ -142,32 +129,84 @@ func (s *TermExtractionService) ExtractTerms(ctx context.Context, actor biz.Acto
 	return out, nil
 }
 
+// ApplyTerms explicitly saves reviewed proposals in the chapter's own shared glossary.
+func (s *TermExtractionService) ApplyTerms(ctx context.Context, actor biz.Actor, projectID, baseID int64, terms []ProposedTerm) (TermExtractionResult, error) {
+	out := TermExtractionResult{BaseID: baseID, Proposals: terms, Added: AddedTerms{Terms: []terminology.Term{}}, Conflicts: []terminology.Conflict{}}
+	if baseID <= 0 || len(terms) > 50 {
+		return out, &biz.Error{Code: biz.CodeInvalid, Message: "Invalid reviewed terminology"}
+	}
+	for _, draft := range proposals(terms) {
+		if err := draft.Validate(); err != nil {
+			return out, err
+		}
+	}
+	err := s.repository.WithinExtraction(ctx, actor.ID, func(w ExtractionWriter) error {
+		state, err := w.ExtractionState(ctx, projectID, 0)
+		if err != nil {
+			return err
+		}
+		if state.Base.ID != baseID {
+			return &biz.Error{Code: biz.CodeInvalid, Message: "Term bank does not belong to this project"}
+		}
+		writer, err := w.Terms(ctx, baseID)
+		if err != nil {
+			return err
+		}
+		merged, err := terminology.Merge(ctx, writer, proposals(terms))
+		if err != nil {
+			return err
+		}
+		out.Added = AddedTerms{Count: len(merged.Added), Terms: merged.Added}
+		out.Existed, out.Conflicts = merged.Existed, merged.Conflicts
+		return nil
+	})
+	return out, err
+}
+
 // extractionHash is the cache key: identical input and identical existing terms reuse a result.
 func extractionHash(input TermExtractionInput) string {
-	raw, _ := json.Marshal(input)
+	// Changing eligibility and translation evidence invalidates the earlier selected-pair cache.
+	raw, _ := json.Marshal(struct {
+		Policy string
+		Input  TermExtractionInput
+	}{Policy: "saved-original-optional-translation-draft-v3", Input: input})
 	hash := sha256.Sum256(raw)
 	return hex.EncodeToString(hash[:])
 }
 
-// ValidateProposedTerms keeps only proposals that are evidence in the text that was sent: the source
-// and the target must both appear in the same pair, and the lengths and duplicates must be sane. It
-// reports how many proposals were filtered out.
-func ValidateProposedTerms(values []ProposedTerm, pairs []TermPair) ([]ProposedTerm, int, error) {
+// ValidateProposedTerms keeps source terms evidenced by the saved originals. Existing glossary
+// entries remain authoritative; an unsupported new translation becomes blank instead of losing
+// the discovered source term. It reports how many source proposals were filtered out.
+func ValidateProposedTerms(values []ProposedTerm, input TermExtractionInput) ([]ProposedTerm, int, error) {
 	if len(values) > 50 {
 		return nil, 0, fmt.Errorf("too many extracted terms")
 	}
 	for _, term := range values {
-		if strings.TrimSpace(term.Source) == "" || strings.TrimSpace(term.Target) == "" {
+		if strings.TrimSpace(term.Source) == "" {
 			return nil, 0, fmt.Errorf("invalid term output structure")
 		}
 	}
 	kept := []ProposedTerm{}
 	filtered := 0
 	seen := map[string]bool{}
+	existing := make(map[string]TermReference, len(input.Existing.Terms))
+	for _, term := range input.Existing.Terms {
+		existing[term.Source] = term
+	}
 	for _, term := range values {
-		draft := terminology.Draft{Source: term.Source, Target: term.Target, Tip: term.Tip}
-		if draft.Validate() != nil || term.Source == term.Target || seen[term.Source] || !slices.ContainsFunc(pairs, func(pair TermPair) bool {
+		if strings.TrimSpace(term.Target) == "" {
+			term.Target = ""
+		}
+		if current, found := existing[term.Source]; found {
+			term.Target = current.Target
+		} else if term.Target != "" && !slices.ContainsFunc(input.Pairs, func(pair TermPair) bool {
 			return strings.Contains(pair.Source, term.Source) && strings.Contains(pair.Target, term.Target)
+		}) {
+			term.Target = ""
+		}
+		draft := terminology.Draft{Source: term.Source, Target: term.Target, Tip: term.Tip}
+		if draft.Validate() != nil || seen[term.Source] || !slices.ContainsFunc(input.Pairs, func(pair TermPair) bool {
+			return strings.Contains(pair.Source, term.Source)
 		}) {
 			filtered++
 			continue

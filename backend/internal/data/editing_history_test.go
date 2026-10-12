@@ -24,7 +24,7 @@ func verifyEditingHistorySnapshotsAndRetention(t *testing.T, ctx context.Context
 	execute(`INSERT INTO teams(id,name) VALUES($1,'history team')`, teamID)
 	execute(`INSERT INTO project_sets(id,team_id,name,source_language,target_language) VALUES($1,$2,'history work','ja','zh-CN')`, setID, teamID)
 	execute(`INSERT INTO projects(id,project_set_id,name) VALUES($1,$2,'history chapter')`, projectID, setID)
-	execute(`INSERT INTO files(id,project_id,name,kind) VALUES($1,$2,'page.txt','text')`, fileID, projectID)
+	execute(`INSERT INTO files(id,project_id,name,display_name,kind) VALUES($1,$2,'page.txt','page','text')`, fileID, projectID)
 	execute(`INSERT INTO file_versions(id,file_id,project_id,version_no) VALUES($1,$2,$3,1)`, versionID, fileID, projectID)
 	execute(`UPDATE files SET active_version_id=$1 WHERE id=$2`, versionID, fileID)
 	var targetID int64

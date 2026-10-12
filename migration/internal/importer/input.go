@@ -20,7 +20,7 @@ import (
 //go:embed legacy-field-mapping.csv
 var mappingFiles embed.FS
 
-const MappingVersion = "v0.13"
+const MappingVersion = "v0.14"
 
 type Document map[string]any
 type Dataset map[string][]Document

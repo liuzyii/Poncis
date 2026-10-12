@@ -97,8 +97,8 @@ func TestPageRemovalPostgresAtomicity(t *testing.T) {
 	prefills := []int64{fixtureID(), fixtureID(), fixtureID()}
 	analyses := []int64{fixtureID(), fixtureID()}
 	scopedExport, wholeExport, termID := fixtureID(), fixtureID(), fixtureID()
-	pageDeleteExec(t, ctx, pool, `INSERT INTO assets(id,project_id,purpose,display_name,oss_region,oss_bucket,oss_key,status) VALUES($1,$2,'source_image','synthetic.png','local','local','synthetic.png','ready')`, assetID, projectID)
-	pageDeleteExec(t, ctx, pool, `INSERT INTO files(id,project_id,name,kind,order_key) VALUES($1,$3,'remove.png','image',10),($2,$3,'retain.png','image',20)`, fileID, siblingID, projectID)
+	pageDeleteExec(t, ctx, pool, `INSERT INTO assets(id,project_id,purpose,name,display_name,oss_region,oss_bucket,oss_key,status) VALUES($1,$2,'source_image','synthetic.png','synthetic','local','local','synthetic.png','ready')`, assetID, projectID)
+	pageDeleteExec(t, ctx, pool, `INSERT INTO files(id,project_id,name,display_name,kind,order_key) VALUES($1,$3,'remove.png','remove','image',10),($2,$3,'retain.png','retain','image',20)`, fileID, siblingID, projectID)
 	for i, version := range versions {
 		owner, number := fileID, i+1
 		var previous *int64
@@ -291,7 +291,7 @@ func verifyDeletedPageInference(t *testing.T, ctx context.Context, pool *pgxpool
 	if _, err := store.Put(ctx, ref, bytes.NewReader(image), delivery.PutMetadata{Size: int64(len(image)), ContentType: "image/png", Checksum: fmt.Sprintf("%x", sha256.Sum256(image))}); err != nil {
 		t.Fatal(err)
 	}
-	pageDeleteExec(t, ctx, pool, `INSERT INTO assets(id,project_id,purpose,display_name,oss_region,oss_bucket,oss_key,size_bytes,content_type,status) VALUES($1,$2,'source_image','synthetic.png','local','local',$3,$4,'image/png','ready')`, assetID, projectID, ref.Key, len(image))
+	pageDeleteExec(t, ctx, pool, `INSERT INTO assets(id,project_id,purpose,name,display_name,oss_region,oss_bucket,oss_key,size_bytes,content_type,status) VALUES($1,$2,'source_image','synthetic.png','synthetic','local','local',$3,$4,'image/png','ready')`, assetID, projectID, ref.Key, len(image))
 	for _, kind := range []string{"prefill", "analysis"} {
 		t.Run(kind, func(t *testing.T) {
 			fileKind := "text"
@@ -424,8 +424,8 @@ func verifyPageDeleteLockOrder(t *testing.T, ctx context.Context, observer *pgxp
 }
 
 func TestSequentialTaskBatchSkipsTerminalReceiptsAndContinuesRecordedFailures(t *testing.T) {
-	ids := []int64{9, 2, 4, 1, 6, 7, 8}
-	states := map[int64]string{9: "queued", 2: "succeeded", 4: "failed", 1: "cancelled", 7: "queued", 8: "queued"}
+	ids := []int64{9, 2, 4, 1, 5, 6, 7, 8}
+	states := map[int64]string{9: "queued", 2: "succeeded", 4: "failed", 1: "cancelled", 5: "awaiting_save", 7: "queued", 8: "queued"}
 	missing := &biz.Error{Code: biz.CodeNotFound, Message: "page task was deleted"}
 	read := func(_ context.Context, id int64) (string, error) {
 		state, ok := states[id]

@@ -124,6 +124,20 @@ func (_u *AssetUpdate) SetNillablePurpose(v *string) *AssetUpdate {
 	return _u
 }
 
+// SetName sets the "name" field.
+func (_u *AssetUpdate) SetName(v string) *AssetUpdate {
+	_u.mutation.SetName(v)
+	return _u
+}
+
+// SetNillableName sets the "name" field if the given value is not nil.
+func (_u *AssetUpdate) SetNillableName(v *string) *AssetUpdate {
+	if v != nil {
+		_u.SetName(*v)
+	}
+	return _u
+}
+
 // SetDisplayName sets the "display_name" field.
 func (_u *AssetUpdate) SetDisplayName(v string) *AssetUpdate {
 	_u.mutation.SetDisplayName(v)
@@ -512,6 +526,9 @@ func (_u *AssetUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if value, ok := _u.mutation.Purpose(); ok {
 		_spec.SetField(asset.FieldPurpose, field.TypeString, value)
 	}
+	if value, ok := _u.mutation.Name(); ok {
+		_spec.SetField(asset.FieldName, field.TypeString, value)
+	}
 	if value, ok := _u.mutation.DisplayName(); ok {
 		_spec.SetField(asset.FieldDisplayName, field.TypeString, value)
 	}
@@ -715,6 +732,20 @@ func (_u *AssetUpdateOne) SetPurpose(v string) *AssetUpdateOne {
 func (_u *AssetUpdateOne) SetNillablePurpose(v *string) *AssetUpdateOne {
 	if v != nil {
 		_u.SetPurpose(*v)
+	}
+	return _u
+}
+
+// SetName sets the "name" field.
+func (_u *AssetUpdateOne) SetName(v string) *AssetUpdateOne {
+	_u.mutation.SetName(v)
+	return _u
+}
+
+// SetNillableName sets the "name" field if the given value is not nil.
+func (_u *AssetUpdateOne) SetNillableName(v *string) *AssetUpdateOne {
+	if v != nil {
+		_u.SetName(*v)
 	}
 	return _u
 }
@@ -1136,6 +1167,9 @@ func (_u *AssetUpdateOne) sqlSave(ctx context.Context) (_node *Asset, err error)
 	}
 	if value, ok := _u.mutation.Purpose(); ok {
 		_spec.SetField(asset.FieldPurpose, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.Name(); ok {
+		_spec.SetField(asset.FieldName, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.DisplayName(); ok {
 		_spec.SetField(asset.FieldDisplayName, field.TypeString, value)

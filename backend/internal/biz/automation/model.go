@@ -107,8 +107,9 @@ type TranslationGenerator interface {
 	GenerateTranslations(context.Context, TranslationInput) (ModelResult, ModelMetadata, error)
 }
 type TermPair struct {
-	SourceID           int64  `json:"source_id,string"`
-	SourceTextVersion  int64  `json:"source_text_version"`
+	SourceID          int64 `json:"source_id,string"`
+	SourceTextVersion int64 `json:"source_text_version"`
+	// Zero and an empty target represent a saved original without a current translation.
 	TranslationVersion int64  `json:"translation_version"`
 	Source             string `json:"source"`
 	Target             string `json:"target"`
@@ -223,6 +224,7 @@ type AnalysisTask struct {
 	Arguments     AnalyzeArguments
 	Snapshot      AnalysisSnapshot
 	Result        *ModelResult
+	Applied       map[string]int64
 	Metadata      *ModelMetadata
 	Status        string
 	FilledCount   int
@@ -248,6 +250,8 @@ type AddedTerms struct {
 	Terms []terminology.Term
 }
 type TermExtractionResult struct {
+	BaseID    int64
+	Proposals []ProposedTerm
 	Added     AddedTerms
 	Existed   int
 	Conflicts []terminology.Conflict

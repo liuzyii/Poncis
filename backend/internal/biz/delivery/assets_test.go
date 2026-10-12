@@ -113,7 +113,7 @@ func TestUploadDerivesRasterDimensionsAndRewindsAcceptedContent(t *testing.T) {
 				ProjectID: 5, Name: "page." + format, Kind: "image", RequestKey: "key", Size: int64(len(body)),
 				Width: new(999), Height: new(999), Body: reader,
 			})
-			if !errors.Is(err, admittedUpload) || repository.transactions != 1 || repository.accepted.Width == nil || *repository.accepted.Width != 2 || repository.accepted.Height == nil || *repository.accepted.Height != 3 || !bytes.Equal(repository.content, body) {
+			if !errors.Is(err, admittedUpload) || repository.transactions != 1 || repository.accepted.Name != "page."+format || repository.accepted.DisplayName != "page" || repository.accepted.Width == nil || *repository.accepted.Width != 2 || repository.accepted.Height == nil || *repository.accepted.Height != 3 || !bytes.Equal(repository.content, body) {
 				t.Fatal("accepted bytes or real image dimensions changed", repository.accepted, err)
 			}
 		})
@@ -143,6 +143,39 @@ type uploadReceiptRepository struct {
 	AssetRepository
 	AssetWriter
 	failed func(context.Context, int64) error
+}
+
+type readyUploadRepository struct {
+	AssetRepository
+	AssetWriter
+	value Asset
+}
+
+func (r *readyUploadRepository) WithinAssets(ctx context.Context, _ int64, run func(AssetWriter) error) error {
+	return run(r)
+}
+func (r *readyUploadRepository) FindUpload(context.Context, int64, string) (Asset, bool, error) {
+	return r.value, true, nil
+}
+
+func TestUploadRetryUsesPhysicalNameAndPreservesDisplayName(t *testing.T) {
+	checksum := "content-checksum"
+	repository := &readyUploadRepository{value: Asset{ID: 7, Name: "source.txt", DisplayName: "人工修改名称", Purpose: "source_text", Status: "ready", Checksum: &checksum}}
+	service, err := NewAssetService(repository, interruptedUploadStore{}, AssetOptions{UploadLimit: 1024})
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := UploadInput{ProjectID: 5, Name: "source.txt", Kind: "text", ContentType: "text/plain", RequestKey: "same-key", Checksum: checksum, Size: 1, Body: strings.NewReader("x")}
+	value, err := service.Upload(context.Background(), biz.Actor{ID: 3}, input)
+	if err != nil || value.Name != "source.txt" || value.DisplayName != "人工修改名称" {
+		t.Fatal("edited display name broke upload idempotency", value, err)
+	}
+	input.Name = "different.txt"
+	_, err = service.Upload(context.Background(), biz.Actor{ID: 3}, input)
+	var failure *biz.Error
+	if !errors.As(err, &failure) || failure.Code != biz.CodeConflict {
+		t.Fatal("changed physical name reused an existing upload key", err)
+	}
 }
 
 func (r *uploadReceiptRepository) WithinAssets(ctx context.Context, _ int64, run func(AssetWriter) error) error {

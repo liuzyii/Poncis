@@ -107,7 +107,7 @@ it.each(["success","failure"] as const)("keeps a late recognition %s out of the 
   if(outcome==="success")finish(new Response(JSON.stringify({id:"old-call",project_id:"project",file_id:"file",status:"queued",error:null})));
   else fail(new Error("旧页识别失败"));
  });
- if(outcome==="success")expect(useWorkspace.getState().tasks).toEqual([{id:"old-call",kind:"analysis",title:"标记并提取原文",projectId:"project"}]);
+ if(outcome==="success")expect(useWorkspace.getState().tasks).toEqual([{id:"old-call",kind:"analysis",title:"标记并提取原文",projectId:"project",fileId:"file"}]);
  else expect(useWorkspace.getState().tasks).toEqual([]);
  expect(screen.queryByText("旧页识别失败")).toBeNull();
  expect(screen.queryByText("正在识别，可在任务列表取消")).toBeNull();

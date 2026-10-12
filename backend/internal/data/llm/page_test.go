@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"poncis/backend/internal/biz/automation"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -124,15 +125,15 @@ func TestExplicitInferenceCapabilities(t *testing.T) {
 		expectedMode = "terms"
 		content = `{"terms":[{"source":"Tokyo","target":"东京","tip":"地名"}]}`
 		value, meta, err := client.ExtractTerms(context.Background(), automation.TermExtractionInput{Pairs: []automation.TermPair{{SourceID: 9007199254740993, SourceTextVersion: 2, TranslationVersion: 3, Source: "Tokyo", Target: "东京"}}})
-		if err != nil || len(value) != 1 || value[0].Source != "Tokyo" || meta.PromptVersion != "term-extraction-v2" {
+		if err != nil || len(value) != 1 || value[0].Source != "Tokyo" || meta.PromptVersion != "term-extraction-v3" {
 			t.Fatalf("terms: %+v %+v %v", value, meta, err)
 		}
 	})
-	t.Run("selected dialogue need not produce terminology", func(t *testing.T) {
+	t.Run("ordinary saved dialogue need not produce terminology", func(t *testing.T) {
 		expectedMode = "terms"
 		content = `{"terms":[]}`
 		value, meta, err := client.ExtractTerms(context.Background(), automation.TermExtractionInput{Pairs: []automation.TermPair{{SourceID: 19, SourceTextVersion: 1, TranslationVersion: 1, Source: "Thank you.", Target: "謝謝。"}}})
-		if err != nil || value == nil || len(value) != 0 || meta.PromptVersion != "term-extraction-v2" {
+		if err != nil || value == nil || len(value) != 0 || meta.PromptVersion != "term-extraction-v3" {
 			t.Fatalf("empty terminology: %+v %+v %v", value, meta, err)
 		}
 	})
@@ -162,6 +163,88 @@ func TestExplicitInferenceCapabilities(t *testing.T) {
 	})
 	if optional, err := NewClient(Config{}); optional != nil || err != nil {
 		t.Fatalf("unconfigured provider: %v %v", optional, err)
+	}
+}
+
+func TestTermExtractionProviderSupportsUntranslatedOriginalAndEmptyGlossary(t *testing.T) {
+	for _, row := range []struct {
+		name     string
+		input    automation.TermExtractionInput
+		response string
+		want     []automation.ProposedTerm
+	}{
+		{
+			name: "first source-only term in empty glossary",
+			input: automation.TermExtractionInput{ProjectID: 2, TargetID: 3,
+				Pairs:    []automation.TermPair{{SourceID: 9007199254740993, SourceTextVersion: 2, Source: "シドが来た。", Target: ""}},
+				Existing: automation.TermBankSnapshot{BaseID: 5, Version: 1, Terms: []automation.TermReference{}}},
+			response: `{"terms":[{"source":"シド","target":"","tip":"人物名"}]}`,
+			want:     []automation.ProposedTerm{{Source: "シド", Target: "", Tip: "人物名"}},
+		},
+		{
+			name: "existing source spelling and translation are preserved",
+			input: automation.TermExtractionInput{ProjectID: 2, TargetID: 3,
+				Pairs:    []automation.TermPair{{SourceID: 9007199254740993, SourceTextVersion: 2, TranslationVersion: 3, Source: "シドが来た。", Target: "希德来了。"}},
+				Existing: automation.TermBankSnapshot{BaseID: 5, Version: 2, Terms: []automation.TermReference{{Source: "シド", Target: "席德", Tip: "人工确认"}}}},
+			response: `{"terms":[{"source":"シド","target":"席德","tip":"人物名"}]}`,
+			want:     []automation.ProposedTerm{{Source: "シド", Target: "席德", Tip: "人物名"}},
+		},
+		{
+			name: "untranslated ordinary text yields empty proposals",
+			input: automation.TermExtractionInput{ProjectID: 2, TargetID: 3,
+				Pairs:    []automation.TermPair{{SourceID: 7, SourceTextVersion: 1, Source: "Thank you."}},
+				Existing: automation.TermBankSnapshot{BaseID: 5, Version: 1, Terms: []automation.TermReference{}}},
+			response: `{"terms":[]}`,
+			want:     []automation.ProposedTerm{},
+		},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+				calls.Add(1)
+				var body struct {
+					Instructions string `json:"instructions"`
+					Input        []struct {
+						Role    string `json:"role"`
+						Content string `json:"content"`
+					} `json:"input"`
+					Text struct {
+						Format outputSchema `json:"format"`
+					} `json:"text"`
+				}
+				if err := json.NewDecoder(request.Body).Decode(&body); err != nil || len(body.Input) != 1 || body.Input[0].Role != "user" {
+					t.Error("terminology provider input envelope", err, body)
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				var captured automation.TermExtractionInput
+				if err := json.Unmarshal([]byte(body.Input[0].Content), &captured); err != nil || !reflect.DeepEqual(captured, row.input) {
+					t.Error("source-only input, optional translation or empty glossary changed", captured, err)
+				}
+				for _, rule := range []string{"saved originals", "gold standard", "empty existing.terms", `target=""`, "SAME pair", "Do not invent", "Do not build a general dictionary", `{"terms":[]}`, "At most 50"} {
+					if !strings.Contains(body.Instructions, rule) {
+						t.Error("terminology prompt lost its source evidence rule", rule)
+					}
+				}
+				properties := body.Text.Format.Schema["properties"].(map[string]any)
+				terms := properties["terms"].(map[string]any)
+				item := terms["items"].(map[string]any)
+				target := item["properties"].(map[string]any)["target"].(map[string]any)
+				if target["type"] != "string" || target["minLength"] != nil {
+					t.Error("provider schema rejects empty terminology translation", target)
+				}
+				_ = json.NewEncoder(w).Encode(providerEnvelope("completed", row.response))
+			}))
+			defer server.Close()
+			client, err := NewClient(Config{LLMBaseURL: server.URL, LLMKey: "isolated-key", LLMModel: "isolated-model"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			terms, metadata, err := client.ExtractTerms(context.Background(), row.input)
+			if err != nil || !reflect.DeepEqual(terms, row.want) || metadata.PromptVersion != "term-extraction-v3" || calls.Load() != 1 {
+				t.Fatal("source-only extraction provider contract", terms, metadata, calls.Load(), err)
+			}
+		})
 	}
 }
 

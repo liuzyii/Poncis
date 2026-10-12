@@ -72,6 +72,50 @@ func (s *transactionProbeStore) Put(ctx context.Context, ref delivery.ObjectRef,
 	return result, err
 }
 
+func verifyFileNames(t *testing.T, ctx context.Context, actor biz.Actor, repo *EditingRepository, docs *editing.DocumentService, assets *delivery.AssetService, upload delivery.UploadInput, original delivery.Asset, file editing.File, version editing.FileVersion) {
+	t.Helper()
+	current, err := repo.File(ctx, file.ID)
+	if err != nil || current.Name != original.Name || current.DisplayName != "page" {
+		t.Fatal("initial file name projection", current, err)
+	}
+	title := "用户命名的页面"
+	current, err = docs.EditFile(ctx, actor, editing.FileEdit{ID: file.ID, ExpectedVersion: current.Version, DisplayName: &title})
+	if err != nil || current.Name != "page.png" || current.DisplayName != title {
+		t.Fatal("display rename changed the actual filename", current, err)
+	}
+	unchanged, err := assets.Get(ctx, original.ID)
+	if err != nil || unchanged.Name != original.Name || unchanged.DisplayName != original.DisplayName || unchanged.Location != original.Location {
+		t.Fatal("file title update rewrote the stored original", unchanged, err)
+	}
+	upload.Name, upload.RequestKey = "replacement.PNG", "replacement-image"
+	upload.Body = bytes.NewReader(imageBody(t))
+	replacement, err := assets.Upload(ctx, actor, upload)
+	if err != nil || replacement.Name != "replacement.PNG" || replacement.DisplayName != "replacement" {
+		t.Fatal("replacement asset filename", replacement, err)
+	}
+	fresh, err := docs.NewVersion(ctx, actor, editing.VersionDraft{FileID: file.ID, AssetID: &replacement.ID, ExpectedVersion: current.Version})
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, err = repo.File(ctx, file.ID)
+	if err != nil || current.Name != replacement.Name || current.DisplayName != title || current.ActiveVersionID == nil || *current.ActiveVersionID != fresh.ID {
+		t.Fatal("new version changed the title or retained the wrong actual name", current, err)
+	}
+	current, err = docs.Activate(ctx, actor, editing.Activation{FileID: file.ID, VersionID: version.ID, ExpectedVersion: current.Version})
+	if err != nil || current.Name != original.Name || current.DisplayName != title {
+		t.Fatal("historical activation did not restore the real filename independently of the title", current, err)
+	}
+}
+
+func imageBody(t *testing.T) []byte {
+	t.Helper()
+	var buffer bytes.Buffer
+	if err := png.Encode(&buffer, image.NewRGBA(image.Rect(0, 0, 2, 3))); err != nil {
+		t.Fatal(err)
+	}
+	return buffer.Bytes()
+}
+
 func verifyDelivery(t *testing.T, ctx context.Context, pool *pgxpool.Pool, actorID int64, otherActor int64, workID int64) {
 	t.Helper()
 	cfg := pool.Config().Copy()
@@ -149,6 +193,9 @@ func verifyDelivery(t *testing.T, ctx context.Context, pool *pgxpool.Pool, actor
 	if asset.Width == nil || *asset.Width != 2 || asset.Height == nil || *asset.Height != 3 {
 		t.Fatal("upload lost dimensions derived from the offered image", asset)
 	}
+	if asset.Name != "page.png" || asset.DisplayName != "page" {
+		t.Fatal("upload did not separate the original filename from its display title", asset)
+	}
 	verifyExportAccessLock(t, ctx, pool, actorID, asset.ID)
 	again, err := assets.Upload(ctx, actor, upload)
 	if err != nil || again.ID != asset.ID || store.putCount.Load() != 1 {
@@ -201,6 +248,7 @@ func verifyDelivery(t *testing.T, ctx context.Context, pool *pgxpool.Pool, actor
 	if err != nil {
 		t.Fatal(err)
 	}
+	verifyFileNames(t, ctx, actor, edits, docs, assets, upload, asset, file, version)
 	x, y, position := 0.3, 0.4, "inside"
 	source, err := docs.AddSource(ctx, actor, editing.SourceDraft{VersionID: version.ID, Source: editing.Source{Content: "原文", X: &x, Y: &y, PositionType: &position, OrderKey: 1}})
 	if err != nil {

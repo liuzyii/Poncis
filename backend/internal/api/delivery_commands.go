@@ -22,6 +22,7 @@ type assetResponse struct {
 	TeamID            *int64    `json:"team_id,string"`
 	UserID            *int64    `json:"user_id,string"`
 	Purpose           string    `json:"purpose"`
+	Name              string    `json:"name"`
 	DisplayName       string    `json:"display_name"`
 	SizeBytes         *int64    `json:"size_bytes"`
 	ContentType       *string   `json:"content_type"`
@@ -84,6 +85,7 @@ func assetDTO(value delivery.Asset) assetResponse {
 		TeamID:            value.TeamID,
 		UserID:            value.UserID,
 		Purpose:           value.Purpose,
+		Name:              value.Name,
 		DisplayName:       value.DisplayName,
 		SizeBytes:         value.SizeBytes,
 		ContentType:       value.ContentType,

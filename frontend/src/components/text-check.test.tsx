@@ -18,7 +18,7 @@ const record: Translation = {
   selected: true, source_text_version: 3, version: 6, updated_at: null,
 };
 const file: FileDetail = {
-  file: { id: "201", project_id: "101", parent_id: null, name: "page.jpg", kind: "image",
+  file: { id: "201", project_id: "101", parent_id: null, name: "page.jpg", display_name: "page", kind: "image",
     order_key: 1, active_version_id: "401", archived: false, version: 2 },
   versions: [{ id: "401", file_id: "201", version_no: 1, previous_version_id: null, asset_id: null,
     source_set_version: 2, no_text: false, created_at: null }],

@@ -6,7 +6,7 @@ import type { Task, TrackedTask } from "./types";
 type AutomationKind = "analysis" | "prefill";
 interface RunningScope { kind: AutomationKind; projectId: string; targetId?: string; fileId?: string }
 interface BatchProgress { cursor: number; done: boolean; scanMore: boolean }
-const terminal = (task: Task) => ["succeeded", "failed", "cancelled"].includes(task.status);
+const terminal = (task: Task) => ["succeeded", "awaiting_save", "failed", "cancelled"].includes(task.status);
 const path = (kind: AutomationKind, id: string) => `/${kind === "analysis" ? "analysis" : "prefill"}-tasks/${id}`;
 const taskKey = (task: TrackedTask) => ["task", task.kind, task.id];
 const batchPrefix = (task: TrackedTask) => ["task-batch", task.kind, task.batchId];

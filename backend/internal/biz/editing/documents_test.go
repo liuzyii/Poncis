@@ -51,7 +51,7 @@ func (w *documentTransaction) LockFile(context.Context, int64) (FileState, error
 }
 
 func (w *documentTransaction) CreateFile(_ context.Context, in FileDraft) (File, error) {
-	w.file = File{ID: 11, ProjectID: in.ProjectID, Name: in.Name, Kind: in.Kind, OrderKey: in.OrderKey, Version: 1}
+	w.file = File{ID: 11, ProjectID: in.ProjectID, Name: in.Name, DisplayName: in.DisplayName, Kind: in.Kind, OrderKey: in.OrderKey, Version: 1}
 	return w.file, nil
 }
 
@@ -84,7 +84,7 @@ func TestCreateFilesAreFlatDocuments(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			value, err := service.CreateFile(context.Background(), biz.Actor{ID: 1}, FileDraft{ProjectID: 2, Name: "page", Kind: kind})
+			value, err := service.CreateFile(context.Background(), biz.Actor{ID: 1}, FileDraft{ProjectID: 2, Name: "page.JPG", DisplayName: "ignored", Kind: kind})
 			if kind == "folder" {
 				var failure *biz.Error
 				if !errors.As(err, &failure) || failure.Code != biz.CodeInvalid || len(repository.operations) != 0 {
@@ -92,7 +92,7 @@ func TestCreateFilesAreFlatDocuments(t *testing.T) {
 				}
 				return
 			}
-			if err != nil || value.ParentID != nil || value.Kind != kind || repository.commits != 1 {
+			if err != nil || value.ParentID != nil || value.Kind != kind || value.Name != "page.JPG" || value.DisplayName != "page" || repository.commits != 1 {
 				t.Fatalf("flat document was not created: %+v, %v", value, err)
 			}
 		})
@@ -101,14 +101,14 @@ func TestCreateFilesAreFlatDocuments(t *testing.T) {
 
 func TestFileRenamePreservesPageAndLegacyParent(t *testing.T) {
 	parent, page := int64(21), int64(22)
-	repository := &documentRepository{file: File{ID: 11, ProjectID: 2, Name: "old.txt", Kind: "text", ParentID: &parent, ActiveVersionID: &page, Version: 3}}
+	repository := &documentRepository{file: File{ID: 11, ProjectID: 2, Name: "old.txt", DisplayName: "old", Kind: "text", ParentID: &parent, ActiveVersionID: &page, Version: 3}}
 	service, err := NewDocumentService(repository)
 	if err != nil {
 		t.Fatal(err)
 	}
-	name := "new.txt"
-	value, err := service.EditFile(context.Background(), biz.Actor{ID: 1}, FileEdit{ID: 11, ExpectedVersion: 3, Name: &name})
-	if err != nil || value.Name != name || value.Version != 4 || value.ParentID == nil || *value.ParentID != parent || value.ActiveVersionID == nil || *value.ActiveVersionID != page {
+	name := "new.page"
+	value, err := service.EditFile(context.Background(), biz.Actor{ID: 1}, FileEdit{ID: 11, ExpectedVersion: 3, DisplayName: &name})
+	if err != nil || value.Name != "old.txt" || value.DisplayName != name || value.Version != 4 || value.ParentID == nil || *value.ParentID != parent || value.ActiveVersionID == nil || *value.ActiveVersionID != page {
 		t.Fatalf("rename altered document references: %+v, %v", value, err)
 	}
 }
@@ -126,7 +126,7 @@ func TestArchivedChapterRefusesCreateAndRenameButAllowsPageDeletion(t *testing.T
 				_, err = service.CreateFile(context.Background(), biz.Actor{ID: 1}, FileDraft{ProjectID: 2, Name: "new.txt", Kind: "text"})
 			case "rename":
 				name := "new.txt"
-				_, err = service.EditFile(context.Background(), biz.Actor{ID: 1}, FileEdit{ID: 11, ExpectedVersion: 3, Name: &name})
+				_, err = service.EditFile(context.Background(), biz.Actor{ID: 1}, FileEdit{ID: 11, ExpectedVersion: 3, DisplayName: &name})
 			case "delete":
 				err = service.DeleteFile(context.Background(), biz.Actor{ID: 1}, FileDelete{ID: 11, ExpectedVersion: 3})
 				if err != nil || !repository.deleted || repository.commits != 1 {

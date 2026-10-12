@@ -9,7 +9,6 @@ import {
 } from "lucide-react";
 import { api, ApiError } from "../lib/api";
 import { assetCacheTime, useAssetURL } from "../lib/asset-url";
-import { fileDisplayName } from "../lib/file-name";
 import type { FileDetail, ProjectFile } from "../lib/types";
 import { Button } from "./ui";
 
@@ -28,7 +27,7 @@ export function FilePreview({
   onManage?: () => void;
   count?: number;
 }) {
-  const name = fileDisplayName(file),
+  const name = file.display_name,
     client = useQueryClient(),
     ref = useRef<HTMLDivElement>(null),
     [visible, setVisible] = useState(false),

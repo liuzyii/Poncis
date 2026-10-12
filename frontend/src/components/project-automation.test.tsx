@@ -62,15 +62,15 @@ it("reuses the operation key after an uncertain response, while a changed team r
   expect(keys[0]).toBe(keys[1]);
   expect(screen.queryByText(/已安排/)).toBeNull();
 });
-it("keeps translation-only roles from editing source text and provides a clear missing-proofread message", async () => {
-  vi.spyOn(globalThis, "fetch").mockResolvedValue(json({ error: { message: "No eligible selected source/translation pairs" } }, 400));
+it("keeps translation-only roles from editing source text and provides a clear missing-original message", async () => {
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(json({ error: { message: "No eligible saved original text" } }, 400));
   show(["translation.prefill", "translation.edit", "project.manage"]);
   const extraction = menu("术语提取");
   expect(screen.queryByRole("menuitem", { name: "原文提取" })).toBeNull();
   expect(screen.queryByRole("menuitem", { name: "批量标记并提取原文" })).toBeNull();
   expect(screen.queryByRole("menuitem", { name: "预填缺项" })).toBeNull();
   fireEvent.click(extraction);
-  await screen.findByText("请先保存并选定校对译文，再提取术语。");
+  await screen.findByText("本话没有可提取的已保存原文，请先提取或填写原文并保存。");
 });
 it.each([
   [400, "Project has more than 5000 pages", "项目超过 5000 页，请按页面分别执行自动化。"],
@@ -89,7 +89,7 @@ it("explains only whole-project operations on pointer hover and keyboard focus",
   expect(screen.getByRole("tooltip").textContent).toContain("搜索筛选不影响处理范围");
   const terms = screen.getByRole("menuitem", { name: "术语提取" });
   fireEvent.pointerEnter(terms.parentElement!);
-  expect(screen.getByRole("tooltip").textContent).toContain("选定校对");
+  expect(screen.getByRole("tooltip").textContent).toContain("已保存的当前原文");
   expect(screen.getByRole("tooltip").textContent).toContain("共享术语表");
   fireEvent.focus(screen.getByRole("menuitem", { name: "批量标记并提取原文" }));
   expect(screen.getByRole("tooltip").textContent).toContain("不生成译文");

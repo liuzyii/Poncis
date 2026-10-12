@@ -59,7 +59,7 @@ func TestLiveAutomationProvider(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		valid, _, err := automation.ValidateProposedTerms(out, in.Pairs)
+		valid, _, err := automation.ValidateProposedTerms(out, in)
 		if err != nil || len(valid) == 0 {
 			t.Fatal("no usable named entities", out, err)
 		}

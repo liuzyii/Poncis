@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { api, ApiError, errorMessage } from "../lib/api";
 
-import { sortUploadFiles, uploadVersion, validateUploadFile } from "../lib/upload";
+import { sortUploadFiles, uploadDisplayName, uploadVersion, validateUploadFile } from "../lib/upload";
 import { readTextLines } from "../lib/text";
 import { FilePreview } from "../components/file-preview";
 import { FileManagement } from "../components/file-management";
@@ -26,7 +26,6 @@ import { Select } from "../components/select";
 import { BackLink } from "../components/back";
 import { ProjectAutomation } from "../components/project-automation";
 import { visibleProjectFiles } from "../lib/page-order";
-import { fileDisplayName } from "../lib/file-name";
 import { useWorkspace } from "../lib/store";
 import {
   useFiles,
@@ -240,7 +239,7 @@ export function ProjectPage() {
   });
   const orderedFiles = visibleProjectFiles(files.data || []);
   const pageNumbers = new Map(orderedFiles.map((file, index) => [file.id, index + 1])),
-    visible = orderedFiles.filter((file) => file.name.toLowerCase().includes(search.toLowerCase()));
+    visible = orderedFiles.filter((file) => file.display_name.toLowerCase().includes(search.toLowerCase()));
   const upload = useMutation({
     mutationFn: async (batch: { files: File[]; scope: string; projectId: string; userId: string; teamId: string }) => {
       const controller = new AbortController();
@@ -275,7 +274,7 @@ export function ProjectPage() {
           setUploadProgress({ scope: batch.scope, completed, total: batch.files.length, name: file.name });
         } catch (error) {
           if (controller.signal.aborted) throw error;
-          failures.push(`${file.name}：${errorMessage(error)}`);
+          failures.push(`${uploadDisplayName(file.name)}：${errorMessage(error)}`);
         }
       }
       if (failures.length) throw new Error(`已上传 ${completed} / ${batch.files.length} 个文件。未完成：${failures.join("；")}`);
@@ -399,7 +398,7 @@ export function ProjectPage() {
         <SearchField label="搜索页面" value={search} onValueChange={setSearch}/>
       </div>
       {uploading && uploadProgress?.scope === uploadScope && <p className="muted small" role="status">
-        正在上传 {uploadProgress.completed} / {uploadProgress.total} · {fileDisplayName({ name: uploadProgress.name, kind: "image" })}
+        正在上传 {uploadProgress.completed} / {uploadProgress.total} · {uploadDisplayName(uploadProgress.name)}
       </p>}
       <ErrorNotice error={files.error || (upload.variables?.scope === uploadScope ? upload.error : null)} />
       {files.isPending ? (
@@ -477,11 +476,11 @@ function FileListRow({ file, number, targetId, onOpen, onManage }: {
     unread = progress.isError ? "未能读取" : "—";
   return <div className="file-table-row" role="row">
     <span className="file-page-number" role="cell">{String(number).padStart(2, "0")}</span>
-    <span className="file-name-cell" role="cell"><button className="file-name" onClick={onOpen} title={fileDisplayName(file)}>{fileDisplayName(file)}</button></span>
+    <span className="file-name-cell" role="cell"><button className="file-name" onClick={onOpen} title={file.display_name}>{file.display_name}</button></span>
     <span className={`file-progress${value?.pending_recognition_count ? " file-progress-pending" : ""}`} role="cell">
       {value?.pending_recognition_count ? "待识别" : value ? `${value.translated_count} / ${value.required_count}` : unread}
     </span>
     <span className="file-progress" role="cell">{value ? `${value.selected_count} / ${value.required_count}` : unread}</span>
-    <span className="file-actions" role="cell">{onManage && <Button variant="ghost" size="icon" aria-label={`管理 ${fileDisplayName(file)}`} onClick={onManage}><MoreHorizontal size={17} /></Button>}</span>
+    <span className="file-actions" role="cell">{onManage && <Button variant="ghost" size="icon" aria-label={`管理 ${file.display_name}`} onClick={onManage}><MoreHorizontal size={17} /></Button>}</span>
   </div>;
 }

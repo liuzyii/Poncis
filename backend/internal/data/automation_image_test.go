@@ -88,7 +88,7 @@ func verifyAutomationImageWorkflow(t *testing.T, ctx context.Context, pool *pgxp
 	if _, err = store.Put(ctx, imageRef, bytes.NewReader(imageBytes), delivery.PutMetadata{Size: int64(len(imageBytes)), Checksum: checksum, ContentType: "image/png"}); err != nil {
 		t.Fatal(err)
 	}
-	exec(`INSERT INTO assets(id,project_id,purpose,display_name,oss_region,oss_bucket,oss_key,size_bytes,content_type,status) VALUES($1,$2,'source_image','page.png','local','local',$3,$4,'image/png','ready')`, imageAsset, projectID, imageRef.Key, len(imageBytes))
+	exec(`INSERT INTO assets(id,project_id,purpose,name,display_name,oss_region,oss_bucket,oss_key,size_bytes,content_type,status) VALUES($1,$2,'source_image','page.png','page','local','local',$3,$4,'image/png','ready')`, imageAsset, projectID, imageRef.Key, len(imageBytes))
 	editingRepo, err := NewEditingRepository(pool)
 	if err != nil {
 		t.Fatal(err)
@@ -127,7 +127,7 @@ func verifyAutomationImageWorkflow(t *testing.T, ctx context.Context, pool *pgxp
 	if err != nil || len(ids) != 1 {
 		t.Fatal("blank image not admitted", ids, err)
 	}
-	if err = service.Run(ctx, ids[0]); err != nil {
+	if err = runPrefillAndApply(ctx, service, ids[0]); err != nil {
 		t.Fatal("initial-page discovery failed", err)
 	}
 	var originals, current int
@@ -163,7 +163,7 @@ func verifyAutomationImageWorkflow(t *testing.T, ctx context.Context, pool *pgxp
 			t.Fatal(err)
 		}
 	}
-	if err = service.RunAnalysis(ctx, call.ID); err != nil {
+	if err = runAnalysisAndApply(ctx, service, call.ID); err != nil {
 		t.Fatal(err)
 	}
 	analyzer.beforeReturn = nil
@@ -189,7 +189,7 @@ func verifyAutomationImageWorkflow(t *testing.T, ctx context.Context, pool *pgxp
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = service.RunAnalysis(ctx, moved.ID); err != nil {
+	if err = runAnalysisAndApply(ctx, service, moved.ID); err != nil {
 		t.Fatal(err)
 	}
 	liveSecond, err = editor.Source(ctx, second.ID)
@@ -215,7 +215,7 @@ func verifyAutomationImageWorkflow(t *testing.T, ctx context.Context, pool *pgxp
 		t.Fatal(err)
 	}
 	paid := generator.calls
-	if err = service.Run(ctx, cancelIDs[0]); err != nil || generator.calls != paid {
+	if err = runPrefillAndApply(ctx, service, cancelIDs[0]); err != nil || generator.calls != paid {
 		t.Fatal("cancelled prefill made a paid call", err)
 	}
 	noTextFile, noTextVersion := makePage("no-text.png")
@@ -226,7 +226,7 @@ func verifyAutomationImageWorkflow(t *testing.T, ctx context.Context, pool *pgxp
 	if _, err = documents.SetNoText(ctx, actor, editing.NoTextCommand{VersionID: noTextVersion.ID, ExpectedVersion: noTextVersion.SourceSetVersion, NoText: true}); err != nil {
 		t.Fatal(err)
 	}
-	if err = service.Run(ctx, noTextIDs[0]); err == nil || generator.calls != paid {
+	if err = runPrefillAndApply(ctx, service, noTextIDs[0]); err == nil || generator.calls != paid {
 		t.Fatal("no-text page was inferred", generator.calls, paid, err)
 	}
 	structureFile, structureVersion := makePage("structure.png")
@@ -243,7 +243,7 @@ func verifyAutomationImageWorkflow(t *testing.T, ctx context.Context, pool *pgxp
 		t.Fatal("receipt replay rejected later structure edit", readBack, err)
 	}
 	paid = analyzer.calls
-	if err = service.RunAnalysis(ctx, structureCall.ID); err == nil || analyzer.calls != paid {
+	if err = runAnalysisAndApply(ctx, service, structureCall.ID); err == nil || analyzer.calls != paid {
 		t.Fatal("changed structure was inferred", analyzer.calls, paid, err)
 	}
 	archivedFile, archivedVersion := makePage("archived-during-analysis.png")
@@ -261,7 +261,7 @@ func verifyAutomationImageWorkflow(t *testing.T, ctx context.Context, pool *pgxp
 		t.Fatal("archived project admitted image analysis")
 	}
 	paid = analyzer.calls
-	if err = service.RunAnalysis(ctx, archivedCall.ID); err == nil || analyzer.calls != paid {
+	if err = runAnalysisAndApply(ctx, service, archivedCall.ID); err == nil || analyzer.calls != paid {
 		t.Fatal("archived analysis made a new paid call", err, analyzer.calls, paid)
 	}
 	exec(`UPDATE projects SET status='active' WHERE id=$1`, projectID)
@@ -269,7 +269,7 @@ func verifyAutomationImageWorkflow(t *testing.T, ctx context.Context, pool *pgxp
 		t.Fatal(err)
 	}
 	analyzer.beforeReturn = func() { exec(`UPDATE projects SET status='archived' WHERE id=$1`, projectID) }
-	err = service.RunAnalysis(ctx, archivedCall.ID)
+	err = runAnalysisAndApply(ctx, service, archivedCall.ID)
 	analyzer.beforeReturn = nil
 	if err == nil || analyzer.calls != paid+1 {
 		t.Fatal("analysis wrote a project archived during inference", err)
@@ -293,7 +293,7 @@ func verifyAutomationImageWorkflow(t *testing.T, ctx context.Context, pool *pgxp
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = offline.RunAnalysis(ctx, archivedCall.ID); err != nil || analyzer.calls != paid+1 {
+	if err = runAnalysisAndApply(ctx, offline, archivedCall.ID); err != nil || analyzer.calls != paid+1 {
 		t.Fatal("restored project did not reuse its paid analysis response", err)
 	}
 }

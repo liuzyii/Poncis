@@ -46,7 +46,8 @@ export function AuthLayout() {
   }, [me.data, me.error, user?.id, navigate, setUser, client]);
   useEffect(() => {
     const prevent = (e: BeforeUnloadEvent) => {
-      if (Object.keys(useWorkspace.getState().drafts).length) {
+      const state=useWorkspace.getState();
+      if (Object.keys(state.drafts).length||Object.keys(state.automationDrafts).length||Object.keys(state.termDrafts).length) {
         e.preventDefault();
         e.returnValue = "";
       }

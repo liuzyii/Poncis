@@ -2,13 +2,19 @@ import { api, errorMessage, operationKey } from "./api";
 import { readTextLines } from "./text";
 import type { Asset, FileVersion, ProjectFile } from "./types";
 
+/** Show a local selection without its extension before the server creates its display name. */
+export function uploadDisplayName(name: string): string {
+  const dot = name.lastIndexOf(".");
+  return dot > 0 && dot < name.length - 1 ? name.slice(0, dot) : name;
+}
+
 export function sortUploadFiles(selected: ArrayLike<File>): File[] {
   return Array.from(selected).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
 }
 
 export function validateUploadFile(raw: File) {
-  if (!raw.size) throw new Error(`${raw.name} 是空文件。`);
-  if (raw.size > 32 * 1024 * 1024) throw new Error(`${raw.name} 超过 32 MiB 限制。`);
+  if (!raw.size) throw new Error(`${uploadDisplayName(raw.name)} 是空文件。`);
+  if (raw.size > 32 * 1024 * 1024) throw new Error(`${uploadDisplayName(raw.name)} 超过 32 MiB 限制。`);
 }
 
 export async function uploadVersion(

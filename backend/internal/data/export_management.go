@@ -90,7 +90,7 @@ func (r *DeliveryRepository) ListExports(ctx context.Context, q delivery.ExportL
 		entsql.As(projectRow.C(projectdetail.FieldName), "project_name"),
 		entsql.As(projectRow.C(projectdetail.FieldCollectionLabel), "project_set_name"),
 		entsql.As(creator.C(user.FieldName), "created_by_name"),
-		entsql.As(artifact.C(asset.FieldDisplayName), "artifact_name"),
+		entsql.As(artifact.C(asset.FieldName), "artifact_name"),
 		artifact.C(asset.FieldSizeBytes),
 		entsql.As(artifact.C(asset.FieldStatus), "asset_status"), artifact.C(asset.FieldAccessState))
 	query.Select(columns...).Where(entsql.EQ(query.C(exporttask.FieldProjectID), q.ProjectID))

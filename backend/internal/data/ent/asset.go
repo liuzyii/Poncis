@@ -25,6 +25,8 @@ type Asset struct {
 	UserID *int64 `json:"user_id,omitempty"`
 	// Purpose holds the value of the "purpose" field.
 	Purpose string `json:"purpose,omitempty"`
+	// Name holds the value of the "name" field.
+	Name string `json:"name,omitempty"`
 	// DisplayName holds the value of the "display_name" field.
 	DisplayName string `json:"display_name,omitempty"`
 	// OssRegion holds the value of the "oss_region" field.
@@ -67,7 +69,7 @@ func (*Asset) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case asset.FieldID, asset.FieldProjectID, asset.FieldTeamID, asset.FieldUserID, asset.FieldSizeBytes, asset.FieldWidth, asset.FieldHeight:
 			values[i] = new(sql.NullInt64)
-		case asset.FieldPurpose, asset.FieldDisplayName, asset.FieldOssRegion, asset.FieldOssBucket, asset.FieldOssKey, asset.FieldOssVersionID, asset.FieldContentType, asset.FieldChecksum, asset.FieldStatus, asset.FieldAccessState, asset.FieldUnavailableReason, asset.FieldRetention, asset.FieldOperationKey:
+		case asset.FieldPurpose, asset.FieldName, asset.FieldDisplayName, asset.FieldOssRegion, asset.FieldOssBucket, asset.FieldOssKey, asset.FieldOssVersionID, asset.FieldContentType, asset.FieldChecksum, asset.FieldStatus, asset.FieldAccessState, asset.FieldUnavailableReason, asset.FieldRetention, asset.FieldOperationKey:
 			values[i] = new(sql.NullString)
 		case asset.FieldCreatedAt:
 			values[i] = new(sql.NullTime)
@@ -118,6 +120,12 @@ func (_m *Asset) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field purpose", values[i])
 			} else if value.Valid {
 				_m.Purpose = value.String
+			}
+		case asset.FieldName:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field name", values[i])
+			} else if value.Valid {
+				_m.Name = value.String
 			}
 		case asset.FieldDisplayName:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -276,6 +284,9 @@ func (_m *Asset) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("purpose=")
 	builder.WriteString(_m.Purpose)
+	builder.WriteString(", ")
+	builder.WriteString("name=")
+	builder.WriteString(_m.Name)
 	builder.WriteString(", ")
 	builder.WriteString("display_name=")
 	builder.WriteString(_m.DisplayName)

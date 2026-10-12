@@ -11,6 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"poncis/backend/internal/biz/automation"
+	"poncis/backend/internal/biz/editing"
 	"poncis/backend/internal/biz/iam"
 )
 
@@ -60,12 +61,15 @@ func TestAutomationEntryUsesOneActualScopeAndCapabilitySnapshot(t *testing.T) {
 		{"POST", "/files/:id/prefill", []string{iam.Prefill, iam.ReadFile, iam.EditTranslation}},
 		{"POST", "/projects/:id/prefill", []string{iam.Prefill, iam.ReadFile, iam.EditTranslation}},
 		{"POST", "/projects/:id/extract-terms", []string{iam.ManageProject, iam.ReadFile}},
+		{"POST", "/projects/:id/extracted-terms/apply", []string{iam.ManageProject, iam.ReadFile}},
 		{"GET", "/analysis-tasks/:id", []string{iam.ReadFile}},
 		{"GET", "/prefill-tasks/:id", []string{iam.ReadFile}},
 		{"POST", "/analysis-tasks/:id/cancel", []string{iam.Prefill}},
 		{"POST", "/analysis-tasks/:id/retry", []string{iam.Prefill, iam.ReadFile, iam.EditSource}},
+		{"POST", "/analysis-tasks/:id/apply", []string{iam.ReadFile, iam.EditSource}},
 		{"POST", "/prefill-tasks/:id/cancel", []string{iam.Prefill}},
 		{"POST", "/prefill-tasks/:id/retry", []string{iam.Prefill, iam.ReadFile, iam.EditTranslation}},
+		{"POST", "/prefill-tasks/:id/apply", []string{iam.ReadFile, iam.EditTranslation}},
 	}
 	for _, row := range rows {
 		t.Run(row.method+row.path, func(t *testing.T) {
@@ -197,8 +201,8 @@ func TestPrefillRetryRequiresOriginalWriteForInitialPages(t *testing.T) {
 	}
 }
 
-func TestAutomationPublicTaskDTOExcludesInferenceSnapshots(t *testing.T) {
-	result := automation.ModelResult{Items: []automation.Item{{ItemKey: "private-output"}}}
+func TestAutomationPublicTaskDTOExposesReviewResultAndExcludesPrivateMetadata(t *testing.T) {
+	result := automation.ModelResult{Items: []automation.Item{{ItemKey: "review-output"}}}
 	analysis := automation.AnalysisTask{ID: int64(3826002220), Snapshot: automation.AnalysisSnapshot{AssetID: int64(256117861)}, Result: &result}
 	prefill := automation.PrefillTask{ID: int64(4111221743), Input: automation.Input{AssetID: int64(256117861)}, Result: &result}
 	for _, value := range []any{analysisDTO(analysis), prefillDTO(prefill)} {
@@ -213,10 +217,50 @@ func TestAutomationPublicTaskDTOExcludesInferenceSnapshots(t *testing.T) {
 		if err := json.Unmarshal(raw, &fields); err != nil {
 			t.Fatal(err)
 		}
-		for _, private := range []string{"input", "result"} {
+		for _, private := range []string{"input", "metadata"} {
 			if _, exists := fields[private]; exists {
 				t.Fatal("private inference field leaked", private, string(raw))
 			}
+		}
+		for _, public := range []string{"result", "captured_sources", "applied_items"} {
+			if _, exists := fields[public]; !exists {
+				t.Fatal("missing review field", public, string(raw))
+			}
+		}
+	}
+}
+
+func TestPrefillReviewDTOKeepsStringIDsAndCapturedTranslationBaseline(t *testing.T) {
+	const sourceID = int64(9007199254740993)
+	value := prefillDTO(automation.PrefillTask{
+		Input:   automation.Input{Sources: []automation.SourceInput{{Source: editing.Source{ID: sourceID, Version: 4, TextVersion: 3}, Current: &automation.CurrentText{ID: sourceID + 2, Version: 8, Content: "当前译文", Selected: true}}}},
+		Applied: map[string]int64{"item": sourceID},
+	})
+	raw, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, expected := range []string{`"item":"9007199254740993"`, `"9007199254740993":{"id":"9007199254740995","version":8,"content":"当前译文","selected":true}`, `"captured_sources":[{"id":"9007199254740993"`} {
+		if !strings.Contains(string(raw), expected) {
+			t.Fatal("review lost captured baseline or ID precision", expected, string(raw))
+		}
+	}
+}
+
+func TestReviewedTaskRequestRequiresExplicitItemsButAllowsDiscardingAll(t *testing.T) {
+	for _, row := range []struct {
+		body  string
+		valid bool
+	}{
+		{`{}`, false}, {`{"result":null}`, false}, {`{"result":{}}`, false}, {`{"result":{"items":null}}`, false},
+		{`{"result":{"items":[]}}`, true}, {`{"result":{"items":[],"unknown":true}}`, false},
+	} {
+		ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+		ctx.Request = httptest.NewRequest("POST", "/apply", strings.NewReader(row.body))
+		ctx.Request.Header.Set("Content-Type", "application/json")
+		_, err := reviewedTaskResult(ctx)
+		if (err == nil) != row.valid {
+			t.Fatal("explicit reviewed result contract", row.body, err)
 		}
 	}
 }

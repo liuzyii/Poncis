@@ -157,6 +157,24 @@ func (_u *AnalysisTaskUpdate) ClearResultJSON() *AnalysisTaskUpdate {
 	return _u
 }
 
+// SetAppliedItems sets the "applied_items" field.
+func (_u *AnalysisTaskUpdate) SetAppliedItems(v json.RawMessage) *AnalysisTaskUpdate {
+	_u.mutation.SetAppliedItems(v)
+	return _u
+}
+
+// AppendAppliedItems appends value to the "applied_items" field.
+func (_u *AnalysisTaskUpdate) AppendAppliedItems(v json.RawMessage) *AnalysisTaskUpdate {
+	_u.mutation.AppendAppliedItems(v)
+	return _u
+}
+
+// ClearAppliedItems clears the value of the "applied_items" field.
+func (_u *AnalysisTaskUpdate) ClearAppliedItems() *AnalysisTaskUpdate {
+	_u.mutation.ClearAppliedItems()
+	return _u
+}
+
 // SetModelRequestMetadata sets the "model_request_metadata" field.
 func (_u *AnalysisTaskUpdate) SetModelRequestMetadata(v json.RawMessage) *AnalysisTaskUpdate {
 	_u.mutation.SetModelRequestMetadata(v)
@@ -387,6 +405,17 @@ func (_u *AnalysisTaskUpdate) sqlSave(ctx context.Context) (_node int, err error
 	if _u.mutation.ResultJSONCleared() {
 		_spec.ClearField(analysistask.FieldResultJSON, field.TypeJSON)
 	}
+	if value, ok := _u.mutation.AppliedItems(); ok {
+		_spec.SetField(analysistask.FieldAppliedItems, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedAppliedItems(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, analysistask.FieldAppliedItems, value)
+		})
+	}
+	if _u.mutation.AppliedItemsCleared() {
+		_spec.ClearField(analysistask.FieldAppliedItems, field.TypeJSON)
+	}
 	if value, ok := _u.mutation.ModelRequestMetadata(); ok {
 		_spec.SetField(analysistask.FieldModelRequestMetadata, field.TypeJSON, value)
 	}
@@ -579,6 +608,24 @@ func (_u *AnalysisTaskUpdateOne) AppendResultJSON(v json.RawMessage) *AnalysisTa
 // ClearResultJSON clears the value of the "result_json" field.
 func (_u *AnalysisTaskUpdateOne) ClearResultJSON() *AnalysisTaskUpdateOne {
 	_u.mutation.ClearResultJSON()
+	return _u
+}
+
+// SetAppliedItems sets the "applied_items" field.
+func (_u *AnalysisTaskUpdateOne) SetAppliedItems(v json.RawMessage) *AnalysisTaskUpdateOne {
+	_u.mutation.SetAppliedItems(v)
+	return _u
+}
+
+// AppendAppliedItems appends value to the "applied_items" field.
+func (_u *AnalysisTaskUpdateOne) AppendAppliedItems(v json.RawMessage) *AnalysisTaskUpdateOne {
+	_u.mutation.AppendAppliedItems(v)
+	return _u
+}
+
+// ClearAppliedItems clears the value of the "applied_items" field.
+func (_u *AnalysisTaskUpdateOne) ClearAppliedItems() *AnalysisTaskUpdateOne {
+	_u.mutation.ClearAppliedItems()
 	return _u
 }
 
@@ -841,6 +888,17 @@ func (_u *AnalysisTaskUpdateOne) sqlSave(ctx context.Context) (_node *AnalysisTa
 	}
 	if _u.mutation.ResultJSONCleared() {
 		_spec.ClearField(analysistask.FieldResultJSON, field.TypeJSON)
+	}
+	if value, ok := _u.mutation.AppliedItems(); ok {
+		_spec.SetField(analysistask.FieldAppliedItems, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedAppliedItems(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, analysistask.FieldAppliedItems, value)
+		})
+	}
+	if _u.mutation.AppliedItemsCleared() {
+		_spec.ClearField(analysistask.FieldAppliedItems, field.TypeJSON)
 	}
 	if value, ok := _u.mutation.ModelRequestMetadata(); ok {
 		_spec.SetField(analysistask.FieldModelRequestMetadata, field.TypeJSON, value)

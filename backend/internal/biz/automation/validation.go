@@ -10,9 +10,32 @@ import (
 const maxItems = 3000
 const maxTextBytes = 100000
 
+// A reviewed answer may edit or omit offered rows, but never introduce a different source binding.
+func validateReviewedResult(original *ModelResult, reviewed ModelResult) error {
+	if original == nil {
+		return &biz.Error{Code: biz.CodeConflict, Message: "Task has no offered result"}
+	}
+	known := make(map[string]*int64, len(original.Items))
+	for _, item := range original.Items {
+		known[item.ItemKey] = item.SourceID
+	}
+	for _, item := range reviewed.Items {
+		sourceID, found := known[item.ItemKey]
+		if !found || (sourceID == nil) != (item.SourceID == nil) || (sourceID != nil && *sourceID != *item.SourceID) {
+			return &biz.Error{Code: biz.CodeInvalid, Message: "Reviewed result changed an offered source binding"}
+		}
+	}
+	return nil
+}
+
 // validateResult keeps only a structurally usable translation answer. A discovered page answers with
 // new lines only; a captured page answers its own known lines, each one at most once.
 func validateResult(input Input, result ModelResult) error {
+	return validateTranslationResult(input, result, false)
+}
+
+// Reviewed content may intentionally clear a translation; generated content must be nonblank.
+func validateTranslationResult(input Input, result ModelResult, reviewed bool) error {
 	if len(result.Items) > maxItems {
 		return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned too many items"}
 	}
@@ -27,7 +50,7 @@ func validateResult(input Input, result ModelResult) error {
 			return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned an invalid item key"}
 		}
 		keys[item.ItemKey] = true
-		if strings.TrimSpace(item.Translation) == "" {
+		if !reviewed && strings.TrimSpace(item.Translation) == "" {
 			return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned a blank translation"}
 		}
 		if len(item.Translation) > maxTextBytes {

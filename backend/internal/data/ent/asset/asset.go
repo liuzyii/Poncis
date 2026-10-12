@@ -19,6 +19,8 @@ const (
 	FieldUserID = "user_id"
 	// FieldPurpose holds the string denoting the purpose field in the database.
 	FieldPurpose = "purpose"
+	// FieldName holds the string denoting the name field in the database.
+	FieldName = "name"
 	// FieldDisplayName holds the string denoting the display_name field in the database.
 	FieldDisplayName = "display_name"
 	// FieldOssRegion holds the string denoting the oss_region field in the database.
@@ -62,6 +64,7 @@ var Columns = []string{
 	FieldTeamID,
 	FieldUserID,
 	FieldPurpose,
+	FieldName,
 	FieldDisplayName,
 	FieldOssRegion,
 	FieldOssBucket,
@@ -121,6 +124,11 @@ func ByUserID(opts ...sql.OrderTermOption) OrderOption {
 // ByPurpose orders the results by the purpose field.
 func ByPurpose(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldPurpose, opts...).ToFunc()
+}
+
+// ByName orders the results by the name field.
+func ByName(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldName, opts...).ToFunc()
 }
 
 // ByDisplayName orders the results by the display_name field.

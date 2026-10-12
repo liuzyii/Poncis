@@ -80,7 +80,7 @@ func TestSharedTranslationPostgresAtomicity(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT id FROM targets WHERE project_id=$1`, otherProject).Scan(&otherTarget); err != nil {
 		t.Fatal(err)
 	}
-	exec(`INSERT INTO files(id,project_id,name,kind) VALUES($1,$2,'page.jpg','image')`, file, project)
+	exec(`INSERT INTO files(id,project_id,name,display_name,kind) VALUES($1,$2,'page.jpg','page','image')`, file, project)
 	exec(`INSERT INTO file_versions(id,file_id,project_id,version_no) VALUES($1,$2,$3,1)`, version, file, project)
 	exec(`UPDATE files SET active_version_id=$1 WHERE id=$2`, version, file)
 	exec(`INSERT INTO sources(id,file_version_id,project_id,content) VALUES($1,$2,$3,'原文')`, source, version, project)
@@ -373,7 +373,7 @@ func verifyOriginalEditing(t *testing.T, ctx context.Context, pool *pgxpool.Pool
 	}
 	page, version := fixtureID(), fixtureID()
 	ids := []int64{fixtureID(), fixtureID(), fixtureID()}
-	exec(`INSERT INTO files(id,project_id,name,kind) VALUES($1,$2,'closure.jpg','image')`, page, project)
+	exec(`INSERT INTO files(id,project_id,name,display_name,kind) VALUES($1,$2,'closure.jpg','closure','image')`, page, project)
 	exec(`INSERT INTO file_versions(id,file_id,project_id,version_no) VALUES($1,$2,$3,1)`, version, page, project)
 	exec(`UPDATE files SET active_version_id=$1 WHERE id=$2`, version, page)
 	for i, id := range ids {

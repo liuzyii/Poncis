@@ -101,14 +101,17 @@ export interface TermHistory {
 export type TermMatch = Term;
 export interface TermContext { enabled: boolean; bases: TermBase[]; terms: TermMatch[] }
 export interface TermConflict { source: string; existing: string; proposed: string }
+export interface ProposedTerm { source: string; target: string; tip: string }
 export interface TermExtractionResult {
-  added: { count: number; terms: Term[] }; existed: number; filtered: number; cached: boolean; conflicts: TermConflict[];
+  base_id: string; proposals: ProposedTerm[]; added?: { count: number; terms: Term[] };
+  existed: number; filtered: number; cached: boolean; conflicts: TermConflict[];
 }
 export interface ProjectFile {
   id: string;
   project_id: string;
   parent_id: string | null;
   name: string;
+  display_name: string;
   kind: "folder" | "image" | "text" | "attachment";
   order_key: number;
   active_version_id: string | null;
@@ -194,6 +197,7 @@ export interface Asset {
   id: string;
   status: string;
   access_state: string;
+  name: string;
   display_name: string;
   purpose: string;
   size_bytes: number | null;
@@ -254,6 +258,7 @@ export type TaskStatus =
   | "pending"
   | "running"
   | "succeeded"
+  | "awaiting_save"
   | "failed"
   | "cancelled";
 export interface Task {
@@ -267,7 +272,17 @@ export interface Task {
   file_id?: string;
   page_name?: string;
   target_id?: string;
+  file_version_id?: string;
+  result?: ModelResult | null;
+  captured_sources?: Source[];
+  applied_items?: Record<string,string>;
+  captured_translations?: Record<string,{id:string;version:number;content:string;selected:boolean}|null>;
 }
+export interface ModelItem {
+  item_key: string; source_id?: string; content?: string; x?: number; y?: number;
+  position_type?: "inside" | "outside"; translation: string;
+}
+export interface ModelResult { items: ModelItem[] }
 export interface ExportDetail {
   task: Task;
   warnings: { source_id: string; kind: string }[];

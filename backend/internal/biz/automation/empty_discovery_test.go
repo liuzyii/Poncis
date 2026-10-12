@@ -110,7 +110,7 @@ func (f *projectAnalysisFixture) CreateAnalysis(_ context.Context, projectID, fi
 	f.created = append(f.created, call)
 	return call, nil
 }
-func (f *projectAnalysisFixture) FinishAnalysis(_ context.Context, call AnalysisTask, _, _ int) error {
+func (f *projectAnalysisFixture) FinishAnalysis(_ context.Context, call AnalysisTask, _, _ int, _ map[string]int64) error {
 	for i := range f.created {
 		if f.created[i].ID == call.ID {
 			f.created[i].Status = "succeeded"

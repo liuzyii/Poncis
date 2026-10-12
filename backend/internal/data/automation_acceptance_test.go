@@ -29,6 +29,32 @@ import (
 	"poncis/backend/internal/data/storage"
 )
 
+// These acceptance helpers model two separate user actions: compute a draft, then save it.
+// Draft-only assertions below call Run and RunAnalysis directly.
+func runPrefillAndApply(ctx context.Context, service *automation.Service, id int64) error {
+	if err := service.Run(ctx, id); err != nil {
+		return err
+	}
+	task, err := service.Get(ctx, id)
+	if err != nil || task.Status != "awaiting_save" || task.Result == nil {
+		return err
+	}
+	_, err = service.Apply(ctx, biz.Actor{ID: task.InitiatedBy}, id, *task.Result)
+	return err
+}
+
+func runAnalysisAndApply(ctx context.Context, service *automation.Service, id int64) error {
+	if err := service.RunAnalysis(ctx, id); err != nil {
+		return err
+	}
+	task, err := service.GetAnalysis(ctx, id)
+	if err != nil || task.Status != "awaiting_save" || task.Result == nil {
+		return err
+	}
+	_, err = service.ApplyAnalysis(ctx, biz.Actor{ID: task.InitiatedBy}, id, *task.Result)
+	return err
+}
+
 // This entry covers automation independently of the older all-domain acceptance test. Its
 // database name and empty-schema guard prevent accidentally testing against development data.
 func TestAutomationPostgresBoundaries(t *testing.T) {
@@ -73,7 +99,8 @@ func TestAutomationPostgresBoundaries(t *testing.T) {
 	t.Run("task replay and process recovery", func(t *testing.T) { verifyAutomationTaskLifecycle(t, ctx, pool, actorID, teamID) })
 	t.Run("read-only text-check snapshots", func(t *testing.T) { verifyAutomationCheckSnapshot(t, ctx, pool, actorID, teamID) })
 	t.Run("extraction submission and prefill admission share a lock order", func(t *testing.T) { verifyExtractionAdmissionLockOrder(t, ctx, cfg, actorID, teamID) })
-	t.Run("eligible selected terminology only", func(t *testing.T) { verifyExtractionSourceScope(t, ctx, pool, actorID, teamID) })
+	t.Run("saved original terminology scope", func(t *testing.T) { verifyExtractionSourceScope(t, ctx, pool, actorID, teamID) })
+	t.Run("model drafts require an explicit save", func(t *testing.T) { verifyAutomationDraftSaving(t, ctx, pool, actorID, teamID) })
 	t.Run("unusable answers and retained analysis retry", func(t *testing.T) { verifyAutomationResponseRetry(t, ctx, pool, actorID, teamID) })
 	t.Run("concurrent request replay", func(t *testing.T) { verifyConcurrentAutomationAdmission(t, ctx, cfg, actorID, teamID) })
 	t.Run("sequential project batches", func(t *testing.T) { verifySequentialProjectBatches(t, ctx, pool, actorID, teamID) })
@@ -230,7 +257,7 @@ func verifySequentialProjectBatches(t *testing.T, ctx context.Context, pool *pgx
 			f.exec(`UPDATE file_versions SET asset_id=NULL WHERE id=$1`, noAssetVersion.ID)
 			f.page("text")
 			folder := fixtureID()
-			f.exec(`INSERT INTO files(id,project_id,name,kind,archived) VALUES($1,$2,'hidden ancestor','folder',true)`, folder, f.project)
+			f.exec(`INSERT INTO files(id,project_id,name,display_name,kind,archived) VALUES($1,$2,'hidden ancestor','hidden ancestor','folder',true)`, folder, f.project)
 			hidden, _, _ := f.page("image", "hidden original")
 			f.exec(`UPDATE files SET parent_id=$2 WHERE id=$1`, hidden.ID, folder)
 			if err := f.repo.Within(ctx, actor, func(w automation.Writer) error {
@@ -318,9 +345,11 @@ func verifySequentialProjectBatches(t *testing.T, ctx context.Context, pool *pgx
 				t.Fatal("model calls were not sequential or paid for terminal pages", calls)
 			}
 			for i, id := range ids {
-				wantStatus := "succeeded"
+				wantStatus := "awaiting_save"
 				if i == 0 {
 					wantStatus = "failed"
+				} else if kind == "analysis" && i == len(ids)-1 {
+					wantStatus = "succeeded" // This fully marked page needed no model or draft.
 				}
 				var status string
 				if kind == "analysis" {
@@ -365,7 +394,7 @@ func verifyExtractionSourceScope(t *testing.T, ctx context.Context, pool *pgxpoo
 		second, _, secondSources := f.page("text", "second line", "first line")
 		third, _, thirdSources := f.page("text", "tie follows by ID")
 		folder := fixtureID()
-		f.exec(`INSERT INTO files(id,project_id,name,kind,order_key) VALUES($1,$2,'visible folder','folder',100)`, folder, f.project)
+		f.exec(`INSERT INTO files(id,project_id,name,display_name,kind,order_key) VALUES($1,$2,'visible folder','visible folder','folder',100)`, folder, f.project)
 		f.exec(`UPDATE files SET order_key=30 WHERE id=$1`, first.ID)
 		f.exec(`UPDATE files SET order_key=10,parent_id=$2 WHERE id=$1`, second.ID, folder)
 		f.exec(`UPDATE files SET order_key=10 WHERE id=$1`, third.ID)
@@ -415,7 +444,6 @@ func verifyExtractionSourceScope(t *testing.T, ctx context.Context, pool *pgxpoo
 	for _, pair := range []struct{ name, source, target string }{
 		{"selected translation with empty original", "", "existing translation"},
 		{"selected translation with whitespace original", "\t\n　", "existing translation"},
-		{"selected whitespace translation", "東京", "\t\n　"},
 	} {
 		t.Run(pair.name+" does not claim or call a model", func(t *testing.T) {
 			f := newAutomationFixture(t, ctx, pool, actor, team)
@@ -468,25 +496,57 @@ func verifyExtractionSourceScope(t *testing.T, ctx context.Context, pool *pgxpoo
 			}
 			model := &extractionProbe{t: t, pool: pool, result: []automation.ProposedTerm{{Source: "東京", Target: "东京"}}}
 			result, err := f.extractionService(model).ExtractTerms(ctx, f.actor, f.project, automation.ExtractTermsArguments{TargetID: f.target})
-			if err != nil || result.Added.Count != 1 || model.calls != 1 {
+			if err != nil || result.Added.Count != 0 || len(result.Proposals) != 1 || model.calls != 1 {
 				t.Fatal("ineligible source was mined", result, model.calls, err)
 			}
 		})
 	}
-	t.Run("no selected text is rejected without a claim or model", func(t *testing.T) {
-		f := newAutomationFixture(t, ctx, pool, actor, team)
-		_, _, sources := f.page("text", "unconfirmed original")
-		f.save(sources[0].ID, "unconfirmed translation")
-		result, err := f.extractionService(nil).ExtractTerms(ctx, f.actor, f.project, automation.ExtractTermsArguments{TargetID: f.target})
-		requireAutomationCode(t, err, biz.CodeInvalid)
-		if result.Added.Count != 0 || result.Added.Terms == nil || result.Conflicts == nil {
-			t.Fatal("rejected empty extraction returned terms", result)
-		}
-		var token *string
-		if err := pool.QueryRow(ctx, `SELECT term_extract_token FROM projects WHERE id=$1`, f.project).Scan(&token); err != nil || token != nil {
-			t.Fatal("empty extraction claimed model work", token, err)
-		}
-	})
+	for _, scenario := range []string{"original without translation", "unproofread translation", "blank translation", "stale translation"} {
+		t.Run(scenario+" with an empty term bank", func(t *testing.T) {
+			f := newAutomationFixture(t, ctx, pool, actor, team)
+			_, _, sources := f.page("text", "東京から来た")
+			target := ""
+			switch scenario {
+			case "unproofread translation":
+				f.save(sources[0].ID, "来自东京")
+				target = "来自东京"
+			case "blank translation":
+				f.save(sources[0].ID, "\t\n　")
+			case "stale translation":
+				f.save(sources[0].ID, "来自东京")
+				f.exec(`UPDATE sources SET text_version=text_version+1,version=version+1 WHERE id=$1`, sources[0].ID)
+			}
+			before := f.source(sources[0].ID)
+			model := &extractionProbe{t: t, pool: pool, result: []automation.ProposedTerm{{Source: "東京"}}, checkInput: func(input automation.TermExtractionInput) {
+				if len(input.Pairs) != 1 || input.Pairs[0].SourceID != before.ID || input.Pairs[0].Source != before.Content || input.Pairs[0].SourceTextVersion != before.TextVersion || input.Pairs[0].Target != target || input.Existing.BaseID != f.base || len(input.Existing.Terms) != 0 {
+					t.Fatal("saved original or optional context missing", input)
+				}
+				if target == "" && input.Pairs[0].TranslationVersion != 0 {
+					t.Fatal("unusable translation entered the extraction snapshot", input.Pairs)
+				}
+			}}
+			service := f.extractionService(model)
+			result, err := service.ExtractTerms(ctx, f.actor, f.project, automation.ExtractTermsArguments{TargetID: f.target})
+			if err != nil || result.Added.Count != 0 || len(result.Proposals) != 1 || model.calls != 1 {
+				t.Fatal("saved original failed its first extraction", result, err)
+			}
+			var formal int
+			if err := pool.QueryRow(ctx, `SELECT count(*) FROM terms WHERE term_base_id=$1`, f.base).Scan(&formal); err != nil || formal != 0 {
+				t.Fatal("model computation wrote formal terminology", formal, err)
+			}
+			saved, err := service.ApplyTerms(ctx, f.actor, f.project, result.BaseID, result.Proposals)
+			if err != nil || saved.Added.Count != 1 {
+				t.Fatal("reviewed terms failed explicit save", saved, err)
+			}
+			var storedTarget string
+			if err := pool.QueryRow(ctx, `SELECT target FROM terms WHERE term_base_id=$1 AND source='東京'`, f.base).Scan(&storedTarget); err != nil || storedTarget != "" {
+				t.Fatal("initial extraction could not retain an untranslated term", storedTarget, err)
+			}
+			if after := f.source(before.ID); after.Version != before.Version || after.Content != before.Content {
+				t.Fatal("term extraction changed the saved original", after)
+			}
+		})
+	}
 }
 
 func verifyAutomationResponseRetry(t *testing.T, ctx context.Context, pool *pgxpool.Pool, actor, team int64) {
@@ -512,7 +572,7 @@ func verifyAutomationResponseRetry(t *testing.T, ctx context.Context, pool *pgxp
 			service := f.service(analyzer, generator)
 			if kind == "prefill" {
 				id := f.start(service, file.ID)
-				requireAutomationCode(t, service.Run(ctx, id), biz.CodeInvalid)
+				requireAutomationCode(t, runPrefillAndApply(ctx, service, id), biz.CodeInvalid)
 				failed, err := f.repo.Task(ctx, id)
 				if err != nil || failed.Status != "failed" || failed.Result == nil || failed.Metadata == nil || failed.Error == nil || *failed.Error != "invalid_model_output" {
 					t.Fatal("unusable prefill response classification", failed, err)
@@ -521,7 +581,7 @@ func verifyAutomationResponseRetry(t *testing.T, ctx context.Context, pool *pgxp
 				if err != nil || retry.Result != nil || retry.Metadata != nil || retry.Status != "queued" {
 					t.Fatal("retry kept invalid prefill response", retry, err)
 				}
-				if err := service.Run(ctx, id); err != nil || calls != 2 {
+				if err := runPrefillAndApply(ctx, service, id); err != nil || calls != 2 {
 					t.Fatal("retry did not replace invalid answer", calls, err)
 				}
 				task, err := f.repo.Task(ctx, id)
@@ -530,7 +590,7 @@ func verifyAutomationResponseRetry(t *testing.T, ctx context.Context, pool *pgxp
 				}
 			} else {
 				id := f.analyze(service, file, version, "markers", false)
-				requireAutomationCode(t, service.RunAnalysis(ctx, id), biz.CodeInvalid)
+				requireAutomationCode(t, runAnalysisAndApply(ctx, service, id), biz.CodeInvalid)
 				failed, err := f.repo.Analysis(ctx, id)
 				if err != nil || failed.Status != "failed" || failed.Result == nil || failed.Metadata == nil || failed.Error == nil || *failed.Error != "invalid_model_output" {
 					t.Fatal("unusable analysis response classification", failed, err)
@@ -539,7 +599,7 @@ func verifyAutomationResponseRetry(t *testing.T, ctx context.Context, pool *pgxp
 				if err != nil || retry.Result != nil || retry.Metadata != nil || retry.Status != "queued" {
 					t.Fatal("retry kept invalid analysis response", retry, err)
 				}
-				if err := service.RunAnalysis(ctx, id); err != nil || calls != 2 {
+				if err := runAnalysisAndApply(ctx, service, id); err != nil || calls != 2 {
 					t.Fatal("analysis retry did not replace invalid answer", calls, err)
 				}
 				task, err := f.repo.Analysis(ctx, id)
@@ -558,7 +618,7 @@ func verifyAutomationResponseRetry(t *testing.T, ctx context.Context, pool *pgxp
 		model.beforeReturn = func() {
 			f.exec(`CREATE FUNCTION app.reject_analysis_notice() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic analysis rollback'; END $$; CREATE TRIGGER reject_analysis_notice BEFORE INSERT ON outbox FOR EACH ROW EXECUTE FUNCTION app.reject_analysis_notice()`)
 		}
-		err := service.RunAnalysis(ctx, id)
+		err := runAnalysisAndApply(ctx, service, id)
 		f.exec(`DROP TRIGGER reject_analysis_notice ON outbox; DROP FUNCTION app.reject_analysis_notice()`)
 		var failure *pgconn.PgError
 		if !errors.As(err, &failure) || failure.Code != "P0001" || failure.Message != "synthetic analysis rollback" {
@@ -575,7 +635,7 @@ func verifyAutomationResponseRetry(t *testing.T, ctx context.Context, pool *pgxp
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := offline.RunAnalysis(ctx, id); err != nil || model.calls != 1 {
+		if err := runAnalysisAndApply(ctx, offline, id); err != nil || model.calls != 1 {
 			t.Fatal("analysis retry required a second paid call/image", model.calls, err)
 		}
 		live := f.source(sources[0].ID)
@@ -684,7 +744,7 @@ func verifyExtractionAdmissionLockOrder(t *testing.T, parent context.Context, cf
 		}
 	}()
 	repo := &cachePauseRepository{AutomationRepository: f.repo, reached: reached, release: release}
-	model := &extractionProbe{t: t, pool: pool, result: []automation.ProposedTerm{{Source: "東京", Target: "东京"}}}
+	model := &extractionProbe{t: t, pool: pool, expectedPairs: 2, result: []automation.ProposedTerm{{Source: "東京", Target: "东京"}}}
 	extract, err := automation.NewTermExtractionService(repo, model)
 	if err != nil {
 		t.Fatal(err)
@@ -743,7 +803,7 @@ func verifyExtractionAdmissionLockOrder(t *testing.T, parent context.Context, cf
 		t.Fatal(ctx.Err())
 	}
 	var terms, tasks int
-	if err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM terms WHERE term_base_id=$1),(SELECT count(*) FROM prefill_tasks WHERE project_id=$2)`, f.base, f.project).Scan(&terms, &tasks); err != nil || terms != 1 || tasks != 1 {
+	if err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM terms WHERE term_base_id=$1),(SELECT count(*) FROM prefill_tasks WHERE project_id=$2)`, f.base, f.project).Scan(&terms, &tasks); err != nil || terms != 0 || tasks != 1 {
 		t.Fatal("concurrent operations lost their writes", terms, tasks, err)
 	}
 }
@@ -803,9 +863,9 @@ func verifyAutomationTaskLifecycle(t *testing.T, ctx context.Context, pool *pgxp
 			var id int64
 			var run func(context.Context, int64) error
 			if kind == "prefill" {
-				id, run = f.start(service, file.ID), service.Run
+				id, run = f.start(service, file.ID), func(ctx context.Context, id int64) error { return runPrefillAndApply(ctx, service, id) }
 			} else {
-				id, run = f.analyze(service, file, version, "markers", false), service.RunAnalysis
+				id, run = f.analyze(service, file, version, "markers", false), func(ctx context.Context, id int64) error { return runAnalysisAndApply(ctx, service, id) }
 			}
 			first := make(chan error, 1)
 			go func() { first <- run(ctx, id) }()
@@ -897,9 +957,9 @@ func verifyAutomationTaskLifecycle(t *testing.T, ctx context.Context, pool *pgxp
 			var id int64
 			var run func(context.Context, int64) error
 			if kind == "prefill" {
-				id, run = f.start(service, file.ID), service.Run
+				id, run = f.start(service, file.ID), func(ctx context.Context, id int64) error { return runPrefillAndApply(ctx, service, id) }
 			} else {
-				id, run = f.analyze(service, file, version, "markers", false), service.RunAnalysis
+				id, run = f.analyze(service, file, version, "markers", false), func(ctx context.Context, id int64) error { return runAnalysisAndApply(ctx, service, id) }
 			}
 			first := make(chan error, 1)
 			go func() { first <- run(ctx, id) }()
@@ -949,7 +1009,7 @@ func verifyAutomationTaskLifecycle(t *testing.T, ctx context.Context, pool *pgxp
 				if _, ok, err := f.repo.ClaimTask(ctx, id); err != nil || !ok {
 					t.Fatal(ok, err)
 				}
-				if err := service.Run(ctx, id); err != nil {
+				if err := runPrefillAndApply(ctx, service, id); err != nil {
 					t.Fatal("running prefill cannot recover", err)
 				}
 				task, err := f.repo.Task(ctx, id)
@@ -961,7 +1021,7 @@ func verifyAutomationTaskLifecycle(t *testing.T, ctx context.Context, pool *pgxp
 				if _, ok, err := f.repo.ClaimAnalysis(ctx, id); err != nil || !ok {
 					t.Fatal(ok, err)
 				}
-				if err := service.RunAnalysis(ctx, id); err != nil {
+				if err := runAnalysisAndApply(ctx, service, id); err != nil {
 					t.Fatal("running analysis cannot recover", err)
 				}
 				task, err := f.repo.Analysis(ctx, id)
@@ -1207,7 +1267,7 @@ func newAutomationFixture(t *testing.T, ctx context.Context, pool *pgxpool.Pool,
 	if _, err := f.store.Put(ctx, ref, bytes.NewReader(raw), delivery.PutMetadata{Size: int64(len(raw)), Checksum: fmt.Sprintf("%x", sha256.Sum256(raw)), ContentType: "image/png"}); err != nil {
 		t.Fatal(err)
 	}
-	f.exec(`INSERT INTO assets(id,project_id,purpose,display_name,oss_region,oss_bucket,oss_key,size_bytes,content_type,status) VALUES($1,$2,'source_image','synthetic.png','local','local',$3,$4,'image/png','ready')`, f.asset, f.project, ref.Key, len(raw))
+	f.exec(`INSERT INTO assets(id,project_id,purpose,name,display_name,oss_region,oss_bucket,oss_key,size_bytes,content_type,status) VALUES($1,$2,'source_image','synthetic.png','synthetic','local','local',$3,$4,'image/png','ready')`, f.asset, f.project, ref.Key, len(raw))
 	return f
 }
 
@@ -1320,6 +1380,131 @@ func requireAutomationCode(t *testing.T, err error, code biz.Code) {
 	}
 }
 
+func verifyAutomationDraftSaving(t *testing.T, ctx context.Context, pool *pgxpool.Pool, actor, team int64) {
+	t.Run("initial image candidates remain drafts until reviewed save", func(t *testing.T) {
+		f := newAutomationFixture(t, ctx, pool, actor, team)
+		file, version, _ := f.page("image")
+		original := "東京"
+		model := &inferenceProbe{t: t, pool: pool, result: &automation.ModelResult{Items: []automation.Item{{ItemKey: "bubble", Content: &original, Translation: "东京", X: new(0.1), Y: new(0.2), PositionType: new("inside")}}}}
+		service := f.service(nil, model)
+		id := f.start(service, file.ID)
+		if err := service.Run(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		task, err := f.repo.Task(ctx, id)
+		if err != nil || task.Status != "awaiting_save" || task.Result == nil || len(task.Applied) != 0 || task.FilledCount != 0 {
+			t.Fatal("computation did not stage a reusable draft", task, err)
+		}
+		var formal int
+		if err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM sources WHERE file_version_id=$1)+(SELECT count(*) FROM translations WHERE project_id=$2)`, version.ID, f.project).Scan(&formal); err != nil || formal != 0 {
+			t.Fatal("model completion wrote formal page data", formal, err)
+		}
+		if _, claimed, err := f.repo.ClaimTask(ctx, id); err != nil || claimed {
+			t.Fatal("an awaiting-save draft was claimed for another paid run", claimed, err)
+		}
+		if err := f.repo.FailTask(ctx, id, "late_worker_failure"); err != nil {
+			t.Fatal(err)
+		}
+		if pending, err := f.repo.Task(ctx, id); err != nil || pending.Status != "awaiting_save" || pending.Error != nil {
+			t.Fatal("late worker cleanup overwrote a ready draft", pending, err)
+		}
+		if err := service.Run(ctx, id); err != nil || model.calls != 1 {
+			t.Fatal("draft replay made another model call", model.calls, err)
+		}
+		reviewed := *task.Result
+		reviewed.Items = append([]automation.Item(nil), reviewed.Items...)
+		reviewed.Items[0].Content = new("東京から来た")
+		reviewed.Items[0].Translation = "用户确认的译文"
+		saver := biz.Actor{ID: fixtureID()}
+		f.exec(`INSERT INTO users(id,name,email,password_hash) VALUES($1,'draft reviewer',$2,'synthetic')`, saver.ID, "reviewer-"+strconv.FormatInt(saver.ID, 10)+"@example.invalid")
+		saved, err := service.Apply(ctx, saver, id, reviewed)
+		if err != nil || saved.Status != "succeeded" || saved.FilledCount != 1 || saved.Result.Items[0].Translation != reviewed.Items[0].Translation || saved.Applied["bubble"] == 0 {
+			t.Fatal("reviewed result did not become the persisted receipt", saved, err)
+		}
+		var sourceText, translated string
+		var contributor int64
+		if err := pool.QueryRow(ctx, `SELECT s.content,t.content,t.contributor_id FROM sources s JOIN translations t ON t.source_id=s.id AND t.target_id=$2 WHERE s.id=$1`, saved.Applied["bubble"], f.target).Scan(&sourceText, &translated, &contributor); err != nil || sourceText != *reviewed.Items[0].Content || translated != reviewed.Items[0].Translation || contributor != saver.ID {
+			t.Fatal("accepted edits or saving actor were lost", sourceText, translated, contributor, err)
+		}
+		replay, err := service.Apply(ctx, saver, id, reviewed)
+		if err != nil || replay.Applied["bubble"] != saved.Applied["bubble"] {
+			t.Fatal("save replay changed accepted identities", replay, err)
+		}
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM sources WHERE file_version_id=$1`, version.ID).Scan(&formal); err != nil || formal != 1 {
+			t.Fatal("save replay duplicated the discovered original", formal, err)
+		}
+	})
+	t.Run("translation draft can be discarded without saving", func(t *testing.T) {
+		f := newAutomationFixture(t, ctx, pool, actor, team)
+		file, _, originals := f.page("text", "saved original")
+		service := f.service(nil, &inferenceProbe{t: t, pool: pool})
+		id := f.start(service, file.ID)
+		if err := service.Run(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		pending, err := f.repo.Task(ctx, id)
+		if err != nil || pending.Status != "awaiting_save" {
+			t.Fatal("translation draft was not ready", pending, err)
+		}
+		if _, err := service.Cancel(ctx, f.actor, id); err != nil {
+			t.Fatal(err)
+		}
+		_, err = service.Apply(ctx, f.actor, id, *pending.Result)
+		requireAutomationCode(t, err, biz.CodeConflict)
+		var count int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM translations WHERE source_id=$1`, originals[0].ID).Scan(&count); err != nil || count != 0 {
+			t.Fatal("discarded draft wrote a translation", count, err)
+		}
+	})
+	for _, cancelDraft := range []bool{false, true} {
+		t.Run(fmt.Sprintf("analysis edited draft cancellation=%v", cancelDraft), func(t *testing.T) {
+			f := newAutomationFixture(t, ctx, pool, actor, team)
+			file, version, originals := f.page("image", "saved original")
+			before := originals[0]
+			model := &pageAnalysisProbe{inferenceProbe: &inferenceProbe{t: t, pool: pool}, x: 0.3}
+			service := f.service(model, nil)
+			id := f.analyze(service, file, version, "markers", false)
+			if err := service.RunAnalysis(ctx, id); err != nil {
+				t.Fatal(err)
+			}
+			task, err := f.repo.Analysis(ctx, id)
+			if err != nil || task.Status != "awaiting_save" || task.Result == nil || len(task.Applied) != 0 || f.source(before.ID).Version != before.Version || f.source(before.ID).X != nil {
+				t.Fatal("analysis completion changed the formal original", task, err)
+			}
+			if _, claimed, err := f.repo.ClaimAnalysis(ctx, id); err != nil || claimed {
+				t.Fatal("analysis draft repeated computation", claimed, err)
+			}
+			if err := f.repo.FailAnalysis(ctx, id, "late_worker_failure"); err != nil {
+				t.Fatal(err)
+			}
+			if pending, err := f.repo.Analysis(ctx, id); err != nil || pending.Status != "awaiting_save" || pending.Error != nil {
+				t.Fatal("late analysis cleanup overwrote a ready draft", pending, err)
+			}
+			if cancelDraft {
+				if _, err := service.ChangeAnalysis(ctx, f.actor, id, false); err != nil {
+					t.Fatal(err)
+				}
+				_, err := service.ApplyAnalysis(ctx, f.actor, id, *task.Result)
+				requireAutomationCode(t, err, biz.CodeConflict)
+				if f.source(before.ID).X != nil {
+					t.Fatal("cancelled draft changed its original")
+				}
+				return
+			}
+			reviewed := *task.Result
+			reviewed.Items = append([]automation.Item(nil), reviewed.Items...)
+			reviewed.Items[0].X = new(0.8)
+			saved, err := service.ApplyAnalysis(ctx, f.actor, id, reviewed)
+			if err != nil || saved.Status != "succeeded" || len(saved.Applied) != 1 || saved.Applied[reviewed.Items[0].ItemKey] != before.ID || saved.Result.Items[0].X == nil || *saved.Result.Items[0].X != 0.8 {
+				t.Fatal("analysis receipt lost accepted edits or source identity", saved, err)
+			}
+			if live := f.source(before.ID); live.X == nil || *live.X != 0.8 || live.Content != before.Content {
+				t.Fatal("explicit analysis save wrote a different result", live)
+			}
+		})
+	}
+}
+
 func verifyPrefillInterleavings(t *testing.T, ctx context.Context, pool *pgxpool.Pool, actor, team int64) {
 	for _, scenario := range []string{"original changed", "marker changed", "translation changed", "proofreading changed", "new page version", "source added", "cancel during inference"} {
 		t.Run(scenario, func(t *testing.T) {
@@ -1361,7 +1546,7 @@ func verifyPrefillInterleavings(t *testing.T, ctx context.Context, pool *pgxpool
 					}
 				}
 			}
-			err := service.Run(ctx, id)
+			err := runPrefillAndApply(ctx, service, id)
 			if scenario == "new page version" || scenario == "source added" {
 				requireAutomationCode(t, err, biz.CodeConflict)
 			} else if err != nil {
@@ -1442,7 +1627,7 @@ func verifyAnalysisInterleavings(t *testing.T, ctx context.Context, pool *pgxpoo
 					}
 				}
 			}
-			err := service.RunAnalysis(ctx, id)
+			err := runAnalysisAndApply(ctx, service, id)
 			if scenario == "new page version" {
 				requireAutomationCode(t, err, biz.CodeConflict)
 			} else if err != nil {
@@ -1484,12 +1669,14 @@ func verifyAnalysisInterleavings(t *testing.T, ctx context.Context, pool *pgxpoo
 }
 
 type extractionProbe struct {
-	t            *testing.T
-	pool         *pgxpool.Pool
-	calls        int
-	beforeReturn func()
-	result       []automation.ProposedTerm
-	err          error
+	t             *testing.T
+	pool          *pgxpool.Pool
+	calls         int
+	beforeReturn  func()
+	result        []automation.ProposedTerm
+	err           error
+	expectedPairs int
+	checkInput    func(automation.TermExtractionInput)
 }
 
 func (m *extractionProbe) ExtractTerms(ctx context.Context, in automation.TermExtractionInput) ([]automation.ProposedTerm, automation.ModelMetadata, error) {
@@ -1502,8 +1689,16 @@ func (m *extractionProbe) ExtractTerms(ctx context.Context, in automation.TermEx
 	}
 	connection.Release()
 	m.calls++
-	if len(in.Pairs) != 1 || in.Pairs[0].Source != "東京から来た" || in.Pairs[0].Target != "来自东京" {
-		m.t.Fatal("term input includes unchecked or stale text", in.Pairs)
+	if m.checkInput != nil {
+		m.checkInput(in)
+	} else {
+		expected := m.expectedPairs
+		if expected == 0 {
+			expected = 1
+		}
+		if len(in.Pairs) != expected || in.Pairs[0].Source != "東京から来た" || in.Pairs[0].Target != "来自东京" {
+			m.t.Fatal("term input lost eligible saved originals", in.Pairs)
+		}
 	}
 	if m.beforeReturn != nil {
 		m.beforeReturn()
@@ -1521,7 +1716,7 @@ func verifyExtractionInterleavings(t *testing.T, ctx context.Context, pool *pgxp
 				t.Fatal(err)
 			}
 			f.save(sources[1].ID, "unconfirmed translation")
-			model := &extractionProbe{t: t, pool: pool, result: []automation.ProposedTerm{{Source: "東京", Target: "东京", Tip: "place"}, {Source: "unseen", Target: "不存在"}}}
+			model := &extractionProbe{t: t, pool: pool, expectedPairs: 2, result: []automation.ProposedTerm{{Source: "東京", Target: "东京", Tip: "place"}, {Source: "unseen", Target: "不存在"}}}
 			service := f.extractionService(model)
 			args := automation.ExtractTermsArguments{TargetID: f.target}
 			model.beforeReturn = func() {
@@ -1557,6 +1752,10 @@ func verifyExtractionInterleavings(t *testing.T, ctx context.Context, pool *pgxp
 			}
 			result, err := service.ExtractTerms(ctx, f.actor, f.project, args)
 			if scenario == "merge rollback" {
+				if err != nil || len(result.Proposals) != 1 {
+					t.Fatal("draft extraction depended on a formal write", result, err)
+				}
+				_, err = service.ApplyTerms(ctx, f.actor, f.project, result.BaseID, result.Proposals)
 				f.exec(`DROP TRIGGER reject_extraction_notice ON outbox; DROP FUNCTION app.reject_extraction_notice()`)
 			}
 			switch scenario {
@@ -1569,8 +1768,8 @@ func verifyExtractionInterleavings(t *testing.T, ctx context.Context, pool *pgxp
 					t.Fatal("merge failure swallowed")
 				}
 			default:
-				if err != nil || result.Added.Count != 1 || len(result.Added.Terms) != 1 || result.Filtered != 1 || model.calls != 1 {
-					t.Fatal("valid evidence merge failed", result, model.calls, err)
+				if err != nil || result.Added.Count != 0 || len(result.Proposals) != 1 || result.Filtered != 1 || model.calls != 1 {
+					t.Fatal("valid evidence draft failed", result, model.calls, err)
 				}
 			}
 			var added, histories int
@@ -1581,12 +1780,8 @@ func verifyExtractionInterleavings(t *testing.T, ctx context.Context, pool *pgxp
 			if err := pool.QueryRow(ctx, `SELECT term_extract_token FROM projects WHERE id=$1`, f.project).Scan(&token); err != nil {
 				t.Fatal(err)
 			}
-			if scenario == "cache and force" || scenario == "live claim" {
-				if added != 1 || histories != 1 || token != nil {
-					t.Fatal("merge/history/claim inconsistent", added, histories, token)
-				}
-			} else if added != 0 {
-				t.Fatal("failed extraction wrote a term", added)
+			if added != 0 {
+				t.Fatal("draft extraction wrote a formal term", added)
 			}
 			if scenario == "superseded claim" {
 				if token == nil || *token != "synthetic replacement" {
@@ -1599,12 +1794,18 @@ func verifyExtractionInterleavings(t *testing.T, ctx context.Context, pool *pgxp
 				model.beforeReturn = nil
 				offline := f.extractionService(nil)
 				cached, err := offline.ExtractTerms(ctx, f.actor, f.project, args)
-				if err != nil || !cached.Cached || cached.Added.Count != 1 || model.calls != 1 {
+				if err != nil || !cached.Cached || cached.Added.Count != 0 || len(cached.Proposals) != 1 || model.calls != 1 {
 					t.Fatal("cache paid again or requires provider", cached, model.calls, err)
 				}
 				forced, err := service.ExtractTerms(ctx, f.actor, f.project, automation.ExtractTermsArguments{TargetID: f.target, Force: true})
-				if err != nil || forced.Cached || forced.Added.Count != 0 || forced.Existed != 1 || model.calls != 2 {
+				if err != nil || forced.Cached || forced.Added.Count != 0 || len(forced.Proposals) != 1 || forced.Existed != 0 || model.calls != 2 {
 					t.Fatal("explicit force did not rerun safely", forced, model.calls, err)
+				}
+			}
+			if scenario == "cache and force" || scenario == "live claim" {
+				saved, err := service.ApplyTerms(ctx, f.actor, f.project, result.BaseID, result.Proposals)
+				if err != nil || saved.Added.Count != 1 {
+					t.Fatal("explicit term save failed", saved, err)
 				}
 			}
 		})

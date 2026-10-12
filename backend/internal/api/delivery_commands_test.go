@@ -135,7 +135,7 @@ func TestCompleteDeliveryEntryAndPublicProtocol(t *testing.T) {
 	}
 	var fields map[string]any
 	json.Unmarshal(out.Body.Bytes(), &fields)
-	if len(fields) != 16 || strings.Contains(out.Body.String(), "private-") {
+	if len(fields) != 17 || strings.Contains(out.Body.String(), "private-") {
 		t.Fatal("asset public contract", out.Body.String())
 	}
 	accessRepo.permission = iam.Export

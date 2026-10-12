@@ -130,7 +130,7 @@ export function PrefillButton({
   return (
     <div className="command-control">
       {existingSourcesOnly ? <AutomationHelp label={label} disabled={disabled || !targetId || busy}
-        description={`${disabledReason ? `${disabledReason} ` : ""}将当前页已保存、非空且缺少译文的必译条目一次批量翻译，参考项目名称、项目说明和项目集共享术语表。保留已有译文及未保存草稿；不识别图片、新建原文或标为校对完成。`}>
+        description={`${disabledReason ? `${disabledReason} ` : ""}将当前页已保存、非空且缺少译文的必译条目一次批量翻译，参考项目名称、项目说明和项目集共享术语表。结果先展示为草稿，点击“保存修改”后写入服务器。保留已有译文及未保存草稿；不识别图片、新建原文或标为校对完成。`}>
         {control}
       </AutomationHelp> : control()}
       <ErrorNotice error={error || taskError} retry={taskError ? reloadTasks : undefined} />
@@ -361,6 +361,7 @@ function TaskRow({ task }: { task: TrackedTask }) {
     pending: "排队中",
     running: "进行中",
     succeeded: "已完成",
+    awaiting_save: "待保存",
     failed: "未完成",
     cancelled: "已取消",
   };

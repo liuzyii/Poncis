@@ -25,6 +25,8 @@ const (
 	FieldInputJSON = "input_json"
 	// FieldResultJSON holds the string denoting the result_json field in the database.
 	FieldResultJSON = "result_json"
+	// FieldAppliedItems holds the string denoting the applied_items field in the database.
+	FieldAppliedItems = "applied_items"
 	// FieldModelRequestMetadata holds the string denoting the model_request_metadata field in the database.
 	FieldModelRequestMetadata = "model_request_metadata"
 	// FieldStatus holds the string denoting the status field in the database.
@@ -51,6 +53,7 @@ var Columns = []string{
 	FieldArguments,
 	FieldInputJSON,
 	FieldResultJSON,
+	FieldAppliedItems,
 	FieldModelRequestMetadata,
 	FieldStatus,
 	FieldFilledCount,

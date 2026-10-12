@@ -39,11 +39,13 @@ export function saveSourceDraft(
   actorId: string,
   key = sourceDraftKey(source.id, actorId),
   onSaved?: (source: Source) => void | Promise<unknown>,
+  snapshot?: Draft,
 ): Promise<Source> {
   const identityVersion = useWorkspace.getState().identityVersion;
   return saveOnce(client, `${identityVersion}:${actorId}:${key}`, async () => {
     requireCurrentActor(actorId, identityVersion);
-    const live = useWorkspace.getState().drafts[key];
+    const remainingDraft = useWorkspace.getState().drafts[key];
+    const live = snapshot ? { ...snapshot, baseVersion: remainingDraft?.baseVersion ?? snapshot.baseVersion } : remainingDraft;
     if (!live) return source;
     const rawOrder = live.sourceOrderInput,
       order = rawOrder === undefined ? null : parseSourceOrder(rawOrder);
@@ -91,13 +93,14 @@ export function saveTranslationDraft(
   targetId: string,
   actorId: string,
   fallbackRecord?: Translation,
+  snapshot?: Draft,
 ): Promise<Translation> {
   const key = draftKey(source.id, targetId, actorId),
     identityVersion = useWorkspace.getState().identityVersion;
   return saveOnce(client, `${identityVersion}:${actorId}:${key}`, async () => {
     requireCurrentActor(actorId, identityVersion);
     const live = useWorkspace.getState().drafts[key];
-    const sent = live?.content ?? fallbackRecord?.content;
+    const sent = snapshot?.content ?? live?.content ?? fallbackRecord?.content;
     if (!targetId || sent === undefined) throw new Error("当前没有待保存的译文。");
     const out = await api<Translation>(`/sources/${source.id}/translation`, {
       method: "PUT",

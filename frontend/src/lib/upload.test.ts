@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useWorkspace } from "./store";
 import type { ProjectFile } from "./types";
-import { sortUploadFiles, uploadVersion } from "./upload";
+import { sortUploadFiles, uploadDisplayName, uploadVersion } from "./upload";
 
-const page: ProjectFile = { id: "21", project_id: "11", parent_id: null, name: "page.txt", kind: "text", order_key: 0, active_version_id: null, archived: false, version: 3 };
+const page: ProjectFile = { id: "21", project_id: "11", parent_id: null, name: "page.txt", display_name: "page", kind: "text", order_key: 0, active_version_id: null, archived: false, version: 3 };
 beforeEach(() => useWorkspace.getState().reset());
 afterEach(() => vi.restoreAllMocks());
 
@@ -77,4 +77,11 @@ it.each(["asset", "version", "source"])("stops the remaining upload steps after 
   });
   await expect(uploadVersion("11", page, raw, true, controller.signal)).rejects.toMatchObject({ name: "AbortError" });
   expect(fetch).toHaveBeenCalledTimes(expectedCalls);
+});
+
+it.each([
+  ["01.jpg", "01"], ["01.original.PNG", "01.original"], ["no-extension", "no-extension"],
+  [".env", ".env"], ["尾随点.", "尾随点."], ["long.custom-extension", "long"],
+])("shows a local upload %s without its extension", (name, expected) => {
+  expect(uploadDisplayName(name)).toBe(expected);
 });

@@ -105,6 +105,8 @@ type AnalysisTaskMutation struct {
 	appendinput_json             json.RawMessage
 	result_json                  *json.RawMessage
 	appendresult_json            json.RawMessage
+	applied_items                *json.RawMessage
+	appendapplied_items          json.RawMessage
 	model_request_metadata       *json.RawMessage
 	appendmodel_request_metadata json.RawMessage
 	status                       *string
@@ -615,6 +617,71 @@ func (m *AnalysisTaskMutation) ResetResultJSON() {
 	delete(m.clearedFields, analysistask.FieldResultJSON)
 }
 
+// SetAppliedItems sets the "applied_items" field.
+func (m *AnalysisTaskMutation) SetAppliedItems(jm json.RawMessage) {
+	m.applied_items = &jm
+	m.appendapplied_items = nil
+}
+
+// AppliedItems returns the value of the "applied_items" field in the mutation.
+func (m *AnalysisTaskMutation) AppliedItems() (r json.RawMessage, exists bool) {
+	v := m.applied_items
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAppliedItems returns the old "applied_items" field's value of the AnalysisTask entity.
+// If the AnalysisTask object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AnalysisTaskMutation) OldAppliedItems(ctx context.Context) (v json.RawMessage, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAppliedItems is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAppliedItems requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAppliedItems: %w", err)
+	}
+	return oldValue.AppliedItems, nil
+}
+
+// AppendAppliedItems adds jm to the "applied_items" field.
+func (m *AnalysisTaskMutation) AppendAppliedItems(jm json.RawMessage) {
+	m.appendapplied_items = append(m.appendapplied_items, jm...)
+}
+
+// AppendedAppliedItems returns the list of values that were appended to the "applied_items" field in this mutation.
+func (m *AnalysisTaskMutation) AppendedAppliedItems() (json.RawMessage, bool) {
+	if len(m.appendapplied_items) == 0 {
+		return nil, false
+	}
+	return m.appendapplied_items, true
+}
+
+// ClearAppliedItems clears the value of the "applied_items" field.
+func (m *AnalysisTaskMutation) ClearAppliedItems() {
+	m.applied_items = nil
+	m.appendapplied_items = nil
+	m.clearedFields[analysistask.FieldAppliedItems] = struct{}{}
+}
+
+// AppliedItemsCleared returns if the "applied_items" field was cleared in this mutation.
+func (m *AnalysisTaskMutation) AppliedItemsCleared() bool {
+	_, ok := m.clearedFields[analysistask.FieldAppliedItems]
+	return ok
+}
+
+// ResetAppliedItems resets all changes to the "applied_items" field.
+func (m *AnalysisTaskMutation) ResetAppliedItems() {
+	m.applied_items = nil
+	m.appendapplied_items = nil
+	delete(m.clearedFields, analysistask.FieldAppliedItems)
+}
+
 // SetModelRequestMetadata sets the "model_request_metadata" field.
 func (m *AnalysisTaskMutation) SetModelRequestMetadata(jm json.RawMessage) {
 	m.model_request_metadata = &jm
@@ -1001,7 +1068,7 @@ func (m *AnalysisTaskMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *AnalysisTaskMutation) Fields() []string {
-	fields := make([]string, 0, 13)
+	fields := make([]string, 0, 14)
 	if m.project_id != nil {
 		fields = append(fields, analysistask.FieldProjectID)
 	}
@@ -1022,6 +1089,9 @@ func (m *AnalysisTaskMutation) Fields() []string {
 	}
 	if m.result_json != nil {
 		fields = append(fields, analysistask.FieldResultJSON)
+	}
+	if m.applied_items != nil {
+		fields = append(fields, analysistask.FieldAppliedItems)
 	}
 	if m.model_request_metadata != nil {
 		fields = append(fields, analysistask.FieldModelRequestMetadata)
@@ -1063,6 +1133,8 @@ func (m *AnalysisTaskMutation) Field(name string) (ent.Value, bool) {
 		return m.InputJSON()
 	case analysistask.FieldResultJSON:
 		return m.ResultJSON()
+	case analysistask.FieldAppliedItems:
+		return m.AppliedItems()
 	case analysistask.FieldModelRequestMetadata:
 		return m.ModelRequestMetadata()
 	case analysistask.FieldStatus:
@@ -1098,6 +1170,8 @@ func (m *AnalysisTaskMutation) OldField(ctx context.Context, name string) (ent.V
 		return m.OldInputJSON(ctx)
 	case analysistask.FieldResultJSON:
 		return m.OldResultJSON(ctx)
+	case analysistask.FieldAppliedItems:
+		return m.OldAppliedItems(ctx)
 	case analysistask.FieldModelRequestMetadata:
 		return m.OldModelRequestMetadata(ctx)
 	case analysistask.FieldStatus:
@@ -1167,6 +1241,13 @@ func (m *AnalysisTaskMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetResultJSON(v)
+		return nil
+	case analysistask.FieldAppliedItems:
+		v, ok := value.(json.RawMessage)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAppliedItems(v)
 		return nil
 	case analysistask.FieldModelRequestMetadata:
 		v, ok := value.(json.RawMessage)
@@ -1318,6 +1399,9 @@ func (m *AnalysisTaskMutation) ClearedFields() []string {
 	if m.FieldCleared(analysistask.FieldResultJSON) {
 		fields = append(fields, analysistask.FieldResultJSON)
 	}
+	if m.FieldCleared(analysistask.FieldAppliedItems) {
+		fields = append(fields, analysistask.FieldAppliedItems)
+	}
 	if m.FieldCleared(analysistask.FieldModelRequestMetadata) {
 		fields = append(fields, analysistask.FieldModelRequestMetadata)
 	}
@@ -1352,6 +1436,9 @@ func (m *AnalysisTaskMutation) ClearField(name string) error {
 	switch name {
 	case analysistask.FieldResultJSON:
 		m.ClearResultJSON()
+		return nil
+	case analysistask.FieldAppliedItems:
+		m.ClearAppliedItems()
 		return nil
 	case analysistask.FieldModelRequestMetadata:
 		m.ClearModelRequestMetadata()
@@ -1399,6 +1486,9 @@ func (m *AnalysisTaskMutation) ResetField(name string) error {
 		return nil
 	case analysistask.FieldResultJSON:
 		m.ResetResultJSON()
+		return nil
+	case analysistask.FieldAppliedItems:
+		m.ResetAppliedItems()
 		return nil
 	case analysistask.FieldModelRequestMetadata:
 		m.ResetModelRequestMetadata()
@@ -1483,6 +1573,7 @@ type AssetMutation struct {
 	user_id            *int64
 	adduser_id         *int64
 	purpose            *string
+	name               *string
 	display_name       *string
 	oss_region         *string
 	oss_bucket         *string
@@ -1856,6 +1947,42 @@ func (m *AssetMutation) OldPurpose(ctx context.Context) (v string, err error) {
 // ResetPurpose resets all changes to the "purpose" field.
 func (m *AssetMutation) ResetPurpose() {
 	m.purpose = nil
+}
+
+// SetName sets the "name" field.
+func (m *AssetMutation) SetName(s string) {
+	m.name = &s
+}
+
+// Name returns the value of the "name" field in the mutation.
+func (m *AssetMutation) Name() (r string, exists bool) {
+	v := m.name
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldName returns the old "name" field's value of the Asset entity.
+// If the Asset object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AssetMutation) OldName(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldName is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldName requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldName: %w", err)
+	}
+	return oldValue.Name, nil
+}
+
+// ResetName resets all changes to the "name" field.
+func (m *AssetMutation) ResetName() {
+	m.name = nil
 }
 
 // SetDisplayName sets the "display_name" field.
@@ -2674,7 +2801,7 @@ func (m *AssetMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *AssetMutation) Fields() []string {
-	fields := make([]string, 0, 20)
+	fields := make([]string, 0, 21)
 	if m.project_id != nil {
 		fields = append(fields, asset.FieldProjectID)
 	}
@@ -2686,6 +2813,9 @@ func (m *AssetMutation) Fields() []string {
 	}
 	if m.purpose != nil {
 		fields = append(fields, asset.FieldPurpose)
+	}
+	if m.name != nil {
+		fields = append(fields, asset.FieldName)
 	}
 	if m.display_name != nil {
 		fields = append(fields, asset.FieldDisplayName)
@@ -2751,6 +2881,8 @@ func (m *AssetMutation) Field(name string) (ent.Value, bool) {
 		return m.UserID()
 	case asset.FieldPurpose:
 		return m.Purpose()
+	case asset.FieldName:
+		return m.Name()
 	case asset.FieldDisplayName:
 		return m.DisplayName()
 	case asset.FieldOssRegion:
@@ -2800,6 +2932,8 @@ func (m *AssetMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldUserID(ctx)
 	case asset.FieldPurpose:
 		return m.OldPurpose(ctx)
+	case asset.FieldName:
+		return m.OldName(ctx)
 	case asset.FieldDisplayName:
 		return m.OldDisplayName(ctx)
 	case asset.FieldOssRegion:
@@ -2868,6 +3002,13 @@ func (m *AssetMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetPurpose(v)
+		return nil
+	case asset.FieldName:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetName(v)
 		return nil
 	case asset.FieldDisplayName:
 		v, ok := value.(string)
@@ -3203,6 +3344,9 @@ func (m *AssetMutation) ResetField(name string) error {
 		return nil
 	case asset.FieldPurpose:
 		m.ResetPurpose()
+		return nil
+	case asset.FieldName:
+		m.ResetName()
 		return nil
 	case asset.FieldDisplayName:
 		m.ResetDisplayName()
@@ -5504,6 +5648,7 @@ type FileMutation struct {
 	parent_id            *int64
 	addparent_id         *int64
 	name                 *string
+	display_name         *string
 	kind                 *string
 	order_key            *int64
 	addorder_key         *int64
@@ -5782,6 +5927,42 @@ func (m *FileMutation) OldName(ctx context.Context) (v string, err error) {
 // ResetName resets all changes to the "name" field.
 func (m *FileMutation) ResetName() {
 	m.name = nil
+}
+
+// SetDisplayName sets the "display_name" field.
+func (m *FileMutation) SetDisplayName(s string) {
+	m.display_name = &s
+}
+
+// DisplayName returns the value of the "display_name" field in the mutation.
+func (m *FileMutation) DisplayName() (r string, exists bool) {
+	v := m.display_name
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDisplayName returns the old "display_name" field's value of the File entity.
+// If the File object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *FileMutation) OldDisplayName(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDisplayName is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDisplayName requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDisplayName: %w", err)
+	}
+	return oldValue.DisplayName, nil
+}
+
+// ResetDisplayName resets all changes to the "display_name" field.
+func (m *FileMutation) ResetDisplayName() {
+	m.display_name = nil
 }
 
 // SetKind sets the "kind" field.
@@ -6113,7 +6294,7 @@ func (m *FileMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *FileMutation) Fields() []string {
-	fields := make([]string, 0, 8)
+	fields := make([]string, 0, 9)
 	if m.project_id != nil {
 		fields = append(fields, file.FieldProjectID)
 	}
@@ -6122,6 +6303,9 @@ func (m *FileMutation) Fields() []string {
 	}
 	if m.name != nil {
 		fields = append(fields, file.FieldName)
+	}
+	if m.display_name != nil {
+		fields = append(fields, file.FieldDisplayName)
 	}
 	if m.kind != nil {
 		fields = append(fields, file.FieldKind)
@@ -6152,6 +6336,8 @@ func (m *FileMutation) Field(name string) (ent.Value, bool) {
 		return m.ParentID()
 	case file.FieldName:
 		return m.Name()
+	case file.FieldDisplayName:
+		return m.DisplayName()
 	case file.FieldKind:
 		return m.Kind()
 	case file.FieldOrderKey:
@@ -6177,6 +6363,8 @@ func (m *FileMutation) OldField(ctx context.Context, name string) (ent.Value, er
 		return m.OldParentID(ctx)
 	case file.FieldName:
 		return m.OldName(ctx)
+	case file.FieldDisplayName:
+		return m.OldDisplayName(ctx)
 	case file.FieldKind:
 		return m.OldKind(ctx)
 	case file.FieldOrderKey:
@@ -6216,6 +6404,13 @@ func (m *FileMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetName(v)
+		return nil
+	case file.FieldDisplayName:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDisplayName(v)
 		return nil
 	case file.FieldKind:
 		v, ok := value.(string)
@@ -6405,6 +6600,9 @@ func (m *FileMutation) ResetField(name string) error {
 		return nil
 	case file.FieldName:
 		m.ResetName()
+		return nil
+	case file.FieldDisplayName:
+		m.ResetDisplayName()
 		return nil
 	case file.FieldKind:
 		m.ResetKind()

@@ -68,6 +68,12 @@ func (_c *AssetCreate) SetPurpose(v string) *AssetCreate {
 	return _c
 }
 
+// SetName sets the "name" field.
+func (_c *AssetCreate) SetName(v string) *AssetCreate {
+	_c.mutation.SetName(v)
+	return _c
+}
+
 // SetDisplayName sets the "display_name" field.
 func (_c *AssetCreate) SetDisplayName(v string) *AssetCreate {
 	_c.mutation.SetDisplayName(v)
@@ -295,6 +301,9 @@ func (_c *AssetCreate) check() error {
 	if _, ok := _c.mutation.Purpose(); !ok {
 		return &ValidationError{Name: "purpose", err: errors.New(`ent: missing required field "Asset.purpose"`)}
 	}
+	if _, ok := _c.mutation.Name(); !ok {
+		return &ValidationError{Name: "name", err: errors.New(`ent: missing required field "Asset.name"`)}
+	}
 	if _, ok := _c.mutation.DisplayName(); !ok {
 		return &ValidationError{Name: "display_name", err: errors.New(`ent: missing required field "Asset.display_name"`)}
 	}
@@ -362,6 +371,10 @@ func (_c *AssetCreate) createSpec() (*Asset, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.Purpose(); ok {
 		_spec.SetField(asset.FieldPurpose, field.TypeString, value)
 		_node.Purpose = value
+	}
+	if value, ok := _c.mutation.Name(); ok {
+		_spec.SetField(asset.FieldName, field.TypeString, value)
+		_node.Name = value
 	}
 	if value, ok := _c.mutation.DisplayName(); ok {
 		_spec.SetField(asset.FieldDisplayName, field.TypeString, value)

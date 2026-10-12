@@ -33,6 +33,7 @@ type workflowFixture struct {
 	input                Input
 	writes               int
 	finishes             int
+	stages               int
 	lockTaskCalls        int
 	finishOnCheck        bool
 	controls             int
@@ -112,13 +113,33 @@ func (f *workflowFixture) LockTask(context.Context, int64) (PrefillTask, error) 
 func (f *workflowFixture) LockAnalysis(context.Context, int64) (AnalysisTask, error) {
 	return f.analysis, nil
 }
-func (f *workflowFixture) FinishTask(context.Context, PrefillTask, int, int, map[string]int64) error {
+func (f *workflowFixture) FinishTask(_ context.Context, task PrefillTask, filled, skipped int, applied map[string]int64) error {
 	f.finishes++
+	f.task = task
+	f.task.Status, f.task.FilledCount, f.task.SkippedCount, f.task.Applied = "succeeded", filled, skipped, applied
 	return nil
 }
-func (f *workflowFixture) FinishAnalysis(context.Context, AnalysisTask, int, int) error {
+func (f *workflowFixture) FinishAnalysis(_ context.Context, task AnalysisTask, filled, skipped int, applied map[string]int64) error {
 	f.finishes++
+	f.analysis = task
+	f.analysis.Status, f.analysis.FilledCount, f.analysis.SkippedCount, f.analysis.Applied = "succeeded", filled, skipped, applied
 	return nil
+}
+func (f *workflowFixture) StageTask(_ context.Context, task PrefillTask) error {
+	f.stages++
+	f.task = task
+	f.task.Status = "awaiting_save"
+	return nil
+}
+func (f *workflowFixture) StageAnalysis(_ context.Context, task AnalysisTask) error {
+	f.stages++
+	f.analysis = task
+	f.analysis.Status = "awaiting_save"
+	return nil
+}
+func (f *workflowFixture) Task(context.Context, int64) (PrefillTask, error) { return f.task, nil }
+func (f *workflowFixture) Analysis(context.Context, int64) (AnalysisTask, error) {
+	return f.analysis, nil
 }
 func (f *workflowFixture) RetryTask(_ context.Context, task PrefillTask) (PrefillTask, error) {
 	f.controls++
@@ -440,6 +461,7 @@ func TestTaskControlsUseLockedStateAndInitiatorBeforeWriting(t *testing.T) {
 				{"other member", biz.Actor{ID: 8}, "failed"},
 				{"queued", biz.Actor{ID: 9}, "queued"},
 				{"running", biz.Actor{ID: 9}, "running"},
+				{"awaiting save", biz.Actor{ID: 9}, "awaiting_save"},
 				{"succeeded", biz.Actor{ID: 9}, "succeeded"},
 				{"cancelled", biz.Actor{ID: 9}, "cancelled"},
 			} {

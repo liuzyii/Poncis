@@ -15,6 +15,7 @@ type fileResponse struct {
 	ProjectID       int64  `json:"project_id,string"`
 	ParentID        *int64 `json:"parent_id,string"`
 	Name            string `json:"name"`
+	DisplayName     string `json:"display_name"`
 	Kind            string `json:"kind"`
 	OrderKey        int64  `json:"order_key"`
 	ActiveVersionID *int64 `json:"active_version_id,string"`
@@ -57,13 +58,14 @@ type progressResponse struct {
 	PendingRecognitionCount int `json:"pending_recognition_count"`
 }
 
-// fileDTO publishes the nine public node fields.
+// fileDTO publishes the public node fields, including both filename and display label.
 func fileDTO(value editing.File) fileResponse {
 	return fileResponse{
 		ID:              value.ID,
 		ProjectID:       value.ProjectID,
 		ParentID:        value.ParentID,
 		Name:            value.Name,
+		DisplayName:     value.DisplayName,
 		Kind:            value.Kind,
 		OrderKey:        value.OrderKey,
 		ActiveVersionID: value.ActiveVersionID,
@@ -185,7 +187,7 @@ func (a *API) documentFileDetails(c *gin.Context) (any, error) {
 func (a *API) editDocumentFile(c *gin.Context) (any, error) {
 	in, err := decode[struct {
 		ExpectedVersion *int64  `json:"expected_version"`
-		Name            *string `json:"name"`
+		DisplayName     *string `json:"display_name"`
 		OrderKey        *int64  `json:"order_key"`
 	}](c)
 	if err != nil {
@@ -198,7 +200,7 @@ func (a *API) editDocumentFile(c *gin.Context) (any, error) {
 	file, err := a.Documents.EditFile(c.Request.Context(), serverActor(c), editing.FileEdit{
 		ID:              requestID(c.Param("id")),
 		ExpectedVersion: expected,
-		Name:            in.Name,
+		DisplayName:     in.DisplayName,
 		OrderKey:        in.OrderKey,
 	})
 	if err != nil {

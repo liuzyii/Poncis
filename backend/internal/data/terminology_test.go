@@ -134,7 +134,7 @@ func verifyTerminology(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
 	_, err = service.Terms(ctx, fixtureID(), terminology.Query{Limit: 20})
 	deny(err, biz.CodeNotFound)
 	file, emptyFile, otherFile, live := fixtureID(), fixtureID(), fixtureID(), fixtureID()
-	exec(`INSERT INTO files(id,project_id,name,kind) VALUES($1,$4,'live.jpg','image'),($2,$4,'empty.jpg','image'),($3,$5,'other.jpg','image')`, file, emptyFile, otherFile, chapter, otherChapter)
+	exec(`INSERT INTO files(id,project_id,name,display_name,kind) VALUES($1,$4,'live.jpg','live','image'),($2,$4,'empty.jpg','empty','image'),($3,$5,'other.jpg','other','image')`, file, emptyFile, otherFile, chapter, otherChapter)
 	exec(`INSERT INTO file_versions(id,file_id,project_id,version_no) VALUES($1,$2,$3,1)`, live, file, chapter)
 	exec(`UPDATE files SET active_version_id=$2 WHERE id=$1`, file, live)
 	exec(`INSERT INTO sources(id,file_version_id,project_id,content) VALUES($1,$2,$3,'東京から来た')`, fixtureID(), live, chapter)

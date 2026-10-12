@@ -20,6 +20,7 @@ func TestDraftValidationCountsUnicodeAndPreservesUserText(t *testing.T) {
 		{"over target boundary", Draft{Source: "語", Target: strings.Repeat("字", 41)}, false},
 		{"over tip boundary", Draft{Source: "語", Target: "字", Tip: strings.Repeat("註", 141)}, false},
 		{"whitespace source", Draft{Source: " \t\n", Target: "字"}, false},
+		{"source-only term", Draft{Source: "語", Target: ""}, true},
 		{"whitespace target", Draft{Source: "語", Target: "　"}, false},
 		{"literal spaces remain", Draft{Source: " 語 ", Target: " 字 "}, true},
 	} {
@@ -79,6 +80,18 @@ func TestMergeKeepsSharedTranslationAndDeduplicatesOneBatch(t *testing.T) {
 	out, err = Merge(context.Background(), w, nil)
 	if err != nil || out.Added == nil || out.Conflicts == nil || w.touches != before {
 		t.Fatal("empty merge changed revision or returned null arrays", err)
+	}
+}
+
+func TestMergeStoresSourceOnlyTermAndKeepsItsCanonicalValue(t *testing.T) {
+	w := &mergeWriterFixture{}
+	out, err := Merge(context.Background(), w, []Draft{{Source: "東京"}})
+	if err != nil || len(out.Added) != 1 || out.Added[0].Target != "" || w.touches != 1 {
+		t.Fatal("first source-only term did not initialize the glossary", out, err)
+	}
+	out, err = Merge(context.Background(), w, []Draft{{Source: "東京"}, {Source: "東京", Target: "东京"}})
+	if err != nil || out.Existed != 1 || len(out.Conflicts) != 1 || len(w.terms) != 1 || w.terms[0].Target != "" || w.touches != 1 {
+		t.Fatal("automatic merge rewrote the canonical source-only term", out, err)
 	}
 }
 

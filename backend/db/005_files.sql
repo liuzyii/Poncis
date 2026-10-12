@@ -7,6 +7,7 @@ CREATE TABLE app.files (
     project_id bigint NOT NULL,
     parent_id bigint,
     name text NOT NULL,
+    display_name text NOT NULL,
     kind text NOT NULL,
     order_key bigint DEFAULT 0 NOT NULL,
     active_version_id bigint,
@@ -16,6 +17,7 @@ CREATE TABLE app.files (
     CONSTRAINT files_check1 CHECK (((kind <> 'folder'::text) OR (active_version_id IS NULL))),
     CONSTRAINT files_kind_check CHECK ((kind = ANY (ARRAY['folder'::text, 'image'::text, 'text'::text, 'attachment'::text]))),
     CONSTRAINT files_name_check CHECK (((length(name) >= 1) AND (length(name) <= 255))),
+    CONSTRAINT files_display_name_check CHECK (length(display_name) BETWEEN 1 AND 255),
     CONSTRAINT files_version_check CHECK ((version > 0))
 );
 

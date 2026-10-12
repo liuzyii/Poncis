@@ -269,6 +269,16 @@ func ResultJSONNotNil() predicate.AnalysisTask {
 	return predicate.AnalysisTask(sql.FieldNotNull(FieldResultJSON))
 }
 
+// AppliedItemsIsNil applies the IsNil predicate on the "applied_items" field.
+func AppliedItemsIsNil() predicate.AnalysisTask {
+	return predicate.AnalysisTask(sql.FieldIsNull(FieldAppliedItems))
+}
+
+// AppliedItemsNotNil applies the NotNil predicate on the "applied_items" field.
+func AppliedItemsNotNil() predicate.AnalysisTask {
+	return predicate.AnalysisTask(sql.FieldNotNull(FieldAppliedItems))
+}
+
 // ModelRequestMetadataIsNil applies the IsNil predicate on the "model_request_metadata" field.
 func ModelRequestMetadataIsNil() predicate.AnalysisTask {
 	return predicate.AnalysisTask(sql.FieldIsNull(FieldModelRequestMetadata))

@@ -4,8 +4,7 @@ import { Save, Trash2 } from "lucide-react";
 import { api, ApiError, errorMessage } from "../lib/api";
 import type { ProjectFile } from "../lib/types";
 import { useCommandContext, type CommandContext } from "../lib/command-context";
-import { fileDisplayName, fileNameExtension, withFileDisplayName } from "../lib/file-name";
-import { uploadVersion, validateUploadFile } from "../lib/upload";
+import { uploadDisplayName, uploadVersion, validateUploadFile } from "../lib/upload";
 import { Button, Dialog, ErrorNotice, Field, useNotice } from "./ui";
 
 interface FileCommand extends CommandContext {
@@ -15,7 +14,7 @@ interface FileCommand extends CommandContext {
 }
 interface FileSaveCommand extends FileCommand {
   file: ProjectFile;
-  name: string;
+  displayName: string;
   replacement: File | null;
 }
 
@@ -27,7 +26,7 @@ export function FileManagement({ file, editable = true, renamable = true, onClos
   onChanged: () => void | Promise<unknown>;
   onRefresh: () => void | Promise<unknown>;
 }) {
-  const [name, setName] = useState(fileDisplayName(file));
+  const [displayName, setDisplayName] = useState(file.display_name);
   const [savedFile, setSavedFile] = useState(file);
   const [replacement, setReplacement] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
@@ -60,9 +59,9 @@ export function FileManagement({ file, editable = true, renamable = true, onClos
       uploadController.current = controller;
       let stored = sent.file, renamed = false;
       try {
-        if (sent.name !== stored.name) {
+        if (sent.displayName !== stored.display_name) {
           stored = await api<ProjectFile>(`/files/${sent.fileId}`, {
-            method: "PATCH", body: { expected_version: stored.version, name: sent.name }, signal: controller.signal,
+            method: "PATCH", body: { expected_version: stored.version, display_name: sent.displayName }, signal: controller.signal,
           });
           renamed = true;
           if (isCurrent(sent)) setSavedFile(stored);
@@ -102,7 +101,7 @@ export function FileManagement({ file, editable = true, renamable = true, onClos
     },
   });
   useEffect(() => {
-    setName(fileDisplayName(file)); setSavedFile(file); setReplacement(null);
+    setDisplayName(file.display_name); setSavedFile(file); setReplacement(null);
     setSelectionError(null); setConfirmation(null); save.reset(); remove.reset();
     return () => { uploadController.current?.abort(); };
   }, [scope, save.reset, remove.reset]);
@@ -118,8 +117,8 @@ export function FileManagement({ file, editable = true, renamable = true, onClos
   const command = (version: number): FileCommand => ({ ...context, fileId: file.id, projectId: file.project_id, version });
   const busy = save.isPending || remove.isPending;
   const stale = confirmation !== null && confirmation !== currentFile.version;
-  const nextName = withFileDisplayName(currentFile, name.trim());
-  const dirty = nextName !== currentFile.name || !!replacement;
+  const nextDisplayName = displayName.trim();
+  const dirty = nextDisplayName !== currentFile.display_name || !!replacement;
   return <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}
     title={confirmation === null ? "文件设置" : `删除${label}？`}
     description={confirmation === null ? undefined : file.kind === "folder"
@@ -127,11 +126,11 @@ export function FileManagement({ file, editable = true, renamable = true, onClos
       : "原稿各版本、原文、译文、校对、备注和修改记录将一并删除，无法恢复。共享术语表保留。"}>
     {confirmation === null ? <form onSubmit={event => {
       event.preventDefault();
-      if (canSave && !busy && name.trim() && dirty)
-        save.mutate({ ...command(currentFile.version), file: currentFile, name: nextName, replacement });
+      if (canSave && !busy && displayName.trim() && dirty)
+        save.mutate({ ...command(currentFile.version), file: currentFile, displayName: nextDisplayName, replacement });
     }}>
-      <Field label="文件名称"><input value={name} maxLength={255 - fileNameExtension(currentFile).length} required
-        disabled={busy || !canSave} onChange={event => setName(event.target.value)} /></Field>
+      <Field label="显示名称"><input value={displayName} maxLength={255} required
+        disabled={busy || !canSave} onChange={event => setDisplayName(event.target.value)} /></Field>
       {file.kind === "image" && <>
         <Field label="更换图片">
           <input type="file" accept="image/*" disabled={busy || !canSave} onChange={event => {
@@ -149,7 +148,7 @@ export function FileManagement({ file, editable = true, renamable = true, onClos
           }} />
         </Field>
         {replacement && <div>
-          <p>已选择：{fileDisplayName({ name: replacement.name, kind: "image" })}</p>
+          <p>已选择：{uploadDisplayName(replacement.name)}</p>
           {preview && <img src={preview} alt="更换图片预览" style={{ maxWidth: "100%", maxHeight: 180, objectFit: "contain" }} />}
           <Button type="button" variant="ghost" disabled={busy} onClick={() => setReplacement(null)}>取消更换</Button>
         </div>}
@@ -164,7 +163,7 @@ export function FileManagement({ file, editable = true, renamable = true, onClos
         <Button type="submit" busy={save.isPending} disabled={!canSave || !dirty}><Save size={16} />保存</Button>
       </div>
     </form> : <>
-      <p className="delete-source-preview">{fileDisplayName(currentFile)}</p>
+      <p className="delete-source-preview">{currentFile.display_name}</p>
       {stale && <p className="error-notice" role="alert">文件已被修改，请返回后重新确认。</p>}
       <ErrorNotice error={remove.error} />
       <div className="dialog-footer">
