@@ -69,9 +69,10 @@ it("preserves a legacy password and its surrounding spaces without imposing the 
 });
 
 it("keeps failed sign-in on the login form without navigating to a team", async () => {
-  vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ error: { message: "邮箱或密码不正确。" } }), { status: 400 }));
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ error: { code: "unauthorized", message: "Invalid email or password" } }), { status: 401 }));
   setup();
   await screen.findByText("邮箱或密码不正确。");
+  expect(screen.queryByText("登录已过期，请重新登录。")).toBeNull();
   expect(routing.navigate).not.toHaveBeenCalled();
   expect(useWorkspace.getState().user).toBeNull();
 });

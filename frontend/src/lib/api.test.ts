@@ -4,6 +4,22 @@ import { useWorkspace } from "./store";
 beforeEach(() => useWorkspace.getState().reset());
 afterEach(() => vi.restoreAllMocks());
 describe("HTTP contract", () => {
+  it.each([
+    ["/auth/login", "邮箱或密码不正确。"],
+    ["/projects/8/exports", "登录已过期，请重新登录。"],
+  ])("distinguishes authentication failure for %s using the request context", async (path, message) => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(
+      JSON.stringify({ error: { code: "unauthorized", message: "Authentication required" } }),
+      { status: 401 },
+    ));
+    const error = await api(path).catch(error => error);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ status: 401, code: "unauthorized" });
+    expect(errorMessage(error)).toBe(message);
+  });
+  it("does not claim an unknown 401 means an expired session", () => {
+    expect(errorMessage(new ApiError(401, "unauthorized", "Authentication required"))).toBe("请先登录后再操作。");
+  });
   it("preserves a specific conflict reason without claiming an unrelated action has a saved draft",()=>{
     expect(errorMessage(new ApiError(409,"conflict","这个邮箱已有账号。"))).toBe("这个邮箱已有账号。");
     expect(errorMessage(new ApiError(409,"conflict","Concurrent change or duplicate resource"))).toBe("操作与当前状态冲突，请刷新后重新确认。");

@@ -86,6 +86,17 @@ it("expires a rejected session before cached me data can restore the old account
   expect(client.getQueryData(["project", "101"])).toBeUndefined();
   expect(fixture.navigate).toHaveBeenCalledExactlyOnceWith({ to: "/login", replace: true });
   expect(screen.queryByRole("navigation", { name: "主导航" })).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+it("redirects an anonymous initial visit without displaying a session-expired error", async () => {
+  fixture.meError = new ApiError(401, "unauthorized", "Session expired or invalid", "/me");
+  const client = new QueryClient();
+  render(<QueryClientProvider client={client}><AuthLayout /></QueryClientProvider>);
+  await waitFor(() => expect(fixture.navigate).toHaveBeenCalledExactlyOnceWith({ to: "/login", replace: true }));
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.queryByRole("navigation", { name: "主导航" })).toBeNull();
+  expect(useWorkspace.getState().user).toBeNull();
+  expect(screen.getByText("正在转到登录页…")).toBeTruthy();
 });
 it("moves focus into mobile navigation and restores it on Escape while keeping the page inert",()=>{
  render(<QueryClientProvider client={new QueryClient()}><AuthLayout/></QueryClientProvider>);

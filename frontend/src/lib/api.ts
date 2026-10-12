@@ -3,6 +3,7 @@ export class ApiError extends Error {
     public status: number,
     public code: string,
     message: string,
+    public readonly requestPath?: string,
   ) {
     super(message);
     this.name = "ApiError";
@@ -39,6 +40,7 @@ async function fetchResponse(path: string, options: RequestOptions = {}) {
       response.status,
       payload?.error?.code || "request_failed",
       payload?.error?.message || "请求未完成，请稍后重试。",
+      path,
     );
   }
   return response;
@@ -85,7 +87,13 @@ export function errorMessage(error: unknown) {
   if (error instanceof ApiError) {
     if (error.status === 409)
       return /[\u3400-\u9fff]/.test(error.message)?error.message:"操作与当前状态冲突，请刷新后重新确认。";
-    if (error.status === 401) return "登录已过期，请重新登录。";
+    if (error.status === 401) {
+      if (error.requestPath?.split("?")[0] === "/auth/login")
+        return "邮箱或密码不正确。";
+      return error.requestPath
+        ? "登录已过期，请重新登录。"
+        : "请先登录后再操作。";
+    }
     if (error.status === 403) return "当前账号没有这项操作的权限。";
     if (error.status === 503)
       return "服务暂不可用，请稍后重试。";

@@ -54,6 +54,9 @@ export function AuthLayout() {
     window.addEventListener("beforeunload", prevent);
     return () => window.removeEventListener("beforeunload", prevent);
   }, []);
+  // An unauthenticated initial visit is a redirect, not a failed screen or expired login.
+  if (me.error instanceof ApiError && me.error.status === 401)
+    return <Loading label="正在转到登录页…" />;
   if (me.isPending || (!me.error && me.data && user?.id !== me.data.id)) return <Loading />;
   if (me.isError)
     return (
