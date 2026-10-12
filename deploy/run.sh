@@ -18,7 +18,7 @@ select_env(){
  else echo '请将 backend/configs/.env.example 复制到 deploy/dev.env 或 product.env。' >&2;return 1;fi
 }
 load_env(){
- select_env
+ if [[ $# == 0 ]];then select_env;else env_file="$1";fi
  local line key value number=0
  while IFS= read -r line || [[ -n "$line" ]];do
   number=$((number+1));line="${line%$'\r'}"
