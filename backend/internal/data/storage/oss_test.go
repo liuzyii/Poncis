@@ -1,0 +1,156 @@
+package storage
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"testing"
+	"time"
+
+	"github.com/aliyun/alibabacloud-oss-go-sdk-v2/oss"
+	"github.com/aliyun/alibabacloud-oss-go-sdk-v2/oss/credentials"
+
+	"poncis/backend/internal/biz/delivery"
+)
+
+func TestOSSExportPutRequiresNeverVersionedBucketAndNoHiddenRetry(t *testing.T) {
+	for _, status := range []string{"", "Enabled", "Suspended", "Unexpected", "wrong-name", "missing-name"} {
+		t.Run("version-"+status, func(t *testing.T) {
+			gets, puts := 0, 0
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("x-oss-request-id", "isolated-request")
+				if r.Method == http.MethodGet && r.URL.Query().Has("bucketInfo") {
+					gets++
+					name, version := "isolated-bucket", status
+					if status == "wrong-name" {
+						name, version = "other-bucket", ""
+					}
+					if status == "missing-name" {
+						name, version = "", ""
+					}
+					fmt.Fprintf(w, "<BucketInfo><Bucket><Name>%s</Name><Versioning>%s</Versioning></Bucket></BucketInfo>", name, version)
+					return
+				}
+				if r.Method == http.MethodPut {
+					puts++
+					if r.Header.Get("x-oss-forbid-overwrite") != "true" {
+						t.Error("export PUT omitted overwrite protection")
+					}
+					_, _ = io.Copy(io.Discard, r.Body)
+					w.WriteHeader(http.StatusServiceUnavailable)
+					_, _ = io.WriteString(w, "<Error><Code>ServiceUnavailable</Code><Message>synthetic</Message></Error>")
+					return
+				}
+				t.Errorf("unexpected request %s %s", r.Method, r.URL)
+				w.WriteHeader(http.StatusBadRequest)
+			}))
+			defer server.Close()
+			cfg := oss.LoadDefaultConfig().WithRegion("cn-chengdu").WithEndpoint(server.URL).
+				WithUsePathStyle(true).WithHttpClient(server.Client()).WithRetryMaxAttempts(3).
+				WithCredentialsProvider(credentials.NewStaticCredentialsProvider("isolated", "isolated", ""))
+			client := oss.NewClient(cfg)
+			store := &OSSStore{client: client, management: client}
+			_, err := store.Put(context.Background(), delivery.ObjectRef{Bucket: "isolated-bucket", Key: "outputs/test.txt"}, bytes.NewReader([]byte("abc")), delivery.PutMetadata{Size: 3, Checksum: "synthetic", ContentType: "text/plain", RequireUnversioned: true})
+			if err == nil || gets != 1 {
+				t.Fatal("versioning gate was not checked", gets, puts, err)
+			}
+			if status == "" && puts != 1 {
+				t.Fatal("SDK retried an uncertain export PUT", puts)
+			}
+			if status != "" && puts != 0 {
+				t.Fatal("versioned bucket received a PUT", status, puts)
+			}
+		})
+	}
+}
+
+func TestOSSOrdinaryUploadKeepsExistingBehavior(t *testing.T) {
+	gets, puts := 0, 0
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("x-oss-request-id", "isolated-request")
+		if r.Method == http.MethodGet {
+			gets++
+		}
+		if r.Method == http.MethodPut {
+			puts++
+			_, _ = io.Copy(io.Discard, r.Body)
+			return
+		}
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	defer server.Close()
+	cfg := oss.LoadDefaultConfig().WithRegion("cn-chengdu").WithEndpoint(server.URL).
+		WithUsePathStyle(true).WithHttpClient(server.Client()).
+		WithCredentialsProvider(credentials.NewStaticCredentialsProvider("isolated", "isolated", ""))
+	client := oss.NewClient(cfg)
+	store := &OSSStore{client: client, management: client}
+	_, err := store.Put(context.Background(), delivery.ObjectRef{Bucket: "isolated-bucket", Key: "files/test.txt"}, bytes.NewReader([]byte("abc")), delivery.PutMetadata{Size: 3, Checksum: "synthetic", ContentType: "text/plain"})
+	if err != nil || gets != 0 || puts != 1 {
+		t.Fatal("ordinary upload gained export-only versioning checks", gets, puts, err)
+	}
+}
+
+func isolatedOSSConfig() Config {
+	return Config{OSSRegion: "cn-chengdu", OSSEndpoint: "https://oss-cn-chengdu.aliyuncs.com", OSSBucket: "isolated-bucket", OSSKeyID: "isolated-key", OSSKeySecret: "isolated-secret"}
+}
+
+func TestOSSReadSigningUsesPublicOrCustomOrigin(t *testing.T) {
+	for _, tc := range []struct {
+		name, endpoint, domain, host string
+	}{
+		{"regional", "https://oss-cn-chengdu.aliyuncs.com", "", "isolated-bucket.oss-cn-chengdu.aliyuncs.com"},
+		{"internal becomes public", "https://oss-cn-chengdu-internal.aliyuncs.com", "", "isolated-bucket.oss-cn-chengdu.aliyuncs.com"},
+		{"explicit acceleration", "https://oss-accelerate.aliyuncs.com", "", "isolated-bucket.oss-accelerate.aliyuncs.com"},
+		{"custom domain", "https://oss-cn-chengdu.aliyuncs.com", "https://images.example.test", "images.example.test"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := isolatedOSSConfig()
+			cfg.OSSEndpoint, cfg.StorageDomain = tc.endpoint, tc.domain
+			store, err := NewOSS(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			version := "external-oss-version"
+			signed, err := store.SignRead(context.Background(), delivery.ObjectRef{Region: cfg.OSSRegion, Bucket: cfg.OSSBucket, Key: "files/原稿.jpg", VersionID: &version}, delivery.ReadOptions{TTL: time.Minute, Style: "cover"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			u, err := url.Parse(signed.URL)
+			if err != nil || u.Host != tc.host || u.Path != "/files/原稿.jpg" || u.Query().Get("versionId") != version || u.Query().Get("x-oss-process") != "style/cover" {
+				t.Fatalf("signed read lost its public origin, path, external version or style: %v", err)
+			}
+		})
+	}
+}
+
+func TestOSSRejectsNonOriginConfigurationAndCancelledCDNRead(t *testing.T) {
+	for _, field := range []string{"endpoint", "domain"} {
+		for _, suffix := range []string{"/not-an-origin", "#fragment"} {
+			cfg := isolatedOSSConfig()
+			if field == "endpoint" {
+				cfg.OSSEndpoint += suffix
+			} else {
+				cfg.StorageDomain = "https://images.example.test" + suffix
+			}
+			if _, err := NewOSS(cfg); err == nil {
+				t.Fatalf("accepted %s with %s", field, suffix)
+			}
+		}
+	}
+	cfg := isolatedOSSConfig()
+	cfg.StorageDomain, cfg.OSSViaCDN, cfg.CDNKey = "https://images.example.test", true, "isolated-cdn-key"
+	store, err := NewOSS(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := store.SignRead(ctx, delivery.ObjectRef{Key: "original.jpg"}, delivery.ReadOptions{TTL: time.Minute}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("CDN signing ignored cancellation: %v", err)
+	}
+}

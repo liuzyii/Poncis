@@ -1,0 +1,11 @@
+bin
+coverage
+coverage.out
+.tmp
+.env
+**/.env
+.git
+
+configs/*.env
+configs/.env.*
+!configs/.env.example

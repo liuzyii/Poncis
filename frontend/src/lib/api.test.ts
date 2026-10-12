@@ -1,0 +1,100 @@
+import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
+import { api, ApiError, errorMessage, listAll, listPage } from "./api";
+import { useWorkspace } from "./store";
+beforeEach(() => useWorkspace.getState().reset());
+afterEach(() => vi.restoreAllMocks());
+describe("HTTP contract", () => {
+  it("preserves a specific conflict reason without claiming an unrelated action has a saved draft",()=>{
+    expect(errorMessage(new ApiError(409,"conflict","这个邮箱已有账号。"))).toBe("这个邮箱已有账号。");
+    expect(errorMessage(new ApiError(409,"conflict","Concurrent change or duplicate resource"))).toBe("操作与当前状态冲突，请刷新后重新确认。");
+    expect(errorMessage(new ApiError(503,"unavailable","Storage unavailable"))).toBe("服务暂不可用，请稍后重试。");
+  });
+  it("returns one bounded export page with its server cursor and cancellation signal", async () => {
+    const signal = new AbortController().signal;
+    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response('[{"id":"91"}]', {headers: {"X-Next-Cursor": "91"}}));
+    expect(await listPage("/projects/8/exports?limit=50", signal)).toEqual({items: [{id: "91"}], nextCursor: "91"});
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.calls[0][0]).toBe("/api/projects/8/exports?limit=50");
+    expect(fetch.mock.calls[0][1]?.signal).toBe(signal);
+  });
+  it("uses the HttpOnly cookie and sends a versioned JSON body without storing a token", async () => {
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(JSON.stringify({ id: "saved" })));
+    await api("/sources/source/translation", {
+      method: "PUT",
+      body: { target_id: "target", content: "正文", expected_version: 2 },
+    });
+    const [path, request] = fetch.mock.calls[0];
+    expect(path).toBe("/api/sources/source/translation");
+    expect(request?.credentials).toBe("same-origin");
+    expect(new Headers(request?.headers).get("Authorization")).toBeNull();
+    expect(JSON.parse(request?.body as string).expected_version).toBe(2);
+    expect(localStorage.length).toBe(0);
+  });
+  it("loads every cursor page instead of silently stopping at the first 200 rows", async () => {
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response('[{"id":"a"}]', {
+          headers: { "X-Next-Cursor": "cursor-a" },
+        }),
+      )
+      .mockResolvedValueOnce(new Response('[{"id":"b"}]'));
+    expect(await listAll("/projects")).toEqual([{ id: "a" }, { id: "b" }]);
+    expect(String(fetch.mock.calls[1][0])).toContain("after=cursor-a");
+  });
+  it("rejects a repeated cursor rather than looping forever", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async () => new Response("[]", { headers: { "X-Next-Cursor": "same" } }),
+    );
+    await expect(listAll("/projects")).rejects.toThrow("分页");
+  });
+  it("rejects a cursor cycle across different pages", async () => {
+    const fetch = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response("[]", { headers: { "X-Next-Cursor": "a" } }))
+      .mockResolvedValueOnce(new Response("[]", { headers: { "X-Next-Cursor": "b" } }))
+      .mockResolvedValueOnce(new Response("[]", { headers: { "X-Next-Cursor": "a" } }))
+      .mockResolvedValueOnce(new Response("[]"));
+    await expect(listAll("/projects")).rejects.toThrow("分页");
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+  it("keeps a real server failure visible and never substitutes sample data", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        '{"error":{"code":"unavailable","message":"Storage unavailable"}}',
+        { status: 503 },
+      ),
+    );
+    await expect(api("/projects")).rejects.toMatchObject({
+      status: 503,
+      code: "unavailable",
+    });
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(vi.mocked(fetch).mock.calls[0][0]).toBe("/api/projects");
+  });
+  it("uses a browser generated multipart boundary and preserves the upload operation key", async () => {
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response('{"id":"asset"}'));
+    const body = new FormData();
+    body.set("file", new File(["image"], "a.png", { type: "image/png" }));
+    await api("/projects/project/assets", {
+      method: "POST",
+      key: "operation-key",
+      body,
+    });
+    const request = fetch.mock.calls[0][1];
+    expect(request?.body).toBe(body);
+    expect(new Headers(request?.headers).get("Content-Type")).toBeNull();
+    expect(new Headers(request?.headers).get("Idempotency-Key")).toBe(
+      "operation-key",
+    );
+  });
+  it("handles a successful response with no content", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(null, { status: 204 }),
+    );
+    expect(await api("/auth/logout", { method: "POST" })).toBeUndefined();
+  });
+});

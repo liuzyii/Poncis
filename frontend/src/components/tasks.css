@@ -1,0 +1,20 @@
+.tasks-panel .task-info { min-width: 0; overflow-wrap: anywhere; }
+.task-page-link { display: inline-block; margin-top: var(--space-1); color: var(--primary-text-color); font-size: var(--text-list-meta); }
+.task-page-link:hover, .task-page-link:focus-visible { color: var(--primary-text-color); text-decoration: underline; }
+.tasks-panel .task-row[data-status="succeeded"] .task-icon,
+.tasks-panel .task-row[data-status="succeeded"] .task-state { color: var(--success-ink); }
+.tasks-panel .task-row[data-status="failed"] .task-icon,
+.tasks-panel .task-row[data-status="failed"] .task-state { color: var(--danger-ink); }
+.tasks-panel .task-row > .icon-button-wrap { flex: none; }
+.tasks-panel .task-row > .error-notice { flex-basis: 100%; min-width: 0; }
+@media (max-width: 540px) {
+  .tasks-panel .task-row > .icon-button-wrap .icon-button {
+    width: var(--control-touch);
+    height: var(--control-touch);
+    min-height: var(--control-touch);
+  }
+  .tasks-panel .task-row > .icon-button-wrap .icon-button > svg {
+    width: var(--icon-md);
+    height: var(--icon-md);
+  }
+}

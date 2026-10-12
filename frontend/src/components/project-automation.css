@@ -1,0 +1,11 @@
+.project-automation-help {
+  max-width: 300px;
+  padding: var(--space-3);
+  margin-top: var(--space-1);
+  border-top: 1px solid var(--line);
+  color: var(--secondary-text-color);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+}
+.project-automation-help p { margin: 0; white-space: normal; overflow-wrap: anywhere; }
+.project-automation-help .project-automation-status { margin-top: var(--space-2); color: var(--primary-text-color); }

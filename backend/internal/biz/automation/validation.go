@@ -1,0 +1,124 @@
+package automation
+
+import (
+	"math"
+	"strings"
+
+	"poncis/backend/internal/biz"
+)
+
+const maxItems = 3000
+const maxTextBytes = 100000
+
+// validateResult keeps only a structurally usable translation answer. A discovered page answers with
+// new lines only; a captured page answers its own known lines, each one at most once.
+func validateResult(input Input, result ModelResult) error {
+	if len(result.Items) > maxItems {
+		return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned too many items"}
+	}
+	known := map[int64]bool{}
+	for _, entry := range input.Sources {
+		known[entry.Source.ID] = true
+	}
+	keys := map[string]bool{}
+	answered := map[int64]bool{}
+	for _, item := range result.Items {
+		if item.ItemKey == "" || keys[item.ItemKey] {
+			return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned an invalid item key"}
+		}
+		keys[item.ItemKey] = true
+		if strings.TrimSpace(item.Translation) == "" {
+			return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned a blank translation"}
+		}
+		if len(item.Translation) > maxTextBytes {
+			return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned an oversized translation"}
+		}
+		if input.InitialPage {
+			// A discovered line is new text: it carries no identifier, and it needs a real position.
+			if item.SourceID != nil || strings.TrimSpace(deref(item.Content)) == "" {
+				return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned an unknown source"}
+			}
+			if len(*item.Content) > maxTextBytes {
+				return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned oversized original text"}
+			}
+			if err := item.validateMarker(true); err != nil {
+				return err
+			}
+			continue
+		}
+		if item.SourceID == nil || !known[*item.SourceID] {
+			return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned an unknown source"}
+		}
+		if answered[*item.SourceID] {
+			return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned the same source twice"}
+		}
+		answered[*item.SourceID] = true
+	}
+	return nil
+}
+
+// validateAnalysisResult keeps only a structurally usable recognition answer.
+func validateAnalysisResult(snapshot AnalysisSnapshot, result ModelResult) error {
+	if len(result.Items) > maxItems {
+		return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned too many items"}
+	}
+	known := map[int64]bool{}
+	for _, source := range snapshot.Sources {
+		known[source.ID] = true
+	}
+	keys := map[string]bool{}
+	sources := map[int64]bool{}
+	for _, item := range result.Items {
+		if item.ItemKey == "" || keys[item.ItemKey] {
+			return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned an invalid item key"}
+		}
+		keys[item.ItemKey] = true
+		if item.SourceID != nil && !known[*item.SourceID] {
+			return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned an unknown source"}
+		}
+		if item.SourceID == nil && !snapshot.InitialPage {
+			return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned an unknown source"}
+		}
+		if item.SourceID != nil {
+			if sources[*item.SourceID] {
+				return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned the same source twice"}
+			}
+			sources[*item.SourceID] = true
+		}
+		if (snapshot.InitialPage || item.Content != nil) && strings.TrimSpace(deref(item.Content)) == "" {
+			return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned blank original text"}
+		}
+		if item.Content != nil && len(*item.Content) > maxTextBytes {
+			return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned oversized original text"}
+		}
+		if err := item.validateMarker(snapshot.InitialPage); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validateMarker distinguishes a discovered bubble's required marker from optional recognition fields.
+func (item Item) validateMarker(required bool) error {
+	if required && (item.X == nil || item.Y == nil || item.PositionType == nil) {
+		return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned a marker without a position"}
+	}
+	if (item.X == nil) != (item.Y == nil) {
+		return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned half a marker"}
+	}
+	if item.X != nil && (math.IsNaN(*item.X) || math.IsInf(*item.X, 0) || *item.X < 0 || *item.X > 1 ||
+		math.IsNaN(*item.Y) || math.IsInf(*item.Y, 0) || *item.Y < 0 || *item.Y > 1) {
+		return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned a coordinate outside the page"}
+	}
+	if item.PositionType != nil && *item.PositionType != "inside" && *item.PositionType != "outside" {
+		return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned an invalid position type"}
+	}
+	return nil
+}
+
+func deref(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return *value
+}

@@ -1,0 +1,103 @@
+// Package api adapts HTTP to business use cases. It owns no database or transaction.
+package api
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"golang.org/x/time/rate"
+
+	"poncis/backend/internal/biz/automation"
+	bizdelivery "poncis/backend/internal/biz/delivery"
+	"poncis/backend/internal/biz/editing"
+	biziam "poncis/backend/internal/biz/iam"
+	bizproject "poncis/backend/internal/biz/project"
+	"poncis/backend/internal/biz/terminology"
+)
+
+type API struct {
+	Dependencies
+	Config       Config
+	Engine       *gin.Engine
+	loginLimiter *rate.Limiter
+	loginSlots   chan struct{}
+}
+
+type endpoint func(*gin.Context) (any, error)
+
+// Dependencies are assembled once. All database, queue and provider handles stay outside HTTP.
+type Dependencies struct {
+	Automation         *automation.Service
+	TermExtraction     *automation.TermExtractionService
+	TextChecks         *automation.CheckService
+	Editing            *editing.Service
+	Documents          *editing.DocumentService
+	DeliveryAssets     *bizdelivery.AssetService
+	DeliveryExports    *bizdelivery.ExportService
+	Access             *biziam.AccessService
+	Identity           *biziam.IdentityService
+	Terms              *terminology.Service
+	Teams              *biziam.TeamService
+	Management         *biziam.ManagementService
+	ManagementCommands *biziam.CommandService
+	Projects           *bizproject.Service
+	ProjectConfig      *bizproject.ConfigService
+	ProjectCreation    *bizproject.CreationService
+	Requests           *biziam.RequestService
+	RequestCommands    *biziam.RequestCommandService
+	Events             EventSource
+	Ready              Readiness
+	LocalRead          http.Handler
+}
+
+func New(cfg Config, d Dependencies) (*API, error) {
+	if d.Automation == nil || d.TermExtraction == nil || d.TextChecks == nil || d.Editing == nil || d.Documents == nil || d.DeliveryAssets == nil || d.DeliveryExports == nil || d.Access == nil || d.Identity == nil || d.Terms == nil || d.Teams == nil || d.Management == nil || d.ManagementCommands == nil || d.Projects == nil || d.ProjectConfig == nil || d.ProjectCreation == nil || d.Requests == nil || d.RequestCommands == nil || d.Events == nil || d.Ready == nil || d.LocalRead == nil {
+		return nil, errors.New("HTTP service dependencies are required")
+	}
+	gin.SetMode(gin.ReleaseMode)
+	a := &API{Dependencies: d, Config: cfg, Engine: gin.New(),
+		loginLimiter: rate.NewLimiter(20, 40), loginSlots: make(chan struct{}, 8)}
+	_ = a.Engine.SetTrustedProxies(nil)
+	a.Engine.Use(gin.CustomRecovery(func(c *gin.Context, _ any) {
+		slog.Error("HTTP handler panic", "method", c.Request.Method, "path", c.FullPath())
+		c.AbortWithStatusJSON(500, gin.H{"error": gin.H{"code": "internal_error", "message": "Internal server error"}})
+	}), a.security())
+	a.Engine.GET("/livez", func(c *gin.Context) { c.JSON(200, gin.H{"status": "ok"}) })
+	a.Engine.GET("/readyz", func(c *gin.Context) {
+		ctx, cancel := context.WithTimeout(c.Request.Context(), 3*time.Second)
+		defer cancel()
+		if err := a.Ready(ctx); err != nil {
+			c.JSON(503, gin.H{"status": "unavailable"})
+			return
+		}
+		c.JSON(200, gin.H{"status": "ok"})
+	})
+	a.Engine.NoRoute(func(c *gin.Context) { a.fail(c, notFound()) })
+	a.Engine.POST("/api/auth/login", a.respond(200, a.login))
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		a.Engine.Handle(method, "/api/storage/read", gin.WrapH(d.LocalRead))
+	}
+	authed := a.Engine.Group("/api", a.authenticate(), a.authorize())
+	a.registerIdentity(authed)
+	a.registerTeams(authed)
+	a.registerManagementReads(authed)
+	a.registerManagementWrites(authed)
+	a.registerRequestReads(authed)
+	a.registerRequestWrites(authed)
+	a.registerDocuments(authed)
+	a.registerProjectReads(authed)
+	a.registerProjectConfig(authed)
+	a.registerProjectCreation(authed)
+	a.registerEditing(authed)
+	a.registerTerminology(authed)
+	a.registerDeliveryDomain(authed)
+	a.registerAutomation(authed)
+	a.registerTextChecks(authed)
+	a.registerEvents()
+	return a, nil
+}
+func (a *API) Handler() http.Handler { return a.Engine }

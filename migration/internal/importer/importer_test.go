@@ -1,0 +1,471 @@
+package importer
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"poncis/migration/internal/metadata"
+)
+
+func TestPasswordSchemeUsesOnlyUnifiedPBKDF2(t *testing.T) {
+	for _, test := range []struct {
+		hash   string
+		scheme string
+	}{
+		{"pbkdf2:sha256:260000$salt$digest", "pbkdf2_sha256"},
+		{"pbkdf2:sha256:600000$salt$digest", "unknown"},
+		{"pbkdf2:sha1:260000$salt$digest", "unknown"},
+		{"$2a$10$other", "unknown"},
+		{"scrypt:32768:8:1$salt$digest", "unknown"},
+		{"", "unknown"},
+	} {
+		if got := passwordScheme(test.hash); got != test.scheme {
+			t.Fatalf("password scheme = %s, want %s", got, test.scheme)
+		}
+	}
+}
+
+func importTestDatabase(t *testing.T) (context.Context, *pgxpool.Pool) {
+	t.Helper()
+	dsn := os.Getenv("PONCIS_IMPORT_TEST_DSN")
+	if dsn == "" {
+		t.Skip("requires isolated PONCIS_IMPORT_TEST_DSN")
+	}
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		t.Fatal("invalid isolated database configuration")
+	}
+	if cfg.ConnConfig.Database != "poncis_ddd_import_test" {
+		t.Fatal("refusing non-disposable import database")
+	}
+	cfg.MaxConns = 2
+	cfg.ConnConfig.RuntimeParams["search_path"] = "app,public"
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	t.Cleanup(cancel)
+	db, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(db.Close)
+	if err := metadata.Initialize(ctx, db, "poncis_import_runtime"); err != nil {
+		t.Fatal(err)
+	}
+	return ctx, db
+}
+
+func fixture(t *testing.T) (string, string) {
+	t.Helper()
+	dir := t.TempDir()
+	a, e := aliases()
+	if e != nil {
+		t.Fatal(e)
+	}
+	for model := range a {
+		if e = os.WriteFile(filepath.Join(dir, model+".json"), []byte("[]"), 0600); e != nil {
+			t.Fatal(e)
+		}
+	}
+	docs := map[string]string{
+		"User":                `[{"_id":{"$oid":"account1"},"e":"user@migration.test","n":"原用户","p":"pbkdf2:sha256:260000$salt$hash","b":false}]`,
+		"Team":                `[{"_id":"team1","n":"旧团队"}]`,
+		"ProjectSet":          `[{"_id":"set1","t":"team1","n":"旧作品","d":false}]`,
+		"Project":             `[{"_id":"project1","t":"team1","ps":"set1","n":"旧项目","ol":"ja"}]`,
+		"Target":              `[{"_id":"target1","t":"project1","l":"zh-CN"}]`,
+		"ProjectRole":         `[{"_id":"role1","g":"project1","m_n":"自定义译者","m_l":200,"m_p":[1,1110]}]`,
+		"ProjectUserRelation": `[{"_id":"member1","u":"account1","g":"project1","r":"role1"}]`,
+		"File":                `[{"_id":"file1","p":"project1","t":2,"n":"001.png","sa":"原来 storage name.png","ac":true,"v":1,"md5":"original-md5"}]`,
+		"Source":              `[{"_id":"source1","f":"file1","c":"逐字原文\n ","r":1,"x":0.2,"y":0.3,"p":2}]`,
+		"Translation":         `[{"_id":"translation1","o":"source1","t":"target1","u":"account1","c":"旧初稿\n","p":"校对正文\n ","s":true,"mt":true}]`,
+	}
+	for name, raw := range docs {
+		if e = os.WriteFile(filepath.Join(dir, name+".json"), []byte(raw), 0600); e != nil {
+			t.Fatal(e)
+		}
+	}
+	manifest := filepath.Join(t.TempDir(), "manifest.json")
+	raw, e := json.Marshal(Manifest{SourceInstance: uuid.NewString(), SourceVersion: "pinned-v1", SnapshotID: "offline-1", WritesStopped: true, OSSRegion: "cn-hangzhou", OSSBucket: "old-bucket", FilePrefix: "actual-prefix/", OutputPrefix: ""})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = os.WriteFile(manifest, raw, 0600); e != nil {
+		t.Fatal(e)
+	}
+	return dir, manifest
+}
+func TestLoadAliasesAndArchive(t *testing.T) {
+	dir, manifest := fixture(t)
+	data, m, e := Load(dir, manifest)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if text(data["Translation"][0]["content"]) != "旧初稿\n" || text(data["Translation"][0]["proofread_content"]) != "校对正文\n " || text(data["User"][0]["_id"]) != "account1" {
+		t.Fatal("legacy Mongo aliases were lost")
+	}
+	if m.OutputPrefix != "" {
+		t.Fatal("empty actual prefix was silently replaced")
+	}
+	dest := filepath.Join(t.TempDir(), "archive")
+	if e = Archive(dir, manifest, dest); e != nil {
+		t.Fatal(e)
+	}
+	if info, e := os.Stat(filepath.Join(dest, "raw", "User.json")); e != nil || info.Mode().Perm() != 0600 {
+		t.Fatal("private account archive permissions")
+	}
+	if e = Archive(filepath.Join(dest, "raw"), manifest, filepath.Join(t.TempDir(), "reused")); e != nil {
+		t.Fatal("already decoded archived input could not be reused", e)
+	}
+	if e = Archive(dir, manifest, dest); e == nil {
+		t.Fatal("archive replacement allowed")
+	}
+}
+
+func TestLoadRejectsEmptyOrTrailingCollectionData(t *testing.T) {
+	for _, raw := range []string{"", " \n\t", "[] {}", "[] []", "[] invalid"} {
+		t.Run(raw, func(t *testing.T) {
+			dir, manifest := fixture(t)
+			if err := os.WriteFile(filepath.Join(dir, "Term.json"), []byte(raw), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := Load(dir, manifest); err == nil {
+				t.Fatal("incomplete or extra collection input was silently accepted")
+			}
+		})
+	}
+}
+
+func TestImportSharedCurrentTranslationsAndHistoricalAliases(t *testing.T) {
+	ctx, db := importTestDatabase(t)
+	dir, manifest := fixture(t)
+	data, m, err := Load(dir, manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data["User"][0]["email"] = m.SourceInstance + "@migration.test"
+	data["User"] = append(data["User"], Document{"_id": "account2", "email": m.SourceInstance + "-2@migration.test", "name": "second", "password": "unused"})
+	data["Translation"][0]["edit_time"] = "2024-01-01T00:00:00Z"
+	data["Translation"] = append(data["Translation"], Document{"_id": "translation2", "source": "source1", "target": "target1", "user": "account2", "content": "latest current", "proofread_content": "", "selected": false, "edit_time": "2025-01-01T00:00:00Z", "private_legacy_note": "preserve in archive"})
+	m.PermissionMap = map[string][]string{"project:1110": {"translation.edit_own", "translation.edit_others"}}
+	plan, err := Build(ctx, db, data, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.Blocked() {
+		t.Fatal(plan.Report.Issues)
+	}
+	if err = plan.Apply(ctx); err != nil {
+		t.Fatal(err)
+	}
+	id := plan.id("Translation", "translation2", "translation")
+	if id != plan.id("Translation", "translation1", "translation") {
+		t.Fatal("legacy aliases do not share current identity")
+	}
+	var count int
+	var content string
+	var selected bool
+	if err = db.QueryRow(ctx, `SELECT count(*) FROM translations WHERE source_id=$1`, plan.id("Source", "source1", "source")).Scan(&count); err != nil || count != 1 {
+		t.Fatal("multiple current rows", count, err)
+	}
+	if err = db.QueryRow(ctx, `SELECT content,selected FROM translations WHERE id=$1`, id).Scan(&content, &selected); err != nil || content != "latest current" || selected {
+		t.Fatal("wrong latest text", content, selected, err)
+	}
+	if err = db.QueryRow(ctx, `SELECT count(*) FROM translation_history WHERE translation_id=$1`, id).Scan(&count); err != nil || count != 3 {
+		t.Fatal("missing original draft/proofreading history", count, err)
+	}
+	if err = db.QueryRow(ctx, `SELECT count(*) FROM import_meta.translation_history_origins m JOIN app.translation_history h ON h.id=m.history_id WHERE h.translation_id=$1`, id).Scan(&count); err != nil || count != 3 {
+		t.Fatal("history provenance did not move to offline metadata", count, err)
+	}
+	if err = db.QueryRow(ctx, `SELECT count(*) FROM import_meta.translation_merge_archive WHERE retained_translation_id=$1 AND translation_snapshot->>'proofread_content'=$2`, id, "校对正文\n ").Scan(&count); err != nil || count != 1 {
+		t.Fatal("missing full loser archive", count, err)
+	}
+	if err = db.QueryRow(ctx, `SELECT count(*) FROM import_meta.migration_items WHERE source_instance=$1 AND old_model='Translation' AND new_kind='translation' AND new_id=$2`, m.SourceInstance, id).Scan(&count); err != nil || count != 2 {
+		t.Fatal("lost legacy mapping", count, err)
+	}
+	var perms []string
+	if err = db.QueryRow(ctx, `SELECT permissions FROM role_details WHERE id=$1`, plan.id("ProjectRole", "role1", "role:project1")).Scan(&perms); err != nil {
+		t.Fatal(err)
+	}
+	if len(perms) != 5 {
+		t.Fatal("old explicit capability aliases were not normalized", perms)
+	}
+	if _, err = db.Exec(ctx, `UPDATE translations SET content='human edit',version=2 WHERE id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Build(ctx, db, data, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = again.Apply(ctx); err != nil {
+		t.Fatal("repeat import", err)
+	}
+	if err = db.QueryRow(ctx, `SELECT content FROM translations WHERE id=$1`, id).Scan(&content); err != nil || content != "human edit" {
+		t.Fatal("repeat import overwrote current edit", content, err)
+	}
+}
+func TestImportedHistoryRetainsFiveIncludingCurrentAndFrozenNames(t *testing.T) {
+	ctx, db := importTestDatabase(t)
+	dir, manifest := fixture(t)
+	data, m, err := Load(dir, manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data["User"][0]["email"] = m.SourceInstance + "@migration.test"
+	data["Translation"] = nil
+	for i := 1; i <= 8; i++ {
+		data["Translation"] = append(data["Translation"], Document{
+			"_id": fmt.Sprintf("revision%d", i), "source": "source1", "target": "target1",
+			"user": "account1", "proofreader": "account1", "selected": i == 8,
+			"content": fmt.Sprintf("draft %d", i), "proofread_content": fmt.Sprintf("proof %d", i),
+			"edit_time": fmt.Sprintf("2025-01-%02dT00:00:00Z", i),
+		})
+	}
+	plan, err := Build(ctx, db, data, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := plan.Apply(ctx); err != nil {
+		t.Fatal(err)
+	}
+	id := plan.id("Translation", "revision8", "translation")
+	var count int
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM translation_history WHERE translation_id=$1`, id).Scan(&count); err != nil || count != 5 {
+		t.Fatal("history includes current within five", count, err)
+	}
+	var body, editor string
+	var version int64
+	var selected bool
+	if err := db.QueryRow(ctx, `SELECT content,editor_name,translation_version,selected FROM translation_history WHERE translation_id=$1 ORDER BY id DESC LIMIT 1`, id).Scan(&body, &editor, &version, &selected); err != nil || body != "proof 8" || editor != "原用户" || version != 1 || !selected {
+		t.Fatal("formal imported value is not the latest snapshot", body, editor, version, selected, err)
+	}
+	if _, err := db.Exec(ctx, `UPDATE users SET name='renamed' WHERE id=$1`, plan.id("User", "account1", "user")); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM translation_history WHERE translation_id=$1 AND editor_name='原用户'`, id).Scan(&count); err != nil || count != 5 {
+		t.Fatal("history usernames changed after account rename", count, err)
+	}
+	var sourceVersion int64
+	if err := db.QueryRow(ctx, `SELECT source_version,editor_name FROM source_history WHERE source_id=$1`, plan.id("Source", "source1", "source")).Scan(&sourceVersion, &editor); err != nil || sourceVersion != 1 || editor != "未知" {
+		t.Fatal("source current snapshot or unknown attribution was fabricated", sourceVersion, editor, err)
+	}
+	// Retention must not reintroduce pruned rows when the unchanged snapshot is rerun.
+	again, err := Build(ctx, db, data, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := again.Apply(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM translation_history WHERE translation_id=$1`, id).Scan(&count); err != nil || count != 5 {
+		t.Fatal("repeat import changed retention", count, err)
+	}
+}
+
+func TestImportedEmptyCurrentValueHasHistory(t *testing.T) {
+	ctx, db := importTestDatabase(t)
+	dir, manifest := fixture(t)
+	data, m, err := Load(dir, manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data["User"][0]["email"] = m.SourceInstance + "@migration.test"
+	d := data["Translation"][0]
+	d["content"], d["proofread_content"], d["selected"] = "", "", false
+	plan, err := Build(ctx, db, data, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := plan.Apply(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var body, editor string
+	var version int64
+	if err := db.QueryRow(ctx, `SELECT content,editor_name,translation_version FROM translation_history WHERE translation_id=$1`, plan.id("Translation", "translation1", "translation")).Scan(&body, &editor, &version); err != nil || body != "" || editor != "原用户" || version != 1 {
+		t.Fatal("empty current value missing from history", body, editor, version, err)
+	}
+}
+
+func TestIncompleteAndConflictingSnapshotsFail(t *testing.T) {
+	dir, manifest := fixture(t)
+	if e := os.Remove(filepath.Join(dir, "Source.json")); e != nil {
+		t.Fatal(e)
+	}
+	if _, _, e := Load(dir, manifest); e == nil {
+		t.Fatal("partial snapshot accepted")
+	}
+	dir, manifest = fixture(t)
+	if e := os.WriteFile(filepath.Join(dir, "User.json"), []byte(`[{"_id":"u","e":"a@example.test","email":"b@example.test"}]`), 0600); e != nil {
+		t.Fatal(e)
+	}
+	if _, _, e := Load(dir, manifest); e == nil {
+		t.Fatal("conflicting alias accepted")
+	}
+}
+func TestImportTransactionAndIdempotency(t *testing.T) {
+	ctx, db := importTestDatabase(t)
+	dir, manifest := fixture(t)
+	data, m, e := Load(dir, manifest)
+	if e != nil {
+		t.Fatal(e)
+	}
+	data["User"][0]["email"] = m.SourceInstance + "@migration.test"
+	// System/creator metadata must survive cloning into a concrete project scope.
+	data["ProjectRole"][0]["system"] = true
+	data["ProjectRole"][0]["system_code"] = "creator"
+	data["ProjectRole"][0]["level"] = float64(500)
+	plan, e := Build(ctx, db, data, m)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if plan.Blocked() {
+		t.Fatal(plan.Report.Issues)
+	}
+	if e = plan.Validate(ctx); e != nil {
+		t.Fatal(e)
+	}
+	var count int
+	if e = db.QueryRow(ctx, `SELECT count(*) FROM import_meta.migration_items WHERE source_instance=$1`, m.SourceInstance).Scan(&count); e != nil || count != 0 {
+		t.Fatal("dry run wrote data", count, e)
+	}
+	if e = plan.Apply(ctx); e != nil {
+		t.Fatal(e)
+	}
+	var setID int64
+	var setName string
+	if e = db.QueryRow(ctx, `SELECT p.project_set_id,s.name FROM projects p JOIN project_sets s ON s.id=p.project_set_id WHERE p.id=$1`, plan.id("Project", "project1", "project")).Scan(&setID, &setName); e != nil || setID != plan.id("ProjectSet", "set1", "project_set") || setName != "旧作品" {
+		t.Fatal("original series identity or chapter membership was lost", setID, setName, e)
+	}
+	var code string
+	if e = db.QueryRow(ctx, `SELECT template_code FROM roles WHERE id=$1`, plan.id("ProjectRole", "role1", "role:project1")).Scan(&code); e != nil || code != "creator" {
+		t.Fatal("creator/system protection was lost", code, e)
+	}
+	var body, key string
+	var selected, reset bool
+	var history int
+	if e = db.QueryRow(ctx, `SELECT content,selected FROM translations WHERE id=$1`, plan.id("Translation", "translation1", "translation")).Scan(&body, &selected); e != nil || body != "校对正文\n " || !selected {
+		t.Fatal("ordinary current text changed", body, e)
+	}
+	if e = db.QueryRow(ctx, `SELECT count(*) FROM translation_history WHERE translation_id=$1`, plan.id("Translation", "translation1", "translation")).Scan(&history); e != nil || history != 2 {
+		t.Fatal(history, e)
+	}
+	if e = db.QueryRow(ctx, `SELECT oss_key FROM assets WHERE id=$1`, plan.id("File", "file1", "asset")).Scan(&key); e != nil || key != "actual-prefix/原来 storage name.png" {
+		t.Fatal("physical key was renamed", key, e)
+	}
+	if e = db.QueryRow(ctx, `SELECT legacy_md5 FROM import_meta.asset_origins WHERE asset_id=$1`, plan.id("File", "file1", "asset")).Scan(&key); e != nil || key != "original-md5" {
+		t.Fatal("asset provenance was lost", e)
+	}
+	if e = db.QueryRow(ctx, `SELECT retention FROM app.assets WHERE id=$1`, plan.id("File", "file1", "asset")).Scan(&key); e != nil || key != "protected" {
+		t.Fatal("imported asset lost generic retention protection", e)
+	}
+	var passwordHash, scheme string
+	if e = db.QueryRow(ctx, `SELECT password_hash,password_scheme,needs_reset FROM users WHERE id=$1`, plan.id("User", "account1", "user")).Scan(&passwordHash, &scheme, &reset); e != nil || reset || scheme != "pbkdf2_sha256" || passwordHash != text(data["User"][0]["password_hash"]) {
+		t.Fatal("supported original password was not preserved", e)
+	}
+	// A repeat must not replace a human edit made after the one-time import.
+	if _, e = db.Exec(ctx, `UPDATE translations SET content='迁移后人工修改',version=2 WHERE id=$1`, plan.id("Translation", "translation1", "translation")); e != nil {
+		t.Fatal(e)
+	}
+	again, e := Build(ctx, db, data, m)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = again.Apply(ctx); e != nil {
+		t.Fatal(e)
+	}
+	if again.id("Translation", "translation1", "translation") != plan.id("Translation", "translation1", "translation") {
+		t.Fatal("unstable ID mapping")
+	}
+	if e = db.QueryRow(ctx, `SELECT content FROM translations WHERE id=$1`, plan.id("Translation", "translation1", "translation")).Scan(&body); e != nil || body != "迁移后人工修改" {
+		t.Fatal("repeat overwrote human edit", e)
+	}
+	data["Translation"][0]["content"] = "changed snapshot"
+	changed, e := Build(ctx, db, data, m)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if !changed.Blocked() || changed.Apply(ctx) == nil {
+		t.Fatal("changed snapshot overwritten")
+	}
+}
+
+func TestImportPreservesMultipleTeams(t *testing.T) {
+	ctx, db := importTestDatabase(t)
+	dir, manifest := fixture(t)
+	data, mapping, err := Load(dir, manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data["Team"] = append(data["Team"], Document{"_id": "team2", "name": "第二团队"})
+	data["TeamRole"] = []Document{{"_id": "teamrole1", "name": "成员", "level": float64(200), "permissions": []any{}}}
+	data["TeamUserRelation"] = []Document{{"_id": "relation1", "user": "account1", "group": "team1", "role": "teamrole1"}, {"_id": "relation2", "user": "account1", "group": "team2", "role": "teamrole1"}}
+	plan, err := Build(ctx, db, data, mapping)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.Blocked() {
+		t.Fatal(plan.Report.Issues)
+	}
+	if err := plan.Validate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := plan.Apply(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM memberships WHERE user_id=$1 AND team_id IS NOT NULL AND active`, plan.id("User", "account1", "user")).Scan(&count); err != nil || count != 2 {
+		t.Fatal("legacy team memberships lost", count, err)
+	}
+}
+
+func TestImportLanguageEditionsKeepTargetsAndAutomaticBases(t *testing.T) {
+	ctx, db := importTestDatabase(t)
+	dir, manifest := fixture(t)
+	data, m, err := Load(dir, manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data["User"][0]["email"] = m.SourceInstance + "@migration.test"
+	data["Project"] = append(data["Project"], Document{"_id": "chapter2", "team": "team1", "project_set": "set1", "name": "另一语言的话", "source_language": "ja"})
+	data["Target"] = append(data["Target"], Document{"_id": "target2", "project": "chapter2", "language": "zh-TW"})
+	m.StoragePending = true
+	m.OSSRegion = ""
+	m.OSSBucket = ""
+	plan, err := Build(ctx, db, data, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.Blocked() {
+		t.Fatal(plan.Report.Issues)
+	}
+	if err = plan.Apply(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var editions, bases int
+	teamID := plan.id("Team", "team1", "team")
+	if err = db.QueryRow(ctx, `SELECT count(*) FROM project_sets WHERE team_id=$1`, teamID).Scan(&editions); err != nil || editions != 2 {
+		t.Fatal("work editions lost", editions, err)
+	}
+	var alteredNames int
+	if err = db.QueryRow(ctx, `SELECT count(*) FROM project_sets WHERE team_id=$1 AND name<>$2`, teamID, data["ProjectSet"][0]["name"]).Scan(&alteredNames); err != nil || alteredNames != 0 {
+		t.Fatal("language codes were added to the original work name", alteredNames, err)
+	}
+	if err = db.QueryRow(ctx, `SELECT count(*) FROM term_base_details b WHERE b.project_set_id IN(SELECT id FROM project_sets WHERE team_id=$1)`, teamID).Scan(&bases); err != nil || bases != 2 {
+		t.Fatal("automatic banks missing", bases, err)
+	}
+	for _, v := range []struct{ old, target, language string }{{"project1", "target1", "zh-CN"}, {"chapter2", "target2", "zh-TW"}} {
+		var id int64
+		var language string
+		if err = db.QueryRow(ctx, `SELECT id,language_code FROM target_details WHERE project_id=$1`, plan.id("Project", v.old, "project")).Scan(&id, &language); err != nil || id != plan.id("Target", v.target, "target") || language != v.language {
+			t.Fatal("target identity/language changed", err)
+		}
+	}
+	var status, key, reason string
+	if err = db.QueryRow(ctx, `SELECT status,oss_key,unavailable_reason FROM assets WHERE id=$1`, plan.id("File", "file1", "asset")).Scan(&status, &key, &reason); err != nil || status != "unavailable" || reason != "storage_location_unconfigured" || key != "actual-prefix/原来 storage name.png" {
+		t.Fatal("pending storage lost original key", err)
+	}
+}

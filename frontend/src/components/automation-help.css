@@ -1,0 +1,18 @@
+.automation-help { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; }
+.automation-help:focus-visible { outline: 2px solid var(--input-line); outline-offset: 3px; border-radius: var(--radius-control); }
+.automation-help-tooltip {
+  position: fixed;
+  z-index: var(--layer-select);
+  width: min(320px, calc(100vw - 24px));
+  padding: var(--space-3);
+  border: 1px solid var(--input-line);
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-md);
+  color: var(--secondary-text-color);
+  font-size: var(--text-list-meta);
+  line-height: var(--leading-body);
+  overflow-wrap: anywhere;
+}
+.automation-help-tooltip strong { display: block; color: var(--primary-text-color); font-weight: var(--weight-semibold); margin-bottom: var(--space-compact); }
+.automation-help-tooltip p { margin: 0; }

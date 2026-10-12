@@ -1,0 +1,27 @@
+# Root build context is only for the frontend image. Backend uses backend/.
+**
+!frontend/
+!frontend/Dockerfile
+!frontend/package.json
+!frontend/package-lock.json
+!frontend/index.html
+!frontend/tsconfig.json
+!frontend/vite.config.ts
+!frontend/src/
+!frontend/src/**
+!frontend/public/
+!frontend/public/**
+!deploy/
+!deploy/nginx/
+!deploy/nginx/production.conf
+# Keep credentials and local files excluded even inside allowed source paths.
+private/
+docs/
+tmp/
+.git/
+**/node_modules
+**/.env
+**/.env.*
+**/*.private.*
+**/*.pem
+**/*.key

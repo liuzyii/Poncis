@@ -1,0 +1,22 @@
+.auth-field > label { font-weight: var(--weight-medium); }
+.auth-field input[aria-invalid="true"] { border-color: var(--danger-ink); }
+.auth-field .field-error { color: var(--danger-ink); line-height: var(--leading-body); }
+.password-input { position: relative; }
+.password-input input { padding-right: var(--control-touch); }
+.login-form .password-input input { padding-right: var(--control-touch); }
+.password-visibility {
+  position: absolute;
+  inset-block: 1px;
+  right: 1px;
+  width: var(--control-touch);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  color: var(--secondary-text-color);
+  background: transparent;
+}
+.password-visibility:hover:enabled { color: var(--primary-text-color); background: var(--surface-hover); }
+.password-visibility:focus-visible { outline-offset: -3px; }
+.password-input input::-ms-reveal { display: none; }
