@@ -206,7 +206,7 @@ main(){
   shift;docker compose version >/dev/null;ensure_env product;compose config --quiet
   (umask 022;cd "$repo_dir/frontend";frontend_install;"${frontend_env[@]}" npm run build)
   compose up -d --build --wait --wait-timeout 180 "$@";;
- *) echo '用法：bash deploy/run.sh dev up|restart|down|status，或 up，或 compose ...，或 prod check|apply|rollback|status|backup' >&2;return 1;;
+ *) echo '用法：bash deploy/run.sh dev up|restart|down|status，或 up，或 compose ...，或 prod check|apply|rollback|status' >&2;return 1;;
  esac
 }
 if [[ "${BASH_SOURCE[0]}" == "$0" ]];then main "$@";fi
