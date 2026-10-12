@@ -22,6 +22,9 @@ backend/.tmp/
 migration/bin/
 migration/.env
 migration/reports/
+migration/import
+migration/metadata
+migration/.tmp/
 tmp/
 backend/configs/*.env
 backend/configs/.env*

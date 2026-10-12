@@ -1,15 +1,16 @@
-// metadata initializes offline evidence or detaches it from an existing development schema.
+// metadata initializes the offline import evidence schema.
 package main
 
 import (
 	"context"
-	"encoding/json"
 	"flag"
 	"fmt"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"os"
-	"poncis/migration/internal/metadata"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"poncis/migration/internal/metadata"
 )
 
 func main() {
@@ -18,9 +19,10 @@ func main() {
 		os.Exit(1)
 	}
 }
+
 func run() error {
-	if len(os.Args) < 2 || (os.Args[1] != "init" && os.Args[1] != "detach") {
-		return fmt.Errorf("metadata init|detach --runtime-role <role> required")
+	if len(os.Args) < 2 || os.Args[1] != "init" {
+		return fmt.Errorf("metadata init --runtime-role <role> required")
 	}
 	flags := flag.NewFlagSet("metadata", flag.ContinueOnError)
 	role := flags.String("runtime-role", "", "online application role to exclude from evidence access")
@@ -46,12 +48,5 @@ func run() error {
 		return err
 	}
 	defer pool.Close()
-	if os.Args[1] == "init" {
-		return metadata.Initialize(ctx, pool, *role)
-	}
-	report, err := metadata.Detach(ctx, pool, *role)
-	if err != nil {
-		return err
-	}
-	return json.NewEncoder(os.Stdout).Encode(report)
+	return metadata.Initialize(ctx, pool, *role)
 }
