@@ -203,8 +203,8 @@ func TestPrefillRetryRequiresOriginalWriteForInitialPages(t *testing.T) {
 
 func TestAutomationPublicTaskDTOExposesReviewResultAndExcludesPrivateMetadata(t *testing.T) {
 	result := automation.ModelResult{Items: []automation.Item{{ItemKey: "review-output"}}}
-	analysis := automation.AnalysisTask{ID: int64(3826002220), Snapshot: automation.AnalysisSnapshot{AssetID: int64(256117861)}, Result: &result}
-	prefill := automation.PrefillTask{ID: int64(4111221743), Input: automation.Input{AssetID: int64(256117861)}, Result: &result}
+	analysis := automation.AnalysisTask{ID: int64(3826002220), Arguments: automation.AnalyzeArguments{SourceSetVersion: 7}, Snapshot: automation.AnalysisSnapshot{AssetID: int64(256117861)}, Result: &result}
+	prefill := automation.PrefillTask{ID: int64(4111221743), Input: automation.Input{AssetID: int64(256117861), SourceSetVersion: 7}, Result: &result}
 	for _, value := range []any{analysisDTO(analysis), prefillDTO(prefill)} {
 		raw, err := json.Marshal(value)
 		if err != nil {
@@ -222,10 +222,13 @@ func TestAutomationPublicTaskDTOExposesReviewResultAndExcludesPrivateMetadata(t 
 				t.Fatal("private inference field leaked", private, string(raw))
 			}
 		}
-		for _, public := range []string{"result", "captured_sources", "applied_items"} {
+		for _, public := range []string{"result", "captured_sources", "applied_items", "source_set_version"} {
 			if _, exists := fields[public]; !exists {
 				t.Fatal("missing review field", public, string(raw))
 			}
+		}
+		if string(fields["source_set_version"]) != "7" {
+			t.Fatal("task did not expose its captured page revision as a top-level integer", string(raw))
 		}
 	}
 }

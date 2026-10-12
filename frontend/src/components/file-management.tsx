@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Save, Trash2 } from "lucide-react";
+import { ImagePlus, Save, Trash2, X } from "lucide-react";
 import { api, ApiError, errorMessage } from "../lib/api";
 import type { ProjectFile } from "../lib/types";
 import { useCommandContext, type CommandContext } from "../lib/command-context";
-import { uploadDisplayName, uploadVersion, validateUploadFile } from "../lib/upload";
+import { uploadDisplayName, replaceImage, validateUploadFile } from "../lib/upload";
 import { Button, Dialog, ErrorNotice, Field, useNotice } from "./ui";
 
 interface FileCommand extends CommandContext {
@@ -31,7 +31,7 @@ export function FileManagement({ file, editable = true, renamable = true, onClos
   const [replacement, setReplacement] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [selectionError, setSelectionError] = useState<Error | null>(null);
-  const uploadController = useRef<AbortController | null>(null);
+  const uploadController = useRef<AbortController | null>(null), picker = useRef<HTMLInputElement>(null);
   const [confirmation, setConfirmation] = useState<number | null>(null);
   const notice = useNotice(), client = useQueryClient();
   const { context, isCurrent, isSameActor } = useCommandContext([file.project_id, file.id]);
@@ -69,7 +69,7 @@ export function FileManagement({ file, editable = true, renamable = true, onClos
         if (sent.replacement) {
           controller.signal.throwIfAborted();
           if (!isCurrent(sent)) throw new DOMException("操作对象已改变。", "AbortError");
-          await uploadVersion(sent.projectId, stored, sent.replacement, false, controller.signal);
+          await replaceImage(sent.projectId, stored, sent.replacement, controller.signal);
         }
       } catch (error) {
         if (renamed) {
@@ -132,8 +132,9 @@ export function FileManagement({ file, editable = true, renamable = true, onClos
       <Field label="显示名称"><input value={displayName} maxLength={255} required
         disabled={busy || !canSave} onChange={event => setDisplayName(event.target.value)} /></Field>
       {file.kind === "image" && <>
-        <Field label="更换图片">
-          <input type="file" accept="image/*" disabled={busy || !canSave} onChange={event => {
+        <div className="field">
+          <span>更换图片</span>
+          <input ref={picker} type="file" hidden aria-label="更换图片" accept="image/*" disabled={busy || !canSave} onChange={event => {
             const selected = event.target.files?.[0];
             event.target.value = "";
             if (!selected) return;
@@ -146,13 +147,18 @@ export function FileManagement({ file, editable = true, renamable = true, onClos
               setSelectionError(error as Error); setReplacement(null);
             }
           }} />
-        </Field>
-        {replacement && <div>
-          <p>已选择：{uploadDisplayName(replacement.name)}</p>
-          {preview && <img src={preview} alt="更换图片预览" style={{ maxWidth: "100%", maxHeight: 180, objectFit: "contain" }} />}
-          <Button type="button" variant="ghost" disabled={busy} onClick={() => setReplacement(null)}>取消更换</Button>
+          <div className="replacement-picker">
+            <Button type="button" variant="outline" disabled={busy || !canSave} onClick={() => picker.current?.click()}>
+              <ImagePlus size={16}/>{replacement ? "重新选择图片" : "选择图片"}
+            </Button>
+            {replacement && <span className="replacement-name">已选择：{uploadDisplayName(replacement.name)}</span>}
+          </div>
+        </div>
+        {replacement && <div className="replacement-preview">
+          {preview && <img src={preview} alt="更换图片预览" />}
+          <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => setReplacement(null)}><X size={14}/>取消更换</Button>
         </div>}
-        <p className="muted">保存后创建新的原稿版本；已有条目和译文保留在旧版本，可在工作台切回查看。</p>
+        <p className="muted">更换图片不会影响既有的翻译条目</p>
       </>}
       <ErrorNotice error={selectionError || save.error} />
       <div className="dialog-footer split">

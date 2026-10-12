@@ -3,6 +3,7 @@ import { useParams } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, Download, LoaderCircle, Plus, Trash2, X } from "lucide-react";
 import { api, ApiError, listPage } from "../lib/api";
+import { exportFailureMessage } from "../lib/export-errors";
 import { useWorkspace } from "../lib/store";
 import type { ExportListItem, ProjectDetail, SignedURL, User } from "../lib/types";
 import { BackLink } from "../components/back";
@@ -23,12 +24,6 @@ function size(bytes: number | null) {
 function date(value: string) {
   const parsed = new Date(value);
   return Number.isNaN(parsed.getTime()) ? "—" : parsed.toLocaleString("zh-CN", { hour12: false });
-}
-function failure(code: string) {
-  return ({ storage_failed: "读取原稿失败，请重新导出。", build_failed: "文件生成失败，请重新导出。",
-    upload_failed: "文件上传失败，请重新导出。", object_conflict: "文件存储冲突，请重新导出。",
-    commit_failed: "文件未能保存，请重新导出。", image_unavailable: "原稿暂不可用，请检查页面后重新导出。" } as Record<string, string>)[code]
-    || "导出未完成，请重新创建。";
 }
 function useExportProject(id: string, userId: string, teamId: string) {
   return useQuery({ queryKey: ["export-project", userId, teamId, id],
@@ -63,10 +58,10 @@ function ProjectExports({ user, teamId, projectId }: { user: User; teamId: strin
   return <div className="page exports-page">
     <BackLink to="/projects/$projectId" params={{ projectId }}>{project.data?.project.name || "返回项目"}</BackLink>
     <SectionTitle title="导出" description={project.isSuccess ? [project.data.project_set?.name, project.data.project.name].filter(Boolean).join(" · ") : undefined} />
-    {readable && <div className="list-toolbar exports-toolbar">
-      <Button variant="outline" size="md" disabled={!canCreate} onClick={() => setCreating(true)}><Plus size={16} />新建导出</Button>
-    </div>}
-    <p className="exports-notes">导出保留创建时的快照；每个项目最多保留 5 份成功文件。</p>
+    <div className="list-toolbar exports-toolbar">
+      {readable && <Button variant="outline" size="md" disabled={!canCreate} onClick={() => setCreating(true)}><Plus size={16} />新建导出</Button>}
+      <p className="exports-notes">导出保留创建时的快照；每个项目最多保留 5 份成功文件。</p>
+    </div>
     <ErrorNotice error={accessError} retry={() => void project.refetch()} />
     <ErrorNotice error={query.error} retry={() => void query.refetch()} />
     {!accessError && (project.isPending || (readable && query.isPending)) ? <Loading label="正在读取导出记录…" /> : readable && (page?.items.length ? <div className="exports-table" role="table" aria-label="导出记录">
@@ -134,7 +129,7 @@ function ExportRow({ item, user, teamId, projectId, canExport }: { item: ExportL
     <div className={`exports-status exports-status-${item.status}`} role="cell">
       <span>{pending(item) && <LoaderCircle size={14} className="spin" />}{statusNames[item.status]}</span>
       {item.status === "succeeded" && !item.available && <small>文件已移除</small>}
-      {item.error && <p>{failure(item.error)}</p>}
+      {item.error && <p>{exportFailureMessage(item.error)}</p>}
     </div>
     <div className="exports-actions" role="cell">
       {item.status === "succeeded" && <Button variant="outline" size="sm" busy={download.isPending}

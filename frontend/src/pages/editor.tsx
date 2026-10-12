@@ -16,7 +16,7 @@ import {
   ImageOff,
   Maximize,
   Plus,
-  Upload,
+  Save,
   X,
   ZoomIn,
   ZoomOut,
@@ -53,6 +53,7 @@ import { PrefillButton, TasksPanel } from "../components/tasks";
 import { ComicTools } from "../components/comic-tools";
 import { Marker } from "../components/marker";
 import { TranslationCard, type EditorStage } from "../components/translation-editor";
+import { ClearPageSources } from "../components/clear-page-sources";
 import { NewSourceDialog } from "../components/new-source-dialog";
 import { TermsPanel } from "../components/term-tables";
 import { TextCheckProvider, TextCheckActions } from "../components/text-check";
@@ -126,7 +127,7 @@ export function EditorPage() {
       if (currentEditorScope.current === editorScope) currentEditorScope.current = "";
     };
   }, [editorScope]);
-  const automation=usePageAutomation(projectId,fileId,version?.id||"",target?.id||"",editable&&fileMatchesProject),
+  const automation=usePageAutomation(projectId,fileId,version?.id||"",version?.source_set_version||0,target?.id||"",editable&&fileMatchesProject),
     automaticRows=automationRows(automation,sources,target?.id||"",userId,client),
     displayedSources=sources.map(source=>automaticRows.find(row=>row.source.id===source.id)?.source||source)
       .concat(automaticRows.filter(row=>!sources.some(source=>source.id===row.source.id)).map(row=>row.source));
@@ -139,6 +140,10 @@ export function EditorPage() {
   const individualSaves = useIsMutating({ predicate: mutation => {
     const [kind, sourceId] = mutation.options.mutationKey || [];
     return ["save-source", "save-translation"].includes(String(kind)) && sources.some(source => source.id === sourceId);
+  }});
+  const pageWrites = useIsMutating({ predicate: mutation => {
+    const [kind, versionId] = mutation.options.mutationKey || [];
+    return ["add-source", "clear-sources"].includes(String(kind)) && versionId === version?.id;
   }});
   useEffect(() => { insertTerm.current = null; setTermWord(""); }, [fileId, target?.id, historical, stage]);
   const progress = useQuery({
@@ -508,7 +513,7 @@ export function EditorPage() {
                     maxWidth: zoom <= 100 ? "100%" : undefined,
                   }}
                   onClick={(e) => {
-                    if (!addMode || !editable || !can("source.edit")) return;
+                    if (!addMode || !editable || !can("source.edit") || pageWrites || savePage.isPending) return;
                     const r = e.currentTarget.getBoundingClientRect();
                     setSourceInput({
                       x: Math.min(
@@ -545,7 +550,7 @@ export function EditorPage() {
                         }
                         selected={selected === s.id}
                         editable={
-                          editable && can("source.edit") && !position.isPending && (!savePage.isPending || !!automation.length)
+                          editable && can("source.edit") && !pageWrites && !position.isPending && (!savePage.isPending || !!automation.length)
                         }
                         onMove={async (x, y) => {
                           const row=automaticRows.find(row=>row.source.id===s.id);
@@ -592,37 +597,36 @@ export function EditorPage() {
               </div>
             )}
           </div>
-          <div className="canvas-controls">
-            {(kind === "image" || (editable && (can("source.edit") || can("translation.edit")))) && <div className="original-tools" role="toolbar" aria-label="原稿工具" aria-orientation="vertical">
-              {editable && can("source.edit") && (
-                <IconButton size="icon-lg" tooltip={addMode ? "取消添加" : "添加条目"} active={addMode} aria-pressed={addMode} disabled={savePage.isPending}
-                  onClick={() => { if (kind === "image") setAddMode(!addMode); else setSourceInput({}); }}>
-                  {addMode ? <X size={18} /> : <Plus size={18} />}
-                </IconButton>
-              )}
-              {editable && (can("source.edit") || can("translation.edit")) && (
-                <IconButton size="icon-lg" tooltip="保存修改" busy={savePage.isPending}
-                  className={pendingDraftCount ? "page-save-pending" : ""}
-                  disabled={!pendingDraftCount || !!individualSaves || position.isPending}
-                  onClick={() => savePage.mutate({ scope: editorScope, userId, targetId: target?.id || "", fileId, projectId })}>
-                  <Upload size={18} />
-                </IconButton>
-              )}
-              {kind === "image" && <>
-                {editable && (can("source.edit") || can("translation.edit")) && <span className="original-tools-divider" aria-hidden="true" />}
-                <IconButton size="icon-lg" aria-label="缩小原稿" tooltip={`缩小原稿 · 当前 ${zoom}%`} disabled={zoom <= 100} onClick={() => setZoom(zoom - 20)}>
-                  <ZoomOut size={18} />
-                </IconButton>
-                <span className="sr-only" aria-label="原稿缩放比例" aria-live="polite">{zoom}%</span>
-                <IconButton size="icon-lg" aria-label="放大原稿" tooltip={`放大原稿 · 当前 ${zoom}%`} disabled={zoom >= 200} onClick={() => setZoom(zoom + 20)}>
-                  <ZoomIn size={18} />
-                </IconButton>
-                <IconButton size="icon-lg" tooltip="适应画布" onClick={() => setZoom(100)}>
-                  <Maximize size={18} />
-                </IconButton>
-              </>}
-            </div>}
-          </div>
+          {editable && version && (can("source.edit") || can("translation.edit")) && <div className="canvas-controls canvas-edit-controls">
+            <div className="original-tools" role="toolbar" aria-label="原稿编辑工具" aria-orientation={window.innerWidth <= 540 ? "horizontal" : "vertical"}>
+              {can("source.edit") && <IconButton size="icon-lg" tooltip={addMode ? "取消添加" : "增加条目"}
+                active={addMode} aria-pressed={addMode} disabled={savePage.isPending || !!pageWrites || !!individualSaves || position.isPending}
+                onClick={() => { if (kind === "image") setAddMode(!addMode); else setSourceInput({}); }}>
+                {addMode ? <X size={18}/> : <Plus size={18}/>}
+              </IconButton>}
+              <IconButton size="icon-lg" tooltip="保存修改" busy={savePage.isPending}
+                className={pendingDraftCount ? "page-save-pending" : ""}
+                disabled={!pendingDraftCount || !!individualSaves || !!pageWrites || sourceInput !== null || position.isPending}
+                onClick={() => savePage.mutate({ scope: editorScope, userId, targetId: target?.id || "", fileId, projectId })}>
+                <Save size={18}/>
+              </IconButton>
+              {can("source.edit") && <ClearPageSources projectId={projectId} fileId={fileId} version={version} sources={sources}
+                editable={editable && can("source.edit")} disabled={savePage.isPending || !!individualSaves || sourceInput !== null || position.isPending}
+                hasEntries={!!sources.length || !!automation.length} onRefresh={refresh} onCleared={() => setAddMode(false)}/>}
+            </div>
+          </div>}
+          {kind === "image" && <div className="canvas-controls canvas-view-controls">
+            <div className="original-tools" role="toolbar" aria-label="原稿查看工具" aria-orientation={window.innerWidth <= 540 ? "horizontal" : "vertical"}>
+              <IconButton size="icon-lg" aria-label="缩小原稿" tooltip={`缩小原稿 · 当前 ${zoom}%`} disabled={zoom <= 100} onClick={() => setZoom(zoom - 20)}>
+                <ZoomOut size={18}/>
+              </IconButton>
+              <span className="sr-only" aria-label="原稿缩放比例" aria-live="polite">{zoom}%</span>
+              <IconButton size="icon-lg" aria-label="放大原稿" tooltip={`放大原稿 · 当前 ${zoom}%`} disabled={zoom >= 200} onClick={() => setZoom(zoom + 20)}>
+                <ZoomIn size={18}/>
+              </IconButton>
+              <IconButton size="icon-lg" tooltip="适应画布" onClick={() => setZoom(100)}><Maximize size={18}/></IconButton>
+            </div>
+          </div>}
           {file.data.versions.length > 1 ? <Select size="sm" className="original-version" aria-label="查看原稿版本"
               value={viewVersion || file.data.file.active_version_id || ""} onValueChange={setViewVersion}
               options={file.data.versions.map(v => ({ value: v.id,
@@ -646,14 +650,14 @@ export function EditorPage() {
           </div>
           <div id="editor-stage-panel" className="translation-scroll" role="tabpanel" aria-labelledby={`stage-${stage}`}>
             {!!automation.length&&<div className="automation-draft-heading"><p className="stale-note">自动化结果待保存，请检查后点击保存修改。</p>
-              <Button size="sm" variant="ghost" busy={discardAutomation.isPending} disabled={savePage.isPending} onClick={()=>discardAutomation.mutate({scope:editorScope})}>丢弃本页自动化草稿</Button></div>}
+              <Button size="sm" variant="ghost" busy={discardAutomation.isPending} disabled={savePage.isPending||!!pageWrites} onClick={()=>discardAutomation.mutate({scope:editorScope})}>丢弃本页自动化草稿</Button></div>}
             {kind !== "image" && translationActions && <div className="text-check-inline">{translationActions}</div>}
             {historical && old.isPending ? (
               <Loading />
             ) : !displayedSources.length ? (
               <Empty
                 title={discoveredEmptyImage ? "本页未发现可读文字" : "暂无条目"}
-                description={discoveredEmptyImage ? "如有遗漏，可重新识别或手动添加。" : kind === "image" ? "使用“标记并提取原文”建立条目，也可以点击原稿手动添加。" : "点击“添加条目”填写原文。"}
+                description={discoveredEmptyImage ? "如有遗漏，可重新识别或手动添加。" : kind === "image" ? "使用“标记并提取原文”建立条目，也可以点击原稿手动添加。" : "点击“增加条目”填写原文。"}
               />
             ) : (
               displayedSources
@@ -674,7 +678,7 @@ export function EditorPage() {
                     onRefresh={refresh}
                     onEditorFocus={insert => { insertTerm.current = insert; }}
                     onSourceWord={setTermWord}
-                    pageSaving={savePage.isPending||!!automation.length}
+                    pageSaving={savePage.isPending||!!pageWrites||!!automation.length}
                   />);
                 })
             )}

@@ -10,7 +10,7 @@ const baseline: Translation = { id: "translation", source_id: source.id, target_
   selected: false, source_text_version: 1, version: 1, updated_at: null };
 function entries(mode: "both" | "markers" | "text" = "both", overwrite = true, kind: "analysis" | "prefill" = "analysis"): [string, AutomationDraft][] {
   const result = { items: [{ item_key: "item", source_id: source.id, content: "模型原文", x: 0.7, y: 0.8, position_type: "outside" as const, translation: "模型译文" }] };
-  const task: AnalysisTask = { id: "task", project_id: "project", file_id: "file", file_version_id: "version", status: "awaiting_save", error: null,
+  const task: AnalysisTask = { id: "task", project_id: "project", file_id: "file", file_version_id: "version", status: "awaiting_save", error: null, source_set_version: 1,
     result, captured_sources: [source], captured_translations: { [source.id]: baseline }, arguments: { mode, overwrite, file_version_id: "version", source_set_version: 1 } };
   return [["scope:task", { kind, task, result }]];
 }

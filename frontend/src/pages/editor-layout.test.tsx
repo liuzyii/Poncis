@@ -327,7 +327,7 @@ it("keeps archived originals and translations readable without write or paid aut
   mount(true);
   expect((screen.getByRole("textbox", { name: "译文 · 第 1 条" }) as HTMLTextAreaElement).value).toBe("当前译文");
   expect((screen.getByRole("textbox", { name: "译文 · 第 1 条" }) as HTMLTextAreaElement).disabled).toBe(true);
-  for (const name of ["添加条目", "保存修改", "更新原稿", "编辑第 1 条原文", "删除第 1 条", "自动翻译", "标记并提取原文"])
+  for (const name of ["增加条目", "保存修改", "更新原稿", "编辑第 1 条原文", "删除第 1 条", "自动翻译", "标记并提取原文"])
     expect(screen.queryByRole("button", { name })).toBeNull();
   expect((screen.getByRole("button", { name: "文本检查" }) as HTMLButtonElement).disabled).toBe(true);
   expect(screen.getByRole("button", { name: "放大原稿" })).toBeTruthy();
@@ -426,7 +426,7 @@ it("distinguishes an analyzed empty image from an unrecognized page and keeps re
   expect(screen.getByText("如有遗漏，可重新识别或手动添加。")).toBeTruthy();
   expect(screen.queryByText("暂无条目")).toBeNull();
   expect((screen.getByRole("button", { name: "标记并提取原文" }) as HTMLButtonElement).disabled).toBe(false);
-  expect(screen.getByRole("button", { name: "添加条目" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "增加条目" })).toBeTruthy();
   expect(vi.mocked(globalThis.fetch)).not.toHaveBeenCalled();
 });
 
@@ -490,7 +490,7 @@ it.each([
 ])("defaults a new original to displayed position $expected after existing order keys $orders", ({ orders, expected }) => {
   const originals = orders.map((order, index) => ({ ...currentSource, id: `original-${index + 1}`, order_key: order }));
   mount(false, "image", originals);
-  fireEvent.click(screen.getByRole("button", { name: "添加条目" }));
+  fireEvent.click(screen.getByRole("button", { name: "增加条目" }));
   const image = screen.getByRole("img", { name: "page-2 原稿" });
   vi.spyOn(image.parentElement!, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 800, 1200));
   fireEvent.click(image, { clientX: 400, clientY: 600 });
@@ -500,7 +500,7 @@ it.each([
   expect(vi.mocked(globalThis.fetch)).not.toHaveBeenCalled();
 });
 
-it("keeps chapter navigation above and groups original actions and image controls in one floating toolbar", () => {
+it("keeps chapter navigation above and splits original editing and viewing actions into floating toolbar groups", () => {
   const view = mount();
   const original = screen.getByRole("region", { name: "原稿" });
   expect(view.container.querySelector(".editor-header")).toBeNull();
@@ -517,15 +517,19 @@ it("keeps chapter navigation above and groups original actions and image control
   expect(within(navigation).getByText((_, element) => element?.tagName === "SPAN" && element.textContent?.replace(/\s+/g, "") === "2/3")).toBeTruthy();
   const previous = within(original).getByRole("button", { name: "上一页" });
   const next = within(original).getByRole("button", { name: "下一页" });
-  const tools = within(original).getByRole("toolbar", { name: "原稿工具" });
+  const tools = within(original).getByRole("toolbar", { name: "原稿编辑工具" });
   expect(header.contains(navigation)).toBe(true);
   expect(header.contains(tools)).toBe(false);
-  for (const name of ["添加条目", "保存修改", "缩小原稿", "放大原稿", "适应画布"]) {
-    const button = within(tools).getByRole("button", { name });
+  const viewer = within(original).getByRole("toolbar", { name: "原稿查看工具" });
+  expect(tools.parentElement?.classList.contains("canvas-edit-controls")).toBe(true);
+  expect(viewer.parentElement?.classList.contains("canvas-view-controls")).toBe(true);
+  for (const name of ["增加条目", "保存修改", "清空本页条目", "缩小原稿", "放大原稿", "适应画布"]) {
+    const group = ["缩小原稿", "放大原稿", "适应画布"].includes(name) ? viewer : tools;
+    const button = within(group).getByRole("button", { name });
     expect(header.contains(button)).toBe(false);
     expect(button.textContent?.trim()).toBe("");
     const tooltip = name === "缩小原稿" || name === "放大原稿" ? `${name} · 当前 100%` : name;
-    expect(within(tools).getByRole("tooltip", { name: tooltip })).toBeTruthy();
+    expect(within(group).getByRole("tooltip", { name: tooltip })).toBeTruthy();
   }
   const agent = screen.getByRole("complementary", { name: "自动化操作" });
   expect(state.termsPanel).toHaveBeenLastCalledWith(expect.objectContaining({
@@ -562,7 +566,7 @@ it("shows navigation without write buttons for a reader", () => {
   mount();
   const original = screen.getByRole("region", { name: "原稿" });
   expect(within(original).getByRole("button", { name: "上一页" })).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "添加条目" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "增加条目" })).toBeNull();
   expect(screen.queryByRole("button", { name: "更新原稿" })).toBeNull();
   expect(screen.queryByRole("button", { name: "保存修改" })).toBeNull();
   expect(screen.queryByRole("button", { name: "编辑第 1 条原文" })).toBeNull();
@@ -570,7 +574,8 @@ it("shows navigation without write buttons for a reader", () => {
   expect(screen.queryByRole("button", { name: "保存" })).toBeNull();
   expect(screen.queryByRole("button", { name: "文本检查" })).toBeNull();
   expect((screen.getByRole("textbox", { name: "译文 · 第 1 条" }) as HTMLTextAreaElement).disabled).toBe(true);
-  const tools = within(original).getByRole("toolbar", { name: "原稿工具" });
+  expect(within(original).queryByRole("toolbar", { name: "原稿编辑工具" })).toBeNull();
+  const tools = within(original).getByRole("toolbar", { name: "原稿查看工具" });
   expect(within(tools).getByRole("button", { name: "放大原稿" })).toBeTruthy();
 });
 
@@ -610,10 +615,11 @@ it.each([
 ])("shows source and translation save controls only with their own write permissions ($permissions)", ({ permissions, canAdd, canSave }) => {
   state.permissions = permissions;
   mount();
-  const tools = screen.getByRole("toolbar", { name: "原稿工具" });
-  expect(!!within(tools).queryByRole("button", { name: "添加条目" })).toBe(canAdd);
-  expect(!!within(tools).queryByRole("button", { name: "保存修改" })).toBe(canSave);
-  expect(within(tools).queryByRole("button", { name: "更新原稿" })).toBeNull();
+  const tools = screen.queryByRole("toolbar", { name: "原稿编辑工具" });
+  expect(!!tools?.querySelector('[aria-label="增加条目"]')).toBe(canAdd);
+  expect(!!tools?.querySelector('[aria-label="保存修改"]')).toBe(canSave);
+  expect(!!tools?.querySelector('[aria-label="清空本页条目"]')).toBe(canAdd);
+  expect(screen.queryByRole("button", { name: "更新原稿" })).toBeNull();
 });
 
 it.each(["翻译", "校对"])("shows an inline highlight in %s and dismisses it without changing the draft", async stage => {
@@ -644,7 +650,7 @@ it.each(["翻译", "校对"])("shows an inline highlight in %s and dismisses it 
 
 it("zooms by twenty from the fit baseline to two hundred and back, with bounds and fit reset", () => {
   mount();
-  const tools = screen.getByRole("toolbar", { name: "原稿工具" });
+  const tools = screen.getByRole("toolbar", { name: "原稿查看工具" });
   const smaller = within(tools).getByRole("button", { name: "缩小原稿" }) as HTMLButtonElement;
   const larger = within(tools).getByRole("button", { name: "放大原稿" }) as HTMLButtonElement;
   const fit = within(tools).getByRole("button", { name: "适应画布" });
@@ -680,8 +686,8 @@ it("zooms by twenty from the fit baseline to two hundred and back, with bounds a
 
 it("keeps original write tools on text pages without image zoom actions", () => {
   mount(false, "text");
-  const tools = screen.getByRole("toolbar", { name: "原稿工具" });
-  expect(within(tools).getByRole("button", { name: "添加条目" })).toBeTruthy();
+  const tools = screen.getByRole("toolbar", { name: "原稿编辑工具" });
+  expect(within(tools).getByRole("button", { name: "增加条目" })).toBeTruthy();
   expect(within(tools).getByRole("button", { name: "保存修改" })).toBeTruthy();
   for (const name of ["缩小原稿", "放大原稿", "适应画布"]) {
     expect(within(tools).queryByRole("button", { name })).toBeNull();
@@ -699,7 +705,7 @@ it("keeps original write tools on text pages without image zoom actions", () => 
 it("does not render an empty original toolbar for a text reader", () => {
   state.permissions = [];
   mount(false, "text");
-  expect(screen.queryByRole("toolbar", { name: "原稿工具" })).toBeNull();
+  expect(screen.queryByRole("toolbar", { name: "原稿编辑工具" })).toBeNull();
   expect(screen.queryByRole("button", { name: "文本检查" })).toBeNull();
 });
 
@@ -709,7 +715,7 @@ it("retains historical original selection and makes its source and translation r
   expect(state.termsPanel).toHaveBeenLastCalledWith(expect.objectContaining({ sources: [currentSource] }));
   const original = screen.getByRole("region", { name: "原稿" });
   const selector = within(original).getByRole("combobox", { name: "查看原稿版本" });
-  const tools = within(original).getByRole("toolbar", { name: "原稿工具" });
+  const tools = within(original).getByRole("toolbar", { name: "原稿编辑工具" });
   expect(original.contains(selector)).toBe(true);
   expect(tools.parentElement?.contains(selector)).toBe(false);
   expect(original.querySelector("header")!.contains(selector)).toBe(false);
@@ -725,12 +731,13 @@ it("retains historical original selection and makes its source and translation r
     projectSetId: "202", fileId: "302", sources: [historicalSource], editable: false,
   }));
   expect(input.disabled).toBe(true);
-  expect(screen.queryByRole("button", { name: "添加条目" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "增加条目" })).toBeNull();
   expect(screen.queryByRole("button", { name: "编辑第 1 条原文" })).toBeNull();
   expect(screen.queryByRole("button", { name: "删除第 1 条" })).toBeNull();
   expect(screen.queryByRole("button", { name: "保存" })).toBeNull();
   expect((screen.getByRole("button", { name: "文本检查" }) as HTMLButtonElement).disabled).toBe(true);
-  expect(within(tools).getByRole("button", { name: "放大原稿" })).toBeTruthy();
+  expect(within(original).getByRole("toolbar", { name: "原稿查看工具" })).toBeTruthy();
+  expect(screen.queryByRole("toolbar", { name: "原稿编辑工具" })).toBeNull();
   fireEvent.click(screen.getByRole("tab", { name: "校对" }));
   expect(screen.queryByRole("checkbox", { name: "第 1 条校对完成" })).toBeNull();
 });
@@ -739,7 +746,7 @@ function candidate(kind: "analysis" | "prefill" = "analysis", existing = false) 
   const result: ModelResult = { items: [{ item_key: "candidate", ...(existing ? { source_id: currentSource.id } : {}),
     content: "识别原文", x: 0.2, y: 0.3, position_type: "inside", translation: "自动译文" }] };
   const task: AnalysisTask = { id: "pending-review", project_id: "201", file_id: "302", file_version_id: "402", target_id: "203",
-    status: "awaiting_save", error: null, result, captured_sources: existing ? [currentSource] : [],
+    status: "awaiting_save", error: null, source_set_version: 1, result, captured_sources: existing ? [currentSource] : [],
     captured_translations: existing ? { [currentSource.id]: translation(currentSource) } : {},
     arguments: { file_version_id: "402", source_set_version: 1, mode: "both", overwrite: true } };
   const key = `801:101:201:302:402:${kind}:${task.id}`;
@@ -921,4 +928,35 @@ it("prechecks terminology management permission before committing any automation
   expect(io.writes).toEqual([]);
   expect(useWorkspace.getState().automationDrafts[generated.key]).toBeTruthy();
   expect(useWorkspace.getState().termDrafts.terms).toBeTruthy();
+});
+
+it("ignores old automation candidates after the page revision changes without rehydrating their receipt",async()=>{
+ const generated=candidate(),view=mount(false,"image",[]);
+ expect(await screen.findByRole("textbox",{name:"第 1 条原文草稿"})).toBeTruthy();
+ act(()=>view.client.setQueryData<FileDetail>(["file","302"],{...view.detail,versions:[{...currentVersion,source_set_version:2}]}));
+ await waitFor(()=>expect(screen.queryByRole("textbox",{name:"第 1 条原文草稿"})).toBeNull());
+ act(()=>{
+  useWorkspace.getState().setAutomationDraft(generated.key,null);
+  view.client.setQueryData(["task","analysis",generated.draft.task.id],generated.draft.task);
+  useWorkspace.getState().addTasks([{id:generated.draft.task.id,kind:"analysis",title:"识别",projectId:"201",fileId:"302"}]);
+ });
+ await waitFor(()=>expect(useWorkspace.getState().automationDrafts[generated.key]).toBeUndefined());
+ expect(screen.queryByRole("textbox",{name:"第 1 条原文草稿"})).toBeNull();
+ expect(pageSave().classList.contains("page-save-pending")).toBe(false);
+});
+it("disables saving and adding during clear, clears placement mode only after success and keeps the original image",async()=>{
+ pageDraft(currentSource,"人工译文");const view=mount();let finish!:(response:Response)=>void;
+ vi.mocked(fetch).mockImplementation(async(path,options)=>{
+  if(options?.method==="POST")return new Promise(resolve=>{finish=resolve;});
+  if(String(path)==="/api/files/302")return new Response(JSON.stringify({...view.detail,sources:[],versions:[{...currentVersion,source_set_version:2}]}));
+  if(String(path).includes("/progress?"))return new Response(JSON.stringify({required_count:0,translated_count:0,selected_count:0}));
+  throw new Error(`Unexpected request ${path}`);
+ });
+ const saveButton=pageSave(),addButton=screen.getByRole("button",{name:"增加条目"}) as HTMLButtonElement;
+ fireEvent.click(addButton);
+ fireEvent.click(screen.getByRole("button",{name:"清空本页条目"}));fireEvent.click(screen.getByRole("button",{name:"确认清空"}));
+ await waitFor(()=>expect(finish).toBeDefined());expect(saveButton.disabled).toBe(true);expect(addButton.disabled).toBe(true);
+ expect(addButton.getAttribute("aria-label")).toBe("取消添加");
+ await act(async()=>finish(new Response(JSON.stringify({removed_ids:[currentSource.id],source_set_version:2}))));
+ await screen.findByText("本页条目已清空。");expect(screen.getByRole("button",{name:"增加条目"})).toBeTruthy();expect(screen.getByRole("img",{name:"page-2 原稿"})).toBeTruthy();expect(useWorkspace.getState().drafts).toEqual({});
 });

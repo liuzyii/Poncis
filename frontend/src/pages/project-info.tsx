@@ -140,7 +140,7 @@ function ProjectInfo({ detail, readError, onReload }: { detail: ProjectDetail; r
             </div>}
             <ErrorNotice error={reload.error || save.error || readError}/>
             {canManage && <div className="project-info-footer">
-              <Button type="submit" variant="outline" size="md" busy={save.isPending} disabled={!writable}>保存信息</Button>
+              <Button type="submit" size="md" busy={save.isPending} disabled={!writable}>保存信息</Button>
             </div>}
           </form>
         </section>

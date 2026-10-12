@@ -3,6 +3,7 @@ package editing
 import (
 	"context"
 	"errors"
+	"sort"
 	"strings"
 	"time"
 
@@ -101,6 +102,25 @@ type VersionDraft struct {
 	AssetID         *int64
 	ExpectedVersion int64
 }
+type ImageReplacement struct {
+	FileID          int64
+	AssetID         int64
+	ExpectedVersion int64
+}
+
+type SourceExpectation struct {
+	ID              int64
+	ExpectedVersion int64
+}
+type ClearSourcesCommand struct {
+	VersionID       int64
+	ExpectedVersion int64
+	Sources         []SourceExpectation
+}
+type ClearedSources struct {
+	RemovedIDs       []int64
+	SourceSetVersion int64
+}
 type Activation struct {
 	FileID          int64
 	VersionID       int64
@@ -153,6 +173,9 @@ type DocumentWriter interface {
 	DeleteFile(context.Context, File) error
 	ActivateVersion(context.Context, File, int64) (File, error)
 	CreateVersion(context.Context, File, *int64) (FileVersion, error)
+	ReplacePageImage(context.Context, PageState, AssetReference) (FileVersion, error)
+	PageSources(context.Context, int64) ([]Source, error)
+	BumpSourceSetVersion(context.Context, FileVersion) (FileVersion, error)
 	StoreNoText(context.Context, FileVersion, bool) (FileVersion, error)
 	TargetProject(context.Context, int64) (int64, error)
 	LockComment(context.Context, int64) (Comment, error)
@@ -524,6 +547,141 @@ func (s *DocumentService) NewVersion(ctx context.Context, actor biz.Actor, in Ve
 		return FileVersion{}, err
 	}
 	return created, nil
+}
+
+// ReplaceImage changes the active page's image while preserving its originals and dependent edits.
+func (s *DocumentService) ReplaceImage(ctx context.Context, actor biz.Actor, in ImageReplacement) (FileVersion, error) {
+	if in.FileID <= 0 || in.AssetID <= 0 || in.ExpectedVersion < 1 {
+		return FileVersion{}, &biz.Error{Code: biz.CodeInvalid, Message: "asset_id and expected_version required"}
+	}
+	var stored FileVersion
+	err := s.repository.WithinDocument(ctx, actor.ID, func(w DocumentWriter) error {
+		state, err := w.LockFile(ctx, in.FileID)
+		if err != nil {
+			return err
+		}
+		if err := state.Writable(); err != nil {
+			return err
+		}
+		if state.File.Kind != "image" {
+			return &biz.Error{Code: biz.CodeInvalid, Message: "Only an image page can replace its image"}
+		}
+		if state.File.Version != in.ExpectedVersion {
+			return &biz.Error{Code: biz.CodeConflict, Message: "File version changed"}
+		}
+		if state.File.ActiveVersionID == nil {
+			return &biz.Error{Code: biz.CodeConflict, Message: "File has no active page"}
+		}
+		page, err := w.LockPage(ctx, *state.File.ActiveVersionID)
+		if err != nil {
+			return err
+		}
+		if err := page.Writable(); err != nil {
+			return err
+		}
+		asset, err := w.Asset(ctx, state.File.ProjectID, in.AssetID)
+		if err != nil {
+			return err
+		}
+		if asset.Status != "ready" || asset.AccessState != "open" || asset.Purpose != "source_image" {
+			return &biz.Error{Code: biz.CodeInvalid, Message: "Asset must be a ready and accessible source image"}
+		}
+		value, err := w.ReplacePageImage(ctx, page, asset)
+		if err != nil {
+			return err
+		}
+		if err = w.Notify(ctx, page.File.ProjectID, page.File.ID, "file"); err != nil {
+			return err
+		}
+		stored = value
+		return nil
+	})
+	if err != nil {
+		return FileVersion{}, err
+	}
+	return stored, nil
+}
+
+// ClearSources verifies the complete captured page before archiving through the single-line command.
+// Rows and their histories remain available; even an empty page advances its revision.
+func (s *DocumentService) ClearSources(ctx context.Context, actor biz.Actor, in ClearSourcesCommand) (ClearedSources, error) {
+	if in.VersionID <= 0 || in.ExpectedVersion < 1 {
+		return ClearedSources{}, &biz.Error{Code: biz.CodeInvalid, Message: "expected_version required"}
+	}
+	expected := make(map[int64]int64, len(in.Sources))
+	for _, source := range in.Sources {
+		if source.ID <= 0 || source.ExpectedVersion < 1 || expected[source.ID] != 0 {
+			return ClearedSources{}, &biz.Error{Code: biz.CodeInvalid, Message: "Each source requires a unique ID and expected_version"}
+		}
+		expected[source.ID] = source.ExpectedVersion
+	}
+	cleared := ClearedSources{RemovedIDs: []int64{}}
+	err := s.repository.WithinDocument(ctx, actor.ID, func(w DocumentWriter) error {
+		page, err := w.LockPage(ctx, in.VersionID)
+		if err != nil {
+			return err
+		}
+		if err := page.Writable(); err != nil {
+			return err
+		}
+		if page.File.Kind != "image" && page.File.Kind != "text" {
+			return &biz.Error{Code: biz.CodeInvalid, Message: "File is not translatable"}
+		}
+		if page.Version.SourceSetVersion != in.ExpectedVersion {
+			return &biz.Error{Code: biz.CodeConflict, Message: "Source set changed"}
+		}
+		sources, err := w.PageSources(ctx, in.VersionID)
+		if err != nil {
+			return err
+		}
+		if len(sources) != len(expected) {
+			return &biz.Error{Code: biz.CodeConflict, Message: "Source set changed"}
+		}
+		for _, source := range sources {
+			if expected[source.ID] != source.Version {
+				return &biz.Error{Code: biz.CodeConflict, Message: "Source version changed"}
+			}
+		}
+		sort.Slice(sources, func(i, j int) bool {
+			if sources[i].OrderKey == sources[j].OrderKey {
+				return sources[i].ID > sources[j].ID
+			}
+			return sources[i].OrderKey > sources[j].OrderKey
+		})
+		for _, source := range sources {
+			// Archiving compacts order and may revise other rows of a sparse old page. All original
+			// revisions were checked under locks above; use this transaction's current revision now.
+			live, err := w.LoadSource(ctx, source.ID)
+			if err != nil {
+				return err
+			}
+			if _, err := EditSource(ctx, w, EditSourceCommand{ID: source.ID, Patch: SourcePatch{ExpectedVersion: live.Source.Version, Archived: new(true)}}); err != nil {
+				return err
+			}
+			cleared.RemovedIDs = append(cleared.RemovedIDs, source.ID)
+		}
+		if len(sources) == 0 {
+			value, err := w.BumpSourceSetVersion(ctx, page.Version)
+			if err != nil {
+				return err
+			}
+			if err = w.Notify(ctx, value.ProjectID, value.ID, "file"); err != nil {
+				return err
+			}
+			cleared.SourceSetVersion = value.SourceSetVersion
+		} else {
+			current, err := w.LockPage(ctx, in.VersionID)
+			if err != nil {
+				return err
+			}
+			cleared.SourceSetVersion = current.Version.SourceSetVersion
+		}
+		return nil
+	})
+	if err != nil {
+		return ClearedSources{}, err
+	}
+	return cleared, nil
 }
 
 // Activate makes one existing version of a file its active page. Nothing is copied.

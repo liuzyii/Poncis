@@ -12,7 +12,7 @@ export interface AutomationRow {
 export const automationScope = (actor: string, team: string, project: string, file: string, version: string) =>
   [actor, team, project, file, version].join(":");
 
-export function usePageAutomation(projectId: string, fileId: string, versionId: string, targetId: string, enabled: boolean) {
+export function usePageAutomation(projectId: string, fileId: string, versionId: string, sourceSetVersion: number, targetId: string, enabled: boolean) {
   const client = useQueryClient(), userId = useWorkspace(s => s.user?.id || ""), teamId = useWorkspace(s => s.activeTeamId),
     drafts = useWorkspace(s => s.automationDrafts), tracked = useWorkspace(s => s.tasks), [revision, setRevision] = useState(0);
   useAutomationRunning({ kind: "analysis", projectId, fileId });
@@ -26,14 +26,14 @@ export function usePageAutomation(projectId: string, fileId: string, versionId: 
     for (const task of tracked) {
       if (task.projectId !== projectId || !["analysis", "prefill"].includes(task.kind)) continue;
       const receipt = client.getQueryData<Task>(["task", task.kind, task.id]);
-      if (receipt?.status !== "awaiting_save" || !receipt.result || receipt.file_id !== fileId || receipt.file_version_id !== versionId ||
+      if (receipt?.status !== "awaiting_save" || !receipt.result || receipt.file_id !== fileId || receipt.file_version_id !== versionId || receipt.source_set_version !== sourceSetVersion ||
         (receipt.target_id && receipt.target_id !== targetId)) continue;
       const key = `${scope}:${task.kind}:${task.id}`;
       if (!useWorkspace.getState().automationDrafts[key])
         useWorkspace.getState().setAutomationDraft(key, { kind: task.kind as AutomationDraft["kind"], task: receipt, result: structuredClone(receipt.result) });
     }
-  }, [client, enabled, scope, userId, teamId, projectId, fileId, versionId, targetId, tracked, revision]);
-  const entries = enabled ? Object.entries(drafts).filter(([key]) => key.startsWith(`${scope}:`)) : [];
+  }, [client, enabled, scope, userId, teamId, projectId, fileId, versionId, sourceSetVersion, targetId, tracked, revision]);
+  const entries = enabled ? Object.entries(drafts).filter(([key, draft]) => key.startsWith(`${scope}:`) && draft.task.source_set_version === sourceSetVersion) : [];
   const originals = [...new Set(entries.filter(([, draft]) => draft.kind === "prefill")
     .flatMap(([, draft]) => draft.result.items.flatMap(item => item.source_id ? [item.source_id] : [])))];
   useQueries({ queries: originals.map(id => ({ queryKey: ["translations", id, targetId],

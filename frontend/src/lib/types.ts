@@ -273,6 +273,7 @@ export interface Task {
   page_name?: string;
   target_id?: string;
   file_version_id?: string;
+  source_set_version?: number;
   result?: ModelResult | null;
   captured_sources?: Source[];
   applied_items?: Record<string,string>;

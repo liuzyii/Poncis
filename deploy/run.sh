@@ -13,9 +13,8 @@ frontend_env=("${runtime_env[@]}" -u DB_PASSWORD -u SESSION_SECRET -u LLM_API_KE
  -u OSS_ACCESS_KEY_ID -u OSS_ACCESS_KEY_SECRET -u OSS_SECURITY_TOKEN -u CDN_URL_KEY_A)
 
 select_env(){
- if [[ -f "$deploy_dir/dev.env" ]];then env_file="$deploy_dir/dev.env"
- elif [[ -f "$deploy_dir/product.env" ]];then env_file="$deploy_dir/product.env"
- else echo '请将 backend/configs/.env.example 复制到 deploy/dev.env 或 product.env。' >&2;return 1;fi
+ env_file="$deploy_dir/${1:-dev}.env"
+ [[ -f "$env_file" ]] || { echo "缺少配置：$env_file；不会读取其他环境的配置。" >&2;return 1; }
 }
 load_env(){
  if [[ $# == 0 ]];then select_env;else env_file="$1";fi
@@ -34,7 +33,7 @@ load_env(){
 random_secret(){ od -An -N32 -tx1 /dev/urandom | tr -d ' \n'; }
 ensure_env(){
  local mode="$1" temporary
- if [[ ! -f "$deploy_dir/dev.env" && ! -f "$deploy_dir/product.env" ]];then
+ if [[ ! -f "$deploy_dir/$mode.env" ]];then
   temporary="$(mktemp "$deploy_dir/.$mode.env.XXXXXX")"
   trap 'rm -f -- "$temporary"' EXIT
   cp "$repo_dir/backend/configs/.env.example" "$temporary"
@@ -45,7 +44,7 @@ ensure_env(){
   fi
   mv -- "$temporary" "$deploy_dir/$mode.env";trap - EXIT
  fi
- select_env
+ select_env "$mode"
  temporary="$(mktemp "$deploy_dir/.selected.env.XXXXXX")"
  trap 'rm -f -- "$temporary"' EXIT
  sed -e 's/\r$//' \
@@ -54,7 +53,7 @@ ensure_env(){
   -e "s/^DB_INIT_PASSWORD=[[:space:]]*$/DB_INIT_PASSWORD=$(random_secret)/" \
   -e "s/^SESSION_SECRET=[[:space:]]*$/SESSION_SECRET=$(random_secret)/" "$env_file" > "$temporary"
  mv -- "$temporary" "$env_file";trap - EXIT
- load_env
+ load_env "$env_file"
 }
 compose(){
  local command=(docker compose --project-directory "$deploy_dir" --env-file /dev/null -f "$deploy_dir/compose.yaml")
@@ -203,7 +202,7 @@ main(){
  prod) shift;source "$deploy_dir/production.sh";production "$@";;
  compose) shift;load_env;compose "$@";;
  up)
-  shift;docker compose version >/dev/null;ensure_env product;compose config --quiet
+  shift;docker compose version >/dev/null;ensure_env dev;compose config --quiet
   (umask 022;cd "$repo_dir/frontend";frontend_install;"${frontend_env[@]}" npm run build)
   compose up -d --build --wait --wait-timeout 180 "$@";;
  *) echo '用法：bash deploy/run.sh dev up|restart|down|status，或 up，或 compose ...，或 prod check|apply|rollback|status' >&2;return 1;;

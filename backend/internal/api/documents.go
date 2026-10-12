@@ -51,6 +51,10 @@ type versionDetailsResponse struct {
 	Version versionResponse  `json:"version"`
 	Sources []sourceResponse `json:"sources"`
 }
+type clearSourcesResponse struct {
+	RemovedIDs       []string `json:"removed_ids"`
+	SourceSetVersion int64    `json:"source_set_version"`
+}
 type progressResponse struct {
 	RequiredCount           int `json:"required_count"`
 	TranslatedCount         int `json:"translated_count"`
@@ -108,12 +112,14 @@ func (a *API) registerDocuments(g *gin.RouterGroup) {
 	g.POST("/projects/:id/files", a.respond(201, a.createDocumentFile))
 	g.GET("/files/:id", a.respond(200, a.documentFileDetails))
 	g.PATCH("/files/:id", a.respond(200, a.editDocumentFile))
+	g.PUT("/files/:id/image", a.respond(200, a.replaceDocumentImage))
 	g.DELETE("/files/:id", a.respond(204, a.deleteDocumentFile))
 	g.POST("/files/:id/versions", a.respond(201, a.createDocumentVersion))
 	g.PUT("/files/:id/active-version", a.respond(200, a.activateDocumentVersion))
 	g.GET("/file-versions/:id", a.respond(200, a.documentVersionDetails))
 	g.PUT("/file-versions/:id/no-text", a.respond(200, a.documentNoText))
 	g.POST("/file-versions/:id/sources", a.respond(201, a.addDocumentSource))
+	g.POST("/file-versions/:id/clear-sources", a.respond(200, a.clearDocumentSources))
 	g.GET("/sources/:id/comments", a.respond(200, a.listSourceComments))
 	g.POST("/sources/:id/comments", a.respond(201, a.addSourceComment))
 	g.PATCH("/comments/:id", a.respond(200, a.editSourceComment))
@@ -249,6 +255,30 @@ func (a *API) createDocumentVersion(c *gin.Context) (any, error) {
 	return versionDTO(version), nil
 }
 
+func (a *API) replaceDocumentImage(c *gin.Context) (any, error) {
+	in, err := decode[struct {
+		AssetID         int64  `json:"asset_id,string"`
+		ExpectedVersion *int64 `json:"expected_version"`
+	}](c)
+	if err != nil {
+		return nil, err
+	}
+	if err = requireID(in.AssetID); err != nil {
+		return nil, err
+	}
+	expected, err := requiredVersion(in.ExpectedVersion, false)
+	if err != nil {
+		return nil, err
+	}
+	version, err := a.Documents.ReplaceImage(c.Request.Context(), serverActor(c), editing.ImageReplacement{
+		FileID: requestID(c.Param("id")), AssetID: in.AssetID, ExpectedVersion: expected,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return versionDTO(version), nil
+}
+
 // activateDocumentVersion makes one existing page of a file its active one.
 func (a *API) activateDocumentVersion(c *gin.Context) (any, error) {
 	in, err := decode[struct {
@@ -345,6 +375,42 @@ func (a *API) addDocumentSource(c *gin.Context) (any, error) {
 	return sourceDTO(source), nil
 }
 
+func (a *API) clearDocumentSources(c *gin.Context) (any, error) {
+	in, err := decode[struct {
+		ExpectedVersion *int64 `json:"expected_version"`
+		Sources         []struct {
+			ID              int64  `json:"id,string"`
+			ExpectedVersion *int64 `json:"expected_version"`
+		} `json:"sources"`
+	}](c)
+	if err != nil {
+		return nil, err
+	}
+	expected, err := requiredVersion(in.ExpectedVersion, false)
+	if err != nil {
+		return nil, err
+	}
+	if in.Sources == nil {
+		return nil, invalid("sources is required")
+	}
+	command := editing.ClearSourcesCommand{VersionID: requestID(c.Param("id")), ExpectedVersion: expected, Sources: []editing.SourceExpectation{}}
+	for _, source := range in.Sources {
+		if err = requireID(source.ID); err != nil {
+			return nil, err
+		}
+		version, err := requiredVersion(source.ExpectedVersion, false)
+		if err != nil {
+			return nil, err
+		}
+		command.Sources = append(command.Sources, editing.SourceExpectation{ID: source.ID, ExpectedVersion: version})
+	}
+	value, err := a.Documents.ClearSources(c.Request.Context(), serverActor(c), command)
+	if err != nil {
+		return nil, err
+	}
+	return clearSourcesResponse{RemovedIDs: wireIDs(value.RemovedIDs), SourceSetVersion: value.SourceSetVersion}, nil
+}
+
 // listSourceComments publishes the notes of one original line.
 func (a *API) listSourceComments(c *gin.Context) (any, error) {
 	values, err := a.Documents.Comments(c.Request.Context(), requestID(c.Param("id")))
@@ -430,11 +496,11 @@ func (a *API) authorizeDocuments(c *gin.Context) (bool, error) {
 		resource, permission = iam.Resource{Kind: iam.ResourceProject, ID: requestID(c.Param("id"))}, iam.EditFile
 	case "GET /api/files/:id":
 		resource, permission = iam.Resource{Kind: iam.ResourceFile, ID: requestID(c.Param("id"))}, iam.ReadFile
-	case "PATCH /api/files/:id", "DELETE /api/files/:id", "POST /api/files/:id/versions", "PUT /api/files/:id/active-version":
+	case "PATCH /api/files/:id", "DELETE /api/files/:id", "POST /api/files/:id/versions", "PUT /api/files/:id/active-version", "PUT /api/files/:id/image":
 		resource, permission = iam.Resource{Kind: iam.ResourceFile, ID: requestID(c.Param("id"))}, iam.EditFile
 	case "GET /api/file-versions/:id":
 		resource, permission = iam.Resource{Kind: iam.ResourceFileVersion, ID: requestID(c.Param("id"))}, iam.ReadFile
-	case "PUT /api/file-versions/:id/no-text", "POST /api/file-versions/:id/sources":
+	case "PUT /api/file-versions/:id/no-text", "POST /api/file-versions/:id/sources", "POST /api/file-versions/:id/clear-sources":
 		resource, permission = iam.Resource{Kind: iam.ResourceFileVersion, ID: requestID(c.Param("id"))}, iam.EditSource
 	case "GET /api/sources/:id/comments":
 		resource, permission = iam.Resource{Kind: iam.ResourceSource, ID: requestID(c.Param("id"))}, iam.ReadFile

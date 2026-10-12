@@ -1,6 +1,8 @@
 .exports-page { max-width: 1280px; container-type: inline-size; container-name: exports; }
-.exports-toolbar { gap: var(--space-4); margin-top: var(--space-5); }
-.exports-notes { margin: var(--space-3) 0 var(--space-5); color: var(--secondary-text-color); font-size: var(--text-list-meta); line-height: var(--leading-body); }
+.exports-page > .back-control { max-width: 100%; margin-bottom: var(--space-2); }
+.exports-page > .section-title { gap: var(--space-1) var(--space-6); margin-bottom: var(--space-3); }
+.exports-page .exports-toolbar { flex-wrap: wrap; gap: var(--space-3) var(--space-5); margin: var(--space-4) 0 var(--space-5); }
+.exports-notes { flex: 1 1 320px; margin: 0; text-align: right; color: var(--secondary-text-color); font-size: var(--text-list-meta); line-height: var(--leading-body); }
 .exports-table { --exports-columns: minmax(220px, 1fr) minmax(175px, 190px) 72px 84px 88px 112px; --exports-column-gap: var(--space-6); }
 .exports-head, .exports-row { display: grid; grid-template-columns: var(--exports-columns); align-items: center; column-gap: var(--exports-column-gap); row-gap: var(--space-3); padding: var(--space-4) 0; border-bottom: 1px solid var(--line); }
 .exports-head { font-size: var(--text-table-heading); font-weight: var(--weight-medium); color: var(--secondary-text-color); }
@@ -36,3 +38,5 @@
   .exports-size { grid-column: 1; grid-row: 4; }
   .exports-actions { grid-column: 2; grid-row: 4; }
 }
+
+@container exports (max-width: 640px) { .exports-notes { flex-basis: 100%; text-align: left; } }

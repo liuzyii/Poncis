@@ -3,8 +3,8 @@ import { Link } from "@tanstack/react-router";
 import type { RecentProject } from "../lib/types";
 
 // The CSS gives one row and the heading these heights; they also act as the first measurement.
-const ROW_HEIGHT = 36;
-const HEADING_HEIGHT = 20;
+const ROW_HEIGHT = 40;
+const HEADING_HEIGHT = 28;
 
 /** Rows that fit between the heading and the bottom, capped at ten. */
 export function recentProjectLimit(
@@ -102,7 +102,7 @@ export function RecentProjects({ projects }: { projects: RecentProject[] }) {
     >
       {hidden ? null : (
         <>
-          <span className="eyebrow" ref={heading}>
+          <span className="recent-projects-heading" ref={heading}>
             最近项目
           </span>
           {shown.map((p, i) => (

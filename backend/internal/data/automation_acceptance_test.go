@@ -101,6 +101,7 @@ func TestAutomationPostgresBoundaries(t *testing.T) {
 	t.Run("extraction submission and prefill admission share a lock order", func(t *testing.T) { verifyExtractionAdmissionLockOrder(t, ctx, cfg, actorID, teamID) })
 	t.Run("saved original terminology scope", func(t *testing.T) { verifyExtractionSourceScope(t, ctx, pool, actorID, teamID) })
 	t.Run("model drafts require an explicit save", func(t *testing.T) { verifyAutomationDraftSaving(t, ctx, pool, actorID, teamID) })
+	t.Run("page image replacement and atomic clear", func(t *testing.T) { verifyPageCommands(t, ctx, pool, actorID, teamID) })
 	t.Run("unusable answers and retained analysis retry", func(t *testing.T) { verifyAutomationResponseRetry(t, ctx, pool, actorID, teamID) })
 	t.Run("concurrent request replay", func(t *testing.T) { verifyConcurrentAutomationAdmission(t, ctx, cfg, actorID, teamID) })
 	t.Run("sequential project batches", func(t *testing.T) { verifySequentialProjectBatches(t, ctx, pool, actorID, teamID) })

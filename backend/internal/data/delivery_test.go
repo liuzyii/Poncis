@@ -274,7 +274,7 @@ func verifyDelivery(t *testing.T, ctx context.Context, pool *pgxpool.Pool, actor
 	_, err = exports.Create(ctx, actor, projectID, "export", wrongExport)
 	reject(err, biz.CodeConflict)
 	snapshot, err := exports.Get(ctx, id)
-	if err != nil || len(snapshot.Snapshot.Files) != 1 || snapshot.Snapshot.Files[0].Sources[0].Content != "frozen translation" || snapshot.Snapshot.CreatedAt.IsZero() {
+	if err != nil || len(snapshot.Snapshot.Files) != 1 || snapshot.Snapshot.Files[0].Sources[0].Content != "frozen translation" || snapshot.Snapshot.Files[0].Path != "page.png" || snapshot.Snapshot.Files[0].DisplayName != "用户命名的页面" || snapshot.Snapshot.CreatedAt.IsZero() {
 		t.Fatal(snapshot, err)
 	}
 	_, err = text.SaveTranslation(ctx, biz.Actor{ID: otherActor}, editing.SaveTranslationCommand{SourceID: source.ID, TargetID: targetID, Content: "later manual text"})

@@ -38,16 +38,16 @@ it("sorts timestamps across offsets as instants",()=>{
 });
 
 it("recovers after empty loading and shrinking, and never renders a partial row",()=>{
- let notify!:()=>void;let height=380;
+ let notify!:()=>void;let height=428;
  vi.stubGlobal("ResizeObserver",class {constructor(callback:()=>void){notify=callback}observe(){}disconnect(){}});
  vi.spyOn(HTMLElement.prototype,"clientHeight","get").mockImplementation(function(this: HTMLElement){return this.classList.contains("sidebar-recent")?height:0});
- vi.spyOn(HTMLElement.prototype,"offsetHeight","get").mockImplementation(function(this: HTMLElement){return this.tagName==="A"?36:this.classList.contains("eyebrow")?20:0});
+ vi.spyOn(HTMLElement.prototype,"offsetHeight","get").mockImplementation(function(this: HTMLElement){return this.tagName==="A"?40:this.classList.contains("recent-projects-heading")?28:0});
  const data=Array.from({length:15},(_,i)=>project(String(i).padStart(2,"0"),new Date(2026,0,i+1).toISOString()));
  const view=render(<RecentProjects projects={[]}/>);
  act(()=>notify());expect(screen.queryAllByRole("link")).toHaveLength(0);
  view.rerender(<RecentProjects projects={data}/>);expect(screen.getAllByRole("link")).toHaveLength(10);
  height=127;act(()=>notify());expect(screen.getAllByRole("link")).toHaveLength(2);
  height=55;act(()=>notify());expect(screen.queryAllByRole("link")).toHaveLength(0);
- height=380;act(()=>notify());expect(screen.getAllByRole("link")).toHaveLength(10);
+ height=428;act(()=>notify());expect(screen.getAllByRole("link")).toHaveLength(10);
  expect(screen.getAllByRole("link")[0].getAttribute("href")).toBe("/projects/14");
 });

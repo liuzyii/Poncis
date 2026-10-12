@@ -378,6 +378,52 @@ func (w *documentWriter) CreateVersion(ctx context.Context, file editing.File, a
 	return versionValue(row), nil
 }
 
+// ReplacePageImage changes only the locked current page's image. Its lines and all dependent
+// records retain their identities; the source-set revision invalidates captured automation inputs.
+func (w *documentWriter) ReplacePageImage(ctx context.Context, page editing.PageState, original editing.AssetReference) (editing.FileVersion, error) {
+	client := postgres.ORM(w.tx)
+	row, err := client.FileVersion.UpdateOneID(page.Version.ID).
+		SetAssetID(original.ID).
+		AddSourceSetVersion(1).
+		Save(ctx)
+	if err != nil {
+		return editing.FileVersion{}, err
+	}
+	if err := client.File.UpdateOneID(page.File.ID).
+		SetName(original.Name).
+		AddVersion(1).
+		Exec(ctx); err != nil {
+		return editing.FileVersion{}, err
+	}
+	return versionValue(row), nil
+}
+
+// PageSources returns and locks the complete live set after its owning page has been locked.
+func (w *documentWriter) PageSources(ctx context.Context, versionID int64) ([]editing.Source, error) {
+	rows, err := postgres.ORM(w.tx).Source.Query().
+		Where(source.FileVersionIDEQ(versionID), source.ArchivedEQ(false)).
+		Order(source.ByOrderKey(), source.ByID()).
+		ForUpdate().All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	values := make([]editing.Source, 0, len(rows))
+	for _, row := range rows {
+		values = append(values, sourceValue(row))
+	}
+	return values, nil
+}
+
+// BumpSourceSetVersion also marks an already empty page as changed by an explicit clear.
+func (w *documentWriter) BumpSourceSetVersion(ctx context.Context, version editing.FileVersion) (editing.FileVersion, error) {
+	row, err := postgres.ORM(w.tx).FileVersion.UpdateOneID(version.ID).
+		AddSourceSetVersion(1).Save(ctx)
+	if err != nil {
+		return editing.FileVersion{}, err
+	}
+	return versionValue(row), nil
+}
+
 // StoreNoText writes the page flag and advances the page's source-set version.
 func (w *documentWriter) StoreNoText(ctx context.Context, version editing.FileVersion, noText bool) (editing.FileVersion, error) {
 	client := postgres.ORM(w.tx)

@@ -22,20 +22,21 @@ type automationEntry struct {
 }
 
 type analysisResponse struct {
-	ID              int64                       `json:"id,string"`
-	ProjectID       int64                       `json:"project_id,string"`
-	FileID          int64                       `json:"file_id,string"`
-	FileVersionID   int64                       `json:"file_version_id,string"`
-	InitiatedBy     int64                       `json:"initiated_by,string"`
-	Arguments       automation.AnalyzeArguments `json:"arguments"`
-	Status          string                      `json:"status"`
-	FilledCount     int                         `json:"filled_count"`
-	SkippedCount    int                         `json:"skipped_count"`
-	Error           *string                     `json:"error"`
-	CreatedAt       time.Time                   `json:"created_at"`
-	Result          *automation.ModelResult     `json:"result"`
-	Applied         map[string]string           `json:"applied_items"`
-	CapturedSources []sourceResponse            `json:"captured_sources"`
+	ID               int64                       `json:"id,string"`
+	ProjectID        int64                       `json:"project_id,string"`
+	FileID           int64                       `json:"file_id,string"`
+	FileVersionID    int64                       `json:"file_version_id,string"`
+	SourceSetVersion int64                       `json:"source_set_version"`
+	InitiatedBy      int64                       `json:"initiated_by,string"`
+	Arguments        automation.AnalyzeArguments `json:"arguments"`
+	Status           string                      `json:"status"`
+	FilledCount      int                         `json:"filled_count"`
+	SkippedCount     int                         `json:"skipped_count"`
+	Error            *string                     `json:"error"`
+	CreatedAt        time.Time                   `json:"created_at"`
+	Result           *automation.ModelResult     `json:"result"`
+	Applied          map[string]string           `json:"applied_items"`
+	CapturedSources  []sourceResponse            `json:"captured_sources"`
 }
 
 type capturedTranslationResponse struct {
@@ -49,6 +50,7 @@ type prefillResponse struct {
 	ID                   int64                                   `json:"id,string"`
 	ProjectID            int64                                   `json:"project_id,string"`
 	FileVersionID        int64                                   `json:"file_version_id,string"`
+	SourceSetVersion     int64                                   `json:"source_set_version"`
 	FileID               int64                                   `json:"file_id,omitempty,string"`
 	PageName             string                                  `json:"page_name,omitempty"`
 	TargetID             int64                                   `json:"target_id,string"`
@@ -105,11 +107,12 @@ func (a *API) registerAutomation(g *gin.RouterGroup) {
 // analysisDTO exposes the review result and source baselines without private model metadata.
 func analysisDTO(value automation.AnalysisTask) analysisResponse {
 	return analysisResponse{
-		ID:            value.ID,
-		ProjectID:     value.ProjectID,
-		FileID:        value.FileID,
-		FileVersionID: value.FileVersionID,
-		InitiatedBy:   value.InitiatedBy,
+		ID:               value.ID,
+		ProjectID:        value.ProjectID,
+		FileID:           value.FileID,
+		FileVersionID:    value.FileVersionID,
+		SourceSetVersion: value.Arguments.SourceSetVersion,
+		InitiatedBy:      value.InitiatedBy,
 		Arguments: automation.AnalyzeArguments{
 			FileVersionID:    value.Arguments.FileVersionID,
 			SourceSetVersion: value.Arguments.SourceSetVersion,
@@ -133,6 +136,7 @@ func prefillDTO(value automation.PrefillTask) prefillResponse {
 		ID:                   value.ID,
 		ProjectID:            value.ProjectID,
 		FileVersionID:        value.FileVersionID,
+		SourceSetVersion:     value.Input.SourceSetVersion,
 		TargetID:             value.TargetID,
 		InitiatedBy:          value.InitiatedBy,
 		Status:               value.Status,

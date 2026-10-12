@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { NoticeProvider } from "./ui";
 import { FileManagement } from "./file-management";
@@ -161,13 +162,14 @@ it("uploads the selected local image only after saving and refreshes the new cur
   expect(screen.getByText("已选择：updated")).toBeTruthy();
   expect(screen.getByRole("img", { name: "更换图片预览" }).getAttribute("src")).toBe("blob:replacement-preview");
   expect(fetch).not.toHaveBeenCalled();
-  expect(screen.getByText(/已有条目和译文保留在旧版本/)).toBeTruthy();
+  expect(screen.getByText("更换图片不会影响既有的翻译条目")).toBeTruthy();
   vi.mocked(fetch).mockImplementation(async (path, options) => {
     if (path === "/api/projects/8/assets") {
       expect((options?.body as FormData).get("file")).toBe(raw);
       return new Response('{"id":"31"}');
     }
-    expect(path).toBe("/api/files/12/versions");
+    expect(path).toBe("/api/files/12/image");
+    expect(options?.method).toBe("PUT");
     expect(JSON.parse(options?.body as string)).toEqual({ asset_id: "31", expected_version: 3 });
     return new Response('{"id":"14"}');
   });
@@ -192,7 +194,8 @@ it("retains a successful rename receipt when replacement fails and retries only 
     if (path === "/api/projects/8/assets") return ++uploads === 1
       ? new Response('{"error":{"message":"上传失败"}}', { status: 500 })
       : new Response('{"id":"31"}');
-    expect(path).toBe("/api/files/12/versions");
+    expect(path).toBe("/api/files/12/image");
+    expect(options?.method).toBe("PUT");
     expect(JSON.parse(options?.body as string)).toEqual({ asset_id: "31", expected_version: 4 });
     return new Response('{"id":"14"}');
   });
@@ -266,4 +269,21 @@ it("edits the independent display name without changing or deriving the original
  fireEvent.click(screen.getByRole("button",{name:"保存"}));
  await waitFor(()=>expect(onChanged).toHaveBeenCalledOnce());
  expect(fetch).toHaveBeenCalledWith("/api/files/12",expect.objectContaining({method:"PATCH",body:JSON.stringify({expected_version:3,display_name:"封面.修订"})}));
+});
+
+it("opens the hidden image selector from an accessible keyboard button and can cancel its preview", async () => {
+ mount();
+ const input=screen.getByLabelText("更换图片") as HTMLInputElement;
+ expect(input.hidden).toBe(true);
+ const click=vi.spyOn(input,"click");
+ const button=screen.getByRole("button",{name:"选择图片"});button.focus();
+ await userEvent.setup().keyboard("{Enter}");
+ expect(click).toHaveBeenCalledOnce();
+ selectReplacement();
+ expect(screen.getByRole("button",{name:"重新选择图片"})).toBeTruthy();
+ expect(screen.queryByText("updated.png")).toBeNull();
+ fireEvent.click(screen.getByRole("button",{name:"取消更换"}));
+ expect(screen.queryByRole("img",{name:"更换图片预览"})).toBeNull();
+ expect(screen.getByRole("button",{name:"选择图片"})).toBeTruthy();
+ expect(fetch).not.toHaveBeenCalled();
 });

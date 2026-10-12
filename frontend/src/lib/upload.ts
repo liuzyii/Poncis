@@ -17,6 +17,25 @@ export function validateUploadFile(raw: File) {
   if (raw.size > 32 * 1024 * 1024) throw new Error(`${uploadDisplayName(raw.name)} 超过 32 MiB 限制。`);
 }
 
+async function uploadAsset(projectId: string, kind: string, raw: File, signal?: AbortSignal): Promise<Asset> {
+  const body = new FormData();
+  body.set("kind", kind);
+  body.set("file", raw);
+  const asset = await api<Asset>(`/projects/${projectId}/assets`, { method: "POST", key: operationKey(), body, signal });
+  signal?.throwIfAborted();
+  return asset;
+}
+
+/** Replace the current image while keeping that page's source and translation records. */
+export async function replaceImage(projectId: string, record: ProjectFile, raw: File, signal?: AbortSignal): Promise<FileVersion> {
+  signal?.throwIfAborted();
+  if (record.kind !== "image" || !raw.type.startsWith("image/")) throw new Error("请选择图片文件。");
+  validateUploadFile(raw);
+  const asset = await uploadAsset(projectId, "image", raw, signal);
+  return api<FileVersion>(`/files/${record.id}/image`, { method: "PUT",
+    body: { asset_id: asset.id, expected_version: record.version }, signal });
+}
+
 export async function uploadVersion(
   projectId: string,
   record: ProjectFile,
@@ -29,16 +48,7 @@ export async function uploadVersion(
   const lines =
     record.kind === "text" && importText ? await readTextLines(raw) : [];
   signal?.throwIfAborted();
-  const body = new FormData();
-  body.set("kind", record.kind);
-  body.set("file", raw);
-  const asset = await api<Asset>(`/projects/${projectId}/assets`, {
-    method: "POST",
-    key: operationKey(),
-    body,
-    signal,
-  });
-  signal?.throwIfAborted();
+  const asset = await uploadAsset(projectId, record.kind, raw, signal);
   const version = await api<FileVersion>(`/files/${record.id}/versions`, {
     method: "POST",
     body: { asset_id: asset.id, expected_version: record.version },

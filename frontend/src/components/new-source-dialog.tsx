@@ -45,6 +45,7 @@ export function NewSourceDialog({
     parsedOrder = parseSourceOrder(orderInput),
     orderInvalid = parsedOrder === null;
   const save = useMutation({
+    mutationKey: ["add-source", versionId],
     mutationFn: async (sent: { source: Partial<Source> | null; versionId: string; userId: string | undefined;teamId:string }) => {
       // The submit button is disabled too; this keeps a direct form callback from posting a coerced order.
       const orderKey = parseSourceOrder(orderInput);

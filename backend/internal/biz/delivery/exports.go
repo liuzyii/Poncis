@@ -44,6 +44,7 @@ type Warning struct {
 	Kind     string `json:"kind"`
 }
 type ExportSource struct {
+	DisplayOrder   int      `json:"display_order,omitempty"`
 	Requirement    string   `json:"requirement"`
 	SourceID       int64    `json:"source_id,string"`
 	Content        string   `json:"content"`
@@ -53,12 +54,13 @@ type ExportSource struct {
 	LineBreakAfter *bool    `json:"line_break_after"`
 }
 type ExportFile struct {
-	FileID    int64          `json:"file_id,string"`
-	Path      string         `json:"path"`
-	Kind      string         `json:"kind"`
-	AssetID   *int64         `json:"asset_id,string"`
-	ObjectRef *ObjectRef     `json:"object_ref,omitempty"`
-	Sources   []ExportSource `json:"sources"`
+	FileID      int64          `json:"file_id,string"`
+	DisplayName string         `json:"display_name,omitempty"`
+	Path        string         `json:"path"`
+	Kind        string         `json:"kind"`
+	AssetID     *int64         `json:"asset_id,string"`
+	ObjectRef   *ObjectRef     `json:"object_ref,omitempty"`
+	Sources     []ExportSource `json:"sources"`
 }
 type SnapshotProject struct {
 	ID                int64    `json:"id,string"`
@@ -126,6 +128,8 @@ type ExportService struct {
 	options    AssetOptions
 }
 
+const exportStorageUnavailable = "导出存储服务尚未配置，请联系管理员检查存储配置后重试。"
+
 // ExportStore exposes packaging originals, publishing an artifact and removing its physical object.
 type ExportStore interface {
 	Open(context.Context, ObjectRef) (io.ReadCloser, error)
@@ -146,7 +150,7 @@ func NewExportService(repository ExportRepository, store ExportStore, options As
 // the queue job all belong to one transaction, and the request is idempotent per key.
 func (s *ExportService) Create(ctx context.Context, actor biz.Actor, projectID int64, key string, in ExportInput) (int64, error) {
 	if s.store == nil {
-		return 0, &biz.Error{Code: biz.CodeUnavailable, Message: "Export dependencies not configured"}
+		return 0, &biz.Error{Code: biz.CodeUnavailable, Message: exportStorageUnavailable}
 	}
 	normalized, err := normalizeExport(in)
 	if err != nil {
@@ -265,7 +269,7 @@ func (s *ExportService) Cancel(ctx context.Context, actor biz.Actor, id int64) (
 // accepted; only the frozen snapshot, the originals it needs and the terminal state are re-checked.
 func (s *ExportService) Run(ctx context.Context, id int64) error {
 	if s.store == nil {
-		return &biz.Error{Code: biz.CodeUnavailable, Message: "Export dependencies not configured"}
+		return &biz.Error{Code: biz.CodeUnavailable, Message: exportStorageUnavailable}
 	}
 	return s.repository.WithinExportExecution(ctx, id, func(repository ExportRepository) error {
 		scoped := &ExportService{repository: repository, store: s.store, options: s.options}
@@ -402,7 +406,7 @@ func (s *ExportService) outputLocation(record ExportRecord) ObjectRef {
 // Cleanup uses the same session lock as Run, so it cannot delete an object being published.
 func (s *ExportService) Cleanup(ctx context.Context, id int64, location ObjectRef) error {
 	if s.store == nil {
-		return &biz.Error{Code: biz.CodeUnavailable, Message: "Storage not configured"}
+		return &biz.Error{Code: biz.CodeUnavailable, Message: exportStorageUnavailable}
 	}
 	return s.repository.WithinExportExecution(ctx, id, func(repository ExportRepository) error {
 		record, err := repository.Export(ctx, id)
@@ -546,15 +550,23 @@ func checkOriginalAccess(ctx context.Context, reader AssetReader, snapshot Snaps
 		if file.Kind != "image" {
 			continue
 		}
-		if file.AssetID == nil || file.ObjectRef == nil {
-			return &biz.Error{Code: biz.CodeConflict, Message: "ZIP original image asset is unavailable"}
+		if file.AssetID == nil {
+			return &biz.Error{Code: biz.CodeConflict, Message: fmt.Sprintf("页面“%s”缺少原图记录，无法打包 zip。请核验原图或更换图片后重新创建导出，也可选择 txt（LabelPlus）仅导出译文。", exportPageLabel(file))}
+		}
+		if file.ObjectRef == nil {
+			return &biz.Error{Code: biz.CodeConflict, Message: missingExportImage(file)}
 		}
 		value, err := reader.Asset(ctx, *file.AssetID)
 		if err != nil {
-			return err
+			message := fmt.Sprintf("页面“%s”的原图无法读取。请核验原图或更换图片后重新创建导出，也可选择 txt（LabelPlus）仅导出译文。", exportPageLabel(file))
+			var failure *biz.Error
+			if errors.As(err, &failure) {
+				return &biz.Error{Code: failure.Code, Reason: failure.Reason, Message: message, Cause: err}
+			}
+			return fmt.Errorf("%s：%w", message, err)
 		}
 		if err := availableImage(value); err != nil {
-			return err
+			return &biz.Error{Code: biz.CodeConflict, Message: fmt.Sprintf("页面“%s”的原图已失效或不可访问。请核验原图或更换图片后重新创建导出，也可选择 txt（LabelPlus）仅导出译文。", exportPageLabel(file)), Cause: err}
 		}
 	}
 	return nil
@@ -569,26 +581,51 @@ func prepareSnapshot(snapshot Snapshot, format string) (Snapshot, error) {
 	if snapshot.Files == nil {
 		snapshot.Files = []ExportFile{}
 	}
-	paths := map[string]bool{}
+	paths := map[string]string{}
 	for i := range snapshot.Files {
 		file := &snapshot.Files[i]
-		if !safePath(file.Path) || paths[file.Path] {
-			return Snapshot{}, &biz.Error{Code: biz.CodeInvalid, Message: "Unsafe or duplicate export path"}
+		if !safePath(file.Path) {
+			return Snapshot{}, &biz.Error{Code: biz.CodeInvalid, Message: fmt.Sprintf("页面“%s”的实际文件名“%s”包含不支持的路径字符或目录片段，无法导出。请在文件设置中更换为文件名不含该路径内容的原稿；修改显示名不会改变实际文件名。", exportPageLabel(*file), file.Path)}
 		}
-		paths[file.Path] = true
+		if previous, duplicate := paths[file.Path]; duplicate {
+			return Snapshot{}, &biz.Error{Code: biz.CodeInvalid, Message: fmt.Sprintf("页面“%s”与页面“%s”的实际文件名“%s”重复，无法导出。请在文件设置中更换为不同文件名的原稿（条目会保留），或移除重复页面；修改显示名不会改变实际文件名。", exportPageLabel(*file), previous, file.Path)}
+		}
+		paths[file.Path] = exportPageLabel(*file)
 		if format == "zip" && file.Kind == "image" && file.ObjectRef == nil {
-			return Snapshot{}, &biz.Error{Code: biz.CodeConflict, Message: "ZIP original image asset is unavailable"}
+			return Snapshot{}, &biz.Error{Code: biz.CodeConflict, Message: missingExportImage(*file)}
 		}
-		for _, source := range file.Sources {
+		for sourceIndex, source := range file.Sources {
 			if source.Content == "" && source.Requirement == "required" {
 				snapshot.Warnings = append(snapshot.Warnings, Warning{SourceID: source.SourceID, Kind: "missing_translation"})
 			}
 			if file.Kind == "image" && (source.X == nil || source.Y == nil || source.PositionType == nil) {
-				return Snapshot{}, &biz.Error{Code: biz.CodeConflict, Message: "Image source requires marker coordinates and position type"}
+				order := source.DisplayOrder
+				if order < 1 {
+					order = sourceIndex + 1
+				}
+				missing := []string{}
+				if source.X == nil || source.Y == nil {
+					missing = append(missing, "标记坐标")
+				}
+				if source.PositionType == nil {
+					missing = append(missing, "框内/框外类型")
+				}
+				return Snapshot{}, &biz.Error{Code: biz.CodeConflict, Message: fmt.Sprintf("页面“%s”的第 %d 个条目缺少%s，无法导出。请回到翻译工作台补齐并点击“保存修改”；本地未保存的修改不会参与导出。", exportPageLabel(*file), order, strings.Join(missing, "及"))}
 			}
 		}
 	}
 	return snapshot, nil
+}
+
+func exportPageLabel(file ExportFile) string {
+	if strings.TrimSpace(file.DisplayName) != "" {
+		return file.DisplayName
+	}
+	return biz.FileDisplayName(path.Base(file.Path), file.Kind)
+}
+
+func missingExportImage(file ExportFile) string {
+	return fmt.Sprintf("页面“%s”缺少原图存储位置，无法打包 zip。请核验原图或更换图片后重试，也可选择 txt（LabelPlus）仅导出译文。", exportPageLabel(file))
 }
 
 // normalizeExport applies the documented defaults and refuses unknown modes and formats.
@@ -600,10 +637,10 @@ func normalizeExport(in ExportInput) (ExportInput, error) {
 		in.Format = "labelplus"
 	}
 	if in.Mode != "draft" && in.Mode != "selected_only" {
-		return ExportInput{}, &biz.Error{Code: biz.CodeInvalid, Message: "Invalid export mode"}
+		return ExportInput{}, &biz.Error{Code: biz.CodeInvalid, Message: "译文来源无效，请选择“已保存”或“已校对”。"}
 	}
 	if in.Format != "labelplus" && in.Format != "zip" {
-		return ExportInput{}, &biz.Error{Code: biz.CodeInvalid, Message: "Invalid export format"}
+		return ExportInput{}, &biz.Error{Code: biz.CodeInvalid, Message: "导出格式无效，请选择 zip 或 txt（LabelPlus）。"}
 	}
 	return in, nil
 }

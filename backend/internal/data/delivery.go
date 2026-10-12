@@ -375,21 +375,25 @@ SELECT jsonb_build_object(
  ),
  'files',(
   SELECT COALESCE(jsonb_agg(jsonb_build_object(
-   'file_id',f.id::text,'path',f.path,'kind',f.kind,'asset_id',f.asset_id::text,
+   'file_id',f.id::text,'display_name',f.display_name,'path',f.path,'kind',f.kind,'asset_id',f.asset_id::text,
    'object_ref',CASE WHEN a.status='ready' AND a.access_state='open' THEN jsonb_build_object(
     'region',a.oss_region,'bucket',a.oss_bucket,'key',a.oss_key,'version_id',a.oss_version_id
    ) ELSE NULL END,
    'sources',(
     SELECT COALESCE(jsonb_agg(jsonb_build_object(
      'source_id',src.id::text,
+     'display_order',src.display_order,
      'content',CASE WHEN src.requirement='separator' THEN src.content ELSE COALESCE(t.content,'') END,
      'requirement',src.requirement,'x',src.x,'y',src.y,
      'position_type',src.position_type,'line_break_after',src.line_break_after
     ) ORDER BY src.order_key,src.id),'[]'::jsonb)
-    FROM sources src
+    FROM (
+     SELECT s.*,row_number() OVER(ORDER BY s.order_key,s.id) AS display_order
+     FROM sources s WHERE s.file_version_id=f.active_version_id AND NOT s.archived
+    ) src
     LEFT JOIN translations t ON t.source_id=src.id AND t.target_id=target.id AND t.content<>''
      AND ($3='draft' OR (t.selected AND t.source_text_version=src.text_version))
-    WHERE src.file_version_id=f.active_version_id AND NOT src.archived AND src.requirement<>'ignored'
+    WHERE src.requirement<>'ignored'
    )
   ) ORDER BY f.order_path,f.id_path),'[]'::jsonb)
   FROM chosen f LEFT JOIN assets a ON a.id=f.asset_id AND a.project_id=$1

@@ -26,7 +26,11 @@ type documentAccess struct {
 type documentDeleteRepository struct {
 	editing.DocumentRepository
 	file         editing.File
+	page         editing.FileVersion
+	asset        editing.AssetReference
+	sources      map[int64]editing.Source
 	transactions int
+	sourceWrites int
 	deleted      bool
 }
 
@@ -35,6 +39,8 @@ type documentDeleteWriter struct {
 	repository *documentDeleteRepository
 	deleted    bool
 	stored     *editing.File
+	page       editing.FileVersion
+	sources    map[int64]editing.Source
 }
 
 func (r *documentDeleteRepository) File(context.Context, int64) (editing.File, error) {
@@ -46,11 +52,15 @@ func (r *documentDeleteRepository) File(context.Context, int64) (editing.File, e
 
 func (r *documentDeleteRepository) WithinDocument(ctx context.Context, _ int64, run func(editing.DocumentWriter) error) error {
 	r.transactions++
-	w := &documentDeleteWriter{repository: r}
+	w := &documentDeleteWriter{repository: r, page: r.page, sources: map[int64]editing.Source{}}
+	for id, source := range r.sources {
+		w.sources[id] = source
+	}
 	if err := run(w); err != nil {
 		return err
 	}
 	r.deleted = w.deleted
+	r.page, r.sources = w.page, w.sources
 	if w.stored != nil {
 		r.file = *w.stored
 	}
@@ -72,11 +82,62 @@ func (w *documentDeleteWriter) StoreFile(_ context.Context, in editing.File) (ed
 	w.stored = &in
 	return in, nil
 }
+func (w *documentDeleteWriter) LockPage(context.Context, int64) (editing.PageState, error) {
+	file := w.repository.file
+	if w.stored != nil {
+		file = *w.stored
+	}
+	return editing.PageState{FileState: editing.FileState{File: file}, Version: w.page}, nil
+}
+func (w *documentDeleteWriter) Asset(_ context.Context, projectID, assetID int64) (editing.AssetReference, error) {
+	asset := w.repository.asset
+	if asset.ProjectID != projectID || asset.ID != assetID {
+		return editing.AssetReference{}, &biz.Error{Code: biz.CodeNotFound, Message: "Asset not found"}
+	}
+	return asset, nil
+}
+func (w *documentDeleteWriter) ReplacePageImage(_ context.Context, page editing.PageState, asset editing.AssetReference) (editing.FileVersion, error) {
+	file := page.File
+	file.Name, file.Version = asset.Name, file.Version+1
+	w.stored = &file
+	w.page.AssetID = new(asset.ID)
+	w.page.SourceSetVersion++
+	return w.page, nil
+}
+func (w *documentDeleteWriter) PageSources(context.Context, int64) ([]editing.Source, error) {
+	values := []editing.Source{}
+	for _, source := range w.sources {
+		if !source.Archived {
+			values = append(values, source)
+		}
+	}
+	return values, nil
+}
+func (w *documentDeleteWriter) LoadSource(_ context.Context, id int64) (editing.SourcePage, error) {
+	return editing.SourcePage{Source: w.sources[id], Kind: "image", CurrentVersion: true}, nil
+}
+func (w *documentDeleteWriter) StoreSource(_ context.Context, change editing.SourceChange) (editing.Source, error) {
+	w.repository.sourceWrites++
+	value := change.Value
+	value.Version++
+	w.sources[value.ID] = value
+	w.page.SourceSetVersion++
+	return value, nil
+}
+func (w *documentDeleteWriter) BumpSourceSetVersion(context.Context, editing.FileVersion) (editing.FileVersion, error) {
+	w.page.SourceSetVersion++
+	return w.page, nil
+}
 
 func documentWriteRouter(t *testing.T, allowed bool) (*gin.Engine, *documentDeleteRepository, *documentAccess) {
 	t.Helper()
 	gin.SetMode(gin.ReleaseMode)
-	repository := &documentDeleteRepository{file: editing.File{ID: 11, ProjectID: 2, Name: "page.jpg", DisplayName: "page", Kind: "image", Version: 3}}
+	repository := &documentDeleteRepository{
+		file:    editing.File{ID: 11, ProjectID: 2, Name: "page.jpg", DisplayName: "page", Kind: "image", Version: 3, ActiveVersionID: new(int64(22))},
+		page:    editing.FileVersion{ID: 22, FileID: 11, ProjectID: 2, VersionNo: 1, AssetID: new(int64(9)), SourceSetVersion: 5},
+		asset:   editing.AssetReference{ID: 7, ProjectID: 2, Name: "replacement.png", Status: "ready", AccessState: "open", Purpose: "source_image"},
+		sources: map[int64]editing.Source{31: {ID: 31, ProjectID: 2, FileVersionID: 22, Content: "保留的原文", Version: 2, TextVersion: 1, Requirement: "required"}},
+	}
 	documents, err := editing.NewDocumentService(repository)
 	if err != nil {
 		t.Fatal(err)
@@ -135,6 +196,101 @@ func TestFileDisplayNameEditDoesNotChangePhysicalFilename(t *testing.T) {
 	var body fileResponse
 	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil || body.Name != "page.jpg" || body.DisplayName != "第一页" {
 		t.Fatal("filename and display name DTO contract", response.Body.String(), err)
+	}
+}
+
+func TestReplaceDocumentImageUsesFileRevisionAndKeepsCurrentPage(t *testing.T) {
+	for _, row := range []struct {
+		name, body string
+		allowed    bool
+		status     int
+	}{
+		{"replace", `{"asset_id":"7","expected_version":3}`, true, 200},
+		{"missing asset", `{"expected_version":3}`, true, 400},
+		{"numeric asset", `{"asset_id":7,"expected_version":3}`, true, 400},
+		{"missing revision", `{"asset_id":"7"}`, true, 400},
+		{"zero revision", `{"asset_id":"7","expected_version":0}`, true, 400},
+		{"stale revision", `{"asset_id":"7","expected_version":2}`, true, 409},
+		{"unknown asset", `{"asset_id":"8","expected_version":3}`, true, 404},
+		{"unsupported clear flag", `{"asset_id":"7","expected_version":3,"clear_sources":true}`, true, 400},
+		{"forbidden", `{"asset_id":"7","expected_version":3}`, false, 403},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			router, repository, policy := documentWriteRouter(t, row.allowed)
+			request := httptest.NewRequest("PUT", "/api/files/11/image", strings.NewReader(row.body))
+			request.Header.Set("Content-Type", "application/json")
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, request)
+			if response.Code != row.status || policy.resolves != 1 || policy.grants != 1 || policy.resource.Kind != iam.ResourceFile {
+				t.Fatal("replacement boundary or authorization", response.Code, response.Body.String(), policy)
+			}
+			if row.status != 200 {
+				if repository.file.Version != 3 || *repository.page.AssetID != 9 || repository.page.SourceSetVersion != 5 || repository.sources[31].Archived {
+					t.Fatal("rejected image replacement changed the page", repository)
+				}
+				return
+			}
+			var value versionResponse
+			if err := json.Unmarshal(response.Body.Bytes(), &value); err != nil || value.ID != 22 || value.AssetID == nil || *value.AssetID != 7 || value.SourceSetVersion != 6 || repository.file.Name != "replacement.png" || repository.file.DisplayName != "page" || repository.file.Version != 4 || *repository.file.ActiveVersionID != 22 || repository.sources[31].Content != "保留的原文" || repository.sourceWrites != 0 {
+				t.Fatal("replacement created another page or lost original edits", response.Body.String(), repository, err)
+			}
+		})
+	}
+}
+
+func TestClearDocumentSourcesRequiresExplicitFreshSnapshotAndSourcePermission(t *testing.T) {
+	for _, row := range []struct {
+		name, body string
+		allowed    bool
+		permission string
+		empty      bool
+		status     int
+	}{
+		{"clear", `{"expected_version":5,"sources":[{"id":"31","expected_version":2}]}`, true, iam.EditSource, false, 200},
+		{"empty", `{"expected_version":5,"sources":[]}`, true, iam.EditSource, true, 200},
+		{"missing snapshot", `{"expected_version":5}`, true, iam.EditSource, false, 400},
+		{"null snapshot", `{"expected_version":5,"sources":null}`, true, iam.EditSource, false, 400},
+		{"missing page revision", `{"sources":[]}`, true, iam.EditSource, false, 400},
+		{"numeric id", `{"expected_version":5,"sources":[{"id":31,"expected_version":2}]}`, true, iam.EditSource, false, 400},
+		{"missing row revision", `{"expected_version":5,"sources":[{"id":"31"}]}`, true, iam.EditSource, false, 400},
+		{"duplicate id", `{"expected_version":5,"sources":[{"id":"31","expected_version":2},{"id":"31","expected_version":2}]}`, true, iam.EditSource, false, 400},
+		{"stale page", `{"expected_version":4,"sources":[{"id":"31","expected_version":2}]}`, true, iam.EditSource, false, 409},
+		{"stale row", `{"expected_version":5,"sources":[{"id":"31","expected_version":1}]}`, true, iam.EditSource, false, 409},
+		{"incomplete page", `{"expected_version":5,"sources":[]}`, true, iam.EditSource, false, 409},
+		{"wrong permission", `{"expected_version":5,"sources":[{"id":"31","expected_version":2}]}`, true, iam.EditFile, false, 403},
+		{"forbidden", `{"expected_version":5,"sources":[{"id":"31","expected_version":2}]}`, false, iam.EditSource, false, 403},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			router, repository, policy := documentWriteRouter(t, row.allowed)
+			policy.permission = row.permission
+			if row.empty {
+				repository.sources = nil
+			}
+			request := httptest.NewRequest("POST", "/api/file-versions/22/clear-sources", strings.NewReader(row.body))
+			request.Header.Set("Content-Type", "application/json")
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, request)
+			if response.Code != row.status || policy.resolves != 1 || policy.grants != 1 || policy.resource.Kind != iam.ResourceFileVersion {
+				t.Fatal("clear boundary or authorization", response.Code, response.Body.String(), policy)
+			}
+			if row.status != 200 {
+				if repository.sourceWrites != 0 || repository.page.SourceSetVersion != 5 {
+					t.Fatal("clear wrote before the full snapshot was validated", repository)
+				}
+				return
+			}
+			var value clearSourcesResponse
+			if err := json.Unmarshal(response.Body.Bytes(), &value); err != nil || value.RemovedIDs == nil || value.SourceSetVersion != 6 || repository.file.Version != 3 || *repository.page.AssetID != 9 {
+				t.Fatal("clear result or unchanged image contract", response.Body.String(), err)
+			}
+			if row.empty {
+				if len(value.RemovedIDs) != 0 || repository.sourceWrites != 0 {
+					t.Fatal("empty clear did not remain empty", value)
+				}
+			} else if len(value.RemovedIDs) != 1 || value.RemovedIDs[0] != "31" || !repository.sources[31].Archived || repository.sources[31].Content != "保留的原文" {
+				t.Fatal("clear failed to archive while preserving original record", value, repository.sources)
+			}
+		})
 	}
 }
 
@@ -213,10 +369,12 @@ func TestCompleteDocumentEntryPolicies(t *testing.T) {
 		{"PATCH", "/files/:id", iam.EditFile, iam.ResourceFile},
 		{"DELETE", "/files/:id", iam.EditFile, iam.ResourceFile},
 		{"POST", "/files/:id/versions", iam.EditFile, iam.ResourceFile},
+		{"PUT", "/files/:id/image", iam.EditFile, iam.ResourceFile},
 		{"PUT", "/files/:id/active-version", iam.EditFile, iam.ResourceFile},
 		{"GET", "/file-versions/:id", iam.ReadFile, iam.ResourceFileVersion},
 		{"PUT", "/file-versions/:id/no-text", iam.EditSource, iam.ResourceFileVersion},
 		{"POST", "/file-versions/:id/sources", iam.EditSource, iam.ResourceFileVersion},
+		{"POST", "/file-versions/:id/clear-sources", iam.EditSource, iam.ResourceFileVersion},
 		{"GET", "/sources/:id/comments", iam.ReadFile, iam.ResourceSource},
 		{"POST", "/sources/:id/comments", iam.EditCommentOwn, iam.ResourceSource},
 		{"PATCH", "/comments/:id", iam.EditCommentOwn, iam.ResourceSource},

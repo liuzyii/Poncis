@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useWorkspace } from "./store";
 import type { ProjectFile } from "./types";
-import { sortUploadFiles, uploadDisplayName, uploadVersion } from "./upload";
+import { sortUploadFiles, uploadDisplayName, uploadVersion, replaceImage } from "./upload";
 
 const page: ProjectFile = { id: "21", project_id: "11", parent_id: null, name: "page.txt", display_name: "page", kind: "text", order_key: 0, active_version_id: null, archived: false, version: 3 };
 beforeEach(() => useWorkspace.getState().reset());
@@ -84,4 +84,17 @@ it.each([
   [".env", ".env"], ["尾随点.", "尾随点."], ["long.custom-extension", "long"],
 ])("shows a local upload %s without its extension", (name, expected) => {
   expect(uploadDisplayName(name)).toBe(expected);
+});
+
+it("replaces the current image through its dedicated endpoint while preserving the page version identity", async () => {
+ const image: ProjectFile = { ...page, kind:"image", active_version_id:"41" }, raw = new File(["image"],"new.png",{type:"image/png"});
+ const requests: {path:string;method:string|undefined}[] = [];
+ vi.spyOn(globalThis,"fetch").mockImplementation(async(path,options)=>{
+  requests.push({path:String(path),method:options?.method});
+  if(path==="/api/projects/11/assets")return new Response('{"id":"31"}');
+  expect(JSON.parse(options!.body as string)).toEqual({asset_id:"31",expected_version:3});
+  return new Response('{"id":"41","asset_id":"31","source_set_version":2}');
+ });
+ expect(await replaceImage("11",image,raw)).toMatchObject({id:"41",asset_id:"31",source_set_version:2});
+ expect(requests).toEqual([{path:"/api/projects/11/assets",method:"POST"},{path:"/api/files/21/image",method:"PUT"}]);
 });

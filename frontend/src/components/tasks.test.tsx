@@ -770,3 +770,17 @@ it.each(["account", "team", "project", "target", "page", "unmount"] as const)("p
   expect(fetch).toHaveBeenCalledOnce();
   expect(useWorkspace.getState().tasks).toEqual([]);
 });
+
+it.each([
+ ["Image source requires marker coordinates and position type", "部分已保存的图片条目缺少标记位置或框内/框外类型，无法导出。请回到工作台补齐并点击“保存修改”后重试；未保存修改不会进入导出。"],
+ ["ZIP original image asset is unavailable", "部分页面的原稿图片不可用，无法生成 ZIP。请在项目文件设置中更换图片后重试，或选择 txt（LabelPlus）导出。"],
+ ["第 2 页的第 3 条原文缺少标记。请保存修改后重试。", "第 2 页的第 3 条原文缺少标记。请保存修改后重试。"],
+])("explains the export validation reason %s without changing dialog fields", async (message, expected) => {
+ vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({error:{code:"conflict",message}}),{status:409}));
+ show(exportDialog("project"));
+ fireEvent.click(screen.getByRole("button",{name:"创建导出"}));
+ await screen.findByText(expected);
+ expect(screen.getByText("导出保存点击这一刻的内容，之后的编辑不会改变本次文件。")).toBeTruthy();
+ expect(screen.getByText("导出格式")).toBeTruthy(); expect(screen.getByText("译文")).toBeTruthy();
+ expect(screen.queryByText("操作与当前状态冲突，请刷新后重新确认。")).toBeNull();
+});

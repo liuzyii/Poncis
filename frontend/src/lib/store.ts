@@ -166,3 +166,21 @@ export const draftKey = (sourceId: string, targetId: string, userId: string) =>
   `${sourceId}:${targetId}:${userId}`;
 export const sourceDraftKey = (sourceId: string, userId: string) =>
   `original:${sourceId}:${userId}`;
+
+/** A confirmed page clear discards its own originals/translations and inference candidates. */
+export function clearPageDrafts(actorId: string, teamId: string, projectId: string, fileId: string, versionId: string, sourceIds: string[]) {
+  useWorkspace.setState(state => {
+    const scope = [actorId, teamId, projectId, fileId, versionId].join(":") + ":";
+    const removed = new Set(sourceIds), candidateIds = new Set<string>();
+    const automationDrafts = Object.fromEntries(Object.entries(state.automationDrafts).filter(([key, draft]) => {
+      if (!key.startsWith(scope)) return true;
+      for (const item of draft.result.items) candidateIds.add(item.source_id || `automation:${draft.task.id}:${item.item_key}`);
+      return false;
+    }));
+    const allIds = [...removed, ...candidateIds];
+    const drafts = Object.fromEntries(Object.entries(state.drafts).filter(([key]) => !allIds.some(id =>
+      key === sourceDraftKey(id, actorId) || (key.startsWith(`${id}:`) && key.endsWith(`:${actorId}`)))));
+    return { drafts, automationDrafts, selectedSource: state.selectedSource && (removed.has(state.selectedSource) || candidateIds.has(state.selectedSource))
+      ? null : state.selectedSource };
+  });
+}

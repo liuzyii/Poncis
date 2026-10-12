@@ -11,6 +11,7 @@ import {
   ChevronDown,
 } from "lucide-react";
 import { api, ApiError, errorMessage, operationKey } from "../lib/api";
+import { exportCreationError, exportFailureMessage } from "../lib/export-errors";
 import { useWorkspace } from "../lib/store";
 import { reopenTaskBatch, useAutomationRunning } from "../lib/task-batches";
 import type {
@@ -216,7 +217,7 @@ export function ExportDialog({
               options={[{ value: "draft", label: "已保存" }, { value: "selected_only", label: "已校对" }]}/>
           </Field>
         </div>
-        <ErrorNotice error={error} />
+        <ErrorNotice error={exportCreationError(error)} />
         <div className="dialog-footer">
           <Button
             type="button"
@@ -435,6 +436,7 @@ function TaskRow({ task }: { task: TrackedTask }) {
   );
 }
 function taskError(code: string, kind: TrackedTask["kind"]) {
+  if (kind === "export") return exportFailureMessage(code);
   return ({
     model_failed: kind === "analysis" ? "图像识别请求失败，可以重试" : "翻译请求失败，可以重试",
     model_unavailable: kind === "analysis" ? "尚未配置图像识别模型" : "尚未配置翻译模型",
