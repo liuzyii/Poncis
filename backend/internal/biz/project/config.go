@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"poncis/backend/internal/biz"
 )
@@ -76,7 +77,7 @@ func ValidLanguage(code string) bool {
 
 // Validate keeps the work's name exactly as written; the language pair must be valid and distinct.
 func (w Work) Validate() error {
-	if strings.TrimSpace(w.Name) == "" || len(w.Name) > 200 || len(w.Description) > 10000 {
+	if strings.TrimSpace(w.Name) == "" || utf8.RuneCountInString(w.Name) > 200 || utf8.RuneCountInString(w.Description) > 10000 {
 		return &biz.Error{Code: biz.CodeInvalid, Message: "Invalid project set metadata"}
 	}
 	if !ValidLanguage(w.SourceLanguage) || !ValidLanguage(w.TargetLanguage) || strings.EqualFold(w.SourceLanguage, w.TargetLanguage) {
@@ -88,7 +89,7 @@ func (w Work) Validate() error {
 // Validate applies the chapter's own rules: the name matches the work's rule, the inherited language
 // must stay valid, and the status is one of the three stored states.
 func (c Chapter) Validate() error {
-	if strings.TrimSpace(c.Name) == "" || len(c.Name) > 200 || len(c.Description) > 10000 || !ValidLanguage(c.SourceLanguage) {
+	if strings.TrimSpace(c.Name) == "" || utf8.RuneCountInString(c.Name) > 200 || utf8.RuneCountInString(c.Description) > 10000 || !ValidLanguage(c.SourceLanguage) {
 		return &biz.Error{Code: biz.CodeInvalid, Message: "Invalid project name or language"}
 	}
 	if c.Status != "active" && c.Status != "completed" && c.Status != "archived" {
@@ -105,7 +106,7 @@ func normalizedTags(tags []string) ([]string, error) {
 	}
 	normalized := make([]string, 0, len(tags))
 	for _, tag := range tags {
-		if strings.TrimSpace(tag) == "" || len(tag) > 100 {
+		if strings.TrimSpace(tag) == "" || utf8.RuneCountInString(tag) > 100 {
 			return nil, &biz.Error{Code: biz.CodeInvalid, Message: "Invalid project tag"}
 		}
 		normalized = append(normalized, tag)
@@ -218,7 +219,7 @@ func (s *ConfigService) EditTarget(ctx context.Context, actor biz.Actor, in Targ
 	if in.ExpectedVersion < 1 {
 		return Target{}, &biz.Error{Code: biz.CodeInvalid, Message: "expected_version required"}
 	}
-	if len(in.Description) > 10000 {
+	if utf8.RuneCountInString(in.Description) > 10000 {
 		return Target{}, &biz.Error{Code: biz.CodeInvalid, Message: "Target description too large"}
 	}
 	var stored Target

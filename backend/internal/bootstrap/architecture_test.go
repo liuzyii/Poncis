@@ -41,7 +41,8 @@ func TestArchitectureDependencyBoundaries(t *testing.T) {
 				return false
 			}
 			return strings.HasPrefix(dependency, "poncis/") || strings.Contains(dependency, ".") ||
-				dependency == "net/http" || strings.HasPrefix(dependency, "database/")
+				dependency == "net/http" || strings.HasPrefix(dependency, "database/") ||
+				dependency == "os" || strings.HasPrefix(dependency, "os/") || dependency == "path/filepath"
 		}},
 		{"configuration", "../conf", func(_ string, dependency string) bool {
 			return strings.HasPrefix(dependency, "poncis/") || strings.Contains(dependency, ".")

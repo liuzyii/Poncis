@@ -189,17 +189,18 @@ func TestProjectAnalysisRejectsUnauthorizedInvalidAndOversizedBatches(t *testing
 		can        bool
 		pages      int
 		code       biz.Code
+		reason     string
 	}{
-		{"reader", "both", false, 1, biz.CodeForbidden},
-		{"bad-mode", "other", true, 1, biz.CodeInvalid},
-		{"too-many-pages", "both", true, 5001, biz.CodeInvalid},
+		{"reader", "both", false, 1, biz.CodeForbidden, ""},
+		{"bad-mode", "other", true, 1, biz.CodeInvalid, ""},
+		{"too-many-pages", "both", true, 5001, biz.CodeInvalid, biz.ReasonProjectPageLimitExceeded},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			f := newProjectAnalysisFixture()
 			f.pages = make([]editing.File, row.pages)
 			_, err := projectAnalysisService(t, f).AnalyzeProject(context.Background(), Admission{Actor: biz.Actor{ID: 9}, CanEditSource: row.can}, 2, row.name, AnalyzeProjectArguments{Mode: row.mode})
 			var failure *biz.Error
-			if !errors.As(err, &failure) || failure.Code != row.code || len(f.created) != 0 || len(f.batches) != 0 {
+			if !errors.As(err, &failure) || failure.Code != row.code || failure.Reason != row.reason || len(f.created) != 0 || len(f.batches) != 0 {
 				t.Fatal("invalid batch admitted", err)
 			}
 			if row.code == biz.CodeForbidden && f.transactions != 0 {

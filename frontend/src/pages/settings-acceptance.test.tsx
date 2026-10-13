@@ -85,7 +85,7 @@ it("rejects an invalid login address before saving profile data",()=>{
  expect(within(form).getByText("请输入有效的邮箱地址。")).toBeTruthy();
  expect(email.getAttribute("aria-invalid")).toBe("true");
 });
-it.each([" ","名".repeat(34)])("rejects a blank or oversized display name even with programmatic submission: %s",(value)=>{
+it.each([" ","名".repeat(101),"🙂".repeat(101)])("rejects a blank or oversized display name even with programmatic submission: %s",(value)=>{
  const fetch=vi.spyOn(globalThis,"fetch");
  setup(<AccountSettings/>);
  const name=screen.getByLabelText("显示名称");
@@ -315,4 +315,109 @@ it("does not report an earlier account's clipboard result after switching accoun
   await act(async () => { complete(); });
   expect(screen.queryByText("账号 ID 已复制。")).toBeNull();
   expect(within(screen.getByRole("region", { name: "账号 ID" })).getByText("other")).toBeTruthy();
+});
+
+it("keeps newer account input while an earlier profile save is acknowledged", async () => {
+  let finish!: (response: Response) => void;
+  vi.mocked(fetch).mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+  setup(<AccountSettings />);
+  fireEvent.change(screen.getByLabelText("显示名称"), { target: { value: "第一次提交" } });
+  fireEvent.click(screen.getByRole("button", { name: "保存资料" }));
+  await waitFor(() => expect(finish).toBeDefined());
+  fireEvent.change(screen.getByLabelText("显示名称"), { target: { value: "请求期间的新输入" } });
+  await act(async () => finish(new Response(JSON.stringify({ ...useWorkspace.getState().user!, name: "第一次提交" }))));
+  expect((screen.getByLabelText("显示名称") as HTMLInputElement).value).toBe("请求期间的新输入");
+  expect(useWorkspace.getState().user?.name).toBe("第一次提交");
+  await waitFor(()=>expect((screen.getByRole("button", { name: "保存资料" }) as HTMLButtonElement).disabled).toBe(false));
+});
+
+it("retains a return to the previous account name while its submitted change is pending",async()=>{
+  let finish!:(response:Response)=>void;
+  vi.mocked(fetch).mockImplementation(()=>new Promise(resolve=>{finish=resolve;}));
+  setup(<AccountSettings/>);
+  fireEvent.change(screen.getByLabelText("显示名称"),{target:{value:"已经提交的新名称"}});
+  fireEvent.click(screen.getByRole("button",{name:"保存资料"}));
+  await waitFor(()=>expect(finish).toBeDefined());
+  fireEvent.change(screen.getByLabelText("显示名称"),{target:{value:"成员"}});
+  await act(async()=>finish(new Response(JSON.stringify({...useWorkspace.getState().user!,name:"已经提交的新名称"}))));
+  expect((screen.getByLabelText("显示名称") as HTMLInputElement).value).toBe("成员");
+  expect(useWorkspace.getState().user?.name).toBe("已经提交的新名称");
+  await waitFor(()=>expect((screen.getByRole("button",{name:"保存资料"}) as HTMLButtonElement).disabled).toBe(false));
+});
+
+it("acknowledges a submitted team after switching teams without consuming the other team draft",async()=>{
+  let finish!:(response:Response)=>void;
+  vi.mocked(fetch).mockImplementation(()=>new Promise(resolve=>{finish=resolve;}));
+  act(()=>useWorkspace.getState().setActiveTeam(team.id));
+  const view=setup(<TeamSettings team={team} access={access}/>);
+  fireEvent.change(screen.getByLabelText("团队名称"),{target:{value:"原团队已提交"}});
+  fireEvent.click(screen.getByRole("button",{name:"保存团队资料"}));
+  await waitFor(()=>expect(finish).toBeDefined());
+  act(()=>useWorkspace.getState().setActiveTeam("other-team"));
+  view.rerender(<TeamSettings team={{...team,id:"other-team",name:"另一个团队"}} access={access}/>);
+  fireEvent.change(screen.getByLabelText("团队名称"),{target:{value:"新团队待保存"}});
+  await act(async()=>finish(new Response(JSON.stringify({...team,name:"原团队已提交",version:8}))));
+  expect((screen.getByLabelText("团队名称") as HTMLInputElement).value).toBe("新团队待保存");
+  act(()=>useWorkspace.getState().setActiveTeam(team.id));
+  view.rerender(<TeamSettings team={{...team,name:"原团队已提交",version:8}} access={access}/>);
+  expect((screen.getByLabelText("团队名称") as HTMLInputElement).value).toBe("原团队已提交");
+  expect((screen.getByRole("button",{name:"保存团队资料"}) as HTMLButtonElement).disabled).toBe(true);
+});
+
+it("adopts background account updates while clean and retains edited fields while dirty", () => {
+  setup(<AccountSettings />);
+  act(() => useWorkspace.getState().setUser({ ...useWorkspace.getState().user!, name: "后台名称" }));
+  expect(screen.getByDisplayValue("后台名称")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("显示名称"), { target: { value: "待保存的名称" } });
+  act(() => useWorkspace.getState().setUser({ ...useWorkspace.getState().user!, name: "再次更新" }));
+  expect(screen.getByDisplayValue("待保存的名称")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "撤销修改" }));
+  expect(screen.getByDisplayValue("再次更新")).toBeTruthy();
+});
+
+it("restores safe account text after leaving while password input remains transient", () => {
+  const first = setup(<AccountSettings />);
+  fireEvent.change(screen.getByLabelText("显示名称"), { target: { value: "可恢复的草稿" } });
+  fireEvent.change(screen.getByLabelText("当前密码"), { target: { value: "password-only-in-memory" } });
+  first.unmount();
+  setup(<AccountSettings />);
+  expect(screen.getByDisplayValue("可恢复的草稿")).toBeTruthy();
+  expect((screen.getByLabelText("当前密码") as HTMLInputElement).value).toBe("");
+});
+
+it("adopts a newer team snapshot automatically when no local edits exist", () => {
+  const view = setup(<TeamSettings team={team} access={access} />);
+  view.rerender(<TeamSettings team={{ ...team, name: "最新团队", version: 8 }} access={access} />);
+  expect(screen.getByDisplayValue("最新团队")).toBeTruthy();
+  expect(screen.queryByText("团队资料已被其他人修改")).toBeNull();
+  expect((screen.getByRole("button", { name: "保存团队资料" }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+it("acknowledges a submitted account draft after leaving without closing or notifying the new form",async()=>{
+  let finish!:(response:Response)=>void;
+  vi.mocked(fetch).mockImplementation(()=>new Promise(resolve=>{finish=resolve;}));
+  const first=setup(<AccountSettings/>);
+  fireEvent.change(screen.getByLabelText("显示名称"),{target:{value:"离页前已提交"}});
+  fireEvent.click(screen.getByRole("button",{name:"保存资料"}));
+  await waitFor(()=>expect(finish).toBeDefined());
+  first.unmount();
+  setup(<AccountSettings/>);
+  expect(screen.getByDisplayValue("离页前已提交")).toBeTruthy();
+  await act(async()=>finish(new Response(JSON.stringify({...useWorkspace.getState().user!,name:"离页前已提交"}))));
+  await waitFor(()=>expect((screen.getByRole("button",{name:"保存资料"}) as HTMLButtonElement).disabled).toBe(true));
+  expect(screen.getByDisplayValue("离页前已提交")).toBeTruthy();
+  expect(screen.queryByText("账号资料已更新。")).toBeNull();
+});
+
+it("acknowledges an account profile after switching teams because the profile is shared",async()=>{
+  let finish!:(response:Response)=>void;
+  vi.mocked(fetch).mockImplementation(()=>new Promise(resolve=>{finish=resolve;}));
+  setup(<AccountSettings/>);
+  fireEvent.change(screen.getByLabelText("显示名称"),{target:{value:"账号新名称"}});
+  fireEvent.click(screen.getByRole("button",{name:"保存资料"}));
+  await waitFor(()=>expect(finish).toBeDefined());
+  act(()=>useWorkspace.getState().setActiveTeam("another-team"));
+  await act(async()=>finish(new Response(JSON.stringify({...useWorkspace.getState().user!,name:"账号新名称"}))));
+  expect(useWorkspace.getState().user?.name).toBe("账号新名称");
+  await waitFor(()=>expect((screen.getByRole("button",{name:"保存资料"}) as HTMLButtonElement).disabled).toBe(true));
 });

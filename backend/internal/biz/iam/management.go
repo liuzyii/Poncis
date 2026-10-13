@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"poncis/backend/internal/biz"
 )
@@ -115,7 +116,7 @@ func NewCommandService(repository ManagementCommands) (*CommandService, error) {
 // required, the level must stay below the caller's, and a permission can only be granted when the
 // scope's standard set contains it and the caller holds it too.
 func (d RoleDraft) Validate(scope Scope, capabilities Capabilities) error {
-	if strings.TrimSpace(d.Name) == "" || len(d.Name) > 100 || d.ManagementLevel < 0 || d.ManagementLevel >= capabilities.ManagementLevel {
+	if strings.TrimSpace(d.Name) == "" || utf8.RuneCountInString(d.Name) > 100 || d.ManagementLevel < 0 || d.ManagementLevel >= capabilities.ManagementLevel {
 		return &biz.Error{Code: biz.CodeInvalid, Message: "Role must have a name and a lower management level"}
 	}
 	allowed := defaultPermissions(scope.Kind)

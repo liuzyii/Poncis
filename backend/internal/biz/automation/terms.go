@@ -69,7 +69,7 @@ func (s *TermExtractionService) ExtractTerms(ctx context.Context, actor biz.Acto
 			return err
 		}
 		if len(input.Pairs) == 0 {
-			return &biz.Error{Code: biz.CodeInvalid, Message: "No eligible saved original text"}
+			return &biz.Error{Code: biz.CodeInvalid, Reason: biz.ReasonNoSavedOriginalText, Message: "No eligible saved original text"}
 		}
 		if !in.Force && extractionHash(input) == state.Hash && state.Result != nil {
 			out = *state.Result

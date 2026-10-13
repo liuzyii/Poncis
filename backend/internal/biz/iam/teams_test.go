@@ -6,20 +6,20 @@ import (
 	"testing"
 )
 
-func TestTeamMetadataKeepsLiteralTextAndExistingByteLimits(t *testing.T) {
+func TestTeamMetadataKeepsLiteralTextAndCharacterLimits(t *testing.T) {
 	for _, tc := range []struct {
 		draft TeamDraft
 		valid bool
 	}{
 		{TeamDraft{Name: "  Team  ", Description: "description"}, true},
 		{TeamDraft{Name: " \n\t"}, false},
-		{TeamDraft{Name: strings.Repeat("字", 66)}, true},
-		{TeamDraft{Name: strings.Repeat("字", 67)}, false},
+		{TeamDraft{Name: strings.Repeat("字", 200)}, true},
+		{TeamDraft{Name: strings.Repeat("字", 201)}, false},
 		{TeamDraft{Name: "valid", Description: strings.Repeat("x", 10001)}, false},
 	} {
 		original := tc.draft
 		if (tc.draft.Validate() == nil) != tc.valid || original != tc.draft {
-			t.Fatal("metadata changed or byte limit ignored")
+			t.Fatal("metadata changed or character limit ignored")
 		}
 	}
 }

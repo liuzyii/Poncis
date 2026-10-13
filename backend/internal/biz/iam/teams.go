@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"unicode/utf8"
 
 	"poncis/backend/internal/biz"
 )
@@ -49,10 +50,10 @@ func NewTeamService(repository TeamRepository) (*TeamService, error) {
 	return &TeamService{repository: repository}, nil
 }
 
-// Validate applies the stored metadata rules: a name must not be blank, and the byte limits are the
-// existing ones. Blank is only a validation question, so the text itself is never trimmed.
+// Validate applies Unicode character limits to user-facing metadata. Blank is only a validation
+// question, so the text itself is never trimmed.
 func (d TeamDraft) Validate() error {
-	if strings.TrimSpace(d.Name) == "" || len(d.Name) > 200 || len(d.Description) > 10000 {
+	if strings.TrimSpace(d.Name) == "" || utf8.RuneCountInString(d.Name) > 200 || utf8.RuneCountInString(d.Description) > 10000 {
 		return &biz.Error{Code: biz.CodeInvalid, Message: "Invalid team metadata"}
 	}
 	return nil

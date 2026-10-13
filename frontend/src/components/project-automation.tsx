@@ -49,11 +49,9 @@ export function ProjectAutomation({ projectId, targetId, permissions, hasImages,
     },
     onError: (error, input) => {
       if (!isCurrent(input)) return;
-      notice(error instanceof ApiError && error.status === 409
+      notice(error instanceof ApiError && error.code === "conflict"
         ? "页面状态已变更，请重新载入后再试。"
-        : error instanceof ApiError && error.message.includes("5000")
-          ? "项目超过 5000 页，请按页面分别执行自动化。"
-          : errorMessage(error));
+        : errorMessage(error));
     },
   });
   const extraction = useMutation({
@@ -72,8 +70,7 @@ export function ProjectAutomation({ projectId, targetId, permissions, hasImages,
       notice(out.cached ? "内容无变化。提取的术语仍需点击保存修改后生效。" : `术语提取完成：待保存 ${out.proposals.length}，已有 ${out.existed}${out.conflicts.length ? `，${out.conflicts.length} 项冲突已保留既有术语` : ""}。`);
     },
     onError: (error, input) => {
-      if (isCurrent(input)) notice(error instanceof ApiError && error.message === "No eligible saved original text"
-        ? "本话没有可提取的已保存原文，请先提取或填写原文并保存。" : errorMessage(error));
+      if (isCurrent(input)) notice(errorMessage(error));
     },
   });
   useEffect(() => {

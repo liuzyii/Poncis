@@ -187,7 +187,7 @@ it("keeps a conflicted draft when reading the latest server settings fails", asy
   fireEvent.click(screen.getByRole("button", { name: "保存设置" }));
   await screen.findByText("设置已更新，你的修改仍保留。");
   fireEvent.click(screen.getByRole("button", { name: "载入最新设置" }));
-  await screen.findByText("Cannot read latest settings");
+  await screen.findByText("服务出现错误，请稍后重试。");
   expect((screen.getByLabelText("项目集名称") as HTMLInputElement).value).toBe("仍待保存的草稿");
   expect(screen.getByLabelText("原文语言").textContent).toBe("英语");
   expect((screen.getByRole("button", { name: "保存设置" }) as HTMLButtonElement).disabled).toBe(true);
@@ -274,7 +274,7 @@ it("keeps languages read-only if the shared-term read fails instead of treating 
     ? Promise.resolve(json({ error: { code: "unavailable", message: "Cannot read terms" } }, 500))
     : original(path, options));
   mount(<ProjectSetInfoPage />);
-  await screen.findByText("Cannot read terms");
+  await screen.findByText("服务出现错误，请稍后重试。");
   languagesReadOnly();
 });
 

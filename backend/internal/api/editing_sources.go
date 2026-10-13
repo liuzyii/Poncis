@@ -37,8 +37,7 @@ type proofreadRequest struct {
 	ExpectedVersion *int64 `json:"expected_version"`
 }
 type restoreTranslationRequest struct {
-	HistoryID       int64  `json:"history_id,string"`
-	ExpectedVersion *int64 `json:"expected_version"`
+	HistoryID int64 `json:"history_id,string"`
 }
 
 // editSource saves one original text line. The request is already authenticated and authorized for
@@ -89,8 +88,8 @@ func (a *API) proofreadTranslation(c *gin.Context) (any, error) {
 	return translationDTO(value), nil
 }
 
-// restoreCurrentTranslation brings one revision back as the shared current translation. The
-// compatibility version is validated but a human restore is last-write-wins, so it never conflicts.
+// restoreCurrentTranslation brings one revision back as the shared current translation through
+// the same last-write-wins save used for a manual edit.
 func (a *API) restoreCurrentTranslation(c *gin.Context) (any, error) {
 	in, err := decode[restoreTranslationRequest](c)
 	if err != nil {
@@ -98,9 +97,6 @@ func (a *API) restoreCurrentTranslation(c *gin.Context) (any, error) {
 	}
 	if err = requireID(in.HistoryID); err != nil {
 		return nil, err
-	}
-	if in.ExpectedVersion != nil && *in.ExpectedVersion < 0 {
-		return nil, &biz.Error{Code: biz.CodeInvalid, Message: "expected_version is required"}
 	}
 	value, err := a.Editing.RestoreTranslation(c.Request.Context(), biz.Actor{ID: actor(c).ID}, editing.RestoreTranslationCommand{
 		ID:        requestID(c.Param("id")),

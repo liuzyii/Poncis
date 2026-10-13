@@ -1,8 +1,14 @@
+import { textCharacterCount } from "./text";
+
 const byteLength = (value: string) => new TextEncoder().encode(value).length;
+
+export function characterLimitError(value: string, maximum: number, label = "内容"): string | undefined {
+  if (textCharacterCount(value) > maximum) return `${label}最多 ${maximum.toLocaleString("zh-CN")} 个字符。`;
+}
 
 export function nameError(value: string): string | undefined {
   if (!value.trim()) return "请输入显示名称。";
-  if (byteLength(value.trim()) > 100) return "显示名称过长，请缩短名称。";
+  return characterLimitError(value.trim(), 100, "显示名称");
 }
 
 export function emailError(value: string): string | undefined {

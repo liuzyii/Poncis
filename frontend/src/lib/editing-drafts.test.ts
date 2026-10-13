@@ -78,6 +78,15 @@ it("sends an explicitly entered logical position even when it equals the old raw
   expect(useWorkspace.getState().drafts[originalKey]).toBeUndefined();
 });
 
+it("does not borrow a later live revision to submit the text from an older frozen snapshot", async () => {
+  const snapshot = { content: "旧点击的原文", baseVersion: 1 }, live = { content: "后来已更新的草稿", baseVersion: 2 };
+  useWorkspace.getState().setDraft(originalKey, live);
+  request.mockRejectedValue(new Error("原文版本已变化"));
+  await expect(saveSourceDraft(new QueryClient(), { ...source, version: 2 }, actor.id, undefined, undefined, snapshot)).rejects.toThrow("原文版本已变化");
+  expect(request).toHaveBeenCalledWith("/sources/source", { method: "PATCH", body: { expected_version: 1, content: snapshot.content } });
+  expect(useWorkspace.getState().drafts[originalKey]).toEqual(live);
+});
+
 it.each(["", "0", "-1", "1.5", "not-a-number"])("keeps invalid raw source order %j without sending it", async raw => {
   const draft = { content: "原文草稿", baseVersion: 1, sourceOrderInput: raw };
   useWorkspace.getState().setDraft(originalKey, draft);
@@ -98,15 +107,17 @@ it("keeps a failed source draft intact and permits retry", async () => {
   expect(useWorkspace.getState().drafts[originalKey]).toBeUndefined();
 });
 
-it("keeps the original draft visible until its receipt updates the page cache", async () => {
+it("applies the original receipt before a subsequent page refresh completes", async () => {
   const updated = { ...source, content: "提交的原文", version: 2 },
     callback = deferred<void>(), draft = { content: updated.content, baseVersion: 1 };
   useWorkspace.getState().setDraft(originalKey, draft);
   request.mockResolvedValue(updated);
-  const onSaved = vi.fn(() => callback.promise),
-    saving = saveSourceDraft(new QueryClient(), source, actor.id, undefined, onSaved);
+  const client = new QueryClient();
+  client.setQueryData(["file", "page"], { sources: [source] });
+  const onSaved = vi.fn(() => callback.promise), saving = saveSourceDraft(client, source, actor.id, undefined, onSaved);
   await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith(updated));
-  expect(useWorkspace.getState().drafts[originalKey]).toEqual(draft);
+  expect(client.getQueryData<{ sources: Source[] }>(["file", "page"])?.sources[0]).toEqual(updated);
+  expect(useWorkspace.getState().drafts[originalKey]).toBeUndefined();
   callback.resolve();
   await saving;
   expect(useWorkspace.getState().drafts[originalKey]).toBeUndefined();

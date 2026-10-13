@@ -21,6 +21,9 @@ func TestErrorResponsesKeepCodesWithoutExposingInternalFailures(t *testing.T) {
 		code   string
 	}{
 		{"wrapped business", fmt.Errorf("write: %w", &biz.Error{Code: biz.CodeConflict, Reason: "source_changed", Message: "Source changed"}), 409, "source_changed"},
+		{"original required", &biz.Error{Code: biz.CodeInvalid, Reason: biz.ReasonNoSavedOriginalText, Message: "Original text is required"}, 400, biz.ReasonNoSavedOriginalText},
+		{"request reused", &biz.Error{Code: biz.CodeConflict, Reason: biz.ReasonRequestKeyReused, Message: "Different input"}, 409, biz.ReasonRequestKeyReused},
+		{"current credential", &biz.Error{Code: biz.CodeInvalid, Reason: biz.ReasonCurrentPasswordIncorrect, Message: "Current credential rejected"}, 400, biz.ReasonCurrentPasswordIncorrect},
 		{"transport", &HTTPError{Status: 429, Code: "rate_limited", Message: "Try again"}, 429, "rate_limited"},
 		{"internal", errors.New("private database credentials"), 500, "internal_error"},
 		{"unknown business", &biz.Error{Code: "unknown", Message: "private database credentials"}, 500, "internal_error"},

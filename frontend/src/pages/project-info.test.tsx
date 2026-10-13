@@ -94,6 +94,15 @@ it("does not apply a prior account's metadata receipt to the next account's proj
 const writes = (fetch: ReturnType<typeof mockReads>) =>
   fetch.mock.calls.filter(([, options]) => options?.method === "PATCH" || options?.method === "PUT" || options?.method === "DELETE");
 
+it("adopts new project metadata when the form is clean without requiring a conflict reload", async () => {
+  mockReads();
+  const client = setup();
+  act(() => client.setQueryData(["project", "101"], { ...detail, project: { ...detail.project, name: "最新项目名", version: 8 } }));
+  expect(await screen.findByDisplayValue("最新项目名")).toBeTruthy();
+  expect(screen.queryByText("项目信息已被其他人修改")).toBeNull();
+  expect((screen.getByRole("button", { name: "保存信息" }) as HTMLButtonElement).disabled).toBe(true);
+});
+
 it("links directly to the overview for all readers and displays the inherited target language without a selector", () => {
   const fetch = mockReads();
   setup({ ...detail, permissions: ["project.read"] }, "files");
@@ -186,17 +195,37 @@ it("saves metadata with the draft's original version and uses the receipt as the
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
-it("blocks invalid UTF-8 tags without silently removing them", async () => {
+it("accepts Unicode tags up to 100 characters and preserves an oversized draft", async () => {
   const fetch = mockReads();
   setup();
   const tags = screen.getByRole("textbox", { name: /^标签/ }) as HTMLInputElement;
-  fireEvent.change(tags, { target: { value: "字".repeat(34) } });
-  expect(screen.getByText("单个标签最多 100 字节。")).toBeTruthy();
+  fireEvent.change(tags, { target: { value: "🙂".repeat(100) } });
+  expect(screen.queryByText("单个标签最多 100 个字符。")).toBeNull();
+  expect((screen.getByRole("button", { name: "保存信息" }) as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.change(tags, { target: { value: "字".repeat(101) } });
+  expect(screen.getByText("单个标签最多 100 个字符。")).toBeTruthy();
   expect((screen.getByRole("button", { name: "保存信息" }) as HTMLButtonElement).disabled).toBe(true);
   fireEvent.submit(tags.closest("form")!);
   await act(async () => {});
   expect(writes(fetch)).toHaveLength(0);
-  expect(tags.value).toBe("字".repeat(34));
+  expect(tags.value).toBe("字".repeat(101));
+});
+
+it("accepts a 200-character emoji name and prevents an oversized metadata submission", async () => {
+  const fetch = mockReads();
+  setup();
+  const name = screen.getByRole("textbox", { name: "项目名称" }) as HTMLInputElement;
+  expect(name.maxLength).toBe(-1);
+  const accepted = "🙂".repeat(200);
+  fireEvent.change(name, { target: { value: accepted } });
+  expect(name.value).toBe(accepted);
+  expect(name.validity.valid).toBe(true);
+  fireEvent.change(name, { target: { value: accepted + "中" } });
+  expect(screen.getByText("项目名称最多 200 个字符。")).toBeTruthy();
+  fireEvent.submit(name.closest("form")!);
+  await act(async () => {});
+  expect(writes(fetch)).toHaveLength(0);
+  expect(name.value).toBe(accepted + "中");
 });
 
 it("preserves the metadata draft during a collaboration refresh until the latest version is explicitly loaded", async () => {

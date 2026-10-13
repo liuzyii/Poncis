@@ -204,7 +204,7 @@ func TestTermExtractionWithoutSavedOriginalDoesNotClaimOrPay(t *testing.T) {
 			}
 			result, err := service.ExtractTerms(context.Background(), biz.Actor{ID: 9}, 2, ExtractTermsArguments{TargetID: 3})
 			var failure *biz.Error
-			if !errors.As(err, &failure) || failure.Code != biz.CodeInvalid || failure.Message != "No eligible saved original text" || result.Cached || fixture.claims != 0 || fixture.releases != 0 || fixture.writes != 0 || fixture.caches != 0 {
+			if !errors.As(err, &failure) || failure.Code != biz.CodeInvalid || failure.Reason != biz.ReasonNoSavedOriginalText || result.Cached || fixture.claims != 0 || fixture.releases != 0 || fixture.writes != 0 || fixture.caches != 0 {
 				t.Fatal("empty original text was treated as success or reached claim/model path", result, err)
 			}
 		})

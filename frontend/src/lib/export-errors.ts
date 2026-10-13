@@ -1,18 +1,18 @@
-import { ApiError } from "./api";
+import { ApiError, localizedApiMessage } from "./api";
 
 /** Keep export admission failures actionable without replacing a specific server explanation. */
 export function exportCreationError(error: unknown): unknown {
   if (!(error instanceof ApiError)) {
     return error instanceof TypeError ? new Error("未能收到创建导出的响应，请检查网络后重试。", { cause: error }) : error;
   }
-  const generic = ["请求未完成，请稍后重试。", "操作与当前状态冲突，请刷新后重新确认。"];
-  if (/[\u3400-\u9fff]/.test(error.message) && !generic.includes(error.message)) return new Error(error.message, { cause: error });
-  if (error.message === "Image source requires marker coordinates and position type")
+  const localized = localizedApiMessage(error);
+  if (localized) return new Error(localized, { cause: error });
+  if (error.code === "export_marker_required")
     return new Error("部分已保存的图片条目缺少标记位置或框内/框外类型，无法导出。请回到工作台补齐并点击“保存修改”后重试；未保存修改不会进入导出。", { cause: error });
-  if (error.message === "ZIP original image asset is unavailable")
-    return new Error("部分页面的原稿图片不可用，无法生成 ZIP。请在项目文件设置中更换图片后重试，或选择 txt（LabelPlus）导出。", { cause: error });
-  if (error.status === 409 && /idempotency|key.*(used|different)|different.*key/i.test(error.message))
-    return new Error("本次导出请求标识已用于另一组参数，请刷新页面后重新创建导出。", { cause: error });
+  if (error.code === "export_original_unavailable")
+    return new Error("部分项目文件不可用，无法生成 ZIP。请检查原稿图片、原始文本和参考附件，重新上传或更换不可用的文件后重试。", { cause: error });
+  if (error.code === "request_key_reused")
+    return new Error("导出选项已变更，请刷新页面后重新创建导出。", { cause: error });
   const message: Record<number, string> = {
     400: "导出参数不正确，请重新选择格式和译文后重试。",
     401: "登录状态已失效，请重新登录后再创建导出。",

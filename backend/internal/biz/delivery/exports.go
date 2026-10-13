@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"path"
 	"strconv"
 	"strings"
@@ -124,8 +123,18 @@ type ExportRepository interface {
 type ExportService struct {
 	repository ExportRepository
 	store      ExportStore
+	buffer     ArtifactBufferFactory
 	options    AssetOptions
 }
+
+// ArtifactBuffer holds a generated artifact until it can be published. Its implementation
+// owns the temporary storage; Close releases it even when the task cannot finish.
+type ArtifactBuffer interface {
+	io.ReadWriteSeeker
+	io.Closer
+}
+
+type ArtifactBufferFactory func() (ArtifactBuffer, error)
 
 const exportStorageUnavailable = "导出存储服务尚未配置，请联系管理员检查存储配置后重试。"
 
@@ -137,12 +146,12 @@ type ExportStore interface {
 	Delete(context.Context, ObjectRef) error
 }
 
-func NewExportService(repository ExportRepository, store ExportStore, options AssetOptions) (*ExportService, error) {
-	if repository == nil {
-		return nil, errors.New("export service requires a repository")
+func NewExportService(repository ExportRepository, store ExportStore, buffer ArtifactBufferFactory, options AssetOptions) (*ExportService, error) {
+	if repository == nil || buffer == nil {
+		return nil, errors.New("export service requires a repository and artifact buffer")
 	}
 	// A missing store is answered per call as unavailable, so assembly can pass an unconfigured port.
-	return &ExportService{repository: repository, store: store, options: options}, nil
+	return &ExportService{repository: repository, store: store, buffer: buffer, options: options}, nil
 }
 
 // Create accepts one export request and answers with the task identifier. Freezing, the task row and
@@ -277,7 +286,7 @@ func (s *ExportService) Run(ctx context.Context, id int64) error {
 		return &biz.Error{Code: biz.CodeUnavailable, Message: exportStorageUnavailable}
 	}
 	return s.repository.WithinExportExecution(ctx, id, func(repository ExportRepository) error {
-		scoped := &ExportService{repository: repository, store: s.store, options: s.options}
+		scoped := &ExportService{repository: repository, store: s.store, buffer: s.buffer, options: s.options}
 		return scoped.run(ctx, id)
 	})
 }
@@ -313,11 +322,11 @@ func (s *ExportService) run(ctx context.Context, id int64) error {
 	if err := checkOriginalAccess(ctx, s.repository, snapshot, task.Format); err != nil {
 		return fail("image_unavailable", err)
 	}
-	file, err := os.CreateTemp("", "poncis-export-*")
+	file, err := s.buffer()
 	if err != nil {
 		return fail("build_failed", err)
 	}
-	defer func() { _ = file.Close(); _ = os.Remove(file.Name()) }()
+	defer func() { _ = file.Close() }()
 	hash := sha256.New()
 	contentType, err := s.build(ctx, snapshot, task.Format, io.MultiWriter(file, hash))
 	if err != nil {
@@ -546,12 +555,12 @@ func checkOriginalAccess(ctx context.Context, reader AssetReader, snapshot Snaps
 		}
 		if file.AssetID == nil {
 			if file.Kind != "image" {
-				return &biz.Error{Code: biz.CodeConflict, Message: fmt.Sprintf("文件“%s”缺少%s记录，无法打包 zip。请重新上传此文件后创建导出。", exportPageLabel(file), label)}
+				return &biz.Error{Code: biz.CodeConflict, Reason: biz.ReasonExportOriginalUnavailable, Message: fmt.Sprintf("文件“%s”缺少%s记录，无法打包 zip。请重新上传此文件后创建导出。", exportPageLabel(file), label)}
 			}
-			return &biz.Error{Code: biz.CodeConflict, Message: fmt.Sprintf("页面“%s”缺少原图记录，无法打包 zip。请核验原图或更换图片后重新创建导出，也可选择 txt（LabelPlus）仅导出译文。", exportPageLabel(file))}
+			return &biz.Error{Code: biz.CodeConflict, Reason: biz.ReasonExportOriginalUnavailable, Message: fmt.Sprintf("页面“%s”缺少原图记录，无法打包 zip。请核验原图或更换图片后重新创建导出，也可选择 txt（LabelPlus）仅导出译文。", exportPageLabel(file))}
 		}
 		if file.ObjectRef == nil {
-			return &biz.Error{Code: biz.CodeConflict, Message: missingExportOriginal(file)}
+			return &biz.Error{Code: biz.CodeConflict, Reason: biz.ReasonExportOriginalUnavailable, Message: missingExportOriginal(file)}
 		}
 		value, err := reader.Asset(ctx, *file.AssetID)
 		if err != nil {
@@ -570,7 +579,7 @@ func checkOriginalAccess(ctx context.Context, reader AssetReader, snapshot Snaps
 			if file.Kind == "image" {
 				message = fmt.Sprintf("页面“%s”的原图已失效或不可访问。请核验原图或更换图片后重新创建导出，也可选择 txt（LabelPlus）仅导出译文。", exportPageLabel(file))
 			}
-			return &biz.Error{Code: biz.CodeConflict, Message: message}
+			return &biz.Error{Code: biz.CodeConflict, Reason: biz.ReasonExportOriginalUnavailable, Message: message}
 		}
 	}
 	return nil
@@ -611,7 +620,7 @@ func prepareSnapshot(snapshot Snapshot, format string) (Snapshot, error) {
 		}
 		used[file.Path] = true
 		if format == "zip" && file.ObjectRef == nil && (file.Kind == "image" || file.Kind == "attachment" || file.AssetID != nil) {
-			return Snapshot{}, &biz.Error{Code: biz.CodeConflict, Message: missingExportOriginal(*file)}
+			return Snapshot{}, &biz.Error{Code: biz.CodeConflict, Reason: biz.ReasonExportOriginalUnavailable, Message: missingExportOriginal(*file)}
 		}
 		for sourceIndex, source := range file.Sources {
 			if source.Content == "" && source.Requirement == "required" {
@@ -626,7 +635,7 @@ func prepareSnapshot(snapshot Snapshot, format string) (Snapshot, error) {
 				if source.PositionType == nil {
 					missing = append(missing, "框内/框外类型")
 				}
-				return Snapshot{}, &biz.Error{Code: biz.CodeConflict, Message: fmt.Sprintf("页面“%s”的第 %d 个条目缺少%s，无法导出。请回到翻译工作台补齐并点击“保存修改”；本地未保存的修改不会参与导出。", exportPageLabel(*file), order, strings.Join(missing, "及"))}
+				return Snapshot{}, &biz.Error{Code: biz.CodeConflict, Reason: biz.ReasonExportMarkerRequired, Message: fmt.Sprintf("页面“%s”的第 %d 个条目缺少%s，无法导出。请回到翻译工作台补齐并点击“保存修改”；本地未保存的修改不会参与导出。", exportPageLabel(*file), order, strings.Join(missing, "及"))}
 			}
 		}
 	}

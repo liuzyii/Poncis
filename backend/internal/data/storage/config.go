@@ -12,6 +12,7 @@ type Config struct {
 	OSSKeyID        string
 	OSSKeySecret    string
 	OSSToken        string
+	OSSCoverStyle   string
 	StorageDomain   string
 	CDNKey          string
 	ProbeKey        string

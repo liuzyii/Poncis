@@ -68,12 +68,12 @@ func New(db *pgxpool.Pool, cfg conf.Config, store delivery.ObjectStore, model *l
 	if err != nil {
 		return nil, err
 	}
-	options := delivery.AssetOptions{FilePrefix: cfg.FilePrefix, OutputPrefix: cfg.OutputPrefix, CoverStyle: cfg.CoverStyle, UploadLimit: cfg.UploadLimit, URLTTL: time.Duration(cfg.URLTTL) * time.Second}
+	options := delivery.AssetOptions{FilePrefix: cfg.FilePrefix, OutputPrefix: cfg.OutputPrefix, UploadLimit: cfg.UploadLimit, URLTTL: time.Duration(cfg.URLTTL) * time.Second}
 	assets, err := delivery.NewAssetService(assetRecords, store, options)
 	if err != nil {
 		return nil, err
 	}
-	exports, err := delivery.NewExportService(assetRecords, store, options)
+	exports, err := delivery.NewExportService(assetRecords, store, data.NewExportBuffer, options)
 	if err != nil {
 		return nil, err
 	}

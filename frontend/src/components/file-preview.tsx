@@ -11,6 +11,7 @@ import { api, ApiError } from "../lib/api";
 import { assetCacheTime, useAssetURL } from "../lib/asset-url";
 import type { FileDetail, ProjectFile } from "../lib/types";
 import { Button } from "./ui";
+import { DraftIndicator } from "./draft-indicator";
 
 export function FilePreview({
   file,
@@ -19,6 +20,7 @@ export function FilePreview({
   onOpen,
   onManage,
   count,
+  unsaved = false,
 }: {
   file: ProjectFile;
   coverFileId?: string;
@@ -26,6 +28,7 @@ export function FilePreview({
   onOpen: () => void;
   onManage?: () => void;
   count?: number;
+  unsaved?: boolean;
 }) {
   const name = file.display_name,
     client = useQueryClient(),
@@ -129,6 +132,7 @@ export function FilePreview({
                   ]}</span>
           </small>
         </button>
+        {unsaved && <DraftIndicator name={name} />}
         {onManage && (
           <Button
             size="icon"

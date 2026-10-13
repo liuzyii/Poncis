@@ -1,5 +1,17 @@
 import { expect, it } from "vitest";
-import { newPasswordError } from "./validation";
+import { characterLimitError, nameError, newPasswordError } from "./validation";
+
+it.each(["a", "中", "🙂"])("counts %s as one display-name character", character => {
+  expect(nameError(character.repeat(100))).toBeUndefined();
+  expect(nameError(character.repeat(101))).toBe("显示名称最多 100 个字符。");
+});
+
+it("counts spaces, line endings and combining code points without altering metadata", () => {
+  const value = "中🙂\r\n ";
+  expect(characterLimitError(value, 5)).toBeUndefined();
+  expect(characterLimitError(value, 4, "说明")).toBe("说明最多 4 个字符。");
+  expect(characterLimitError("e\u0301", 1)).toBeDefined();
+});
 
 it.each<[string, boolean]>([
   ["", false],

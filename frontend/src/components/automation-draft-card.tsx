@@ -28,7 +28,7 @@ export function AutomationDraftCard({ row, number, targetId, editable, sourceEdi
     onFocus={() => useWorkspace.getState().selectSource(row.source.id)}>
     <div className="source-card-heading">
       <span className="source-number">{String(number).padStart(2, "0")}</span>
-      <span className="stale-note">自动化草稿 · 待保存</span>
+      <span className="stale-note">{row.draft.applied ? "已保存 · 等待同步" : "自动化草稿 · 待保存"}</span>
       <IconButton tooltip="丢弃候选" aria-label={`丢弃第 ${number} 条候选`} disabled={!editable} size="icon-sm" onClick={discard}>
         <Trash2 size={13}/>
       </IconButton>

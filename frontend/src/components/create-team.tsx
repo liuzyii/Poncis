@@ -4,6 +4,7 @@ import { api } from "../lib/api";
 import type { Team } from "../lib/types";
 import { useWorkspace } from "../lib/store";
 import { Button, Dialog, ErrorNotice, Field, useNotice } from "./ui";
+import { CharacterInput, CharacterTextarea } from "./character-input";
 
 export function CreateTeamDialog({
   open,
@@ -50,10 +51,11 @@ export function CreateTeamDialog({
         }}
       >
         <Field label="团队名称">
-          <input
+          <CharacterInput
             autoFocus
             required
-            maxLength={200}
+            maxCharacters={200}
+            characterLabel="团队名称"
             disabled={create.isPending}
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -61,10 +63,11 @@ export function CreateTeamDialog({
           />
         </Field>
         <Field label="团队说明（选填）">
-          <textarea
+          <CharacterTextarea
             rows={3}
             disabled={create.isPending}
-            maxLength={10000}
+            maxCharacters={10000}
+            characterLabel="团队说明"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
           />

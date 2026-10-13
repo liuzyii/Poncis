@@ -223,7 +223,7 @@ it("retains a successful rename receipt when replacement fails and retries only 
     return new Response('{"id":"14"}');
   });
   fireEvent.click(screen.getByRole("button", { name: "保存" }));
-  await screen.findByText("名称已保存，更换图片未完成。上传失败");
+  await screen.findByText("名称已保存，更换图片未完成。服务出现错误，请稍后重试。");
   expect(screen.getByText("已选择：updated")).toBeTruthy();
   expect(onChanged).not.toHaveBeenCalled();
   expect(onClose).not.toHaveBeenCalled();
@@ -287,11 +287,21 @@ it("offers replacement only for image pages", () => {
 it("edits the independent display name without changing or deriving the original filename",async()=>{
  mount({...page,display_name:"封面.初稿"});
  expect((screen.getByLabelText("显示名称") as HTMLInputElement).value).toBe("封面.初稿");
- expect((screen.getByLabelText("显示名称") as HTMLInputElement).maxLength).toBe(255);
+ expect((screen.getByLabelText("显示名称") as HTMLInputElement).maxLength).toBe(-1);
  fireEvent.change(screen.getByLabelText("显示名称"),{target:{value:"封面.修订"}});
  fireEvent.click(screen.getByRole("button",{name:"保存"}));
  await waitFor(()=>expect(onChanged).toHaveBeenCalledOnce());
  expect(fetch).toHaveBeenCalledWith("/api/files/12",expect.objectContaining({method:"PATCH",body:JSON.stringify({expected_version:3,display_name:"封面.修订"})}));
+});
+
+it.each(["封面/修订\\待校对", ".", "..", "🙂".repeat(255)])("saves the display label %s without uploading or renaming the physical file", async displayName => {
+  mount();
+  fireEvent.change(screen.getByLabelText("显示名称"), { target: { value: displayName } });
+  fireEvent.click(screen.getByRole("button", { name: "保存" }));
+  await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
+  expect(fetch).toHaveBeenCalledExactlyOnceWith("/api/files/12", expect.objectContaining({
+    method: "PATCH", body: JSON.stringify({ expected_version: 3, display_name: displayName }),
+  }));
 });
 
 it("opens the hidden image selector from an accessible keyboard button and can cancel its preview", async () => {
@@ -309,4 +319,62 @@ it("opens the hidden image selector from an accessible keyboard button and can c
  expect(screen.queryByRole("img",{name:"更换图片预览"})).toBeNull();
  expect(screen.getByRole("button",{name:"选择图片"})).toBeTruthy();
  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("follows a remote rename while clean without turning the old name into a new write", () => {
+  const view = mount();
+  view.update({ ...page, display_name: "远端新名称", version: 4 });
+  expect((screen.getByLabelText("显示名称") as HTMLInputElement).value).toBe("远端新名称");
+  expect((screen.getByRole("button", { name: "保存" }) as HTMLButtonElement).disabled).toBe(true);
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("keeps a rename draft on its original version until the user discards it", async () => {
+  const view = mount();
+  fireEvent.change(screen.getByLabelText("显示名称"), { target: { value: "我的草稿" } });
+  view.update({ ...page, display_name: "别人的名称", version: 4 });
+  expect((screen.getByLabelText("显示名称") as HTMLInputElement).value).toBe("我的草稿");
+  expect((screen.getByRole("button", { name: "保存" }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.submit(screen.getByLabelText("显示名称").closest("form")!);
+  expect(fetch).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "载入最新信息" }));
+  expect((screen.getByLabelText("显示名称") as HTMLInputElement).value).toBe("别人的名称");
+  fireEvent.change(screen.getByLabelText("显示名称"), { target: { value: "核对后的名称" } });
+  fireEvent.click(screen.getByRole("button", { name: "保存" }));
+  await waitFor(() => expect(fetch).toHaveBeenCalledWith("/api/files/12", expect.objectContaining({
+    method: "PATCH", body: JSON.stringify({ expected_version: 4, display_name: "核对后的名称" }),
+  })));
+});
+
+it("restores a file name after leaving and clears it only when the dialog is explicitly cancelled", () => {
+  const first = mount();
+  fireEvent.change(screen.getByLabelText("显示名称"), { target: { value: "尚未上传的名称" } });
+  first.unmount();
+  const second = mount();
+  expect((screen.getByLabelText("显示名称") as HTMLInputElement).value).toBe("尚未上传的名称");
+  fireEvent.click(screen.getByRole("button", { name: "关闭弹窗" }));
+  second.unmount();
+  mount();
+  expect((screen.getByLabelText("显示名称") as HTMLInputElement).value).toBe(page.display_name);
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("acknowledges a committed rename after changing files without consuming the new file draft",async()=>{
+  const account={id:"member",name:"成员",email:"member@example.test",admin:false,disabled:false,is_placeholder:false};
+  useWorkspace.getState().setUser(account);useWorkspace.getState().setActiveTeam("team");
+  let finish!:(response:Response)=>void;
+  vi.mocked(fetch).mockImplementation(()=>new Promise(resolve=>{finish=resolve;}));
+  const view=mount(),other={...page,id:"14",name:"02.jpg",display_name:"02"};
+  fireEvent.change(screen.getByLabelText("显示名称"),{target:{value:"第一张的新名"}});
+  fireEvent.click(screen.getByRole("button",{name:"保存"}));
+  await waitFor(()=>expect(finish).toBeDefined());
+  view.update(other);
+  fireEvent.change(screen.getByLabelText("显示名称"),{target:{value:"第二张的未保存名称"}});
+  await act(async()=>finish(new Response(JSON.stringify({...page,display_name:"第一张的新名",version:4}))));
+  expect(screen.getByDisplayValue("第二张的未保存名称")).toBeTruthy();
+  expect(onChanged).not.toHaveBeenCalled();expect(onClose).not.toHaveBeenCalled();
+  view.update({...page,display_name:"第一张的新名",version:4});
+  expect(screen.getByDisplayValue("第一张的新名")).toBeTruthy();
+  expect(screen.queryByText(/文件已被其他人修改/)).toBeNull();
+  expect((screen.getByRole("button",{name:"保存"}) as HTMLButtonElement).disabled).toBe(true);
 });

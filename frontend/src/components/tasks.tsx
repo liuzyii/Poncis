@@ -13,7 +13,7 @@ import {
 import { api, ApiError, errorMessage, operationKey } from "../lib/api";
 import { exportCreationError, exportFailureMessage } from "../lib/export-errors";
 import { useRunningExportFormat } from "../lib/export-state";
-import { useWorkspace } from "../lib/store";
+import { pendingPages, useWorkspace } from "../lib/store";
 import { reopenTaskBatch, useAutomationRunning } from "../lib/task-batches";
 import type {
   ExportDetail,
@@ -159,6 +159,8 @@ export function ExportDialog({
     client = useQueryClient(),
     userId = useWorkspace(state => state.user?.id || ""),
     teamId = useWorkspace(state => state.activeTeamId);
+  const workspace = useWorkspace();
+  const unsavedPages = pendingPages(workspace, userId, teamId, projectId).length;
   const scope = [userId, teamId, projectId, format, mode].join(":"), currentScope = useRef(scope);
   const running = useRunningExportFormat(projectId, format);
   currentScope.current = scope;
@@ -204,7 +206,7 @@ export function ExportDialog({
       open={open}
       onOpenChange={value => { if (!busy) onOpenChange(value); }}
       title="导出文件"
-      description="导出保存点击这一刻的内容，之后的编辑不会改变本次文件。"
+      description="导出使用服务器上已保存的内容，之后的编辑不会改变本次文件。"
     >
       <form
         onSubmit={(e) => {
@@ -226,6 +228,7 @@ export function ExportDialog({
         <p className="help-note">{format === "zip"
           ? "ZIP 包含原稿图片、上传的原始文本、参考附件及译文。"
           : "TXT 使用 moeflow 兼容的 LabelPlus 格式，仅包含图片页面的标记与译文；文本页面和参考附件请选择 ZIP。"}</p>
+        {unsavedPages > 0 && <p className="help-note" role="status">本项目有 {unsavedPages} 页尚未保存，这些修改不会进入本次导出。请先回到项目页点击“保存全部”，或继续导出已保存的内容。</p>}
         {running && <p className="help-note" role="status">本项目已有 {format === "zip" ? "zip" : "txt（LabelPlus）"} 导出正在排队或生成，请等待完成后再创建同格式导出。</p>}
         <ErrorNotice error={exportCreationError(error)} />
         <div className="dialog-footer">

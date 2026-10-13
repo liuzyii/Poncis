@@ -27,7 +27,7 @@ export function TranslationHistoryPanel({
     mutationFn: (sent: CommandContext & { historyId: string; record: Translation }) =>
       api<Translation>(`/translations/${sent.record.id}/restore`, {
         method: "POST",
-        body: { history_id: sent.historyId, expected_version: sent.record.version },
+        body: { history_id: sent.historyId },
       }),
     onSuccess: (tr, sent) => {
       if (!isSameActor(sent)) return;

@@ -63,7 +63,7 @@ it("reuses the operation key after an uncertain response, while a changed team r
   expect(screen.queryByText(/已安排/)).toBeNull();
 });
 it("keeps translation-only roles from editing source text and provides a clear missing-original message", async () => {
-  vi.spyOn(globalThis, "fetch").mockResolvedValue(json({ error: { message: "No eligible saved original text" } }, 400));
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(json({ error: { code: "no_saved_original_text", message: "Original input is empty" } }, 400));
   show(["translation.prefill", "translation.edit", "project.manage"]);
   const extraction = menu("术语提取");
   expect(screen.queryByRole("menuitem", { name: "原文提取" })).toBeNull();
@@ -73,10 +73,11 @@ it("keeps translation-only roles from editing source text and provides a clear m
   await screen.findByText("本话没有可提取的已保存原文，请先提取或填写原文并保存。");
 });
 it.each([
-  [400, "Project has more than 5000 pages", "项目超过 5000 页，请按页面分别执行自动化。"],
-  [409, "File version changed", "页面状态已变更，请重新载入后再试。"],
-])("explains project-analysis rejection %s in context", async (status, message, expected) => {
-  vi.spyOn(globalThis, "fetch").mockResolvedValue(json({ error: { message } }, status));
+  [400, "project_page_limit_exceeded", "Too many input pages", "项目页数超过批量处理上限，请按页面分别执行自动化。"],
+  [409, "conflict", "File version changed", "页面状态已变更，请重新载入后再试。"],
+  [409, "request_key_reused", "Different input", "操作内容已变更，请刷新页面后重试。"],
+])("explains project-analysis rejection %s in context", async (status, code, message, expected) => {
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(json({ error: { code, message } }, status));
   show(); fireEvent.click(menu("批量标记并提取原文"));
   await screen.findByText(expected);
   expect(useWorkspace.getState().tasks).toHaveLength(0);

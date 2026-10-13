@@ -29,7 +29,7 @@ func (s *Service) AnalyzeProject(ctx context.Context, admission Admission, proje
 				return nil, err
 			}
 			if len(pages) > 5000 {
-				return nil, &biz.Error{Code: biz.CodeInvalid, Message: "Project has more than 5000 pages"}
+				return nil, &biz.Error{Code: biz.CodeInvalid, Reason: biz.ReasonProjectPageLimitExceeded, Message: "Project has more than 5000 pages"}
 			}
 			states, err := lockBatchPages(ctx, w, pages)
 			if err != nil {

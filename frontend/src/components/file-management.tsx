@@ -6,16 +6,25 @@ import type { ProjectFile } from "../lib/types";
 import { useCommandContext, type CommandContext } from "../lib/command-context";
 import { imageUploadAccept, uploadDisplayName, replaceImage, validateUploadFile, validateUploadName } from "../lib/upload";
 import { Button, Dialog, ErrorNotice, Field, useNotice } from "./ui";
+import { CharacterInput } from "./character-input";
+import { useFormDraft } from "../lib/form-drafts";
+import { useWorkspace } from "../lib/store";
+
+const fileMetadata = (file: ProjectFile) => ({ displayName: file.display_name, version: file.version });
 
 interface FileCommand extends CommandContext {
   fileId: string;
   projectId: string;
   version: number;
+  identity: number;
 }
 interface FileSaveCommand extends FileCommand {
   file: ProjectFile;
   displayName: string;
   replacement: File | null;
+  form: ReturnType<typeof fileMetadata>;
+  acceptReceipt: (saved: ReturnType<typeof fileMetadata>, sent: ReturnType<typeof fileMetadata>) => void;
+  endSave: () => void;
 }
 
 export function FileManagement({ file, projectFiles, editable = true, renamable = true, onClose, onChanged, onRefresh }: {
@@ -27,9 +36,9 @@ export function FileManagement({ file, projectFiles, editable = true, renamable 
   onChanged: () => void | Promise<unknown>;
   onRefresh: () => void | Promise<unknown>;
 }) {
-  const [displayName, setDisplayName] = useState(file.display_name);
   const [savedFile, setSavedFile] = useState(file);
   const [replacement, setReplacement] = useState<File | null>(null);
+  const [replacementVersion, setReplacementVersion] = useState<number | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [previewFailed, setPreviewFailed] = useState(false);
   const [selectionError, setSelectionError] = useState<Error | null>(null);
@@ -39,17 +48,22 @@ export function FileManagement({ file, projectFiles, editable = true, renamable 
   const { context, isCurrent, isSameActor } = useCommandContext([file.project_id, file.id]);
   const { scope } = context;
   const currentFile = savedFile.id === file.id && savedFile.version > file.version ? savedFile : file;
+  const { value: form, setValue: setForm, dirty: nameDirty, accept, reset, beginSave } = useFormDraft(`file-metadata:${scope}`, fileMetadata(currentFile));
+  const displayName = form.displayName;
   const canSave = editable && renamable;
+  const ownsReceipt = (sent: FileCommand) => isSameActor(sent) && useWorkspace.getState().identityVersion === sent.identity;
   const refreshPrevious = (sent: FileCommand) => {
-    if (!isSameActor(sent)) return;
+    if (!ownsReceipt(sent)) return;
     for (const queryKey of [["files", sent.projectId], ["file", sent.fileId], ["progress", sent.projectId], ["project-terms", sent.projectId]]) {
       void client.invalidateQueries({ queryKey });
     }
   };
   const changed = async (sent: FileCommand, deleted = false) => {
+    if (!ownsReceipt(sent)) return;
     if (!isCurrent(sent)) { refreshPrevious(sent); return; }
     await onChanged();
     if (!isCurrent(sent)) return;
+    reset();
     onClose();
     if (deleted) notice(`${label}已删除。`);
   };
@@ -63,14 +77,18 @@ export function FileManagement({ file, projectFiles, editable = true, renamable 
       }
       const controller = new AbortController();
       uploadController.current = controller;
-      let stored = sent.file, renamed = false;
+      let stored = { ...sent.file, version: sent.version }, renamed = false;
       try {
         if (sent.displayName !== stored.display_name) {
           stored = await api<ProjectFile>(`/files/${sent.fileId}`, {
             method: "PATCH", body: { expected_version: stored.version, display_name: sent.displayName }, signal: controller.signal,
           });
           renamed = true;
-          if (isCurrent(sent)) setSavedFile(stored);
+          if (ownsReceipt(sent)) sent.acceptReceipt(fileMetadata(stored), sent.form);
+          if (ownsReceipt(sent) && isCurrent(sent)) {
+            setSavedFile(stored);
+            if (sent.replacement) setReplacementVersion(stored.version);
+          }
         }
         if (sent.replacement) {
           controller.signal.throwIfAborted();
@@ -92,13 +110,14 @@ export function FileManagement({ file, projectFiles, editable = true, renamable 
       if (!isCurrent(sent)) { refreshPrevious(sent); return; }
       if (error instanceof ApiError && error.status === 409) await onRefresh();
     },
+    onSettled: (_out,_error,sent)=>sent.endSave(),
   });
   const remove = useMutation({
     mutationFn: (sent: FileCommand) => {
       if (!isCurrent(sent)) throw new Error("操作对象已改变，请重新确认。");
       return api(`/files/${sent.fileId}?expected_version=${sent.version}`, { method: "DELETE" });
     },
-    onSuccess: (_out, sent) => changed(sent, true),
+    onSuccess: (_out, sent) => { if(ownsReceipt(sent))useWorkspace.getState().setFormDraft(`file-metadata:${sent.scope}`,null); return changed(sent, true); },
     onError: async (error, sent) => {
       if (error instanceof ApiError && error.status === 409) {
         if (isCurrent(sent)) await onRefresh();
@@ -107,7 +126,7 @@ export function FileManagement({ file, projectFiles, editable = true, renamable 
     },
   });
   useEffect(() => {
-    setDisplayName(file.display_name); setSavedFile(file); setReplacement(null);
+    setSavedFile(file); setReplacement(null); setReplacementVersion(null);
     setSelectionError(null); setConfirmation(null); save.reset(); remove.reset();
     return () => { uploadController.current?.abort(); };
   }, [scope, save.reset, remove.reset]);
@@ -121,23 +140,25 @@ export function FileManagement({ file, projectFiles, editable = true, renamable 
     setPreview(url);
     return () => URL.revokeObjectURL(url);
   }, [replacement]);
-  const command = (version: number): FileCommand => ({ ...context, fileId: file.id, projectId: file.project_id, version });
+  const command = (version: number): FileCommand => ({ ...context, fileId: file.id, projectId: file.project_id, version, identity:useWorkspace.getState().identityVersion });
   const busy = save.isPending || remove.isPending;
   const stale = confirmation !== null && confirmation !== currentFile.version;
+  const staleForm = form.version !== currentFile.version || (replacementVersion !== null && replacementVersion !== currentFile.version);
   const nextDisplayName = displayName.trim();
-  const dirty = nextDisplayName !== currentFile.display_name || !!replacement;
-  return <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}
+  const dirty = nameDirty || !!replacement;
+  const discard = () => { reset(); setReplacement(null); setReplacementVersion(null); setSelectionError(null); save.reset(); };
+  return <Dialog open onOpenChange={open => { if (!open && !busy) { discard(); onClose(); } }}
     title={confirmation === null ? "文件设置" : `删除${label}？`}
     description={confirmation === null ? undefined : file.kind === "folder"
       ? "只能删除空文件夹，请先移走或删除其中的页面。"
       : "原稿各版本、原文、译文、校对、备注和修改记录将一并删除，无法恢复。共享术语表保留。"}>
     {confirmation === null ? <form onSubmit={event => {
       event.preventDefault();
-      if (canSave && !busy && displayName.trim() && dirty)
-        save.mutate({ ...command(currentFile.version), file: currentFile, displayName: nextDisplayName, replacement });
+      if (canSave && !busy && !staleForm && displayName.trim() && dirty && event.currentTarget.reportValidity())
+        save.mutate({ ...command(replacementVersion ?? form.version), file: currentFile, displayName: nextDisplayName, replacement, form: { ...form }, acceptReceipt:accept, endSave:beginSave() });
     }}>
-      <Field label="显示名称"><input value={displayName} maxLength={255} required
-        disabled={busy || !canSave} onChange={event => setDisplayName(event.target.value)} /></Field>
+      <Field label="显示名称"><CharacterInput value={displayName} maxCharacters={255} characterLabel="显示名称" required
+        disabled={busy || !canSave} onChange={event => setForm({ ...form, displayName: event.target.value })} /></Field>
       {file.kind === "image" && <>
         <div className="field">
           <span>更换图片</span>
@@ -149,9 +170,9 @@ export function FileManagement({ file, projectFiles, editable = true, renamable 
             try {
               validateUploadFile(selected, "image");
               validateUploadName(selected.name, projectFiles, file.id);
-              setSelectionError(null); setReplacement(selected);
+              setSelectionError(null); setReplacement(selected); setReplacementVersion(form.version);
             } catch (error) {
-              setSelectionError(error as Error); setReplacement(null);
+              setSelectionError(error as Error); setReplacement(null); setReplacementVersion(null);
             }
           }} />
           <div className="replacement-picker">
@@ -164,17 +185,19 @@ export function FileManagement({ file, projectFiles, editable = true, renamable 
         {replacement && <div className="replacement-preview">
           {preview && !previewFailed && <img src={preview} alt="更换图片预览" onError={() => setPreviewFailed(true)} />}
           {previewFailed && <p className="help-note">当前浏览器无法直接预览所选图片。仍可保存更换，下载文件保持原图。</p>}
-          <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => setReplacement(null)}><X size={14}/>取消更换</Button>
+          <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => { setReplacement(null); setReplacementVersion(null); }}><X size={14}/>取消更换</Button>
         </div>}
         <p className="muted">更换图片不会影响既有的翻译条目</p>
       </>}
+      {staleForm && <div className="conflict-notice" role="alert"><p>文件已被其他人修改。你的名称草稿仍保留；载入最新信息会放弃当前草稿和所选图片。</p>
+        <Button type="button" variant="outline" size="sm" disabled={busy} onClick={discard}>载入最新信息</Button></div>}
       <ErrorNotice error={selectionError || save.error} />
       <div className="dialog-footer split">
         <Button type="button" variant="danger" disabled={busy || !editable}
           onClick={() => { remove.reset(); setConfirmation(currentFile.version); }}>
           <Trash2 size={16} />删除{label}
         </Button>
-        <Button type="submit" busy={save.isPending} disabled={!canSave || !dirty}><Save size={16} />保存</Button>
+        <Button type="submit" busy={save.isPending} disabled={!canSave || !dirty || staleForm}><Save size={16} />保存</Button>
       </div>
     </form> : <>
       <p className="delete-source-preview">{currentFile.display_name}</p>

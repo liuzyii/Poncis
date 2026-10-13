@@ -25,6 +25,18 @@ describe("HTTP contract", () => {
     expect(errorMessage(new ApiError(409,"conflict","Concurrent change or duplicate resource"))).toBe("操作与当前状态冲突，请刷新后重新确认。");
     expect(errorMessage(new ApiError(503,"unavailable","Storage unavailable"))).toBe("服务暂不可用，请稍后重试。");
   });
+  it("uses public reason codes independently of the server's English explanation", () => {
+    expect(errorMessage(new ApiError(400, "no_saved_original_text", "Original input is empty"))).toBe("本话没有可提取的已保存原文，请先提取或填写原文并保存。");
+    expect(errorMessage(new ApiError(400, "project_page_limit_exceeded", "Too many input pages"))).toBe("项目页数超过批量处理上限，请按页面分别执行自动化。");
+    expect(errorMessage(new ApiError(400, "invalid_request", "No eligible saved original text"))).toBe("提交的信息不符合要求，请检查后重试。");
+    expect(errorMessage(new ApiError(400, "current_password_incorrect", "Current credential rejected"))).toBe("当前密码不正确，请重新输入。");
+  });
+  it("preserves public Chinese explanations and gives technical failures a safe fallback", () => {
+    expect(errorMessage(new ApiError(400, "invalid_request", "图片最多 16 MB，请选择较小的图片。"))).toBe("图片最多 16 MB，请选择较小的图片。");
+    expect(errorMessage(new ApiError(503, "unavailable", "识别服务尚未配置，请联系管理员。"))).toBe("识别服务尚未配置，请联系管理员。");
+    expect(errorMessage(new ApiError(500, "internal_error", "database credentials: private"))).toBe("服务出现错误，请稍后重试。");
+    expect(errorMessage(new ApiError(500, "internal_error", "私有数据库密码"))).toBe("服务出现错误，请稍后重试。");
+  });
   it("returns one bounded export page with its server cursor and cancellation signal", async () => {
     const signal = new AbortController().signal;
     const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response('[{"id":"91"}]', {headers: {"X-Next-Cursor": "91"}}));
@@ -33,19 +45,19 @@ describe("HTTP contract", () => {
     expect(fetch.mock.calls[0][0]).toBe("/api/projects/8/exports?limit=50");
     expect(fetch.mock.calls[0][1]?.signal).toBe(signal);
   });
-  it("uses the HttpOnly cookie and sends a versioned JSON body without storing a token", async () => {
+  it("uses the HttpOnly cookie and sends a JSON body without storing a token", async () => {
     const fetch = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValue(new Response(JSON.stringify({ id: "saved" })));
     await api("/sources/source/translation", {
       method: "PUT",
-      body: { target_id: "target", content: "正文", expected_version: 2 },
+      body: { target_id: "target", content: "正文" },
     });
     const [path, request] = fetch.mock.calls[0];
     expect(path).toBe("/api/sources/source/translation");
     expect(request?.credentials).toBe("same-origin");
     expect(new Headers(request?.headers).get("Authorization")).toBeNull();
-    expect(JSON.parse(request?.body as string).expected_version).toBe(2);
+    expect(JSON.parse(request?.body as string)).toEqual({ target_id: "target", content: "正文" });
     expect(localStorage.length).toBe(0);
   });
   it("loads every cursor page instead of silently stopping at the first 200 rows", async () => {

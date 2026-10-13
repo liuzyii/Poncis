@@ -37,6 +37,28 @@ func displayName(name, kind string) string {
 	return name
 }
 
+// assetAvailability converts legacy workflow codes into storage-neutral facts.
+// The original numeric code remains in the read-only source snapshot.
+func assetAvailability(d Document) (status, access string, reason any) {
+	status, access = "ready", "open"
+	code := number(d["file_not_exist_reason"])
+	if code != 0 {
+		status = "unavailable"
+		switch code {
+		case 1:
+			reason = "not_uploaded"
+		case 2, 4:
+			reason = "removed"
+		default:
+			reason = "missing"
+		}
+	}
+	if number(d["safe_status"]) == 5 || code == 4 {
+		access = "blocked"
+	}
+	return
+}
+
 func (p *Plan) files() {
 	visited, visiting := map[string]bool{}, map[string]bool{}
 	var folder func(string)
@@ -176,17 +198,7 @@ func (p *Plan) files() {
 			}
 			var asset any
 			if save := text(d["save_name"]); save != "" {
-				status := "ready"
-				var reason any
-				access := "open"
-				n := number(d["file_not_exist_reason"])
-				if n != 0 {
-					status = "unavailable"
-					reason = fmt.Sprint(n)
-				}
-				if number(d["safe_status"]) == 5 || n == 4 {
-					access = "blocked"
-				}
+				status, access, reason := assetAvailability(d)
 				asset = p.id("File", id, "asset")
 				p.add("File", d, "asset", "assets", map[string]any{"project_id": p.ref("Project", projectID, "project"), "purpose": map[string]string{"image": "source_image", "text": "source_text", "attachment": "attachment"}[fileKind(d)], "name": text(d["name"]), "display_name": displayName(text(d["name"]), fileKind(d)), "path": p.Manifest.FilePrefix + save, "status": status, "access_state": access, "unavailable_reason": reason, "retention": "protected"})
 				p.metadata = append(p.metadata, metadataRow{Table: "asset_origins", Values: map[string]any{"asset_id": asset, "legacy_md5": text(d["md5"])}})

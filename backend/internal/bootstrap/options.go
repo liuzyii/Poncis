@@ -22,6 +22,7 @@ func StorageOptions(c conf.Config) storage.Config {
 		PublicURL: c.PublicURL, SessionSecret: c.SessionSecret,
 		OSSRegion: c.OSSRegion, OSSEndpoint: c.OSSEndpoint, OSSBucket: c.OSSBucket,
 		OSSKeyID: c.OSSKeyID, OSSKeySecret: c.OSSKeySecret, OSSToken: c.OSSToken,
+		OSSCoverStyle: c.CoverStyle,
 		StorageDomain: c.StorageDomain, OSSViaCDN: c.OSSViaCDN, CDNKey: c.CDNKey, ProbeKey: c.ProbeKey,
 	}
 }

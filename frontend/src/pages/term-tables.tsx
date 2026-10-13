@@ -44,7 +44,7 @@ export function TermTablesPage(){
   {!bank?<Empty title="暂无术语表" description="作品创建时会自动建立术语表。"/>:<section className="term-library-content">
    <div className="list-toolbar term-search-toolbar"><div className="project-actions"><span className="muted small">{entries.data?.length||0} 条</span><Button variant="outline" size="md" onClick={()=>setEditing({})}><Plus size={16}/>添加术语</Button></div><SearchField label="搜索术语" value={word} onValueChange={setWord}/></div>
    <ErrorNotice error={entries.error}/>
-   {editing&&<TermForm key={editing.id||"new"} bank={bank} projectSetId={bank.project_set_id} targetLanguage={bank.target_language} initial={editing} onClose={()=>setEditing(null)}/>}
+   {editing&&<TermForm key={editing.id||"new"} bank={bank} projectSetId={bank.project_set_id} targetLanguage={bank.target_language} initial={editing.id ? entries.data?.find(term=>term.id===editing.id)||editing : editing} onClose={()=>setEditing(null)}/>}
    {entries.isPending?<Loading/>:entries.error?null:visible.length?<TermRows termBaseId={bank.id} entries={visible} onEdit={setEditing}/>:<Empty title={word?"没有找到术语":"暂无术语"}/>}
   </section>}
  </div>;

@@ -35,7 +35,7 @@ func TestCompleteDeliveryEntryAndPublicProtocol(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	exports, err := delivery.NewExportService(fixture, nil, delivery.AssetOptions{})
+	exports, err := delivery.NewExportService(fixture, nil, unusedExportBuffer, delivery.AssetOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

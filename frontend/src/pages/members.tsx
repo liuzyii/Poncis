@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { api, ApiError, listAll } from "../lib/api";
 import { SearchField } from "../components/search-field";
+import { CharacterInput } from "../components/character-input";
 import { Select } from "../components/select";
 import { useCollaboration, useProject, useProjects, useTeams } from "../lib/queries";
 import { useWorkspace } from "../lib/store";
@@ -523,8 +524,10 @@ function RoleDialog({
       >
         <div className="form-row">
           <Field label="角色名称">
-            <input
+            <CharacterInput
               required
+              maxCharacters={100}
+              characterLabel="角色名称"
               disabled={save.isPending}
               value={name}
               onChange={(e) => setName(e.target.value)}

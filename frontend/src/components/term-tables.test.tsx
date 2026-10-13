@@ -15,6 +15,72 @@ beforeEach(()=>{
 });
 afterEach(()=>{vi.restoreAllMocks();useWorkspace.getState().reset();});
 function mount(content:React.ReactNode){const client=new QueryClient({defaultOptions:{queries:{retry:false,staleTime:Infinity},mutations:{retry:false}}});render(<QueryClientProvider client={client}><NoticeProvider>{content}</NoticeProvider></QueryClientProvider>);return client;}
+
+it("restores a hand-entered term after leaving and clears only its own draft on cancellation",()=>{
+ const bank={id:"bank",project_set_id:"work",source_language:"ja",target_language:"zh-CN",edit_time:"2026-10-08",version:1};
+ const client=new QueryClient(),close=vi.fn(),wrapper=({children}:{children:React.ReactNode})=><QueryClientProvider client={client}><NoticeProvider>{children}</NoticeProvider></QueryClientProvider>;
+ const content=<TermForm bank={bank} projectSetId="work" targetLanguage="zh-CN" onClose={close}/>;
+ const first=render(content,{wrapper});
+ fireEvent.change(screen.getByLabelText("术语原文"),{target:{value:"東京"}});
+ fireEvent.change(screen.getByLabelText("术语译文"),{target:{value:"东京"}});
+ first.unmount();
+ render(content,{wrapper});
+ expect(screen.getByDisplayValue("東京")).toBeTruthy();expect(screen.getByDisplayValue("东京")).toBeTruthy();
+ fireEvent.click(screen.getByRole("button",{name:"取消"}));
+ expect(close).toHaveBeenCalledOnce();
+ expect((screen.getByLabelText("术语原文") as HTMLInputElement).value).toBe("");
+});
+
+it("requires explicit reload before submitting a hand-entered term over a newer server version",async()=>{
+ const initial=term("term","原文","原译文"),bank={id:"bank",project_set_id:"work",source_language:"ja",target_language:"zh-CN",edit_time:"2026-10-08",version:1};
+ const client=new QueryClient(),wrapper=({children}:{children:React.ReactNode})=><QueryClientProvider client={client}><NoticeProvider>{children}</NoticeProvider></QueryClientProvider>;
+ const content=(value:Term)=><TermForm bank={bank} projectSetId="work" targetLanguage="zh-CN" initial={value} onClose={vi.fn()}/>;
+ vi.spyOn(globalThis,"fetch").mockResolvedValue(new Response(JSON.stringify({...initial,target:"核对后的译文",version:3})));
+ const view=render(content(initial),{wrapper});
+ fireEvent.change(screen.getByLabelText("术语译文"),{target:{value:"我的术语草稿"}});
+ view.rerender(content({...initial,target:"他人的译文",version:2}));
+ expect(screen.getByDisplayValue("我的术语草稿")).toBeTruthy();
+ fireEvent.submit(screen.getByLabelText("术语原文").closest("form")!);
+ expect(fetch).not.toHaveBeenCalled();
+ fireEvent.click(screen.getByRole("button",{name:"载入最新内容"}));
+ expect(screen.getByDisplayValue("他人的译文")).toBeTruthy();
+ fireEvent.change(screen.getByLabelText("术语译文"),{target:{value:"核对后的译文"}});
+ fireEvent.click(screen.getByRole("button",{name:"保存术语"}));
+ await waitFor(()=>expect(fetch).toHaveBeenCalledOnce());
+ expect(JSON.parse(vi.mocked(fetch).mock.calls[0][1]!.body as string)).toMatchObject({target:"核对后的译文",expected_version:2});
+});
+
+it("saves Unicode terminology at its character limits without native truncation", async () => {
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}"));
+  const bank = { id: "bank", project_set_id: "work", source_language: "ja", target_language: "zh-CN", edit_time: "2026-10-08", version: 1 };
+  mount(<TermForm bank={bank} projectSetId="work" targetLanguage="zh-CN" onClose={vi.fn()}/>);
+  const source = "🙂".repeat(40), target = "中".repeat(40), tip = "🙂".repeat(140);
+  for (const [label, value] of [["术语原文", source], ["术语译文", target], ["术语说明", tip]]) {
+    const input = screen.getByLabelText(label) as HTMLInputElement;
+    expect(input.maxLength).toBe(-1);
+    fireEvent.change(input, { target: { value } });
+    expect(input.value).toBe(value);
+    expect(input.validity.valid).toBe(true);
+  }
+  fireEvent.click(screen.getByRole("button", { name: "保存术语" }));
+  await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+  expect(fetch).toHaveBeenCalledWith("/api/term-bases/bank/terms", expect.objectContaining({
+    method: "POST", body: JSON.stringify({ source, target, tip }),
+  }));
+});
+
+it.each([["术语原文", 40], ["术语译文", 40], ["术语说明", 140]] as const)("explains an oversized %s and preserves the complete draft", (label, limit) => {
+  const fetch = vi.spyOn(globalThis, "fetch");
+  const bank = { id: "bank", project_set_id: "work", source_language: "ja", target_language: "zh-CN", edit_time: "2026-10-08", version: 1 };
+  mount(<TermForm bank={bank} projectSetId="work" targetLanguage="zh-CN" initial={{ source: "原文" }} onClose={vi.fn()}/>);
+  const input = screen.getByLabelText(label) as HTMLInputElement, value = "🙂".repeat(limit + 1);
+  fireEvent.change(input, { target: { value } });
+  expect(input.value).toBe(value);
+  expect(screen.getByRole("alert").textContent).toBe(`${label}最多 ${limit} 个字符。`);
+  fireEvent.click(screen.getByRole("button", { name: "保存术语" }));
+  fireEvent.submit(input.closest("form")!);
+  expect(fetch).not.toHaveBeenCalled();
+});
 it("shows only the work's shared terminology and inserts it only on click",async()=>{
  const data:TermContext={enabled:true,bases:[{id:"bank",project_set_id:"work",source_language:"ja",target_language:"zh-CN",edit_time:"2026-10-08",version:1}],terms:[{id:"term",term_base_id:"bank",source:"東京",target:"东京",tip:"地名",origin:0,last_editor_name:"成员",created_at:"2026-10-08",edit_time:"2026-10-08",version:1}]};
  vi.spyOn(globalThis,"fetch").mockResolvedValue(new Response(JSON.stringify(data)));
@@ -88,7 +154,7 @@ it.each(["account","team"])("hides a late extraction failure after changing %s",
  expect((screen.getByRole("button",{name:"从本话提取术语"}) as HTMLButtonElement).disabled).toBe(false);
 });
 it("explains how to recover missing originals before extracting terminology",async()=>{
- vi.spyOn(globalThis,"fetch").mockResolvedValue(new Response(JSON.stringify({error:{code:"invalid",message:"No eligible saved original text"}}),{status:400}));
+ vi.spyOn(globalThis,"fetch").mockResolvedValue(new Response(JSON.stringify({error:{code:"no_saved_original_text",message:"Original input is empty"}}),{status:400}));
  mount(<ExtractTermsButton projectId="101" targetId="102" enabled/>);
  fireEvent.click(screen.getByRole("button",{name:"从本话提取术语"}));
  expect(await screen.findByText("本话没有可提取的已保存原文，请先提取或填写原文并保存。")).toBeTruthy();

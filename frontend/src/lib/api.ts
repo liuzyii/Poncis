@@ -83,10 +83,23 @@ export async function listAll<T>(
   } while (cursor);
   return items;
 }
+const publicReasons: Record<string, string> = {
+  no_saved_original_text: "本话没有可提取的已保存原文，请先提取或填写原文并保存。",
+  project_page_limit_exceeded: "项目页数超过批量处理上限，请按页面分别执行自动化。",
+  request_key_reused: "操作内容已变更，请刷新页面后重试。",
+  current_password_incorrect: "当前密码不正确，请重新输入。",
+};
+
+// Localized explanations are display text, never a way to infer the failure reason.
+export function localizedApiMessage(error: ApiError): string | undefined {
+  if (error.code === "internal_error" || error.code === "request_failed") return undefined;
+  return /[\u3400-\u9fff]/.test(error.message) ? error.message : undefined;
+}
+
 export function errorMessage(error: unknown) {
   if (error instanceof ApiError) {
-    if (error.status === 409)
-      return /[\u3400-\u9fff]/.test(error.message)?error.message:"操作与当前状态冲突，请刷新后重新确认。";
+    const reason = publicReasons[error.code];
+    if (reason) return reason;
     if (error.status === 401) {
       if (error.requestPath?.split("?")[0] === "/auth/login")
         return "邮箱或密码不正确。";
@@ -94,11 +107,17 @@ export function errorMessage(error: unknown) {
         ? "登录已过期，请重新登录。"
         : "请先登录后再操作。";
     }
+    if (error.code === "forbidden") return "当前账号没有这项操作的权限。";
+    const localized = localizedApiMessage(error);
+    if (localized) return localized;
+    if (error.status === 400) return "提交的信息不符合要求，请检查后重试。";
     if (error.status === 403) return "当前账号没有这项操作的权限。";
+    if (error.status === 404) return "请求的内容不存在或已无法访问。";
+    if (error.status === 409) return "操作与当前状态冲突，请刷新后重新确认。";
     if (error.status === 503)
       return "服务暂不可用，请稍后重试。";
     if (error.status === 429) return "操作过于频繁，请稍后再试。";
-    return error.message;
+    return error.status >= 500 ? "服务出现错误，请稍后重试。" : "请求未完成，请稍后重试。";
   }
   return error instanceof Error ? error.message : "暂时无法完成操作，请重试。";
 }

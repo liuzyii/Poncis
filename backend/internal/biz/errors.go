@@ -12,6 +12,16 @@ const (
 	CodeUnavailable  Code = "unavailable"
 )
 
+// Public reasons identify expected refusals independently of their explanatory text.
+const (
+	ReasonNoSavedOriginalText       = "no_saved_original_text"
+	ReasonProjectPageLimitExceeded  = "project_page_limit_exceeded"
+	ReasonRequestKeyReused          = "request_key_reused"
+	ReasonExportMarkerRequired      = "export_marker_required"
+	ReasonExportOriginalUnavailable = "export_original_unavailable"
+	ReasonCurrentPasswordIncorrect  = "current_password_incorrect"
+)
+
 // Error carries a safe business message and an optional underlying cause for diagnostics.
 type Error struct {
 	Code    Code

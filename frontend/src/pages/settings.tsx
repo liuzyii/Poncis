@@ -17,8 +17,11 @@ import {
   useNotice,
 } from "../components/ui";
 import { CreateTeamDialog } from "../components/create-team";
+import { CharacterInput, CharacterTextarea } from "../components/character-input";
 import { MembershipInbox, JoinPolicyControl } from "../components/membership-requests";
 import { EmailField, PasswordField, TextField } from "../components/auth-fields";
+import { useFormDraft } from "../lib/form-drafts";
+import { useCommandContext, type CommandContext } from "../lib/command-context";
 
 const teamCapabilities = [
   { label: "查看", permissions: [["project.read", "查看项目"], ["file.read", "查看原稿"]] },
@@ -118,36 +121,35 @@ export function AccountSettings() {
     client = useQueryClient(),
     navigate = useNavigate(),
     notice = useNotice(),
-    [name, setName] = useState(user?.name || ""),
-    [email, setEmail] = useState(user?.email || ""),
     [emailCurrent, setEmailCurrent] = useState(""),
     [current, setCurrent] = useState(""),
     [password, setPassword] = useState(""),
     [repeat, setRepeat] = useState("");
-  useEffect(() => {
-    setName(user?.name || "");
-    setEmail(user?.email || "");
-  }, [user?.name, user?.email]);
+  const { context, isCurrent } = useCommandContext(["account-profile"]);
+  const { value: form, setValue: setForm, dirty, accept, reset, beginSave } = useFormDraft(`account:${user?.id || ""}:profile`, { name: user?.name || "", email: user?.email || "" });
+  const { name, email } = form;
   const emailChanged =
     email.trim().toLowerCase() !== (user?.email || "").toLowerCase();
   const profile = useMutation({
-    mutationFn: (_actorId: string) =>
+    mutationFn: (sent: CommandContext & { form: typeof form; currentPassword?: string; identity:number;acceptReceipt:typeof accept;endSave:()=>void }) =>
       api<User>("/me", {
         method: "PATCH",
         body: {
-          name: name.trim(),
-          email: email.trim(),
+          name: sent.form.name.trim(),
+          email: sent.form.email.trim(),
           // Only the login address changes here; the backend proves it with the current password.
-          ...(emailChanged ? { current_password: emailCurrent } : {}),
+          ...(sent.currentPassword !== undefined ? { current_password: sent.currentPassword } : {}),
         },
       }),
-    onSuccess: (updated, actorId) => {
-      if (useWorkspace.getState().user?.id !== actorId) return;
+    onSuccess: (updated, sent) => {
+      const workspace=useWorkspace.getState();
+      if(workspace.user?.id!==sent.actorId||workspace.identityVersion!==sent.identity)return;
+      sent.acceptReceipt({ name: updated.name, email: updated.email }, sent.form);
       client.setQueryData(["me"], updated);
       setUser(updated);
-      setEmailCurrent("");
-      notice("账号资料已更新。");
+      if(isCurrent(sent)){setEmailCurrent(value=>value===sent.currentPassword?"":value);notice("账号资料已更新。");}
     },
+    onSettled: (_out,_error,sent)=>sent.endSave(),
   });
   const change = useMutation({
     mutationFn: (_actorId: string) =>
@@ -204,22 +206,23 @@ export function AccountSettings() {
           e.preventDefault();
           const valid = e.currentTarget.reportValidity();
           if (!valid || nameError(name) || emailError(email) || (emailChanged && currentPasswordError(emailCurrent))) return;
-          if (user && !profile.isPending && !change.isPending) profile.mutate(user.id);
+          if (user && dirty && !profile.isPending && !change.isPending) profile.mutate({ ...context, form: { ...form }, identity:useWorkspace.getState().identityVersion, acceptReceipt:accept, endSave:beginSave(), ...(emailChanged ? { currentPassword: emailCurrent } : {}) });
         }}
       >
-        <TextField label="显示名称" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} resetKey={user?.id} />
+        <TextField label="显示名称" value={name} onChange={(e) => setForm({ ...form, name: e.target.value })} resetKey={user?.id} />
         <EmailField label="登录邮箱" hint="这是登录地址；修改需再次输入当前密码确认，系统不会发送验证邮件。"
-          value={email} onChange={(e) => setEmail(e.target.value)} maxLength={254} autoComplete="off" resetKey={user?.id} />
+          value={email} onChange={(e) => setForm({ ...form, email: e.target.value })} maxLength={254} autoComplete="off" resetKey={user?.id} />
         {emailChanged && (
           <PasswordField label="当前密码" hint="仅用于确认本次修改由你本人发起。"
             value={emailCurrent} onChange={(e) => setEmailCurrent(e.target.value)} autoComplete="current-password" resetKey={user?.id} />
         )}
         <ErrorNotice error={profile.error} />
         <div className="settings-actions">
+          {dirty && <Button type="button" variant="ghost" disabled={profile.isPending} onClick={() => { reset(); setEmailCurrent(""); profile.reset(); }}>撤销修改</Button>}
           <Button
             type="submit"
             busy={profile.isPending}
-            disabled={change.isPending || !name.trim() || !email.trim() || (emailChanged && !emailCurrent)}
+            disabled={change.isPending || !dirty || !name.trim() || !email.trim() || (emailChanged && !emailCurrent)}
           >
             保存资料
           </Button>
@@ -270,35 +273,33 @@ export function TeamSettings({
 }) {
   const client = useQueryClient(),
     notice = useNotice(),
-    [name, setName] = useState(team.name),
-    [description, setDescription] = useState(team.description),
-    // Fixed base version: a background refresh must never adopt someone else's change silently.
-    [baseVersion, setBaseVersion] = useState(team.version),
     [leaving, setLeaving] = useState(false),actorId=useWorkspace(state=>state.user?.id),activeTeamId=useWorkspace(state=>state.activeTeamId);
+  const {value:form,setValue:setForm,dirty,accept,reset,beginSave}=useFormDraft(`team:${team.id}:metadata`,{name:team.name,description:team.description,version:team.version});
+  const {name,description,version:baseVersion}=form;
   const scope=[actorId,activeTeamId,team.id].join(":"),current=useRef(scope);current.current=scope;
   useEffect(()=>{current.current=scope;return()=>{if(current.current===scope)current.current="";};},[scope]);
   const editable = access.permissions.includes("project.manage"),
     stale = team.version > baseVersion;
   const save = useMutation({
-    mutationFn: (_sent:{scope:string;actorId:string|undefined;activeTeamId:string}) =>
-      api<Team>(`/teams/${team.id}`, {
+    mutationFn: (sent:{scope:string;actorId:string|undefined;activeTeamId:string;teamId:string;form:typeof form;identity:number;acceptReceipt:typeof accept;endSave:()=>void}) =>
+      api<Team>(`/teams/${sent.teamId}`, {
         method: "PATCH",
-        body: { name, description, expected_version: baseVersion },
+        body: { name:sent.form.name, description:sent.form.description, expected_version:sent.form.version },
       }),
     onSuccess: async (updated,sent) => {
       const isCurrent=()=>current.current===sent.scope&&useWorkspace.getState().user?.id===sent.actorId&&useWorkspace.getState().activeTeamId===sent.activeTeamId;
-      if(!isCurrent())return;
-      // Our own receipt may advance the version.
-      setBaseVersion(updated.version);
+      const workspace=useWorkspace.getState();
+      if(workspace.user?.id!==sent.actorId||workspace.identityVersion!==sent.identity)return;
+      sent.acceptReceipt({name:updated.name,description:updated.description,version:updated.version},sent.form);
+      client.setQueryData(["my-team",sent.teamId],updated);
       await client.invalidateQueries({ queryKey: ["my-team"] });
       await client.invalidateQueries({ queryKey: ["teams"] });
       if(isCurrent())notice("团队资料已保存。");
     },
+    onSettled: (_out,_error,sent)=>sent.endSave(),
   });
   const loadLatest = () => {
-    setName(team.name);
-    setDescription(team.description);
-    setBaseVersion(team.version);
+    reset();
     save.reset();
   };
   return (
@@ -308,23 +309,25 @@ export function TeamSettings({
         className="settings-form"
         onSubmit={(e) => {
           e.preventDefault();
-          if(editable&&!stale&&!save.isPending&&name.trim()&&e.currentTarget.reportValidity())save.mutate({scope,actorId,activeTeamId});
+          if(editable&&dirty&&!stale&&!save.isPending&&name.trim()&&e.currentTarget.reportValidity())save.mutate({scope,actorId,activeTeamId,teamId:team.id,form:{...form},identity:useWorkspace.getState().identityVersion,acceptReceipt:accept,endSave:beginSave()});
         }}
       >
         <Field label="团队名称">
-          <input
+          <CharacterInput
             value={name}
-            onChange={(e) => setName(e.target.value)}
+            onChange={(e) => setForm({...form,name:e.target.value})}
             required
-            maxLength={200}
+            maxCharacters={200}
+            characterLabel="团队名称"
             disabled={!editable||save.isPending}
           />
         </Field>
         <Field label="团队说明">
-          <textarea
+          <CharacterTextarea
             value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            maxLength={10000}
+            onChange={(e) => setForm({...form,description:e.target.value})}
+            maxCharacters={10000}
+            characterLabel="团队说明"
             rows={3}
             disabled={!editable||save.isPending}
           />
@@ -345,10 +348,11 @@ export function TeamSettings({
         )}
         <ErrorNotice error={save.error} />
         <div className="settings-actions">
+          {dirty && <Button type="button" variant="ghost" disabled={save.isPending} onClick={loadLatest}>撤销修改</Button>}
           <Button
             type="submit"
             busy={save.isPending}
-            disabled={!editable || !name.trim() || stale}
+            disabled={!editable || !dirty || !name.trim() || stale}
           >
             保存团队资料
           </Button>

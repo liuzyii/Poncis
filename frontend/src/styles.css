@@ -2,10 +2,26 @@
 
 @font-face {
   font-family: "Source Serif 4";
-  src: url("/fonts/source-serif-4-roman.woff2") format("woff2");
+  src: url("./assets/fonts/source-serif-4-roman.woff2") format("woff2");
   font-weight: 200 900;
   font-style: normal;
   font-display: swap;
+}
+
+@font-face {
+  font-family: "Poncis Latin Fallback";
+  src: local("Georgia"), local("Times New Roman");
+  font-weight: 400;
+  font-style: normal;
+  unicode-range: U+0000-024F;
+}
+
+@font-face {
+  font-family: "Poncis Latin Fallback";
+  src: local("Georgia Bold"), local("Times New Roman Bold");
+  font-weight: 700;
+  font-style: normal;
+  unicode-range: U+0000-024F;
 }
 
 @font-face {
@@ -1008,7 +1024,14 @@ input.input-xl, select.input-xl { height: var(--input-xl); min-height: var(--inp
   font-variant-numeric: lining-nums tabular-nums;
 }
 .file-progress-pending { color: var(--warning); }
-.file-actions { display: flex; justify-content: flex-end; }
+.file-actions { display: flex; align-items: center; gap: var(--space-2); justify-content: flex-end; }
+.file-draft-indicator { display: inline-flex; flex: none; align-items: center; color: var(--accent-ink); }
+.save-all-count { font-variant-numeric: tabular-nums; }
+.save-all-report { margin-block: var(--space-3); font-size: var(--text-sm); }
+.save-all-report p { margin-bottom: var(--space-2); }
+.save-all-report ul { padding-left: var(--space-5); }
+.draft-storage-notice { margin: var(--space-4) var(--space-6) 0; color: var(--accent-ink); }
+.draft-storage-notice .button { margin-left: var(--space-3); }
 .language-badges {
   display: flex;
   gap: var(--space-2);
@@ -1865,160 +1888,6 @@ kbd {
   gap: var(--space-2);
   font-size: var(--text-list-meta);
 }
-.login-page {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  min-height: 100vh;
-}
-.login-art {
-  background: var(--paper);
-  padding: 46px 55px;
-  position: relative;
-  overflow: hidden;
-  min-height: 730px;
-}
-.login-story {
-  margin-top: 67px;
-  position: relative;
-  z-index: 2;
-}
-.login-story > .eyebrow {
-  color: #9f9e8c;
-  font-size: var(--text-xs);
-}
-.login-story h1 {
-  font-size: var(--text-2xl);
-  line-height: 1.55;
-  margin: var(--space-5) 0;
-  color: var(--primary-text-color);
-  letter-spacing: 3px;
-}
-.login-story p {
-  font-family: var(--serif);
-  font-size: var(--text-sm);
-  color: #92937e;
-  line-height: 2.1;
-  letter-spacing: 1px;
-}
-.login-art-footer {
-  position: absolute;
-  bottom: 31px;
-  left: 55px;
-  font-size: var(--text-xs);
-  color: #a1a08b;
-}
-.book-illustration {
-  position: absolute;
-  right: 45px;
-  bottom: 65px;
-  width: 200px;
-  height: 260px;
-  transform: rotate(-9deg);
-}
-.book-cover {
-  position: absolute;
-  inset: 0;
-  background: #c4bca4;
-  border-radius: 2px 6px 6px 2px;
-  box-shadow:
-    9px 7px 0 #f5eedc,
-    12px 9px 0 #bcb498,
-    25px 24px 32px #4f503124;
-  z-index: 2;
-  border: 1px solid #b2a98f;
-}
-.book-spine {
-  position: absolute;
-  left: -16px;
-  top: 0;
-  width: 21px;
-  height: 260px;
-  background: #ada68d;
-  transform: skewY(-20deg);
-  transform-origin: right;
-  z-index: 1;
-}
-.book-border {
-  position: absolute;
-  inset: 14px;
-  border: 1px solid #a69d84;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  color: #f8f3e3;
-}
-.book-border > svg {
-  margin-bottom: 17px;
-  opacity: 0.7;
-}
-.book-border > span {
-  font-family: var(--serif);
-  font-size: var(--text-xl);
-  letter-spacing: 11px;
-  margin-left: var(--space-3);
-}
-.book-border > small {
-  font-family: var(--serif);
-  font-size: var(--text-xs);
-  letter-spacing: 3px;
-  margin-top: var(--space-2);
-}
-.book-rule {
-  width: 25px;
-  height: 1px;
-  background: #eee6cf;
-  margin-top: var(--space-5);
-}
-.book-border p {
-  font-size: var(--text-xs);
-  letter-spacing: 1px;
-  margin-top: var(--space-4);
-}
-.login-form-wrap {
-  padding: 70px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  position: relative;
-}
-.login-form {
-  width: 100%;
-  max-width: 340px;
-  margin: 0 auto;
-}
-.login-form h2 {
-  font-size: var(--text-2xl);
-  margin: var(--space-5) 0 var(--space-3);
-}
-.login-form .field {
-  font-size: var(--text-xs);
-  margin-bottom: var(--space-6);
-}
-.login-form input {
-  padding: var(--space-3) var(--space-4);
-  background: var(--panel);
-  font-size: var(--text-xs);
-}
-.login-submit {
-  width: 100%;
-  margin-top: var(--space-1);
-  justify-content: space-between;
-  padding: var(--space-3) var(--space-4);
-}
-.login-form-wrap > footer {
-  position: absolute;
-  bottom: 31px;
-  left: 70px;
-  right: 70px;
-  display: flex;
-  justify-content: space-between;
-  font-size: var(--text-xs);
-  color: var(--secondary-text-color);
-}
-.login-mobile-brand {
-  display: none;
-}
 @media (min-width: 1600px) {
   .page {
     padding-inline: 70px;
@@ -2060,34 +1929,6 @@ kbd {
   .roles-grid {
     grid-template-columns: repeat(2, 1fr);
   }
-  .login-art {
-    padding-inline: var(--space-10);
-  }
-  .login-form-wrap {
-    padding-inline: var(--space-12);
-  }
-  .login-story h1 {
-    font-size: var(--text-2xl);
-  }
-  .book-illustration {
-    right: 40px;
-    bottom: 90px;
-    width: 160px;
-    height: 208px;
-  }
-  .book-spine {
-    height: 208px;
-  }
-  .book-border > svg {
-    width: 40px;
-    height: 40px;
-  }
-  .book-border > span {
-    font-size: var(--text-lg);
-  }
-  .login-art-footer {
-    left: 40px;
-  }
 }
 @media (max-width: 960px) {
   .section-title h1 {
@@ -2121,9 +1962,6 @@ kbd {
   }
   .file-toolbar {
     flex-wrap: wrap;
-  }
-  .login-form-wrap {
-    padding-inline: 35px;
   }
 }
 @media (max-width: 760px) {
@@ -2287,24 +2125,6 @@ kbd {
   }
   .scope-selector > select:nth-child(2) {
     min-width: 170px;
-  }
-  .login-page {
-    grid-template-columns: 1fr;
-  }
-  .login-art {
-    display: none;
-  }
-  .login-form-wrap {
-    min-height: 100vh;
-    padding: 50px var(--space-6) 100px;
-  }
-  .login-mobile-brand {
-    display: block;
-    margin-bottom: var(--space-16);
-  }
-  .login-form-wrap > footer {
-    left: 24px;
-    right: 24px;
   }
   .form-row {
     gap: var(--space-3);

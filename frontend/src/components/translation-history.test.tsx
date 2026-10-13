@@ -36,7 +36,7 @@ it.each(["team", "resource", "unmount", "account"] as const)("keeps late history
   const view = mount();
   fireEvent.click(screen.getByRole("button", { name: "恢复" }));
   await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
-  expect(JSON.parse(fetch.mock.calls[0][1]!.body as string)).toEqual({ history_id: "revision-translation", expected_version: 2 });
+  expect(JSON.parse(fetch.mock.calls[0][1]!.body as string)).toEqual({ history_id: "revision-translation" });
   if (changed === "unmount") view.unmount();
   else if (changed === "resource") view.change({ ...record, id: "next", source_id: "next-source" });
   else act(() => {

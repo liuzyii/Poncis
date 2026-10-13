@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"poncis/backend/internal/biz"
 )
@@ -244,7 +245,7 @@ func (f File) Validate() error {
 	if strings.TrimSpace(f.Name) == "" || len(f.Name) > 255 || f.Name == "." || f.Name == ".." || strings.ContainsAny(f.Name, "/\\\x00\r\n") {
 		return &biz.Error{Code: biz.CodeInvalid, Message: "Invalid file name"}
 	}
-	if strings.TrimSpace(f.DisplayName) == "" || len(f.DisplayName) > 255 || f.DisplayName == "." || f.DisplayName == ".." || strings.ContainsAny(f.DisplayName, "/\\\x00\r\n") {
+	if strings.TrimSpace(f.DisplayName) == "" || utf8.RuneCountInString(f.DisplayName) > 255 || strings.ContainsAny(f.DisplayName, "\x00\r\n") {
 		return &biz.Error{Code: biz.CodeInvalid, Message: "Invalid display name"}
 	}
 	if f.Kind != "folder" && f.Kind != "image" && f.Kind != "text" && f.Kind != "attachment" {
@@ -273,8 +274,8 @@ func (s FileState) Writable() error {
 }
 
 func validateComment(content string) error {
-	if strings.TrimSpace(content) == "" || len(content) > 10000 {
-		return &biz.Error{Code: biz.CodeInvalid, Message: "Comment must contain 1 to 10000 bytes"}
+	if strings.TrimSpace(content) == "" || utf8.RuneCountInString(content) > 10000 {
+		return &biz.Error{Code: biz.CodeInvalid, Message: "Comment must contain 1 to 10000 characters"}
 	}
 	return nil
 }

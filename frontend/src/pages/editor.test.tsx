@@ -214,14 +214,15 @@ it("retains the draft on a failed save and retries directly", async () => {
   const writes: unknown[]=[];
   vi.spyOn(globalThis,"fetch").mockImplementation(async (_path,options)=>{
     const body=JSON.parse(options!.body as string); writes.push(body);
-    if(writes.length===1)return new Response('{"error":{"code":"internal","message":"retry"}}',{status:500});
+    if(writes.length===1)return new Response('{"error":{"code":"internal_error","message":"Internal server error"}}',{status:500});
     return new Response(JSON.stringify({...record,content:body.content,version:3}));
   });
   const client=setup();
   const input=screen.getByRole("textbox",{name:"译文 · 第 1 条"}) as HTMLTextAreaElement;
   fireEvent.change(input,{target:{value:"保留的草稿"}});
   fireEvent.click(screen.getByRole("button",{name:"保存"}));
-  await screen.findByText("retry");
+  await screen.findByText("服务出现错误，请稍后重试。");
+  expect(screen.queryByText("Internal server error")).toBeNull();
   expect(input.value).toBe("保留的草稿");
   expect(useWorkspace.getState().drafts[draftKey("source","target","member")]?.content).toBe("保留的草稿");
   expect((screen.getByRole("button",{name:"保存"}) as HTMLButtonElement).disabled).toBe(false);
@@ -449,7 +450,7 @@ it("loads translation history only inside expanded notes and restores the shared
   const writes = fetch.mock.calls.filter(([, options]) => options?.method === "POST");
   expect(writes).toHaveLength(1);
   expect(writes[0][0]).toBe("/api/translations/peer-translation/restore");
-  expect(JSON.parse(writes[0][1]!.body as string)).toEqual({ history_id: "revision", expected_version: current.version });
+  expect(JSON.parse(writes[0][1]!.body as string)).toEqual({ history_id: "revision" });
   expect(screen.getAllByRole("textbox", { name: "译文 · 第 1 条" })).toHaveLength(1);
   expect(useWorkspace.getState().drafts[draftKey("source", "target", "member")]).toBeUndefined();
   expect(screen.queryByRole("button", { name: "保存" })).toBeNull();

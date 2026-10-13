@@ -84,14 +84,9 @@ func TestOriginalProofreadingAndRestoreRoutesKeepThePublicContract(t *testing.T)
 	if response := request(http.MethodDelete, "/api/translations/"+strconv.FormatInt(translation, 10)+"/selection", `{"expected_version":2}`); response.Code != 200 || repo.pair.Current.Selected || repo.pair.Current.SelectorID != nil {
 		t.Fatal("DELETE did not withdraw confirmation")
 	}
-	if response := request(http.MethodPost, "/api/translations/"+strconv.FormatInt(translation, 10)+"/restore", `{"history_id":"`+history+`","expected_version":-1}`); response.Code != 400 {
-		t.Fatal("negative restore compatibility version accepted")
-	}
-	for _, suffix := range []string{"", `,"expected_version":0`, `,"expected_version":1`} {
-		response := request(http.MethodPost, "/api/translations/"+strconv.FormatInt(translation, 10)+"/restore", `{"history_id":"`+history+`"`+suffix+`}`)
-		if response.Code != 200 || repo.pair.Current.ID != translation || repo.pair.Current.ContributorID != 1216469057 || repo.pair.Current.Content != "historical text" || repo.pair.Current.UpdatedBy == nil || *repo.pair.Current.UpdatedBy != account {
-			t.Fatalf("human restore changed shared identity: %d %s", response.Code, response.Body.String())
-		}
+	response = request(http.MethodPost, "/api/translations/"+strconv.FormatInt(translation, 10)+"/restore", `{"history_id":"`+history+`"}`)
+	if response.Code != 200 || repo.pair.Current.ID != translation || repo.pair.Current.ContributorID != 1216469057 || repo.pair.Current.Content != "historical text" || repo.pair.Current.Version != 4 || repo.pair.Current.UpdatedBy == nil || *repo.pair.Current.UpdatedBy != account {
+		t.Fatalf("human restore changed shared identity or failed to advance history: %d %s", response.Code, response.Body.String())
 	}
 	if response := request(http.MethodGet, "/api/sources/"+strconv.FormatInt(source, 10), ""); response.Code != 200 || !strings.Contains(response.Body.String(), "new original") {
 		t.Fatal("original GET did not use the new reader")

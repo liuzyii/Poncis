@@ -58,7 +58,6 @@ type UploadAdmission struct {
 type AssetOptions struct {
 	FilePrefix   string
 	OutputPrefix string
-	CoverStyle   string
 	UploadLimit  int64
 	URLTTL       time.Duration
 }
@@ -128,7 +127,7 @@ func (s *AssetService) Access(ctx context.Context, id int64, variant string) (Si
 		if value.Purpose != "source_image" {
 			return SignedURL{}, &biz.Error{Code: biz.CodeInvalid, Message: "Cover requires an image"}
 		}
-		options.Style = s.options.CoverStyle
+		options.Cover = true
 	case "download":
 		options.DownloadName = value.Name
 	default:

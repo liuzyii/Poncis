@@ -4,11 +4,18 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BookOpen, Pencil, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { api, ApiError } from "../lib/api";
 import type { Source, TermBase, TermConflict, TermContext, Term, TermExtractionResult, TermHistory } from "../lib/types";
-import { sourceDraftKey, useWorkspace, type TermDraft } from "../lib/store";
+import { sourceDraftKey, useWorkspace, type TermDraft, type TermProposal } from "../lib/store";
 import { useCommandContext, type CommandContext } from "../lib/command-context";
 import { Button, ErrorNotice, Field } from "./ui";
 import { EditHistoryMeta } from "./edit-history-meta";
 import { AutomationOption } from "./automation-option";
+import { CharacterInput } from "./character-input";
+import { useFormDraft } from "../lib/form-drafts";
+
+const termMetadata = (term?: Partial<Term>) => ({ source: term?.source || "", target: term?.target || "", tip: term?.tip || "", version: term?.version || 0, id:term?.id || "" });
+let candidateSequence = 0;
+const candidateId = () => globalThis.crypto?.randomUUID?.() || `term-candidate-${Date.now()}-${++candidateSequence}`;
+const identifyProposal = (term: TermProposal): TermProposal => term.candidateId ? term : { ...term, candidateId: candidateId() };
 
 /** One project set owns exactly one term base, so this reads that single work table. */
 export const useTermBases=(projectSetId:string)=>useQuery({queryKey:["term-base",projectSetId],queryFn:({signal})=>api<TermBase>(`/project-sets/${projectSetId}/term-base`,{signal}),enabled:!!projectSetId});
@@ -22,24 +29,30 @@ export function useRefreshTerms(){
  return ()=>Promise.all(["term-base","term-bases","terms","project-terms","project","projects","project-set","project-sets"].map(key=>client.invalidateQueries({queryKey:[key]})));
 }
 export function TermForm({bank,projectSetId,targetLanguage,initial,onClose}:{bank?:TermBase;projectSetId:string;targetLanguage:string;initial?:Partial<Term>;onClose:()=>void}){
- const [source,setSource]=useState(initial?.source||""),[target,setTarget]=useState(initial?.target||""),[tip,setTip]=useState(initial?.tip||""),refresh=useRefreshTerms();
+ const refresh=useRefreshTerms();
  const {context,isCurrent,isSameActor}=useCommandContext([projectSetId,targetLanguage,bank?.id,initial?.id]),{scope}=context;
- const save=useMutation({mutationFn:async(sent:CommandContext&{source:string;target:string;tip:string;id?:string;version?:number})=>{
+ const {value:form,setValue:setForm,accept,reset,dirty,beginSave}=useFormDraft(`manual-term:${scope}`,termMetadata(initial));
+ const {source,target,tip}=form,stale=!!initial?.id&&form.version!==initial.version;
+ const close=()=>{reset();onClose();};
+ const save=useMutation({mutationFn:async(sent:CommandContext&{form:typeof form;id?:string;identity:number;acceptReceipt:typeof accept;endSave:()=>void})=>{
   const activeBank=bank||await ensureTermBase(projectSetId,targetLanguage);
   if(!isCurrent(sent))throw new Error("术语编辑对象已改变，请重新确认。");
-  return api<Term>(sent.id?`/terms/${sent.id}`:`/term-bases/${activeBank.id}/terms`,{method:sent.id?"PATCH":"POST",body:{source:sent.source,target:sent.target,tip:sent.tip,...(sent.id?{expected_version:sent.version}:{})}});
- },onSuccess:async(_out,sent)=>{
-  if(!isSameActor(sent))return;
+  return api<Term>(sent.id?`/terms/${sent.id}`:`/term-bases/${activeBank.id}/terms`,{method:sent.id?"PATCH":"POST",body:{source:sent.form.source,target:sent.form.target,tip:sent.form.tip,...(sent.id?{expected_version:sent.form.version}:{})}});
+ },onSuccess:async(out,sent)=>{
+  if(!isSameActor(sent)||useWorkspace.getState().identityVersion!==sent.identity)return;
+  sent.acceptReceipt(termMetadata(out),sent.form);
   await refresh();if(isCurrent(sent))onClose();
- },onError:async(error,sent)=>{if(isSameActor(sent)&&error instanceof ApiError&&error.status===409)await refresh();}});
+ },onError:async(error,sent)=>{if(isSameActor(sent)&&error instanceof ApiError&&error.status===409)await refresh();},onSettled:(_out,_error,sent)=>sent.endSave()});
  useEffect(()=>{
-  setSource(initial?.source||"");setTarget(initial?.target||"");setTip(initial?.tip||"");save.reset();
+  save.reset();
  },[scope,save.reset]);
- return <form className="term-inline-form" onSubmit={e=>{e.preventDefault();if(!save.isPending&&source.trim()&&e.currentTarget.reportValidity())save.mutate({...context,source,target,tip,id:initial?.id,version:initial?.version});}}>
-  <div className="form-row"><Field label="术语原文"><input required autoFocus maxLength={40} disabled={save.isPending} value={source} onChange={e=>setSource(e.target.value)}/></Field><Field label="术语译文"><input maxLength={40} disabled={save.isPending} value={target} onChange={e=>setTarget(e.target.value)}/></Field></div>
+ return <form className="term-inline-form" onSubmit={e=>{e.preventDefault();if(!save.isPending&&!stale&&source.trim()&&e.currentTarget.reportValidity())save.mutate({...context,form:{...form},id:form.id||initial?.id,identity:useWorkspace.getState().identityVersion,acceptReceipt:accept,endSave:beginSave()});}}>
+  <div className="form-row"><Field label="术语原文"><CharacterInput required autoFocus maxCharacters={40} characterLabel="术语原文" disabled={save.isPending} value={source} onChange={e=>setForm({...form,source:e.target.value})}/></Field><Field label="术语译文"><CharacterInput maxCharacters={40} characterLabel="术语译文" disabled={save.isPending} value={target} onChange={e=>setForm({...form,target:e.target.value})}/></Field></div>
   <p className="muted small">译文可稍后补充。</p>
-  <Field label="术语说明"><input maxLength={140} disabled={save.isPending} value={tip} onChange={e=>setTip(e.target.value)}/></Field><ErrorNotice error={save.variables?.scope===scope?(initial?.id&&save.error instanceof ApiError&&save.error.status===409?new Error("内容已被修改。你的草稿仍保留，请对照最新内容后再保存。"):save.error):null}/>
-  <div className="inline-form"><Button type="submit" size="sm" busy={save.isPending}>保存术语</Button><Button type="button" variant="ghost" size="sm" disabled={save.isPending} onClick={onClose}>取消</Button></div>
+  <Field label="术语说明"><CharacterInput maxCharacters={140} characterLabel="术语说明" disabled={save.isPending} value={tip} onChange={e=>setForm({...form,tip:e.target.value})}/></Field>
+  {stale&&<div className="conflict-notice" role="alert"><p>术语已被其他人修改。你的草稿仍保留；载入最新内容会放弃当前修改。</p><Button type="button" variant="outline" size="sm" disabled={save.isPending} onClick={()=>{reset();save.reset();}}>载入最新内容</Button></div>}
+  <ErrorNotice error={save.variables?.scope===scope?(initial?.id&&save.error instanceof ApiError&&save.error.status===409?new Error("内容已被修改。你的草稿仍保留，请对照最新内容后再保存。"):save.error):null}/>
+  <div className="inline-form"><Button type="submit" size="sm" busy={save.isPending} disabled={stale|| (!!initial?.id&&!dirty)}>保存术语</Button><Button type="button" variant="ghost" size="sm" disabled={save.isPending} onClick={close}>取消</Button></div>
  </form>;
 }
 export function ConflictList({conflicts}:{conflicts:TermConflict[]}){
@@ -70,7 +83,7 @@ export function ExtractTermsButton({projectId,targetId,enabled,fileId="",version
    const key=[userId,teamId,projectId,fileId,versionId,"terms"].join(":");
    if(result.proposals.length){
     const workspace=useWorkspace.getState(),previous=workspace.termDrafts[key];
-    const proposals=previous ? [...previous.proposals,...result.proposals.filter(item=>!previous.proposals.some(term=>term.source===item.source))] : structuredClone(result.proposals);
+    const proposals=(previous ? [...previous.proposals,...result.proposals.filter(item=>!previous.proposals.some(term=>term.source===item.source))] : structuredClone(result.proposals)).map(identifyProposal);
     workspace.setTermDraft(key,{key,projectId,fileId,versionId,userId,teamId,baseId:result.base_id,proposals,savedTerms:previous?.savedTerms,receipt:result});
    }
    if(!controller.signal.aborted&&ticket===sequence.current&&isCurrent(requestScope))setState({scope:requestScope,pending:false,result});
@@ -82,7 +95,7 @@ export function ExtractTermsButton({projectId,targetId,enabled,fileId="",version
  return <div className="term-extraction"><div className="inline-form"><Button variant="outline" size="md" busy={!!scoped?.pending} disabled={!available} onClick={()=>void extract()}><Sparkles size={16}/>从本话提取术语</Button>
   <AutomationOption label="忽略缓存重新提取" description="重新调用模型提取本话术语，保留既有术语。"
    checked={force} disabled={!!scoped?.pending||!available} onCheckedChange={setForce}/></div>
-  <ErrorNotice error={error instanceof ApiError && error.message==="No eligible saved original text" ? new Error("本话没有可提取的已保存原文，请先提取或填写原文并保存。") : error}/>{result&&<div className="term-extraction-result" role="status">
+  <ErrorNotice error={error}/>{result&&<div className="term-extraction-result" role="status">
    {result.cached?<span>内容无变化。提取的术语仍需点击保存修改后生效。</span>:<>
     <span>提取完成。 待保存 {result.proposals.length} · 已有 {result.existed}</span>
     <ConflictList conflicts={result.conflicts}/>
@@ -125,6 +138,10 @@ export function TermsPanel({projectId,projectSetId,fileId,versionId="",targetId,
  </section>;
 }
 export function TermProposals({ draft, editable }: { draft: TermDraft; editable: boolean }) {
+ useEffect(()=>{
+  const state=useWorkspace.getState(),current=state.termDrafts[draft.key];
+  if(current?.proposals.some(term=>!term.candidateId))state.setTermDraft(draft.key,{...current,proposals:current.proposals.map(identifyProposal)});
+ },[draft.key,draft.proposals]);
  const update = (index: number, field: "source" | "target" | "tip", value: string) => {
   const state = useWorkspace.getState(), current = state.termDrafts[draft.key];
   if (current) state.setTermDraft(draft.key, { ...current,
@@ -140,15 +157,16 @@ export function TermProposals({ draft, editable }: { draft: TermDraft; editable:
  return <section className="term-proposals" aria-label="待保存术语">
   <p className="stale-note">术语草稿 · 点击保存修改后生效</p>
   <Button variant="ghost" size="sm" disabled={!editable} onClick={() => useWorkspace.getState().setTermDraft(draft.key, null)}>丢弃术语草稿</Button>
-  {draft.proposals.map((term, index) => <div key={index} className="term-proposal">
+  {draft.proposals.map((term, index) => <div key={term.candidateId || index} className="term-proposal">
    <Field label={`候选 ${index + 1} 原文`}>
-    <input maxLength={40} value={term.source} disabled={!editable} onChange={event => update(index, "source", event.target.value)}/>
+    <CharacterInput maxCharacters={40} characterLabel="术语原文" value={term.source} disabled={!editable} onChange={event => update(index, "source", event.target.value)}/>
    </Field>
+   {term.conflict&&<p className="conflict-notice" role="alert">既有：{term.conflict.existing} / 本次：{term.conflict.proposed}</p>}
    <Field label={`候选 ${index + 1} 译文`}>
-    <input maxLength={40} value={term.target} disabled={!editable} onChange={event => update(index, "target", event.target.value)}/>
+    <CharacterInput maxCharacters={40} characterLabel="术语译文" value={term.target} disabled={!editable} onChange={event => update(index, "target", event.target.value)}/>
    </Field>
    <Field label={`候选 ${index + 1} 说明`}>
-    <input maxLength={140} value={term.tip} disabled={!editable} onChange={event => update(index, "tip", event.target.value)}/>
+    <CharacterInput maxCharacters={140} characterLabel="术语说明" value={term.tip} disabled={!editable} onChange={event => update(index, "tip", event.target.value)}/>
    </Field>
    <Button variant="ghost" size="sm" disabled={!editable} onClick={() => discard(index)}>
     <Trash2 size={13}/>丢弃候选 {index + 1}

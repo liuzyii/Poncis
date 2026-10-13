@@ -119,11 +119,12 @@ func TestOSSReadSigningUsesPublicOrCustomOrigin(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := isolatedOSSConfig()
 			cfg.OSSEndpoint, cfg.StorageDomain = tc.endpoint, tc.domain
+			cfg.OSSCoverStyle = "cover"
 			store, err := NewOSS(cfg)
 			if err != nil {
 				t.Fatal(err)
 			}
-			signed, err := store.SignRead(context.Background(), delivery.ObjectRef{Path: "files/原稿.jpg"}, delivery.ReadOptions{TTL: time.Minute, Style: "cover"})
+			signed, err := store.SignRead(context.Background(), delivery.ObjectRef{Path: "files/原稿.jpg"}, delivery.ReadOptions{TTL: time.Minute, Cover: true})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -159,5 +160,38 @@ func TestOSSRejectsNonOriginConfigurationAndCancelledCDNRead(t *testing.T) {
 	cancel()
 	if _, err := store.SignRead(ctx, delivery.ObjectRef{Path: "original.jpg"}, delivery.ReadOptions{TTL: time.Minute}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("CDN signing ignored cancellation: %v", err)
+	}
+}
+
+func TestOSSCoverIntentUsesOnlyTheAdaptersConfiguredStyle(t *testing.T) {
+	for _, cdn := range []bool{false, true} {
+		for _, style := range []string{"", "full-page-preview"} {
+			cfg := isolatedOSSConfig()
+			cfg.OSSCoverStyle = style
+			if cdn {
+				cfg.StorageDomain, cfg.OSSViaCDN, cfg.CDNKey = "https://images.example.test", true, "isolated-cdn-key"
+			}
+			store, err := NewOSS(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, cover := range []bool{false, true} {
+				signed, err := store.SignRead(context.Background(), delivery.ObjectRef{Path: "files/原稿.jpg"}, delivery.ReadOptions{TTL: time.Minute, Cover: cover, DownloadName: "原稿.jpg"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				u, err := url.Parse(signed.URL)
+				if err != nil {
+					t.Fatal(err)
+				}
+				expected := ""
+				if cover && style != "" {
+					expected = "style/" + style
+				}
+				if actual := u.Query().Get("x-oss-process"); actual != expected || u.Query().Get("response-content-disposition") == "" {
+					t.Fatalf("cdn=%v cover=%v configured style=%q: process=%q expected=%q", cdn, cover, style, actual, expected)
+				}
+			}
+		}
 	}
 }

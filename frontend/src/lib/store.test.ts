@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { draftKey, useWorkspace } from "./store";
+import { draftKey, useWorkspace, flushDraftPersistence } from "./store";
 import type { User } from "./types";
 beforeEach(() => { sessionStorage.clear(); localStorage.clear(); useWorkspace.getState().reset(); });
 afterEach(() => vi.restoreAllMocks());
@@ -58,12 +58,13 @@ it("switches team context while retaining separately keyed unsaved drafts",()=>{
 });
 const accountA: User = { id: "account-a", name: "甲", email: "a@example.test", admin: false, disabled: false, is_placeholder: false };
 const accountB: User = { ...accountA, id: "account-b", name: "乙", email: "b@example.test" };
-it("restores the selected real team in a new browser tab without restoring drafts", () => {
+it("restores the selected real team and the account's drafts in a new browser tab", async () => {
   const state = useWorkspace.getState(); state.setUser(accountA); state.setActiveTeam("real-team");
-  state.setDraft("source", { content: "未保存", baseVersion: 1 }); state.reset(); sessionStorage.clear();
+  state.setDraft("source", { content: "未保存", baseVersion: 1 }); await flushDraftPersistence(); state.reset(); sessionStorage.clear();
   useWorkspace.getState().setUser(accountA);
   expect(useWorkspace.getState().activeTeamId).toBe("real-team");
-  expect(useWorkspace.getState().drafts).toEqual({});
+  await flushDraftPersistence();
+  expect(useWorkspace.getState().drafts.source.content).toBe("未保存");
 });
 it("keeps last team selections separate between accounts", () => {
   useWorkspace.getState().setUser(accountA); useWorkspace.getState().setActiveTeam("team-a");

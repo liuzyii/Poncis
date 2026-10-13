@@ -111,7 +111,7 @@ func (c Credentials) Usable() bool {
 func ValidateAccount(name string, email string) error {
 	invalid := &biz.Error{Code: biz.CodeInvalid, Message: "Valid name and email required"}
 	trimmed := strings.TrimSpace(name)
-	if trimmed == "" || len(name) > 100 {
+	if trimmed == "" || utf8.RuneCountInString(name) > 100 {
 		return invalid
 	}
 	address, err := mail.ParseAddress(email)
@@ -316,7 +316,7 @@ func (s *IdentityService) EditProfile(ctx context.Context, actor biz.Actor, in P
 			// Changing the login address proves the writer with the current password; the product
 			// sends no verification mail and does not claim ownership of the new address.
 			if in.CurrentPassword == "" || !s.passwords.Matches(credentials.Hash, in.CurrentPassword) {
-				return &biz.Error{Code: biz.CodeInvalid, Message: "Current password is incorrect"}
+				return &biz.Error{Code: biz.CodeInvalid, Reason: biz.ReasonCurrentPasswordIncorrect, Message: "Current password is incorrect"}
 			}
 		}
 		updated, err = w.StoreAccount(ctx, next)
@@ -343,7 +343,7 @@ func (s *IdentityService) ChangePassword(ctx context.Context, actor biz.Actor, i
 			return &biz.Error{Code: biz.CodeForbidden, Message: "This account cannot hold credentials"}
 		}
 		if in.CurrentPassword == "" || !s.passwords.Matches(credentials.Hash, in.CurrentPassword) {
-			return &biz.Error{Code: biz.CodeInvalid, Message: "Current password is incorrect"}
+			return &biz.Error{Code: biz.CodeInvalid, Reason: biz.ReasonCurrentPasswordIncorrect, Message: "Current password is incorrect"}
 		}
 		hash, err := s.passwords.Hash(in.Password)
 		if err != nil {

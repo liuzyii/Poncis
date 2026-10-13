@@ -27,7 +27,6 @@
 .team-overview-project-title p { margin: var(--space-1) 0 0; font-size: var(--text-sm); color: var(--secondary-text-color); overflow-wrap: anywhere; }
 .team-overview-project-state, .team-overview-project time, .team-overview-project > svg { color: var(--secondary-text-color); font-size: var(--text-sm); }
 .team-overview-project time { font-variant-numeric: lining-nums tabular-nums; }
-.team-overview-footnote { margin: var(--space-4) 0 0; font-size: var(--text-sm); color: var(--secondary-text-color); }
 @media (max-width: 640px) {
   .team-overview-identity { margin-block: var(--space-6); }
   .team-overview-counts { gap: var(--space-3); }

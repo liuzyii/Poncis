@@ -21,6 +21,64 @@ import (
 	"poncis/backend/internal/biz"
 )
 
+type accessAssetRepository struct {
+	AssetRepository
+	value Asset
+}
+
+func (r accessAssetRepository) Asset(context.Context, int64) (Asset, error) {
+	return r.value, nil
+}
+
+type accessAssetStore struct {
+	AssetStore
+	options ReadOptions
+	ref     ObjectRef
+	calls   int
+}
+
+func (s *accessAssetStore) SignRead(_ context.Context, ref ObjectRef, options ReadOptions) (SignedURL, error) {
+	s.calls++
+	s.ref, s.options = ref, options
+	return SignedURL{URL: "https://storage.example.test/read"}, nil
+}
+
+func TestAssetAccessExpressesPreviewAndDownloadWithoutStorageRules(t *testing.T) {
+	for _, row := range []struct {
+		purpose, variant string
+		cover            bool
+		download         string
+		invalid          bool
+	}{
+		{"source_image", "", false, "", false},
+		{"source_image", "original", false, "", false},
+		{"source_image", "cover", true, "", false},
+		{"source_image", "download", false, "原稿.jpg", false},
+		{"export", "original", false, "原稿.jpg", false},
+		{"source_text", "cover", false, "", true},
+	} {
+		t.Run(row.purpose+"/"+row.variant, func(t *testing.T) {
+			asset := Asset{ID: 7, Purpose: row.purpose, Name: "原稿.jpg", Location: ObjectRef{Path: "files/immutable.jpg"}, Status: "ready", AccessState: "open"}
+			store := &accessAssetStore{}
+			service, err := NewAssetService(accessAssetRepository{value: asset}, store, AssetOptions{URLTTL: time.Minute})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = service.Access(context.Background(), asset.ID, row.variant)
+			if row.invalid {
+				var failure *biz.Error
+				if !errors.As(err, &failure) || failure.Code != biz.CodeInvalid || store.calls != 0 {
+					t.Fatal("non-image cover reached storage", err, store.calls)
+				}
+				return
+			}
+			if err != nil || store.calls != 1 || store.ref != asset.Location || store.options.TTL != time.Minute || store.options.Cover != row.cover || store.options.DownloadName != row.download {
+				t.Fatal("asset read lost its neutral preview or download intent", store.options, err)
+			}
+		})
+	}
+}
+
 type uploadAdmissionRepository struct {
 	AssetRepository
 	AssetWriter

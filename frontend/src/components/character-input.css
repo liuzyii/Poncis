@@ -1,0 +1,4 @@
+.character-limit-error {
+  color: var(--danger-ink);
+  line-height: var(--leading-body);
+}

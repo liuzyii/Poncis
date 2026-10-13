@@ -81,7 +81,6 @@ export function TeamOverviewPage() {
             </Link>
           </li>)}
         </ol> : <Empty title="暂无近期项目" description="在项目集中创建项目后，会在这里显示。" />}
-        <p className="team-overview-footnote">项目按你可查看的范围展示。</p>
       </section>
     </> : !team.error && <Empty title="尚未加入团队" description="可以申请加入团队、接受邀请，或建立自己的团队。">
       <div className="team-overview-empty-actions">

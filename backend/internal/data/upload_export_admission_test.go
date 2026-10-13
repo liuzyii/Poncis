@@ -86,7 +86,7 @@ func verifyUploadExportAdmission(t *testing.T, ctx context.Context, pool *pgxpoo
 	if err != nil {
 		t.Fatal(err)
 	}
-	exports, err := delivery.NewExportService(repository, store, options)
+	exports, err := delivery.NewExportService(repository, store, NewExportBuffer, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -447,7 +447,7 @@ func verifyUploadExportAdmission(t *testing.T, ctx context.Context, pool *pgxpoo
 				close(release)
 			}
 		}()
-		blocked, err := delivery.NewExportService(repository, blockingExportPublicationStore{ExportStore: store, firstPath: frozen.Snapshot.Output.Path, entered: entered, release: release, next: next}, options)
+		blocked, err := delivery.NewExportService(repository, blockingExportPublicationStore{ExportStore: store, firstPath: frozen.Snapshot.Output.Path, entered: entered, release: release, next: next}, NewExportBuffer, options)
 		if err != nil {
 			t.Fatal(err)
 		}

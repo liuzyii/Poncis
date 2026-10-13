@@ -132,8 +132,8 @@ func (s *OSSStore) SignRead(ctx context.Context, ref delivery.ObjectRef, opt del
 		decoded, _ := url.PathUnescape(u.RawPath)
 		u.Path = decoded
 		q := u.Query()
-		if opt.Style != "" {
-			q.Set("x-oss-process", "style/"+opt.Style)
+		if opt.Cover && s.cfg.OSSCoverStyle != "" {
+			q.Set("x-oss-process", "style/"+s.cfg.OSSCoverStyle)
 		}
 		if opt.DownloadName != "" {
 			q.Set("response-content-disposition", mime.FormatMediaType("attachment", map[string]string{"filename": opt.DownloadName}))
@@ -142,8 +142,8 @@ func (s *OSSStore) SignRead(ctx context.Context, ref delivery.ObjectRef, opt del
 		return delivery.SignedURL{URL: u.String(), ExpiresAt: expires}, nil
 	}
 	r := &oss.GetObjectRequest{Bucket: oss.Ptr(s.cfg.OSSBucket), Key: oss.Ptr(ref.Path)}
-	if opt.Style != "" {
-		r.Process = oss.Ptr("style/" + opt.Style)
+	if opt.Cover && s.cfg.OSSCoverStyle != "" {
+		r.Process = oss.Ptr("style/" + s.cfg.OSSCoverStyle)
 	}
 	if opt.DownloadName != "" {
 		r.ResponseContentDisposition = oss.Ptr(mime.FormatMediaType("attachment", map[string]string{"filename": opt.DownloadName}))

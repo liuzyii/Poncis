@@ -13,7 +13,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "../lib/api";
 import { useMe, useRecentProjects, useMyTeam, useTeams, useProject, useProjectSet } from "../lib/queries";
-import { useWorkspace } from "../lib/store";
+import { retryDraftPersistence, useWorkspace } from "../lib/store";
 import { Button, ErrorNotice, Loading, Logo, useNotice } from "./ui";
 import { TeamSwitcher } from "./team-switcher";
 import { RecentProjects } from "./recent-projects";
@@ -24,6 +24,7 @@ export function AuthLayout() {
     navigate = useNavigate(),
     client = useQueryClient(),
     user = useWorkspace((s) => s.user),
+    draftHydrationReady = useWorkspace((s) => s.draftHydrationReady),
     setUser = useWorkspace((s) => s.setUser);
   const expired = useRef(false);
   useEffect(() => {
@@ -47,7 +48,7 @@ export function AuthLayout() {
   useEffect(() => {
     const prevent = (e: BeforeUnloadEvent) => {
       const state=useWorkspace.getState();
-      if (Object.keys(state.drafts).length||Object.keys(state.automationDrafts).length||Object.keys(state.termDrafts).length) {
+      if (state.draftPersistenceStatus === "saving" || state.draftPersistenceStatus === "error") {
         e.preventDefault();
         e.returnValue = "";
       }
@@ -59,6 +60,7 @@ export function AuthLayout() {
   if (me.error instanceof ApiError && me.error.status === 401)
     return <Loading label="正在转到登录页…" />;
   if (me.isPending || (!me.error && me.data && user?.id !== me.data.id)) return <Loading />;
+  if (!draftHydrationReady) return <Loading label="正在恢复本地草稿…" />;
   if (me.isError)
     return (
       <div className="standalone-error">
@@ -70,6 +72,7 @@ export function AuthLayout() {
 }
 function Shell() {
   const user = useWorkspace((s) => s.user),
+    persistenceError = useWorkspace((s) => s.draftPersistenceError),
     recent = useRecentProjects(),
     team = useMyTeam(),
     teams = useTeams(),
@@ -227,6 +230,10 @@ function Shell() {
           <button ref={mobileTrigger} className="mobile-menu" aria-label="展开导航" aria-expanded={mobile} aria-controls="workspace-navigation" onClick={()=>setMobile(true)}><Menu size={19}/></button>
           <Link to="/projects" aria-label="粉本首页"><Logo compact/></Link>
         </header>
+        {persistenceError && <div className="draft-storage-notice" role="alert">
+          <span>{persistenceError}</span>
+          <Button variant="outline" size="sm" onClick={() => void retryDraftPersistence()}>重试保留草稿</Button>
+        </div>}
         <Outlet />
       </main>
     </div>

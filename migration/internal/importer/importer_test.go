@@ -49,6 +49,33 @@ func TestDisplayNamePreservesFilenameBoundaries(t *testing.T) {
 	}
 }
 
+func TestAssetAvailabilityDoesNotExposeLegacyWorkflowCodes(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		code, safe     int
+		status, access string
+		reason         any
+	}{
+		{"available", 0, 4, "ready", "open", nil},
+		{"not uploaded", 1, 0, "unavailable", "open", "not_uploaded"},
+		{"removed on completion", 2, 4, "unavailable", "open", "removed"},
+		{"removed and blocked", 4, 4, "unavailable", "blocked", "removed"},
+		{"unknown absence", 9, 0, "unavailable", "open", "missing"},
+		{"blocked independently", 0, 5, "ready", "blocked", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := Document{"file_not_exist_reason": float64(tc.code), "safe_status": float64(tc.safe)}
+			status, access, reason := assetAvailability(d)
+			if status != tc.status || access != tc.access || reason != tc.reason {
+				t.Fatalf("availability = %s/%s/%v, want %s/%s/%v", status, access, reason, tc.status, tc.access, tc.reason)
+			}
+			if d["file_not_exist_reason"] != float64(tc.code) || d["safe_status"] != float64(tc.safe) {
+				t.Fatal("conversion changed the original evidence")
+			}
+		})
+	}
+}
+
 func TestImportFileIntakeUsesResolvedPhysicalNamesAndLogicalPages(t *testing.T) {
 	ctx, db := importTestDatabase(t)
 	for _, test := range []struct {

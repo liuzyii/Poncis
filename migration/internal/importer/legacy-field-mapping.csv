@@ -113,7 +113,7 @@
 "File","save_name","sa","restructure","Asset.path","保留原相对路径；存储实现、桶及地域由目标环境配置注入","app/models/file.py:181"
 "File","md5","md","restructure","import_meta.asset_origins.legacy_md5","保存旧 MD5，不冒充 ETag/SHA256，不跨项目自动去重","app/models/file.py:182"
 "File","file_size","fs","restructure","Asset.size_bytes / raw size archive","旧取整 KiB 只归档；精确 bytes 从可靠对象元信息取得，未知为空","app/models/file.py:185"
-"File","file_not_exist_reason","fn","restructure","Asset.unavailable_reason / access_state","保留缺失原因；BLOCK 转 blocked，FileVersion 只引用 Asset","app/models/file.py:186"
+"File","file_not_exist_reason","fn","restructure","Asset.unavailable_reason / access_state","待上传转 not_uploaded，删除转 removed，未知缺失转 missing；BLOCK 转 blocked，旧编号只归档","app/models/file.py:186"
 "File","folder_count","fo","recompute","File / Project progress","按当前 FileVersion/Target 计算，旧缓存不导入","app/models/file.py:191"
 "File","file_count","fc","recompute","File / Project progress","按当前 FileVersion/Target 计算，旧缓存不导入","app/models/file.py:192"
 "File","source_count","sc","recompute","File / Project progress","按当前 FileVersion/Target 计算，旧缓存不导入","app/models/file.py:193"

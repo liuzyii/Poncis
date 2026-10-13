@@ -9,11 +9,14 @@ import { useMyTeam, useProjectSet, useProjectSets, useProjects } from "../lib/qu
 import type { Project, ProjectSet, Term } from "../lib/types";
 import { Button, Dialog, Empty, ErrorNotice, Field, Loading, SectionTitle, useNotice } from "../components/ui";
 import { CreateTeamDialog } from "../components/create-team";
+import { CharacterInput, CharacterTextarea } from "../components/character-input";
 import { language, languageOptions } from "../lib/language";
 import { Select } from "../components/select";
 import { ProjectsPage } from "./projects";
 import { useTermBases } from "../components/term-tables";
 import { useWorkspace } from "../lib/store";
+import { useFormDraft } from "../lib/form-drafts";
+import { useCommandContext, type CommandContext } from "../lib/command-context";
 
 export function ProjectSetsPage(){
  const sets=useProjectSets(),projects=useProjects(),team=useMyTeam(),[search,setSearch]=useState(""),[create,setCreate]=useState(false),[teamOpen,setTeamOpen]=useState(false);
@@ -65,20 +68,23 @@ export function ProjectSetPage(){
  </div>;
 }
 function SetForm({open,onClose,teamId}:{open:boolean;onClose:()=>void;teamId:string}){
- const [name,setName]=useState(""),[source,setSource]=useState("ja"),[target,setTarget]=useState("zh-CN"),[description,setDescription]=useState(""),client=useQueryClient(),navigate=useNavigate();
- const save=useMutation({mutationFn:()=>api<ProjectSet>("/project-sets",{method:"POST",body:{name:name.trim(),description,source_language:source,target_language:target,team_id:teamId}}),onSuccess:()=>{void client.invalidateQueries({queryKey:["project-sets"]});}});
- return <Dialog open={open} onOpenChange={o=>{if(!o&&!save.isPending)onClose();}} title="新建项目集">
-  <form onSubmit={e=>{e.preventDefault();if(name.trim()&&!save.isPending){
-   const userId=useWorkspace.getState().user?.id,activeTeamId=useWorkspace.getState().activeTeamId;
-   save.mutate(undefined,{onSuccess:set=>{
-    const workspace=useWorkspace.getState();
-    if(workspace.user?.id!==userId||workspace.activeTeamId!==activeTeamId)return;
-    setName("");setDescription("");onClose();void navigate({to:"/project-sets/$projectSetId",params:{projectSetId:set.id}});
-   }});
-  }}}><Field label="项目集名称"><input required autoFocus maxLength={200} placeholder="作品名称" value={name} disabled={save.isPending} onChange={e=>setName(e.target.value)}/></Field>
-  <div className="form-row"><Field label="原文语言"><Select value={source} disabled={save.isPending} onValueChange={setSource} options={languageOptions}/></Field>
-  <Field label="目标语言"><Select value={target} disabled={save.isPending} onValueChange={setTarget} options={languageOptions}/></Field></div>
-  <Field label="说明"><textarea rows={3} placeholder="选填" value={description} disabled={save.isPending} maxLength={10000} onChange={e=>setDescription(e.target.value)}/></Field><ErrorNotice error={save.error}/><div className="dialog-footer"><Button type="submit" size="md" busy={save.isPending} disabled={!name.trim()}>创建项目集</Button></div></form>
+ const client=useQueryClient(),navigate=useNavigate(),{context,isCurrent}=useCommandContext(["new-project-set",teamId]);
+ const {value:form,setValue:setForm,accept,reset,beginSave}=useFormDraft(context.scope,{name:"",source:"ja",target:"zh-CN",description:""});
+ const {name,source,target,description}=form;
+ const close=()=>{reset();onClose();};
+ const save=useMutation({mutationFn:(sent:CommandContext&{resourceTeamId:string;form:typeof form;identity:number;acceptReceipt:typeof accept;endSave:()=>void})=>api<ProjectSet>("/project-sets",{method:"POST",body:{name:sent.form.name.trim(),description:sent.form.description,source_language:sent.form.source,target_language:sent.form.target,team_id:sent.resourceTeamId}}),onSuccess:(set,sent)=>{
+  const workspace=useWorkspace.getState();if(workspace.user?.id!==sent.actorId||workspace.identityVersion!==sent.identity)return;
+  sent.acceptReceipt({...sent.form,name:"",description:""},sent.form);
+  void client.invalidateQueries({queryKey:["project-sets"]});
+  if(isCurrent(sent)){onClose();void navigate({to:"/project-sets/$projectSetId",params:{projectSetId:set.id}});}
+ },onSettled:(_out,_error,sent)=>sent.endSave()});
+ return <Dialog open={open} onOpenChange={o=>{if(!o&&!save.isPending)close();}} title="新建项目集">
+  <form onSubmit={e=>{e.preventDefault();if(name.trim()&&!save.isPending&&e.currentTarget.reportValidity()){
+   save.mutate({...context,resourceTeamId:teamId,form:{...form},identity:useWorkspace.getState().identityVersion,acceptReceipt:accept,endSave:beginSave()});
+  }}}><Field label="项目集名称"><CharacterInput required autoFocus maxCharacters={200} characterLabel="项目集名称" placeholder="作品名称" value={name} disabled={save.isPending} onChange={e=>setForm({...form,name:e.target.value})}/></Field>
+  <div className="form-row"><Field label="原文语言"><Select value={source} disabled={save.isPending} onValueChange={value=>setForm({...form,source:value})} options={languageOptions}/></Field>
+  <Field label="目标语言"><Select value={target} disabled={save.isPending} onValueChange={value=>setForm({...form,target:value})} options={languageOptions}/></Field></div>
+  <Field label="说明"><CharacterTextarea rows={3} placeholder="选填" value={description} disabled={save.isPending} maxCharacters={10000} characterLabel="说明" onChange={e=>setForm({...form,description:e.target.value})}/></Field><ErrorNotice error={save.error}/><div className="dialog-footer"><Button type="submit" size="md" busy={save.isPending} disabled={!name.trim()}>创建项目集</Button></div></form>
  </Dialog>;
 }
 
@@ -118,45 +124,48 @@ export function ProjectSetInfoPage() {
   </div>;
 }
 
+function setMetadata(set: ProjectSet) {
+  return { name: set.name, description: set.description, source_language: set.source_language, target_language: set.target_language, version: set.version };
+}
 export function ProjectSetSettingsForm({ projectSet, editable, languageEditable }: { projectSet: ProjectSet; editable: boolean; languageEditable: boolean }) {
-  const [draft, setDraft] = useState(projectSet);
+  const { context, isCurrent } = useCommandContext(["project-set-metadata",projectSet.id]);
+  const { value: draft, setValue: setDraft, dirty, accept, reset, beginSave } = useFormDraft(context.scope,setMetadata(projectSet));
   const [conflict, setConflict] = useState(false);
   const client = useQueryClient(), notice = useNotice();
   const stale = conflict || draft.version !== projectSet.version;
   const save = useMutation({
-    mutationFn: (_actorId: string | undefined) => api<ProjectSet>(`/project-sets/${projectSet.id}`, {
+    mutationFn: (sent: CommandContext & { projectSetId:string; form: typeof draft; identity:number;acceptReceipt:typeof accept;endSave:()=>void }) => api<ProjectSet>(`/project-sets/${sent.projectSetId}`, {
       method: "PATCH",
-      body: { name: draft.name.trim(), description: draft.description, source_language: languageEditable ? draft.source_language : projectSet.source_language,
-        target_language: languageEditable ? draft.target_language : projectSet.target_language, expected_version: draft.version },
+      body: { name: sent.form.name.trim(), description: sent.form.description, source_language: languageEditable ? sent.form.source_language : projectSet.source_language,
+        target_language: languageEditable ? sent.form.target_language : projectSet.target_language, expected_version: sent.form.version },
     }),
-    onSuccess: async (updated, actorId) => {
-      if (useWorkspace.getState().user?.id !== actorId) return;
-      setDraft(updated);
-      setConflict(false);
+    onSuccess: async (updated, sent) => {
+      const workspace=useWorkspace.getState();
+      if(workspace.user?.id!==sent.actorId||workspace.identityVersion!==sent.identity)return;
+      sent.acceptReceipt(setMetadata(updated),sent.form);
       client.setQueryData<{ project_set: ProjectSet; permissions: string[] }>(["project-set", updated.id], detail => detail && ({ ...detail, project_set: updated }));
       await Promise.all(["project-sets", "project-set", "project", "projects", "term-base", "terms"].map(key => client.invalidateQueries({ queryKey: [key] })));
-      notice("项目集设置已保存。");
+      if(isCurrent(sent)){setConflict(false);notice("项目集设置已保存。");}
     },
-    onError: (error, actorId) => { if (useWorkspace.getState().user?.id === actorId && error instanceof ApiError && error.status === 409) { setConflict(true); void client.invalidateQueries({ queryKey: ["project-set", projectSet.id] }); } },
+    onError: (error, sent) => { if (isCurrent(sent) && error instanceof ApiError && error.status === 409) { setConflict(true); void client.invalidateQueries({ queryKey: ["project-set", sent.projectSetId] }); } },
+    onSettled: (_out,_error,sent)=>sent.endSave(),
   });
   const reload = useMutation({
-    mutationFn: (_actorId: string | undefined) => api<{ project_set: ProjectSet; permissions: string[] }>(`/project-sets/${projectSet.id}`),
-    onSuccess: (detail, actorId) => {
-      if (useWorkspace.getState().user?.id !== actorId) return;
+    mutationFn: (_sent: CommandContext) => api<{ project_set: ProjectSet; permissions: string[] }>(`/project-sets/${projectSet.id}`),
+    onSuccess: (detail, sent) => {
+      if (!isCurrent(sent)) return;
       client.setQueryData(["project-set", projectSet.id], detail);
-      setDraft(detail.project_set);
+      reset(setMetadata(detail.project_set));
       setConflict(false);
       save.reset();
     },
   });
-  const dirty = draft.name !== projectSet.name || draft.description !== projectSet.description ||
-    (languageEditable && (draft.source_language !== projectSet.source_language || draft.target_language !== projectSet.target_language));
   const pending = save.isPending || reload.isPending;
-  return <form onSubmit={e => { e.preventDefault(); if (editable && dirty && !stale && !pending) save.mutate(useWorkspace.getState().user?.id); }}>
+  return <form onSubmit={e => { e.preventDefault(); if (editable && dirty && !stale && !pending && e.currentTarget.reportValidity()) save.mutate({...context,projectSetId:projectSet.id,form:{...draft},identity:useWorkspace.getState().identityVersion,acceptReceipt:accept,endSave:beginSave()}); }}>
     <section className="project-info-section" aria-labelledby="work-basic-heading">
       <h2 id="work-basic-heading" className="project-info-heading">基本信息</h2>
-      <Field label="项目集名称"><input required maxLength={200} value={editable ? draft.name : projectSet.name} readOnly={!editable} disabled={pending} onChange={e => setDraft({ ...draft, name: e.target.value })} /></Field>
-      <Field label="说明"><textarea rows={4} maxLength={10000} value={editable ? draft.description : projectSet.description} readOnly={!editable} disabled={pending} onChange={e => setDraft({ ...draft, description: e.target.value })} /></Field>
+      <Field label="项目集名称"><CharacterInput required maxCharacters={200} characterLabel="项目集名称" value={editable ? draft.name : projectSet.name} readOnly={!editable} disabled={pending} onChange={e => setDraft({ ...draft, name: e.target.value })} /></Field>
+      <Field label="说明"><CharacterTextarea rows={4} maxCharacters={10000} characterLabel="说明" value={editable ? draft.description : projectSet.description} readOnly={!editable} disabled={pending} onChange={e => setDraft({ ...draft, description: e.target.value })} /></Field>
     </section>
     <section className="project-info-section" aria-labelledby="work-language-heading">
       <h2 id="work-language-heading" className="project-info-heading">翻译语言</h2>
@@ -166,8 +175,8 @@ export function ProjectSetSettingsForm({ projectSet, editable, languageEditable 
       </div>
       {!languageEditable && <p className="project-info-note">语言统一应用于各话和术语表，创建内容后保持固定。</p>}
     </section>
-    {stale && editable && <div className="conflict-notice" role="alert"><span>设置已更新，你的修改仍保留。</span><Button type="button" size="sm" variant="outline" disabled={save.isPending} busy={reload.isPending} onClick={() => reload.mutate(useWorkspace.getState().user?.id)}>载入最新设置</Button></div>}
+    {stale && editable && <div className="conflict-notice" role="alert"><span>设置已更新，你的修改仍保留。</span><Button type="button" size="sm" variant="outline" disabled={save.isPending} busy={reload.isPending} onClick={() => reload.mutate(context)}>载入最新设置</Button></div>}
     <ErrorNotice error={reload.error || save.error} />
-    {editable && <div className="project-info-footer"><Button type="submit" busy={save.isPending} disabled={!draft.name.trim() || !dirty || stale || reload.isPending}>保存设置</Button></div>}
+    {editable && <div className="project-info-footer">{dirty&&<Button type="button" variant="ghost" disabled={pending} onClick={()=>{reset();setConflict(false);save.reset();}}>撤销修改</Button>}<Button type="submit" busy={save.isPending} disabled={!draft.name.trim() || !dirty || stale || reload.isPending}>保存设置</Button></div>}
   </form>;
 }

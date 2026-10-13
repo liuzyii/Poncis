@@ -30,8 +30,10 @@ type ObjectMetadata struct {
 	Checksum    string
 }
 type ReadOptions struct {
-	TTL          time.Duration
-	Style        string
+	TTL time.Duration
+	// Cover requests a full-page image preview. The adapter may reduce its size,
+	// but must preserve the complete page and its proportions; encoding and dimensions are not fixed.
+	Cover        bool
 	DownloadName string
 }
 type SignedURL struct {

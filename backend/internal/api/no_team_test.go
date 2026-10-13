@@ -176,7 +176,7 @@ func newNoTeamHTTP(t *testing.T) *noTeamHTTP {
 	if err != nil {
 		t.Fatal(err)
 	}
-	exports, err := delivery.NewExportService(f.exports, nil, delivery.AssetOptions{})
+	exports, err := delivery.NewExportService(f.exports, nil, unusedExportBuffer, delivery.AssetOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

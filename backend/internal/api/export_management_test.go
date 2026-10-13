@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http/httptest"
 	"strconv"
 	"strings"
@@ -23,6 +24,10 @@ const (
 	exportAPITaskID    int64 = 9007199254741001
 	exportAPIAssetID   int64 = 9007199254741002
 )
+
+func unusedExportBuffer() (delivery.ArtifactBuffer, error) {
+	return nil, errors.New("HTTP entry tests do not execute export workers")
+}
 
 type exportAPIRepository struct {
 	delivery.ExportRepository
@@ -139,7 +144,7 @@ func newExportAPI(t *testing.T, actor iam.Account, permission string) (*gin.Engi
 	if err != nil {
 		t.Fatal(err)
 	}
-	exports, err := delivery.NewExportService(repo, store, delivery.AssetOptions{OutputPrefix: "private-outputs/"})
+	exports, err := delivery.NewExportService(repo, store, unusedExportBuffer, delivery.AssetOptions{OutputPrefix: "private-outputs/"})
 	if err != nil {
 		t.Fatal(err)
 	}

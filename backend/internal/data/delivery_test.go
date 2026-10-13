@@ -174,7 +174,7 @@ func verifyDelivery(t *testing.T, ctx context.Context, pool *pgxpool.Pool, actor
 	if err != nil {
 		t.Fatal(err)
 	}
-	exports, err := delivery.NewExportService(repository, store, options)
+	exports, err := delivery.NewExportService(repository, store, NewExportBuffer, options)
 	if err != nil {
 		t.Fatal(err)
 	}

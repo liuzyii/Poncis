@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
 	"path"
 	"strconv"
 	"strings"
@@ -15,6 +16,13 @@ import (
 
 	"poncis/backend/internal/biz"
 )
+
+func exportTestBuffer(t *testing.T) ArtifactBufferFactory {
+	t.Helper()
+	return func() (ArtifactBuffer, error) {
+		return os.CreateTemp(t.TempDir(), "artifact-*")
+	}
+}
 
 func safePath(value string) bool {
 	if value == "" || path.IsAbs(value) || strings.ContainsAny(value, "\\\x00\r\n") {
@@ -107,6 +115,7 @@ type exportReceiptStore struct {
 	meta      ObjectMetadata
 	exists    bool
 	puts      int
+	body      []byte
 	refs      []ObjectRef
 	statError func() error
 	afterPut  func() error
@@ -122,9 +131,13 @@ func (s *exportReceiptStore) Stat(_ context.Context, ref ObjectRef) (ObjectMetad
 	}
 	return s.meta, nil
 }
-func (s *exportReceiptStore) Put(_ context.Context, ref ObjectRef, _ io.Reader, metadata PutMetadata) (ObjectMetadata, error) {
+func (s *exportReceiptStore) Put(_ context.Context, ref ObjectRef, body io.Reader, metadata PutMetadata) (ObjectMetadata, error) {
 	s.refs = append(s.refs, ref)
 	s.puts++
+	var err error
+	if s.body, err = io.ReadAll(body); err != nil {
+		return ObjectMetadata{}, err
+	}
 	s.exists = true
 	s.meta = ObjectMetadata{Size: metadata.Size, ContentType: metadata.ContentType, Checksum: metadata.Checksum}
 	if s.afterPut != nil {
@@ -136,6 +149,100 @@ func (s *exportReceiptStore) Put(_ context.Context, ref ObjectRef, _ io.Reader, 
 func exportReceiptTestFixture() *exportReceiptFixture {
 	output := ObjectRef{Path: "outputs/12.txt"}
 	return &exportReceiptFixture{record: ExportRecord{Task: ExportTask{ID: 12, ProjectID: 10, CreatedBy: 11, Format: "labelplus", Status: "queued"}, Snapshot: Snapshot{Output: &output}}}
+}
+
+type trackedExportBuffer struct {
+	ArtifactBuffer
+	closes     int
+	writeError error
+}
+
+func (b *trackedExportBuffer) Close() error {
+	b.closes++
+	return b.ArtifactBuffer.Close()
+}
+
+func (b *trackedExportBuffer) Write(body []byte) (int, error) {
+	if b.writeError != nil {
+		return 0, b.writeError
+	}
+	return b.ArtifactBuffer.Write(body)
+}
+
+func TestExportRunReleasesItsBufferAfterSuccessAndFailure(t *testing.T) {
+	for _, outcome := range []string{"success", "build failure", "storage failure"} {
+		t.Run(outcome, func(t *testing.T) {
+			repository := exportReceiptTestFixture()
+			repository.record.Task.Format = "zip"
+			const content = "第一行\r\n第二行\n"
+			repository.record.Snapshot.Files = []ExportFile{{Path: "chapter.txt", Kind: "text", Sources: []ExportSource{{Content: content}}}}
+			store := &exportReceiptStore{}
+			underlying, err := exportTestBuffer(t)()
+			if err != nil {
+				t.Fatal(err)
+			}
+			buffer := &trackedExportBuffer{ArtifactBuffer: underlying}
+			failure := errors.New("synthetic artifact failure")
+			if outcome == "build failure" {
+				buffer.writeError = failure
+			} else if outcome == "storage failure" {
+				store.statError = func() error { return failure }
+			}
+			service, err := NewExportService(repository, store, func() (ArtifactBuffer, error) { return buffer, nil }, AssetOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = service.Run(context.Background(), repository.record.Task.ID)
+			if buffer.closes != 1 {
+				t.Fatal("artifact buffer was not released exactly once", buffer.closes)
+			}
+			if outcome != "success" {
+				if !errors.Is(err, failure) || repository.record.Task.Status != "failed" || store.puts != 0 {
+					t.Fatal("failure was not recorded before release", repository.record.Task.Status, store.puts, err)
+				}
+				return
+			}
+			if err != nil || repository.record.Task.Status != "succeeded" || store.puts != 1 || int64(len(store.body)) != store.meta.Size {
+				t.Fatal("artifact was not published", repository.record.Task.Status, store.puts, err)
+			}
+			archive, err := zip.NewReader(bytes.NewReader(store.body), int64(len(store.body)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			found := false
+			for _, entry := range archive.File {
+				if entry.Name != "translated/chapter.txt" {
+					continue
+				}
+				body, err := entry.Open()
+				if err != nil {
+					t.Fatal(err)
+				}
+				got, err := io.ReadAll(body)
+				closeErr := body.Close()
+				if err != nil || closeErr != nil || string(got) != content {
+					t.Fatal("published ZIP changed the user text", string(got), err, closeErr)
+				}
+				found = true
+			}
+			if !found {
+				t.Fatal("published ZIP omitted the translated text")
+			}
+		})
+	}
+}
+
+func TestExportBufferFailureProducesNoPublishedArtifact(t *testing.T) {
+	repository := exportReceiptTestFixture()
+	store := &exportReceiptStore{}
+	failure := errors.New("scratch space unavailable")
+	service, err := NewExportService(repository, store, func() (ArtifactBuffer, error) { return nil, failure }, AssetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Run(context.Background(), repository.record.Task.ID); !errors.Is(err, failure) || repository.record.Task.Status != "failed" || store.puts != 0 || len(store.refs) != 0 {
+		t.Fatal("buffer failure accessed artifact storage", repository.record.Task.Status, store.puts, store.refs, err)
+	}
 }
 
 func TestSnapshotStoresOnlyProviderNeutralPaths(t *testing.T) {
@@ -162,7 +269,7 @@ func TestSnapshotStoresOnlyProviderNeutralPaths(t *testing.T) {
 }
 
 func TestObjectPathsAreIndependentAndKeepAcceptedExportPath(t *testing.T) {
-	service, _ := NewExportService(&exportReceiptFixture{}, &exportReceiptStore{}, AssetOptions{OutputPrefix: "changed-output/"})
+	service, _ := NewExportService(&exportReceiptFixture{}, &exportReceiptStore{}, exportTestBuffer(t), AssetOptions{OutputPrefix: "changed-output/"})
 	for _, extension := range []string{".png", ".zip", ".txt"} {
 		first, second := NewObjectRef("accepted/", extension), NewObjectRef("accepted/", extension)
 		if first == second || !strings.HasPrefix(first.Path, "accepted/") || !strings.HasSuffix(first.Path, extension) || !safePath(first.Path) {
@@ -181,7 +288,7 @@ func TestExportWithoutAcceptedOutputPathFailsBeforeStorageIO(t *testing.T) {
 		repository := exportReceiptTestFixture()
 		repository.record.Snapshot.Output = output
 		store := &exportReceiptStore{}
-		service, _ := NewExportService(repository, store, AssetOptions{OutputPrefix: "must-not-fallback/"})
+		service, _ := NewExportService(repository, store, exportTestBuffer(t), AssetOptions{OutputPrefix: "must-not-fallback/"})
 		err := service.Run(context.Background(), repository.record.Task.ID)
 		exportErrorMessage(t, err, biz.CodeConflict, "缺少已冻结的文件路径", "重新创建导出")
 		if repository.record.Task.Status != "failed" || repository.record.Task.Error == nil || *repository.record.Task.Error != "snapshot_invalid" || repository.cleanupCount != 0 || len(store.refs) != 0 {
@@ -195,7 +302,7 @@ func TestExportFailureReceiptSurvivesWorkerCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.WithValue(context.Background(), "receipt-test", "preserved"))
 	defer cancel()
 	store := &exportReceiptStore{statError: func() error { cancel(); return context.Canceled }}
-	service, _ := NewExportService(repository, store, AssetOptions{})
+	service, _ := NewExportService(repository, store, exportTestBuffer(t), AssetOptions{})
 	if err := service.Run(ctx, 12); !errors.Is(err, context.Canceled) {
 		t.Fatal("storage cancellation was hidden", err)
 	}
@@ -220,7 +327,7 @@ func TestExportClosedReceiptConnectionRemainsRecoverableWithoutAnotherPut(t *tes
 		cancel()
 		return context.Canceled
 	}}
-	service, _ := NewExportService(repository, store, AssetOptions{OutputPrefix: "changed-output/"})
+	service, _ := NewExportService(repository, store, exportTestBuffer(t), AssetOptions{OutputPrefix: "changed-output/"})
 	err := service.Run(ctx, 12)
 	if !errors.Is(err, context.Canceled) || !errors.Is(err, errExportConnectionClosed) || repository.record.Task.Status != "running" {
 		t.Fatal("lost connection was incorrectly committed as a terminal failure", err, repository.record.Task.Status)
@@ -627,6 +734,10 @@ func TestExportMissingOriginalExplainsZIPAndTXTChoice(t *testing.T) {
 	file := ExportFile{Path: "original.jpg", DisplayName: "扉页", Kind: "image"}
 	_, err := prepareSnapshot(Snapshot{Files: []ExportFile{file}}, "zip")
 	exportErrorMessage(t, err, biz.CodeConflict, "扉页", "原图存储位置", "zip", "核验原图", "更换图片", "txt（LabelPlus）")
+	var failure *biz.Error
+	if !errors.As(err, &failure) || failure.Reason != biz.ReasonExportOriginalUnavailable {
+		t.Fatal("missing original lacks a stable public reason", err)
+	}
 	if _, err := prepareSnapshot(Snapshot{Files: []ExportFile{file}}, "labelplus"); err != nil {
 		t.Fatal("text-only export gained an original-image requirement", err)
 	}
@@ -648,6 +759,10 @@ func TestExportMarkerErrorLocatesExportOrdinalAndMissingFields(t *testing.T) {
 			_, err := prepareSnapshot(Snapshot{Files: []ExportFile{{Path: "raw.jpg", DisplayName: "第十页", Kind: "image", Sources: []ExportSource{complete, row.source}}}}, "labelplus")
 			parts := append([]string{"第十页", "第 2 个条目", "翻译工作台", "保存修改", "本地未保存的修改不会参与导出"}, row.parts...)
 			exportErrorMessage(t, err, biz.CodeConflict, parts...)
+			var failure *biz.Error
+			if !errors.As(err, &failure) || failure.Reason != biz.ReasonExportMarkerRequired {
+				t.Fatal("missing marker lacks a stable public reason", err)
+			}
 		})
 	}
 	_, err := prepareSnapshot(Snapshot{Files: []ExportFile{{Path: "chapters/1.page.JPG", Kind: "image", Sources: []ExportSource{{Content: "译文"}}}}}, "labelplus")
@@ -742,7 +857,7 @@ func TestExportOptionsAndMissingStoreExplainHowToProceed(t *testing.T) {
 	if err != nil || defaults.Mode != "draft" || defaults.Format != "labelplus" {
 		t.Fatal("explaining options changed existing defaults", defaults, err)
 	}
-	service, err := NewExportService(exportReceiptTestFixture(), nil, AssetOptions{})
+	service, err := NewExportService(exportReceiptTestFixture(), nil, exportTestBuffer(t), AssetOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

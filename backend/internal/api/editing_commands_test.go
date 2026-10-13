@@ -107,7 +107,7 @@ func TestTranslationRoutesPreserveJSONAndServerAttribution(t *testing.T) {
 		router.ServeHTTP(recorder, req)
 		return recorder
 	}
-	for _, bad := range []string{`{"target_id":"` + strconv.FormatInt(target, 10) + `"}`, `{"target_id":"` + strconv.FormatInt(target, 10) + `","content":null}`, `{"target_id":"` + strconv.FormatInt(target, 10) + `","content":"text","expected_version":-1}`, `{"target_id":"` + strconv.FormatInt(target, 10) + `","content":"text","contributor_id":"forged"}`} {
+	for _, bad := range []string{`{"target_id":"` + strconv.FormatInt(target, 10) + `"}`, `{"target_id":"` + strconv.FormatInt(target, 10) + `","content":null}`, `{"target_id":"` + strconv.FormatInt(target, 10) + `","content":"text","contributor_id":"forged"}`} {
 		if response := request(http.MethodPut, "/api/sources/"+strconv.FormatInt(source, 10)+"/translation", bad); response.Code != 400 {
 			t.Fatalf("bad request returned %d: %s", response.Code, response.Body.String())
 		}
@@ -128,15 +128,15 @@ func TestTranslationRoutesPreserveJSONAndServerAttribution(t *testing.T) {
 	if created["content"] != "原译文" || created["contributor_id"] != strconv.FormatInt(account, 10) || created["updated_by"] != strconv.FormatInt(account, 10) || created["selector_id"] != nil || created["created_at"] != nil {
 		t.Fatal("attribution/null metadata changed")
 	}
-	response = request(http.MethodPatch, "/api/translations/"+created["id"].(string), `{"content":"","expected_version":0}`)
+	response = request(http.MethodPatch, "/api/translations/"+created["id"].(string), `{"content":""}`)
 	if response.Code != 200 {
 		t.Fatalf("clear returned %d: %s", response.Code, response.Body.String())
 	}
 	if repo.pair.Current.Content != "" || repo.pair.Current.Version != 2 {
 		t.Fatal("clear failed or went through a different save path")
 	}
-	response = request(http.MethodPatch, "/api/translations/"+created["id"].(string), `{"content":"日本語","expected_version":1}`)
+	response = request(http.MethodPatch, "/api/translations/"+created["id"].(string), `{"content":"日本語"}`)
 	if response.Code != 200 || repo.pair.Current.Content != "日本語" || repo.pair.Current.Version != 3 {
-		t.Fatalf("stale human version blocked a save or changed its text: %d %s", response.Code, response.Body.String())
+		t.Fatalf("human last-write-wins save failed or changed its text: %d %s", response.Code, response.Body.String())
 	}
 }

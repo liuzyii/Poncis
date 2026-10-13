@@ -11,14 +11,12 @@ import (
 
 // Translation DTOs keep the existing public JSON contract outside the business package.
 type saveTranslationRequest struct {
-	TargetID        int64   `json:"target_id,string"`
-	Content         *string `json:"content"`
-	ExpectedVersion *int64  `json:"expected_version"`
+	TargetID int64   `json:"target_id,string"`
+	Content  *string `json:"content"`
 }
 
 type editTranslationRequest struct {
-	Content         *string `json:"content"`
-	ExpectedVersion *int64  `json:"expected_version"`
+	Content *string `json:"content"`
 }
 
 type translationResponse struct {
@@ -45,7 +43,7 @@ func (a *API) saveCurrentTranslation(c *gin.Context) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	content, err := translationContent(in.Content, in.ExpectedVersion)
+	content, err := translationContent(in.Content)
 	if err != nil {
 		return nil, err
 	}
@@ -69,7 +67,7 @@ func (a *API) editCurrentTranslation(c *gin.Context) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	content, err := translationContent(in.Content, in.ExpectedVersion)
+	content, err := translationContent(in.Content)
 	if err != nil {
 		return nil, err
 	}
@@ -83,14 +81,11 @@ func (a *API) editCurrentTranslation(c *gin.Context) (any, error) {
 	return translationDTO(value), nil
 }
 
-// translationContent validates JSON presence and the compatibility version once.
+// translationContent validates JSON presence.
 // A present empty string is a valid request to clear the shared current text.
-func translationContent(content *string, expected *int64) (string, error) {
+func translationContent(content *string) (string, error) {
 	if content == nil {
 		return "", &biz.Error{Code: biz.CodeInvalid, Message: "content required"}
-	}
-	if expected != nil && *expected < 0 {
-		return "", &biz.Error{Code: biz.CodeInvalid, Message: "expected_version is required"}
 	}
 	return *content, nil
 }

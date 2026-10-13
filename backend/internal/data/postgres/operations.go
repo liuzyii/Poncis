@@ -10,6 +10,7 @@ import (
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
 
+	"poncis/backend/internal/biz"
 	"poncis/backend/internal/data/ent/operationrequest"
 )
 
@@ -41,7 +42,7 @@ func Operation(ctx context.Context, tx Tx, projectID int64, userID int64, kind s
 	err = EntScan(ctx, tx, existing, &oldHash, &result)
 	if err == nil {
 		if oldHash != digest {
-			return nil, ErrConflict("Idempotency key reused with different request")
+			return nil, &biz.Error{Code: biz.CodeConflict, Reason: biz.ReasonRequestKeyReused, Message: "Idempotency key reused with different request"}
 		}
 		return result, nil
 	}

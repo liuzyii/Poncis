@@ -177,6 +177,7 @@ func (s *LocalStore) signature(q url.Values) string {
 }
 
 // SignRead issues a short-lived signed read URL for one stored object.
+// A cover request serves the original image; local storage has no thumbnail transformation.
 func (s *LocalStore) SignRead(ctx context.Context, ref delivery.ObjectRef, opt delivery.ReadOptions) (delivery.SignedURL, error) {
 	if err := ctx.Err(); err != nil {
 		return delivery.SignedURL{}, err

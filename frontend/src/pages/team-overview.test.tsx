@@ -97,7 +97,8 @@ it("keeps other overview sections available while member totals load and allows 
   expect(summary.querySelector("dd")?.textContent).toBe("—");
   expect(screen.getByRole("heading", { name: "第 1 话" })).toBeTruthy();
   await act(async () => { complete(new Response(JSON.stringify({ error: { message: "成员读取失败" } }), { status: 500 })); });
-  await screen.findByText("成员读取失败");
+  await screen.findByText("服务出现错误，请稍后重试。");
+  expect(screen.queryByText("成员读取失败")).toBeNull();
   fireEvent.click(within(summary).getByRole("button", { name: "重新加载" }));
   await waitFor(() => expect(summary.querySelector("dd")?.textContent).toBe("2"));
   expect(fetch.mock.calls.every(([path]) => String(path).startsWith("/api/teams/100/members?"))).toBe(true);

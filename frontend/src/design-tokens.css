@@ -1,7 +1,7 @@
 /* Shared visual contract. Component styles consume these tokens; geometry stays local. */
 :root {
-  --font-ui: "Source Serif 4", "Poncis Han Sans UI", "Noto Sans SC", "Source Han Sans SC", "Microsoft YaHei", sans-serif;
-  --font-reading: "Source Serif 4", "Noto Serif SC", "Source Han Serif SC", "Songti SC", "SimSun", serif;
+  --font-ui: "Source Serif 4", "Poncis Latin Fallback", "Poncis Han Sans UI", "Noto Sans SC", "Source Han Sans SC", "Microsoft YaHei", sans-serif;
+  --font-reading: "Source Serif 4", "Poncis Latin Fallback", "Noto Serif SC", "Source Han Serif SC", "Songti SC", "SimSun", serif;
   --font-body: var(--font-ui);
   --serif: var(--font-reading);
   --text-xs: 0.75rem;

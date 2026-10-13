@@ -8,6 +8,8 @@ import type { Comment, Source, SourceHistory, Translation } from "../lib/types";
 import { Button, ErrorNotice } from "./ui";
 import { EditHistoryMeta } from "./edit-history-meta";
 import { TranslationHistoryPanel } from "./translation-history";
+import { CharacterInput } from "./character-input";
+import { useFormDraft } from "../lib/form-drafts";
 
 export function SourceNotes({
   source,
@@ -22,8 +24,7 @@ export function SourceNotes({
   translation?: Translation;
   translationEditable: boolean;
 }) {
-  const [content, setContent] = useState(""),
-    [translationHistory, setTranslationHistory] = useState(false),
+  const [translationHistory, setTranslationHistory] = useState(false),
     client = useQueryClient(),
     query = useQuery({
       queryKey: ["comments", source.id],
@@ -37,10 +38,11 @@ export function SourceNotes({
     translationDraft = useWorkspace(s => s.drafts[draftKey(source.id, targetId, s.user?.id || "")]);
   const scope = `${user?.id || ""}:${source.id}:${targetId}`,
     currentScope = useRef(scope);
+  const {value:note,setValue:setNote,dirty,accept,reset,beginSave}=useFormDraft(`source-note:${scope}`,{content:""});
+  const content=note.content;
   currentScope.current = scope;
-  useEffect(() => { setContent(""); }, [scope]);
   const add = useMutation({
-    mutationFn: async (sent: { scope: string; actorId: string | undefined; sourceId: string; targetId: string; content: string }) => {
+    mutationFn: async (sent: { scope: string; actorId: string | undefined; sourceId: string; targetId: string; content: string;identity:number;acceptReceipt:typeof accept;endSave:()=>void }) => {
       await api(`/sources/${sent.sourceId}/comments`, {
         method: "POST",
         body: { content: sent.content, ...(sent.targetId ? { target_id: sent.targetId } : {}) },
@@ -48,10 +50,12 @@ export function SourceNotes({
       return sent;
     },
     onSuccess: sent => {
-      if (currentScope.current !== sent.scope || useWorkspace.getState().user?.id !== sent.actorId) return;
-      setContent(current => current === sent.content ? "" : current);
-      void query.refetch();
+      const workspace=useWorkspace.getState();
+      if (workspace.user?.id !== sent.actorId || workspace.identityVersion!==sent.identity) return;
+      sent.acceptReceipt({content:""},{content:sent.content});
+      void client.invalidateQueries({queryKey:["comments",sent.sourceId]});
     },
+    onSettled: (_out, _error, sent) => sent.endSave(),
   });
   const remove = useMutation({
     mutationFn: ({ comment }: { comment: Comment; scope: string; actorId: string | undefined }) =>
@@ -88,13 +92,15 @@ export function SourceNotes({
           className="comment-form"
           onSubmit={(e) => {
             e.preventDefault();
-            if (content.trim() && !add.isPending) add.mutate({ scope, actorId: user?.id, sourceId: source.id, targetId, content });
+            if (content.trim() && !add.isPending && e.currentTarget.reportValidity()) add.mutate({ scope, actorId: user?.id, sourceId: source.id, targetId, content,identity:useWorkspace.getState().identityVersion,acceptReceipt:accept,endSave:beginSave() });
           }}
         >
-          <input
+          <CharacterInput
             aria-label="添加条目备注"
+            maxCharacters={10000}
+            characterLabel="备注"
             value={content}
-            onChange={(e) => setContent(e.target.value)}
+            onChange={(e) => setNote({content:e.target.value})}
             placeholder="添加备注…"
             required
           />
@@ -107,6 +113,7 @@ export function SourceNotes({
           >
             添加
           </Button>
+          {dirty && <Button type="button" size="sm" variant="ghost" disabled={add.isPending} onClick={()=>{reset();add.reset();}}>取消</Button>}
         </form>
       )}
       <ErrorNotice error={query.error || add.error || remove.error} />

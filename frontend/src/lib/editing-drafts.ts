@@ -4,7 +4,7 @@ import { parseSourceOrder } from "./source-order";
 import { draftKey, sourceDraftKey, useWorkspace, type Draft } from "./store";
 import { withTranslationReceipt } from "./translation-cache";
 import { validateContentLength } from "./text";
-import type { Source, Translation } from "./types";
+import type { FileDetail, Source, Translation } from "./types";
 
 type SourceChanges = NonNullable<Draft["sourceChanges"]>;
 const pending = new WeakMap<QueryClient, Map<string, Promise<unknown>>>();
@@ -46,7 +46,7 @@ export function saveSourceDraft(
   return saveOnce(client, `${identityVersion}:${actorId}:${key}`, async () => {
     requireCurrentActor(actorId, identityVersion);
     const remainingDraft = useWorkspace.getState().drafts[key];
-    const live = snapshot ? { ...snapshot, baseVersion: remainingDraft?.baseVersion ?? snapshot.baseVersion } : remainingDraft;
+    const live = snapshot ? { ...snapshot } : remainingDraft;
     if (!live) return source;
     validateContentLength(live.content, "原文");
     const rawOrder = live.sourceOrderInput,
@@ -62,10 +62,11 @@ export function saveSourceDraft(
       body: { expected_version: sent.baseVersion, content: sent.content, ...changes },
     });
     if (!isCurrentActor(actorId, identityVersion)) return out;
-    // Keep the draft visible until the page has the acknowledged original;
-    // otherwise clearing it momentarily reveals the previous server text.
-    await onSaved?.(out);
-    if (!isCurrentActor(actorId, identityVersion)) return out;
+    // The write receipt is authoritative even if a later page refresh fails.
+    // Replace the saved original before clearing the corresponding draft.
+    client.setQueriesData<FileDetail>({ queryKey: ["file"] }, detail => detail?.sources?.some(value => value.id === out.id) ? {
+      ...detail, sources: detail.sources.map(value => value.id === out.id && value.version <= out.version ? out : value),
+    } : detail);
     const state = useWorkspace.getState();
     const remaining = state.drafts[key];
     if (remaining) {
@@ -85,6 +86,7 @@ export function saveSourceDraft(
           ? { sourceOrderInput: remaining.sourceOrderInput } : {}),
       });
     }
+    await onSaved?.(out);
     return out;
   });
 }

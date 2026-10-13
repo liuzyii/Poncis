@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vite
 import { NoticeProvider } from "../components/ui";
 import { draftKey, sourceDraftKey, useWorkspace, type AutomationDraft } from "../lib/store";
 import { maxContentCharacters } from "../lib/text";
+import { capturePageSave, savePageSnapshot, type PageSaveSnapshot } from "../lib/page-drafts";
 import type { FileDetail, FileVersion, Progress, ProjectDetail, ProjectFile, Source, Translation, Task, AnalysisTask, ModelResult, Term } from "../lib/types";
 import { EditorPage } from "./editor";
 
@@ -118,6 +119,7 @@ function mount(multipleVersions = false, kind: "image" | "text" | "attachment" =
     versions: multipleVersions ? [currentVersion, historicalVersion] : [currentVersion],
     sources: originals,
   };
+  client.setQueryData(["project", "201"], { ...project, project: { ...project.project, status: state.status }, permissions: state.permissions });
   client.setQueryData(["file", state.fileId], detail);
   client.setQueryData(["version", historicalVersion.id], { version: historicalVersion, sources: options.historicalSources ?? [historicalSource] });
   client.setQueryData(["progress", "201", "203", state.fileId], options.progress ?? { required_count: 1, translated_count: 1, selected_count: 0 });
@@ -270,6 +272,35 @@ it("preserves typing back the former stored text while a page save is in flight"
   expect(pageSave().classList.contains("page-save-pending")).toBe(true);
 });
 
+it.each(["save-project-pages", "save-page"])("retains a rollback to stored text while the page belongs to a pending %s snapshot", async kind => {
+  pageDraft(currentSource, "点击保存的译文");
+  const view = mount(), io = mockPageRequests(view.detail);
+  const snapshot = capturePageSave(view.client, { userId: "801", teamId: "101", projectId: "201", fileId: "302", versionId: "402", targetId: "203", sourceIds: [currentSource.id] });
+  let finish!: () => void;
+  const gate = new Promise<void>(resolve => { finish = resolve; });
+  const queued = view.client.getMutationCache().build(view.client, {
+    mutationKey: [kind, "201", "801"],
+    mutationFn: async (sent: PageSaveSnapshot | { pages: PageSaveSnapshot[] }) => {
+      await gate;
+      return savePageSnapshot(view.client, "pages" in sent ? sent.pages[0] : sent);
+    },
+  });
+  let saving!: Promise<unknown>;
+  act(() => { saving = queued.execute(kind === "save-project-pages" ? { pages: [snapshot] } : snapshot); });
+  await waitFor(() => expect(pageSave().disabled).toBe(true));
+  expect((screen.getByRole("button", { name: "清空本页条目" }) as HTMLButtonElement).disabled).toBe(true);
+  const input = screen.getByRole("textbox", { name: "译文 · 第 1 条" }) as HTMLTextAreaElement;
+  expect(input.disabled).toBe(false);
+  fireEvent.change(input, { target: { value: "当前译文" } });
+  expect(useWorkspace.getState().drafts[draftKey(currentSource.id, "203", "801")]?.content).toBe("当前译文");
+  expect(io.writes).toEqual([]);
+  await act(async () => { finish(); await saving; });
+  await waitFor(() => expect(pageSave().disabled).toBe(false));
+  expect(io.writes[0].body.content).toBe("点击保存的译文");
+  expect(useWorkspace.getState().drafts[draftKey(currentSource.id, "203", "801")]).toEqual({ content: "当前译文", baseVersion: 2 });
+  expect(input.value).toBe("当前译文");
+});
+
 it("keeps original edits made during page save even when the original editor is opened after submitting", async () => {
   pageDraft(currentSource, "正在提交的原文", true);
   const view = mount(), io = mockPageRequests(view.detail), process = io.fetch.getMockImplementation()!;
@@ -292,7 +323,53 @@ it("keeps original edits made during page save even when the original editor is 
   expect((screen.getByRole("textbox", { name: "原文 · 第 1 条" }) as HTMLTextAreaElement).value).toBe("当前原文");
 });
 
-it.each(["page", "account"])("stops remaining page writes after switching the %s during the first source save", async scope => {
+it("shows the same unsaved original on the manuscript marker and editing card", () => {
+  pageDraft(currentSource, "前端正在修改的原文", true);
+  mount();
+  expect(screen.getByRole("button", { name: "定位第 1 条原文" }).title).toBe("前端正在修改的原文");
+  fireEvent.click(screen.getByRole("button", { name: "编辑第 1 条原文" }));
+  const control = screen.getByRole("textbox", { name: "原文 · 第 1 条" }) as HTMLTextAreaElement;
+  expect(control.value).toBe("前端正在修改的原文");
+  fireEvent.change(control, { target: { value: "继续输入的原文" } });
+  expect(screen.getByRole("button", { name: "定位第 1 条原文" }).title).toBe("继续输入的原文");
+  expect(useWorkspace.getState().drafts[sourceDraftKey(currentSource.id, "801")]?.content).toBe("继续输入的原文");
+  expect(vi.mocked(fetch).mock.calls.filter(([, options]) => options?.method && options.method !== "GET")).toEqual([]);
+});
+
+it("stages ordinary marker moves until Save and retains another drag made during that save", async () => {
+  class TestPointerEvent extends MouseEvent {
+    pointerId: number;
+    constructor(type: string, init: PointerEventInit = {}) { super(type, init); this.pointerId = init.pointerId ?? 1; }
+  }
+  vi.stubGlobal("PointerEvent", TestPointerEvent);
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({ x: 0, y: 0, left: 0, top: 0, right: 400, bottom: 800, width: 400, height: 800, toJSON: () => ({}) });
+  const view = mount(), io = mockPageRequests(view.detail), ordinary = io.fetch.getMockImplementation()!;
+  let finish!: () => void;
+  const gate = new Promise<void>(resolve => { finish = resolve; });
+  io.fetch.mockImplementation(async (path, options) => { if (options?.method === "PATCH") await gate; return ordinary(path, options); });
+  const marker = screen.getByRole("button", { name: "定位第 1 条原文" });
+  marker.setPointerCapture = vi.fn();
+  const drag = () => {
+    fireEvent.pointerDown(marker, { clientX: 100, clientY: 200, button: 0, pointerId: 1 });
+    fireEvent.pointerUp(marker, { clientX: 140, clientY: 240, pointerId: 1 });
+  };
+  drag();
+  expect(io.writes).toEqual([]);
+  expect(marker.style.left).toBe("40%");
+  expect(pageSave().classList.contains("page-save-pending")).toBe(true);
+  fireEvent.click(pageSave());
+  await waitFor(() => expect(io.fetch.mock.calls.some(([, options]) => options?.method === "PATCH")).toBe(true));
+  drag();
+  expect(marker.style.left).toBe("50%");
+  await act(async () => finish());
+  await waitFor(() => expect(pageSave().disabled).toBe(false));
+  expect(io.writes).toHaveLength(1);
+  expect(io.writes[0].body).toMatchObject({ expected_version: 1, x: 0.4, y: 0.45 });
+  expect(useWorkspace.getState().drafts[sourceDraftKey(currentSource.id, "801")]).toMatchObject({ baseVersion: 2, sourceChanges: { x: 0.5, y: 0.5 } });
+  expect(marker.style.left).toBe("50%");
+});
+
+it.each(["page", "account"])("finishes the captured page after navigation but stops after an account switch (%s)", async scope => {
   pageDraft(currentSource, "原文修改", true);
   pageDraft(currentSource, "不应继续提交的译文");
   const second = { ...currentSource, id: "another-original", order_key: 2 };
@@ -315,10 +392,12 @@ it.each(["page", "account"])("stops remaining page writes after switching the %s
     view.rerender(<QueryClientProvider client={view.client}><NoticeProvider><EditorPage /></NoticeProvider></QueryClientProvider>);
   }
   await act(async () => finish());
-  expect(io.fetch.mock.calls.filter(([, options]) => options?.method && options.method !== "GET")).toHaveLength(1);
-  expect(io.writes).toHaveLength(1);
+  const count = scope === "page" ? 3 : 1;
+  expect(io.fetch.mock.calls.filter(([, options]) => options?.method && options.method !== "GET")).toHaveLength(count);
+  expect(io.writes).toHaveLength(count);
   expect(io.writes[0].path).toBe("/api/sources/502");
-  expect(screen.queryByText("本页修改已保存。")).toBeNull();
+  if (scope === "page") expect(useWorkspace.getState().drafts).toEqual({});
+  expect(screen.queryByText("本次修改已保存。")).toBeNull();
 });
 
 it("does not send any part of a page save when a pending order is invalid", async () => {
@@ -886,7 +965,80 @@ it("submits terminology proposals only from explicit page Save and keeps them af
   expect(io.fetch.mock.calls.filter(([, options]) => options?.method === "POST").map(([path, options]) => [path, JSON.parse(options!.body as string)])).toEqual([
     ["/api/projects/201/extracted-terms/apply", { base_id: "bank", terms: termDraft.proposals }],
   ]);
-  expect(useWorkspace.getState().termDrafts[termDraft.key]).toEqual(termDraft);
+  expect(useWorkspace.getState().termDrafts[termDraft.key]).toMatchObject(termDraft);
+});
+
+it("includes visible project-level terminology candidates in explicit editor Save without binding them to the page", async () => {
+  state.permissions.push("project.manage");
+  const draft = { key: "project-terms", projectId: "201", fileId: "", versionId: "", userId: "801", teamId: "101", baseId: "bank",
+    proposals: [{ candidateId: "project-candidate", source: "東京", target: "东京", tip: "地名" }],
+    receipt: { base_id: "bank", proposals: [], existed: 0, conflicts: [], filtered: 0, cached: false } };
+  useWorkspace.getState().setTermDraft(draft.key, draft);
+  const view = mount(), io = mockPageRequests(view.detail), ordinary = io.fetch.getMockImplementation()!;
+  const terms: { path: string; body: unknown }[] = [];
+  io.fetch.mockImplementation((input, options) => {
+    if (options?.method === "POST") {
+      terms.push({ path: String(input), body: JSON.parse(options.body as string) });
+      return Promise.resolve(new Response(JSON.stringify({ ...draft.receipt, added: { count: 1, terms: [{ source: "東京", id: "term" }] } })));
+    }
+    return ordinary(input, options);
+  });
+  expect(pageSave().classList.contains("page-save-pending")).toBe(true);
+  expect(pageSave().disabled).toBe(false);
+  fireEvent.click(pageSave());
+  await waitFor(() => expect(useWorkspace.getState().termDrafts[draft.key]).toBeUndefined());
+  expect(terms).toEqual([{ path: "/api/projects/201/extracted-terms/apply", body: { base_id: "bank", terms: [{ source: "東京", target: "东京", tip: "地名" }] } }]);
+  expect(io.fetch.mock.calls.some(([path]) => String(path) === "/api/files/")).toBe(false);
+  await waitFor(() => expect(pageSave().classList.contains("page-save-pending")).toBe(false));
+});
+
+it("reports already saved page edits when project-level terminology fails and keeps those candidates", async () => {
+  state.permissions.push("project.manage");
+  pageDraft(currentSource, "保存的原文", true);
+  const draft = { key: "project-terms", projectId: "201", fileId: "", versionId: "", userId: "801", teamId: "101", baseId: "bank",
+    proposals: [{ candidateId: "project-candidate", source: "東京", target: "东京", tip: "地名" }],
+    receipt: { base_id: "bank", proposals: [], existed: 0, conflicts: [], filtered: 0, cached: false } };
+  useWorkspace.getState().setTermDraft(draft.key, draft);
+  const view = mount(), io = mockPageRequests(view.detail), ordinary = io.fetch.getMockImplementation()!;
+  io.fetch.mockImplementation((input, options) => options?.method === "POST" ? Promise.reject(new Error("本话术语保存失败")) : ordinary(input, options));
+  fireEvent.click(pageSave());
+  await screen.findByText("已保存 1 项；其余修改仍保留。本话术语保存失败");
+  expect(useWorkspace.getState().drafts[sourceDraftKey(currentSource.id, "801")]).toBeUndefined();
+  expect(useWorkspace.getState().termDrafts[draft.key]).toEqual(draft);
+  expect(pageSave().classList.contains("page-save-pending")).toBe(true);
+});
+
+it.each([
+  ["source", 40, "术语原文"], ["target", 40, "术语译文"], ["tip", 140, "术语说明"],
+] as const)("explains an oversized terminology %s before sending any page changes", async (field, limit, label) => {
+  state.permissions.push("project.manage");
+  const generated = candidate();
+  const draft = { key: "term-draft", projectId: "201", fileId: "302", versionId: "402", userId: "801", teamId: "101", baseId: "bank",
+    proposals: [{ source: "東京", target: "", tip: "", [field]: "🙂".repeat(limit + 1) }],
+    receipt: { base_id: "bank", proposals: [], existed: 0, conflicts: [], filtered: 0, cached: false } };
+  useWorkspace.getState().setTermDraft(draft.key, draft);
+  const view = mount(false, "image", []), io = automationRequests(view.detail, generated);
+  fireEvent.click(pageSave());
+  await screen.findByText(`${label}最多 ${limit} 个字符。请先修正候选后再保存修改。`);
+  expect(io.writes).toEqual([]);
+  expect(useWorkspace.getState().automationDrafts[generated.key]).toBeTruthy();
+  expect(useWorkspace.getState().termDrafts[draft.key]).toMatchObject(draft);
+});
+
+it("saves terminology proposals at their Unicode limits while allowing an empty translation", async () => {
+  state.permissions.push("project.manage");
+  const terms = [{ source: "🙂".repeat(40), target: "", tip: "中".repeat(140) },
+    { source: "中".repeat(40), target: "🙂".repeat(40), tip: "🙂".repeat(140) }];
+  const draft = { key: "term-draft", projectId: "201", fileId: "302", versionId: "402", userId: "801", teamId: "101", baseId: "bank",
+    proposals: terms, receipt: { base_id: "bank", proposals: [], existed: 0, conflicts: [], filtered: 0, cached: false } };
+  useWorkspace.getState().setTermDraft(draft.key, draft);
+  const view = mount(), io = mockPageRequests(view.detail), ordinary = io.fetch.getMockImplementation()!;
+  io.fetch.mockImplementation((input, options) => options?.method === "POST" ? Promise.resolve(new Response(JSON.stringify(draft.receipt))) : ordinary(input, options));
+  fireEvent.click(pageSave());
+  await waitFor(() => expect(useWorkspace.getState().termDrafts[draft.key]).toBeUndefined());
+  expect(io.fetch.mock.calls.filter(([, options]) => options?.method === "POST").map(([path, options]) => [path, JSON.parse(options!.body as string)])).toEqual([
+    ...terms.map(term => ["/api/projects/201/extracted-terms/apply", { base_id: "bank", terms: [term] }]),
+  ]);
 });
 
 it.each(["actor", "team", "page", "version"])("does not project automation candidates from another %s scope", kind => {
@@ -935,9 +1087,12 @@ it("keeps terminology typing during Save and edits the newly accepted term on th
   });
   fireEvent.click(pageSave());
   await waitFor(() => expect(finish).toBeTypeOf("function"));
-  act(() => useWorkspace.getState().setTermDraft(draft.key, { ...draft, proposals: [{ ...draft.proposals[0], target: "东京" }] }));
+  act(() => {
+    const current = useWorkspace.getState().termDrafts[draft.key];
+    useWorkspace.getState().setTermDraft(draft.key, { ...current, proposals: [{ ...current.proposals[0], target: "东京" }] });
+  });
   await act(async () => finish());
-  await waitFor(() => expect(useWorkspace.getState().termDrafts[draft.key]?.savedTerms).toEqual([saved]));
+  await waitFor(() => expect(useWorkspace.getState().termDrafts[draft.key]?.proposals[0].savedTerm).toEqual(saved));
   await waitFor(() => expect(pageSave().disabled).toBe(false));
   fireEvent.click(pageSave());
   await waitFor(() => expect(useWorkspace.getState().termDrafts[draft.key]).toBeUndefined());

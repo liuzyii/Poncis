@@ -113,7 +113,7 @@ it("continues after one upload fails and reports partial success with filenames 
   mount(<ProjectPage />);await screen.findByText("暂无文件");
   await select([new File(["jpeg"], "01-failed.jpg", { type: "image/jpeg" }), new File(["jpeg"], "02-good.jpg", { type: "image/jpeg" })]);
   expect(await screen.findByText(/已上传 1 \/ 2 个文件。未完成：/)).toBeTruthy();
-  expect(screen.getByRole("alert").textContent).toContain("01-failed：网络暂时不可用");
+  expect(screen.getByRole("alert").textContent).toContain("01-failed：服务出现错误，请稍后重试。");
   const writes = fetch.mock.calls.filter(([path, options]) => path === "/api/projects/101/files" && options?.method === "POST").map(([, options]) => JSON.parse(options!.body as string));
   expect(writes.map(body => body.name)).toEqual(["01-failed.jpg", "02-good.jpg"]);
   expect(writes.map(body => body.order_key)).toEqual([0, 1]);

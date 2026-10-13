@@ -24,23 +24,20 @@ import {
 import { api, ApiError, errorMessage } from "../lib/api";
 import { useCollaboration, useFiles, useProject } from "../lib/queries";
 import { visibleProjectFiles } from "../lib/page-order";
-import { draftKey, sourceDraftKey, useWorkspace } from "../lib/store";
+import { sourceDraftKey, useWorkspace } from "../lib/store";
 import { useAssetURL } from "../lib/asset-url";
-import { saveSourceDraft, saveTranslationDraft } from "../lib/editing-drafts";
+import { capturePageSave, captureProjectTermSave, pageDraftCount, projectPageSources, savePageSnapshot, saveTermSnapshot,
+  PageSaveError, type PageSaveSnapshot, type TermSaveSnapshot } from "../lib/page-drafts";
 import { automationRows, editAutomationItem, usePageAutomation } from "../lib/automation-drafts";
 import { AutomationDraftCard } from "../components/automation-draft-card";
-import { parseSourceOrder, shiftedSourceVersions } from "../lib/source-order";
-import { validateContentLength } from "../lib/text";
+import { shiftedSourceVersions } from "../lib/source-order";
 import type {
   FileDetail,
   FileVersion,
   Progress,
   SignedURL,
   Source,
-  Translation,
   Task,
-  TermExtractionResult,
-  Term,
 } from "../lib/types";
 import {
   Button,
@@ -60,6 +57,8 @@ import { TermsPanel } from "../components/term-tables";
 import { TextCheckProvider, TextCheckActions } from "../components/text-check";
 import { BackLink } from "../components/back";
 import { Select } from "../components/select";
+
+interface EditorSaveSnapshot extends PageSaveSnapshot { projectTerms: TermSaveSnapshot }
 
 export function EditorPage() {
   const { projectId, fileId } = useParams({ strict: false }) as {
@@ -130,20 +129,30 @@ export function EditorPage() {
   }, [editorScope]);
   const automation=usePageAutomation(projectId,fileId,version?.id||"",version?.source_set_version||0,target?.id||"",editable&&fileMatchesProject),
     automaticRows=automationRows(automation,sources,target?.id||"",userId,client),
-    displayedSources=sources.map(source=>automaticRows.find(row=>row.source.id===source.id)?.source||source)
-      .concat(automaticRows.filter(row=>!sources.some(source=>source.id===row.source.id)).map(row=>row.source));
-  const termDrafts=useWorkspace(state=>state.termDrafts),
-    pageTerms=Object.values(termDrafts).filter(draft=>draft.userId===userId&&draft.teamId===teamId&&draft.projectId===projectId&&
-      (!draft.fileId||(draft.fileId===fileId&&draft.versionId===version?.id)));
-  const pendingDraftCount = automation.length+pageTerms.length+(userId ? sources.reduce((count, source) => count +
-    Number(!!drafts[sourceDraftKey(source.id, userId)]) +
-    Number(!!target && !!drafts[draftKey(source.id, target.id, userId)]), 0) : 0);
+    displayedSources=projectPageSources(sources,automaticRows,drafts,userId);
+  const termDrafts = useWorkspace(state=>state.termDrafts);
+  const pageScope = { userId, teamId, projectId, fileId, versionId: version?.id || "", targetId: target?.id || "", sourceIds: displayedSources.map(source => source.id) };
+  useEffect(() => {
+    if (userId && teamId && version && fileMatchesProject) useWorkspace.getState().registerPage(pageScope);
+  }, [userId, teamId, projectId, fileId, version?.id, target?.id, pageScope.sourceIds.join(":"), fileMatchesProject]);
+  const pendingProjectTerms = Object.values(termDrafts).filter(draft => draft.userId === userId && draft.teamId === teamId &&
+    draft.projectId === projectId && !draft.fileId).reduce((count, draft) => count + draft.proposals.length, 0);
+  const pendingDraftCount = pageDraftCount(pageScope) + pendingProjectTerms;
   const individualSaves = useIsMutating({ predicate: mutation => {
     const [kind, sourceId] = mutation.options.mutationKey || [];
     return ["save-source", "save-translation"].includes(String(kind)) && sources.some(source => source.id === sourceId);
   }});
+  const pageCommands = useIsMutating({ predicate: mutation => {
+    const [kind, versionId] = mutation.options.mutationKey || [];
+    return ["add-source", "clear-sources"].includes(String(kind)) && versionId === version?.id;
+  }});
   const pageWrites = useIsMutating({ predicate: mutation => {
     const [kind, versionId] = mutation.options.mutationKey || [];
+    const matches = (snapshot?: PageSaveSnapshot) => snapshot?.identityVersion === identityVersion &&
+      snapshot.scope.userId === userId && snapshot.scope.teamId === teamId && snapshot.scope.projectId === projectId &&
+      snapshot.scope.fileId === fileId && snapshot.scope.versionId === version?.id;
+    if (kind === "save-page") return matches(mutation.state.variables as PageSaveSnapshot | undefined);
+    if (kind === "save-project-pages") return !!(mutation.state.variables as { pages?: PageSaveSnapshot[] } | undefined)?.pages?.some(matches);
     return ["add-source", "clear-sources"].includes(String(kind)) && versionId === version?.id;
   }});
   useEffect(() => { insertTerm.current = null; setTermWord(""); }, [fileId, target?.id, historical, stage]);
@@ -209,7 +218,7 @@ export function EditorPage() {
   const refresh = () => refreshPage(fileId, projectId);
   const sourceSaved = async (updated: Source, before = sources) => {
     const reordered = !before.some(source => source.id === updated.id) ||
-      useWorkspace.getState().drafts[sourceDraftKey(updated.id, userId)]?.sourceOrderInput !== undefined;
+      before.find(source => source.id === updated.id)?.order_key !== updated.order_key;
     client.setQueryData<FileDetail>(["file", fileId], detail => detail && ({
       ...detail,
       // Sibling positions and revisions come from the authoritative page refresh.
@@ -251,153 +260,20 @@ export function EditorPage() {
   });
   const savePage = useMutation({
     mutationKey: ["save-page", editorScope],
-    mutationFn: async (sent: { scope: string; userId: string; targetId: string; fileId: string; projectId: string }) => {
-      const pending = structuredClone(useWorkspace.getState().drafts);
-      const originals = sources.filter(source => pending[sourceDraftKey(source.id, sent.userId)]);
-      const translations = sources.filter(source => pending[draftKey(source.id, sent.targetId, sent.userId)]);
-      const unauthorizedAutomation = automation.some(([, draft]) => draft.kind === "analysis" ? !can("source.edit") :
-        !can("translation.edit") || (draft.result.items.some(item => !item.source_id) && !can("source.edit")));
-      if (unauthorizedAutomation || (pageTerms.length > 0 && !can("project.manage")) || (originals.length && !can("source.edit")) || (translations.length && !can("translation.edit")))
-        throw new Error("当前权限无法保存本页的部分修改，请联系团队管理员。");
-      // Check the whole form before sending any known-invalid order.
-      for (const source of originals) {
-        validateContentLength(pending[sourceDraftKey(source.id, sent.userId)].content, "原文");
-        const order = pending[sourceDraftKey(source.id, sent.userId)].sourceOrderInput;
-        if (order !== undefined && parseSourceOrder(order) === null) throw new Error("条目顺序需为正整数，请先修正。");
-      }
-      for (const source of translations) validateContentLength(pending[draftKey(source.id, sent.targetId, sent.userId)].content, "译文");
-      for (const row of automationRows(automation, sources, sent.targetId, sent.userId, client)) {
-        if (row.appliesOriginal) validateContentLength(row.item.content || "", "原文");
-        if (row.draft.kind === "prefill") validateContentLength(row.item.translation || "", "译文");
-      }
-      for(const term of pageTerms.flatMap(draft=>draft.proposals))if(!term.source.trim())throw new Error("术语原文不能为空，请先修正候选。");
-      const current = () => currentEditorScope.current === sent.scope;
-      const committedOriginals = new Map<string, { source: Source; content: boolean; marker: boolean }>();
-      const committedTranslations = new Set<string>();
-      for (const [key, generated] of automation) {
-        if (!current()) return;
-        const latest = useWorkspace.getState().automationDrafts[key];
-        if (!latest) continue;
-        const entries = Object.entries(useWorkspace.getState().automationDrafts).filter(([candidate]) => automation.some(([owned]) => owned === candidate));
-        const beforeSources = client.getQueryData<FileDetail>(["file", sent.fileId])?.sources || sources;
-        const rows = automationRows(entries, beforeSources, sent.targetId, sent.userId, client).filter(row => row.key === key);
-        const result = { items: rows.map(row => row.item) };
-        for (const row of rows) {
-          if (row.appliesOriginal) validateContentLength(row.item.content || "", "原文");
-          if (generated.kind === "prefill") validateContentLength(row.item.translation || "", "译文");
-        }
-        for (const row of rows) if (row.appliesOriginal && !row.item.content?.trim())
-          throw new Error("自动化原文不能为空，请先修正或丢弃候选。");
-        const receipt = await api<Task>(`/${generated.kind}-tasks/${generated.task.id}/apply`, { method: "POST", body: { result } });
-        if (!current()) return;
-        client.setQueryData(["task", generated.kind, generated.task.id], receipt);
-        await refresh();
-        if (!current()) return;
-        const refreshed = client.getQueryState(["file", sent.fileId]);
-        if (refreshed?.status === "error") throw refreshed.error;
-        const acknowledged = client.getQueryData<FileDetail>(["file", sent.fileId])?.sources || [];
-        const currentDraft = useWorkspace.getState().automationDrafts[key];
-        for (const row of rows) {
-          const item = row.item, id = receipt.applied_items?.[item.item_key];
-          if (!id) continue;
-          const source = acknowledged.find(source => source.id === id);
-          if (!source) continue;
-          const rawSent = latest.result.items.find(value => value.item_key === item.item_key)!;
-          const remaining = currentDraft?.result.items.find(value => value.item_key === item.item_key);
-          const state = useWorkspace.getState(), originalKey = sourceDraftKey(id, sent.userId), human = state.drafts[originalKey];
-          const sourceApplied = row.appliesOriginal || row.appliesMarker;
-          if (sourceApplied) {
-            committedOriginals.set(id, { source, content: row.appliesOriginal, marker: row.appliesMarker });
-            // Only a draft based on our submitted revision may follow our acknowledged revision.
-            if (human && human.baseVersion === row.source.version) state.setDraft(originalKey, { ...human, baseVersion: source.version });
-            if (remaining && row.appliesOriginal && remaining.content !== rawSent.content)
-              state.setDraft(originalKey, { content: remaining.content ?? source.content, baseVersion: source.version,
-                sourceChanges: human?.sourceChanges, sourceOrderInput: human?.sourceOrderInput });
-            else if (human?.baseVersion === row.source.version && !human.sourceOrderInput && item.content === source.content &&
-              Object.entries(human.sourceChanges || {}).every(([field, value]) => source[field as keyof Source] === value))
-              state.clearDraft(originalKey, item.content);
-            if (remaining && row.appliesMarker && (remaining.x !== rawSent.x || remaining.y !== rawSent.y || remaining.position_type !== rawSent.position_type)) {
-              const live = state.drafts[originalKey];
-              state.setDraft(originalKey, { content: live?.content ?? remaining.content ?? source.content, baseVersion: source.version,
-                sourceChanges: { ...live?.sourceChanges, x: remaining.x ?? source.x, y: remaining.y ?? source.y,
-                  position_type: remaining.position_type ?? source.position_type }, sourceOrderInput: live?.sourceOrderInput });
-            }
-          }
-          if (generated.kind === "prefill") {
-            committedTranslations.add(id);
-            const translationKey = draftKey(id, sent.targetId, sent.userId);
-            if (remaining && remaining.translation !== rawSent.translation)
-              state.setDraft(translationKey, { content: remaining.translation, baseVersion: 0 });
-            else state.clearDraft(translationKey, item.translation);
-            await client.invalidateQueries({ queryKey: ["translations", id, sent.targetId] });
-          }
-        }
-        useWorkspace.getState().setAutomationDraft(key, null);
-      }
-      for (const generated of pageTerms) {
-        if (!current()) return;
-        const latest = useWorkspace.getState().termDrafts[generated.key];
-        if (!latest) continue;
-        const terms = structuredClone(latest.proposals), accepted = [...latest.savedTerms || []];
-        // Edits made during a preceding save follow that term's normal versioned edit command.
-        for (const term of terms) {
-          const saved = accepted.find(saved => saved.source === term.source);
-          if (!saved) continue;
-          const updated = await api<Term>(`/terms/${saved.id}`, { method: "PATCH", body: { ...term, expected_version: saved.version } });
-          if (!current()) return;
-          accepted.splice(accepted.indexOf(saved), 1, updated);
-          const live = useWorkspace.getState().termDrafts[generated.key];
-          if (live) useWorkspace.getState().setTermDraft(generated.key, { ...live, savedTerms: [...accepted] });
-        }
-        const proposals = terms.filter(term => !latest.savedTerms?.some(saved => saved.source === term.source));
-        if (proposals.length) {
-          const receipt = await api<TermExtractionResult>(`/projects/${sent.projectId}/extracted-terms/apply`, {
-            method: "POST", body: { base_id: latest.baseId, terms: proposals },
-          });
-          if (!current()) return;
-          accepted.push(...receipt.added?.terms || []);
-          const live = useWorkspace.getState().termDrafts[generated.key];
-          if (live) useWorkspace.getState().setTermDraft(generated.key, { ...live, savedTerms: [...accepted] });
-        }
-        const remaining = useWorkspace.getState().termDrafts[generated.key];
-        if (remaining && JSON.stringify(remaining.proposals) === JSON.stringify(terms))
-          useWorkspace.getState().setTermDraft(generated.key, null);
-        else if (remaining) useWorkspace.getState().setTermDraft(generated.key, { ...remaining, savedTerms: accepted,
-          proposals: remaining.proposals.filter(term => !accepted.some(saved => saved.source === term.source && saved.target === term.target && saved.tip === term.tip)),
-        });
-        await client.invalidateQueries({ queryKey: ["project-terms", sent.projectId] });
-        await client.invalidateQueries({ queryKey: ["terms", latest.baseId] });
-      }
-      for (const original of originals) {
-        if (!current()) return;
-        const source=client.getQueryData<FileDetail>(["file",sent.fileId])?.sources.find(source=>source.id===original.id)||original;
-        const before = client.getQueryData<FileDetail>(["file", sent.fileId])?.sources || sources;
-        const snapshot = { ...pending[sourceDraftKey(source.id, sent.userId)] };
-        const committed = committedOriginals.get(source.id);
-        if (committed) {
-          if (committed.content) snapshot.content = committed.source.content;
-          if (committed.marker) {
-            snapshot.sourceChanges = { ...snapshot.sourceChanges };
-            delete snapshot.sourceChanges.x; delete snapshot.sourceChanges.y; delete snapshot.sourceChanges.position_type;
-          }
-          if (snapshot.content === committed.source.content && !snapshot.sourceOrderInput && !Object.keys(snapshot.sourceChanges || {}).length) continue;
-        }
-        await saveSourceDraft(client, source, sent.userId, undefined, updated => sourceSaved(updated, before), snapshot);
-      }
-      for (const original of translations) {
-        if (!current()) return;
-        const source=client.getQueryData<FileDetail>(["file",sent.fileId])?.sources.find(source=>source.id===original.id)||original;
-        if (committedTranslations.has(source.id)) continue;
-        if(!useWorkspace.getState().drafts[draftKey(source.id,sent.targetId,sent.userId)])continue;
-        const record = client.getQueryData<Translation[]>(["translations", source.id, sent.targetId])?.[0];
-        await saveTranslationDraft(client, source, sent.targetId, sent.userId, record, pending[draftKey(source.id, sent.targetId, sent.userId)]);
+    mutationFn: async (snapshot: EditorSaveSnapshot) => {
+      const page = await savePageSnapshot(client, snapshot);
+      try {
+        const terms = await saveTermSnapshot(client, snapshot.projectTerms);
+        return { saved: page.saved + terms.saved, remaining: page.remaining + terms.remaining, conflicts: [...page.conflicts, ...terms.conflicts] };
+      } catch (error) {
+        throw new PageSaveError(page.saved + (error instanceof PageSaveError ? error.saved : 0), error instanceof PageSaveError ? error.cause : error);
       }
     },
-    onSuccess: (_out, sent) => {
-      if (currentEditorScope.current === sent.scope) notice("本次修改已保存。");
-    },
-    onSettled: (_out, _error, sent) => {
-      if (useWorkspace.getState().user?.id === sent.userId) void refreshPage(sent.fileId, sent.projectId);
+    onSuccess: (result, snapshot) => {
+      if (currentEditorScope.current !== [snapshot.identityVersion, snapshot.scope.userId, snapshot.scope.teamId, snapshot.scope.projectId, snapshot.scope.fileId, snapshot.scope.versionId].join(":")) return;
+      if (result.conflicts.length) notice(`已保存 ${result.saved} 项；${result.conflicts.length} 个术语候选与既有术语冲突，仍保留待处理。`);
+      else if (result.remaining) notice("本次提交已保存，继续输入的修改仍待保存。");
+      else notice("本次修改已保存。");
     },
   });
   const discardAutomation=useMutation({mutationFn:async(sent:{scope:string})=>{
@@ -408,22 +284,7 @@ export function EditorPage() {
     }
   },onError:error=>notice(errorMessage(error))});
   useEffect(() => { savePage.reset(); }, [editorScope, savePage.reset]);
-  const position = useMutation({
-    mutationFn: ({ source, x, y }: { source: Source; x: number; y: number; scope: string; userId: string; fileId: string; projectId: string }) =>
-      api(`/sources/${source.id}`, {
-        method: "PATCH",
-        body: { expected_version: source.version, x, y },
-      }),
-    onSuccess: (_out, sent) => {
-      if (useWorkspace.getState().user?.id === sent.userId) return refreshPage(sent.fileId, sent.projectId);
-    },
-    onError: (e, sent) => {
-      if (useWorkspace.getState().user?.id !== sent.userId) return;
-      if (currentEditorScope.current === sent.scope) notice(errorMessage(e));
-      void refreshPage(sent.fileId, sent.projectId);
-    },
-  });
-  useEffect(() => { activate.reset(); position.reset(); }, [editorScope, activate.reset, position.reset]);
+  useEffect(() => { activate.reset(); }, [editorScope, activate.reset]);
   const siblings =
       visibleProjectFiles(files.data || [])
         .filter(
@@ -563,16 +424,16 @@ export function EditorPage() {
                           }
                           selected={selected === s.id}
                           editable={
-                            editable && can("source.edit") && !pageWrites && !position.isPending && (!savePage.isPending || !!automation.length)
+                            editable && can("source.edit") && !pageCommands
                           }
                           onMove={async (x, y) => {
                             const row=automaticRows.find(row=>row.source.id===s.id);
                             if (row?.appliesMarker) editAutomationItem(row, { x, y });
-                            else if (automation.length) {
+                            else {
                               const state = useWorkspace.getState(), key = sourceDraftKey(s.id, userId), draft = state.drafts[key];
                               state.setDraft(key, { content: draft?.content ?? s.content, baseVersion: draft?.baseVersion ?? s.version,
                                 sourceChanges: { ...draft?.sourceChanges, x, y }, sourceOrderInput: draft?.sourceOrderInput });
-                            } else await position.mutateAsync({ source: s, x, y, scope: editorScope, userId, fileId, projectId });
+                            }
                           }}
                         />
                       ))}
@@ -614,18 +475,19 @@ export function EditorPage() {
               {editable && version && (can("source.edit") || can("translation.edit")) && <div className="canvas-controls canvas-edit-controls">
                 <div className="original-tools" role="toolbar" aria-label="原稿编辑工具" aria-orientation={window.matchMedia("(max-width: 540px), (max-height: 640px)").matches ? "horizontal" : "vertical"}>
                   {can("source.edit") && <IconButton size="icon-lg" tooltip={addMode ? "取消添加" : "增加条目"}
-                    active={addMode} aria-pressed={addMode} disabled={savePage.isPending || !!pageWrites || !!individualSaves || position.isPending}
+                    active={addMode} aria-pressed={addMode} disabled={savePage.isPending || !!pageWrites || !!individualSaves}
                     onClick={() => { if (kind === "image") setAddMode(!addMode); else setSourceInput({}); }}>
                     {addMode ? <X size={18}/> : <Plus size={18}/>}
                   </IconButton>}
-                  <IconButton size="icon-lg" tooltip="保存修改" busy={savePage.isPending}
+                  <IconButton size="icon-lg" tooltip="保存修改" busy={savePage.isPending || !!pageWrites}
                     className={pendingDraftCount ? "page-save-pending" : ""}
-                    disabled={!pendingDraftCount || !!individualSaves || !!pageWrites || sourceInput !== null || position.isPending}
-                    onClick={() => savePage.mutate({ scope: editorScope, userId, targetId: target?.id || "", fileId, projectId })}>
+                    disabled={!pendingDraftCount || !!individualSaves || !!pageWrites || sourceInput !== null}
+                    onClick={() => savePage.mutate({ ...capturePageSave(client, pageScope),
+                      projectTerms: captureProjectTermSave(client, { userId, teamId, projectId }) })}>
                     <Save size={18}/>
                   </IconButton>
                   {can("source.edit") && <ClearPageSources projectId={projectId} fileId={fileId} version={version} sources={sources}
-                    editable={editable && can("source.edit")} disabled={savePage.isPending || !!individualSaves || sourceInput !== null || position.isPending}
+                    editable={editable && can("source.edit")} disabled={savePage.isPending || !!pageWrites || !!individualSaves || sourceInput !== null}
                     hasEntries={!!sources.length || !!automation.length} onRefresh={refresh} onCleared={() => setAddMode(false)}/>}
                 </div>
               </div>}
@@ -683,7 +545,7 @@ export function EditorPage() {
                   return row?<AutomationDraftCard key={s.id} row={row} number={i+1} targetId={target?.id||""} editable={editable&&can(row.draft.kind==="analysis"?"source.edit":"translation.edit")} sourceEditable={editable&&can("source.edit")}
                     onEditorFocus={insert=>{insertTerm.current=insert;}}/>:(<TranslationCard
                     key={`${s.id}:${target?.id}`}
-                    source={s}
+                    source={sources.find(source => source.id === s.id) || s}
                     number={i + 1}
                     targetId={target?.id || ""}
                     editable={editable}

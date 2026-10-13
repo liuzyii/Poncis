@@ -4,10 +4,46 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	"poncis/backend/internal/biz"
 )
+
+func TestFileDisplayNameUsesCharacterLimitAndPhysicalNameKeepsByteLimit(t *testing.T) {
+	for _, character := range []string{"a", "中", "🙂"} {
+		t.Run(character, func(t *testing.T) {
+			file := File{Name: "page.jpg", DisplayName: strings.Repeat(character, 255), Kind: "image"}
+			if err := file.Validate(); err != nil {
+				t.Fatal("valid display name rejected", err)
+			}
+			file.DisplayName += character
+			if err := file.Validate(); err == nil {
+				t.Fatal("oversized display name accepted")
+			}
+		})
+	}
+	if err := (File{Name: strings.Repeat("中", 85), DisplayName: "图片", Kind: "image"}).Validate(); err != nil {
+		t.Fatal("255-byte filename rejected", err)
+	}
+	if err := (File{Name: strings.Repeat("中", 86), DisplayName: "图片", Kind: "image"}).Validate(); err == nil {
+		t.Fatal("258-byte physical filename accepted")
+	}
+}
+
+func TestCommentLengthCountsUnicodeCharacters(t *testing.T) {
+	for _, character := range []string{"a", "中", "🙂"} {
+		if err := validateComment(strings.Repeat(character, 10000)); err != nil {
+			t.Fatal("valid Unicode comment rejected", character, err)
+		}
+		if err := validateComment(strings.Repeat(character, 10001)); err == nil {
+			t.Fatal("oversized comment accepted", character)
+		}
+	}
+	if err := validateComment(" \r\n\t"); err == nil {
+		t.Fatal("blank comment accepted")
+	}
+}
 
 type documentRepository struct {
 	DocumentRepository
@@ -143,16 +179,32 @@ func TestCreateFilePageCapacityIsCheckedInsideTheProjectLock(t *testing.T) {
 }
 
 func TestFileRenamePreservesPageAndLegacyParent(t *testing.T) {
-	parent, page := int64(21), int64(22)
-	repository := &documentRepository{file: File{ID: 11, ProjectID: 2, Name: "old.txt", DisplayName: "old", Kind: "text", ParentID: &parent, ActiveVersionID: &page, Version: 3}}
-	service, err := NewDocumentService(repository)
-	if err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"new.page", "原稿/封面\\修订", ".", ".."} {
+		t.Run(name, func(t *testing.T) {
+			parent, page := int64(21), int64(22)
+			repository := &documentRepository{file: File{ID: 11, ProjectID: 2, Name: "old.txt", DisplayName: "old", Kind: "text", ParentID: &parent, ActiveVersionID: &page, Version: 3}}
+			service, err := NewDocumentService(repository)
+			if err != nil {
+				t.Fatal(err)
+			}
+			value, err := service.EditFile(context.Background(), biz.Actor{ID: 1}, FileEdit{ID: 11, ExpectedVersion: 3, DisplayName: &name})
+			if err != nil || value.Name != "old.txt" || value.DisplayName != name || value.Version != 4 || value.ParentID == nil || *value.ParentID != parent || value.ActiveVersionID == nil || *value.ActiveVersionID != page {
+				t.Fatalf("rename altered document references: %+v, %v", value, err)
+			}
+		})
 	}
-	name := "new.page"
-	value, err := service.EditFile(context.Background(), biz.Actor{ID: 1}, FileEdit{ID: 11, ExpectedVersion: 3, DisplayName: &name})
-	if err != nil || value.Name != "old.txt" || value.DisplayName != name || value.Version != 4 || value.ParentID == nil || *value.ParentID != parent || value.ActiveVersionID == nil || *value.ActiveVersionID != page {
-		t.Fatalf("rename altered document references: %+v, %v", value, err)
+}
+
+func TestFileNameAndDisplayNameKeepTheirOwnValidation(t *testing.T) {
+	for _, name := range []string{".", "..", "原稿/封面", "原稿\\封面"} {
+		if err := (File{Name: name, DisplayName: "封面", Kind: "image"}).Validate(); err == nil {
+			t.Fatal("physical filename accepted path syntax", name)
+		}
+	}
+	for _, displayName := range []string{"", " \t ", "封面\x00", "封面\n修订", "封面\r修订"} {
+		if err := (File{Name: "page.jpg", DisplayName: displayName, Kind: "image"}).Validate(); err == nil {
+			t.Fatal("display name accepted blank or multiline text", displayName)
+		}
 	}
 }
 

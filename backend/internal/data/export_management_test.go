@@ -142,7 +142,7 @@ func verifyExportManagement(t *testing.T, ctx context.Context, pool *pgxpool.Poo
 	}
 	changed := options
 	changed.OutputPrefix = "changed-output/"
-	otherProcess, _ := delivery.NewExportService(repository, store, changed)
+	otherProcess, _ := delivery.NewExportService(repository, store, NewExportBuffer, changed)
 	store.putError = errors.New("synthetic upload response lost")
 	puts := store.putCount.Load()
 	if err := otherProcess.Run(ctx, stable); err != nil {
@@ -157,7 +157,7 @@ func verifyExportManagement(t *testing.T, ctx context.Context, pool *pgxpool.Poo
 	}
 	// A lost SQL receipt must not turn the committed artifact into a failed, cleaned object.
 	uncertain := create("uncertain-commit", delivery.ExportInput{})
-	uncertainProcess, _ := delivery.NewExportService(&uncertainExportRepository{ExportRepository: repository, loseCommit: true}, store, options)
+	uncertainProcess, _ := delivery.NewExportService(&uncertainExportRepository{ExportRepository: repository, loseCommit: true}, store, NewExportBuffer, options)
 	if err := uncertainProcess.Run(ctx, uncertain); err != nil || get(uncertain).Task.Status != "succeeded" {
 		t.Fatal("lost commit response was not reconciled", err)
 	}
@@ -206,7 +206,7 @@ func verifyExportManagement(t *testing.T, ctx context.Context, pool *pgxpool.Poo
 		}
 	}
 	newestCompleted := make(chan struct{})
-	ordered, err := delivery.NewExportService(repository, completionOrderedExportStore{ExportStore: store, blockedPath: get(ids[0]).Snapshot.Output.Path, completed: newestCompleted}, options)
+	ordered, err := delivery.NewExportService(repository, completionOrderedExportStore{ExportStore: store, blockedPath: get(ids[0]).Snapshot.Output.Path, completed: newestCompleted}, NewExportBuffer, options)
 	if err != nil {
 		t.Fatal(err)
 	}

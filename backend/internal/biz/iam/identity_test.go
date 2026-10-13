@@ -329,8 +329,15 @@ func TestProfileAndPasswordChangesRequireTheCurrentCredential(t *testing.T) {
 	email := " New@Example.com "
 	_, err := s.EditProfile(context.Background(), actor, ProfileCommand{Email: &email, CurrentPassword: "wrong"})
 	requireIdentityError(t, err, biz.CodeInvalid)
+	var failure *biz.Error
+	if !errors.As(err, &failure) || failure.Reason != biz.ReasonCurrentPasswordIncorrect {
+		t.Fatal("profile credential rejection lacks a stable public reason", err)
+	}
 	err = s.ChangePassword(context.Background(), actor, PasswordCommand{CurrentPassword: "wrong", Password: "new-password-123"})
 	requireIdentityError(t, err, biz.CodeInvalid)
+	if !errors.As(err, &failure) || failure.Reason != biz.ReasonCurrentPasswordIncorrect {
+		t.Fatal("password change rejection lacks a stable public reason", err)
+	}
 	if f.stored != 0 || f.value.Account.Email != "editor@example.com" || f.value.Hash != "hash:old-password-123" {
 		t.Fatal("invalid current password mutated an account")
 	}

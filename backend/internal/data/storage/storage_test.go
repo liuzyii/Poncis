@@ -6,6 +6,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"image"
+	"image/png"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -162,4 +164,31 @@ func TestStorageConfigurationOwnsLocation(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestLocalCoverPreservesTheCompleteOriginalImage(t *testing.T) {
+	store, err := NewLocal(Config{LocalStorageDir: t.TempDir(), PublicURL: "http://example.test", SessionSecret: strings.Repeat("s", 32)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body bytes.Buffer
+	if err := png.Encode(&body, image.NewRGBA(image.Rect(0, 0, 2, 3))); err != nil {
+		t.Fatal(err)
+	}
+	ref := delivery.ObjectRef{Path: "files/original.png"}
+	digest := sha256.Sum256(body.Bytes())
+	if _, err := store.Put(context.Background(), ref, bytes.NewReader(body.Bytes()), delivery.PutMetadata{Size: int64(body.Len()), ContentType: "image/png", Checksum: hex.EncodeToString(digest[:])}); err != nil {
+		t.Fatal(err)
+	}
+	for _, cover := range []bool{false, true} {
+		signed, err := store.SignRead(context.Background(), ref, delivery.ReadOptions{TTL: time.Minute, Cover: cover})
+		if err != nil {
+			t.Fatal(err)
+		}
+		response := httptest.NewRecorder()
+		store.ServeHTTP(response, httptest.NewRequest(http.MethodGet, signed.URL, nil))
+		if response.Code != http.StatusOK || !bytes.Equal(response.Body.Bytes(), body.Bytes()) || response.Header().Get("Content-Type") != "image/png" || response.Header().Get("Content-Disposition") != "" {
+			t.Fatalf("cover=%v changed the local original: status=%d", cover, response.Code)
+		}
+	}
 }
