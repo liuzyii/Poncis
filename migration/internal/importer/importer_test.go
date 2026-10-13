@@ -3,6 +3,7 @@ package importer
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"poncis/migration/internal/metadata"
 )
@@ -216,7 +218,7 @@ func TestImportSharedCurrentTranslationsAndHistoricalAliases(t *testing.T) {
 	}
 	data["User"][0]["email"] = m.SourceInstance + "@migration.test"
 	data["User"] = append(data["User"], Document{"_id": "account2", "email": m.SourceInstance + "-2@migration.test", "name": "second", "password": "unused"})
-	data["Translation"][0]["edit_time"] = "2024-01-01T00:00:00Z"
+	data["Translation"][0]["edit_time"] = nil
 	data["Translation"] = append(data["Translation"], Document{"_id": "translation2", "source": "source1", "target": "target1", "user": "account2", "content": "latest current", "proofread_content": "", "selected": false, "edit_time": "2025-01-01T00:00:00Z", "private_legacy_note": "preserve in archive"})
 	m.PermissionMap = map[string][]string{"project:1110": {"translation.edit_own", "translation.edit_others"}}
 	plan, err := Build(ctx, db, data, m)
@@ -253,6 +255,16 @@ func TestImportSharedCurrentTranslationsAndHistoricalAliases(t *testing.T) {
 	}
 	if err = db.QueryRow(ctx, `SELECT count(*) FROM import_meta.migration_items WHERE source_instance=$1 AND old_model='Translation' AND new_kind='translation' AND new_id=$2`, m.SourceInstance, id).Scan(&count); err != nil || count != 2 {
 		t.Fatal("lost legacy mapping", count, err)
+	}
+	if err = db.QueryRow(ctx, `SELECT count(*) FROM import_meta.migration_items m JOIN import_meta.translation_merge_archive a ON a.original_translation_id=m.new_id WHERE m.source_instance=$1 AND m.old_model='Translation' AND m.new_kind='translation_archive' AND a.retained_translation_id=$2`, m.SourceInstance, id).Scan(&count); err != nil || count != 1 {
+		t.Fatal("archive identity did not map to its own primary key", count, err)
+	}
+	var preservedTimes bool
+	if err = db.QueryRow(ctx, `SELECT count(*)=2 AND bool_and(h.recorded_at=s.recorded_at) FROM app.translation_history h JOIN app.source_history s ON s.source_id=$2 WHERE h.translation_id=$1 AND h.occurred_at IS NULL`, id, plan.id("Source", "source1", "source")).Scan(&preservedTimes); err != nil || !preservedTimes {
+		t.Fatal("omitted history timestamps did not use the transaction default", preservedTimes, err)
+	}
+	if err = db.QueryRow(ctx, `SELECT recorded_at=occurred_at AND recorded_at='2025-01-01T00:00:00Z'::timestamptz FROM app.translation_history WHERE translation_id=$1 AND translation_version=1`, id).Scan(&preservedTimes); err != nil || !preservedTimes {
+		t.Fatal("explicit history timestamp changed", preservedTimes, err)
 	}
 	var perms []string
 	if err = db.QueryRow(ctx, `SELECT permissions FROM role_details WHERE id=$1`, plan.id("ProjectRole", "role1", "role:project1")).Scan(&perms); err != nil {
@@ -457,6 +469,46 @@ func TestImportTransactionAndIdempotency(t *testing.T) {
 	}
 	if !changed.Blocked() || changed.Apply(ctx) == nil {
 		t.Fatal("changed snapshot overwritten")
+	}
+}
+
+func TestImportMappingFailureRollsBackBusinessRows(t *testing.T) {
+	ctx, db := importTestDatabase(t)
+	dir, manifest := fixture(t)
+	data, m, err := Load(dir, manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data["User"][0]["email"] = m.SourceInstance + "@migration.test"
+	m.PermissionMap = map[string][]string{"project:1110": {"translation.edit_own", "translation.edit_others"}}
+	plan, err := Build(ctx, db, data, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A conflicting alias fails only when identities are persisted, after the
+	// application rows have been inserted. Those writes must also roll back.
+	duplicate := plan.rows[0]
+	duplicate.MappingOnly = true
+	plan.rows = append(plan.rows, duplicate)
+	err = plan.Apply(ctx)
+	var conflict *pgconn.PgError
+	if !errors.As(err, &conflict) || conflict.Code != "23505" || conflict.TableName != "migration_items" {
+		t.Fatal("expected conflicting migration identity", err)
+	}
+	if plan.Report.Applied {
+		t.Fatal("failed import was reported as applied")
+	}
+	var mappings, users, assets, translations int
+	if err := db.QueryRow(ctx, `SELECT
+		(SELECT count(*) FROM import_meta.migration_items WHERE source_instance=$1),
+		(SELECT count(*) FROM app.users WHERE id=$2),
+		(SELECT count(*) FROM app.assets WHERE id=$3),
+		(SELECT count(*) FROM app.translations WHERE id=$4)`,
+		m.SourceInstance, plan.id("User", "account1", "user"), plan.id("File", "file1", "asset"), plan.id("Translation", "translation1", "translation")).Scan(&mappings, &users, &assets, &translations); err != nil {
+		t.Fatal(err)
+	}
+	if mappings != 0 || users != 0 || assets != 0 || translations != 0 {
+		t.Fatalf("failed identity import left rows: mappings=%d users=%d assets=%d translations=%d", mappings, users, assets, translations)
 	}
 }
 

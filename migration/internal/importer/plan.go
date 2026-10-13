@@ -195,20 +195,20 @@ func (p *Plan) apply(ctx context.Context, dryRun bool) error {
 			return nil
 		}
 		queue := func(label, sql string, args ...any) { batch.Queue(sql, args...); labels = append(labels, label) }
-		for _, r := range p.rows {
+		mappingRows := make([]int, 0, len(p.rows))
+		historyRows := map[string][]int{}
+		for i, r := range p.rows {
 			if r.Existing {
 				continue
 			}
+			mappingRows = append(mappingRows, i)
 			label := r.Model + "/" + r.OldID
-			// An archive row carries its own primary key; every other row maps by its values.
-			mappedID := r.Values["id"]
-			if r.MappingID != 0 {
-				mappedID = r.MappingID
-			}
-			if r.MappingOnly {
-				// Another legacy identity for a row that already exists: only the mapping is recorded.
-				queue(label, `INSERT INTO import_meta.migration_items(source_instance,old_model,old_id,new_kind,new_id,input_hash,disposition,mapping_version) VALUES($1,$2,$3,$4,$5,$6,'imported',$7)`, p.Manifest.SourceInstance, r.Model, r.OldID, r.Kind, mappedID, r.Hash, MappingVersion)
-			} else {
+			if !r.MappingOnly {
+				switch r.Table {
+				case "source_history", "translation_history", "term_history":
+					historyRows[r.Table] = append(historyRows[r.Table], i)
+					continue
+				}
 				columns := make([]string, 0, len(r.Values))
 				for k := range r.Values {
 					columns = append(columns, k)
@@ -240,7 +240,6 @@ func (p *Plan) apply(ctx context.Context, dryRun bool) error {
 						queue(label, `INSERT INTO role_permissions(role_id,permission) VALUES($1,$2) ON CONFLICT DO NOTHING`, r.Values["id"], permission)
 					}
 				}
-				queue(label, `INSERT INTO import_meta.migration_items(source_instance,old_model,old_id,new_kind,new_id,input_hash,disposition,mapping_version) VALUES($1,$2,$3,$4,$5,$6,'imported',$7)`, p.Manifest.SourceInstance, r.Model, r.OldID, r.Kind, mappedID, r.Hash, MappingVersion)
 			}
 			if batch.Len() >= 512 {
 				if e := flush(); e != nil {
@@ -250,6 +249,30 @@ func (p *Plan) apply(ctx context.Context, dryRun bool) error {
 		}
 		if e := flush(); e != nil {
 			return e
+		}
+		// Histories depend on current rows, and no current row depends on history.
+		// Keep foreign keys and retention triggers active during each COPY.
+		for _, table := range []string{"source_history", "translation_history", "term_history"} {
+			if err := p.copyHistory(ctx, tx, table, historyRows[table]); err != nil {
+				return err
+			}
+		}
+		if len(mappingRows) != 0 {
+			// Mappings have no application-table dependencies. Copy them after the
+			// business rows, including aliases, without allocating a second row set.
+			_, e := tx.CopyFrom(ctx, pgx.Identifier{"import_meta", "migration_items"},
+				[]string{"source_instance", "old_model", "old_id", "new_kind", "new_id", "input_hash", "disposition", "mapping_version"},
+				pgx.CopyFromSlice(len(mappingRows), func(i int) ([]any, error) {
+					r := p.rows[mappingRows[i]]
+					mappedID := r.Values["id"]
+					if r.MappingID != 0 {
+						mappedID = r.MappingID
+					}
+					return []any{p.Manifest.SourceInstance, r.Model, r.OldID, r.Kind, mappedID, r.Hash, "imported", MappingVersion}, nil
+				}))
+			if e != nil {
+				return fmt.Errorf("import identity mappings: %w", e)
+			}
 		}
 		for _, evidence := range p.metadata {
 			switch evidence.Table {
@@ -307,6 +330,46 @@ func (p *Plan) apply(ctx context.Context, dryRun bool) error {
 		p.Report.Applied = true
 	}
 	return err
+}
+
+func (p *Plan) copyHistory(ctx context.Context, tx pgx.Tx, table string, rows []int) error {
+	type group struct {
+		columns []string
+		rows    []int
+	}
+	groups := []group{}
+	byColumns := map[string]int{}
+	for _, index := range rows {
+		columns := make([]string, 0, len(p.rows[index].Values))
+		for column := range p.rows[index].Values {
+			columns = append(columns, column)
+		}
+		sort.Strings(columns)
+		key := strings.Join(columns, ",")
+		i, exists := byColumns[key]
+		if !exists {
+			i = len(groups)
+			byColumns[key] = i
+			groups = append(groups, group{columns: columns})
+		}
+		groups[i].rows = append(groups[i].rows, index)
+	}
+	// Equal column sets preserve omitted defaults such as recorded_at. Retention
+	// keeps the highest five preallocated IDs, regardless of the group order.
+	for _, g := range groups {
+		_, err := tx.CopyFrom(ctx, importTable(table), g.columns, pgx.CopyFromSlice(len(g.rows), func(i int) ([]any, error) {
+			values := p.rows[g.rows[i]].Values
+			args := make([]any, len(g.columns))
+			for j, column := range g.columns {
+				args[j] = values[column]
+			}
+			return args, nil
+		}))
+		if err != nil {
+			return fmt.Errorf("import %s: %w", table, err)
+		}
+	}
+	return nil
 }
 
 // Only these historical objects belong to offline metadata. Every runtime object
