@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
-import { Button, IconButton } from "./ui";
+import { Button, IconButton, Tooltip } from "./ui";
 
 it("submits its form by default and honors an explicit non-submit action", async () => {
   const submit = vi.fn(event => event.preventDefault()), user = userEvent.setup();
@@ -28,4 +28,24 @@ it("keeps icon actions named and non-submitting and prevents busy actions from e
   await user.click(busy);
   expect(execute).toHaveBeenCalledOnce();
   expect(submit).not.toHaveBeenCalled();
+});
+
+it("shares a keyboard-accessible tooltip without replacing the control's existing description",async()=>{
+  const execute=vi.fn(),user=userEvent.setup();
+  render(<><p id="upload-help">支持图片和文本</p><Tooltip text="可一次选择多个文件上传">
+    <Button type="button" aria-describedby="upload-help" onClick={execute}>上传</Button>
+  </Tooltip></>);
+  const button=screen.getByRole("button",{name:"上传"}),tooltip=screen.getByRole("tooltip");
+  expect(button.getAttribute("aria-describedby")).toBe(`upload-help ${tooltip.id}`);
+  expect(tooltip.textContent).toBe("可一次选择多个文件上传");
+  expect(button.hasAttribute("title")).toBe(false);
+  await user.tab();
+  expect(document.activeElement).toBe(button);
+  await user.keyboard("{Escape}");
+  expect(tooltip.parentElement?.dataset.dismissed).toBe("true");
+  await user.unhover(button);
+  await user.hover(button);
+  expect(tooltip.parentElement?.hasAttribute("data-dismissed")).toBe(false);
+  await user.click(button);
+  expect(execute).toHaveBeenCalledOnce();
 });

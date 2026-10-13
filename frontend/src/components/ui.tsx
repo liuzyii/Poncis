@@ -7,11 +7,13 @@ import {
 } from "lucide-react";
 import {
   createContext,
+  cloneElement,
   useContext,
   useId,
   useState,
   type ButtonHTMLAttributes,
   type ReactNode,
+  type ReactElement,
 } from "react";
 import { errorMessage } from "../lib/api";
 
@@ -40,17 +42,27 @@ export function Button({
     </button>
   );
 }
+export function Tooltip({ text, children, className = "" }: {
+  text: string; children: ReactElement<{ "aria-describedby"?: string }>; className?: string;
+}) {
+  const id = useId(), [dismissed, setDismissed] = useState(false);
+  const description = [children.props["aria-describedby"], id].filter(Boolean).join(" ");
+  return <span className={`tooltip-wrap ${className}`} data-dismissed={dismissed || undefined}
+    onMouseEnter={() => setDismissed(false)} onFocus={() => setDismissed(false)}
+    onKeyDown={event => { if (event.key === "Escape") setDismissed(true); }}>
+    {cloneElement(children, { "aria-describedby": description })}
+    <span id={id} className="tooltip-text" role="tooltip">{text}</span>
+  </span>;
+}
 export function IconButton({ tooltip, active = false, size = "icon", className = "", busy, children, ...props }:
   Omit<ButtonProps, "variant" | "size" | "title"> & { tooltip: string; active?: boolean; size?: "icon-xs" | "icon-sm" | "icon" | "icon-lg" | "icon-xl" }) {
-  const tooltipId = useId();
-  return <span className="icon-button-wrap">
+  return <Tooltip text={tooltip} className="icon-button-wrap">
     <Button type="button" {...props} variant="ghost" size={size} busy={busy}
-      aria-label={props["aria-label"] || tooltip} aria-describedby={tooltipId}
+      aria-label={props["aria-label"] || tooltip}
       className={`icon-button ${active ? "icon-button-active" : ""} ${className}`}>
       {!busy && children}
     </Button>
-    <span id={tooltipId} className="icon-tooltip" role="tooltip">{tooltip}</span>
-  </span>;
+  </Tooltip>;
 }
 export function Dialog({
   open,

@@ -70,6 +70,20 @@ async function select(files: File[]) {
   const input = await screen.findByLabelText("选择上传文件");
   fireEvent.change(input, { target: { files } });
 }
+it("uses the shared upload tooltip while retaining the multiple-file picker",async()=>{
+  requests();mount(<ProjectPage/>);
+  await screen.findByText("old");
+  const button=screen.getByRole("button",{name:"上传"}),picker=screen.getByLabelText("选择上传文件") as HTMLInputElement;
+  const tooltip=document.getElementById(button.getAttribute("aria-describedby")!);
+  expect(tooltip?.getAttribute("role")).toBe("tooltip");
+  expect(tooltip?.classList.contains("tooltip-text")).toBe(true);
+  expect(tooltip?.textContent).toBe("可一次选择多个文件上传");
+  expect(button.hasAttribute("title")).toBe(false);
+  expect(picker.multiple).toBe(true);
+  const open=vi.spyOn(picker,"click");
+  fireEvent.click(button);
+  expect(open).toHaveBeenCalledOnce();
+});
 it("aborts a pending upload and does not create a page version after changing accounts",async()=>{
  let finish!:(value:Response)=>void;
  const fetch=requests(()=>new Promise(resolve=>{finish=resolve;}));

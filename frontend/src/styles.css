@@ -262,12 +262,12 @@ input.input-lg, select.input-lg { height: var(--input-lg); min-height: var(--inp
 input.input-xl, select.input-xl { height: var(--input-xl); min-height: var(--input-xl); padding: var(--space-2) var(--space-4); font-size: var(--text-md); }
 .button > svg { flex: none; }
 .button-icon > svg { max-width: 18px; max-height: 18px; }
-.icon-button-wrap {
+.tooltip-wrap {
   position: relative;
   display: inline-flex;
   flex: none;
 }
-.icon-tooltip {
+.tooltip-text {
   position: absolute;
   z-index: 10;
   top: calc(100% + 5px);
@@ -286,8 +286,8 @@ input.input-xl, select.input-xl { height: var(--input-xl); min-height: var(--inp
   opacity: 0;
   transition: opacity .12s;
 }
-.icon-button-wrap:hover > .icon-tooltip,
-.icon-button-wrap:has(> .icon-button:focus-visible) > .icon-tooltip {
+.tooltip-wrap:not([data-dismissed]):hover > .tooltip-text,
+.tooltip-wrap:not([data-dismissed]):has(> :focus-visible) > .tooltip-text {
   visibility: visible;
   opacity: 1;
 }
@@ -1279,7 +1279,7 @@ input.input-xl, select.input-xl { height: var(--input-xl); min-height: var(--inp
   box-shadow: var(--shadow-xs);
 }
 .original-tools .icon-button { width: var(--control-sm); height: var(--control-sm); min-height: var(--control-sm); padding: var(--space-1); }
-.original-tools .icon-tooltip {
+.original-tools .tooltip-text {
   top: 50%;
   left: auto;
   right: calc(100% + var(--space-3));
@@ -2494,7 +2494,7 @@ kbd {
   .canvas-view-controls { grid-column: 1; grid-row: 3; }
   .canvas-controls { justify-self: end; margin: var(--space-2) var(--space-3); }
   .original-tools { flex-direction: row; }
-  .original-tools .icon-tooltip { top: auto; bottom: calc(100% + var(--space-2)); left: 50%; right: auto; transform: translateX(-50%); }
+  .original-tools .tooltip-text { top: auto; bottom: calc(100% + var(--space-2)); left: 50%; right: auto; transform: translateX(-50%); }
 }
 @media (max-width: 540px) {
   .editor-workspace .image-pane { order: -1; }

@@ -56,6 +56,7 @@ import {
   Loading,
   ProgressBar,
   SectionTitle,
+  Tooltip,
   useNotice,
 } from "../components/ui";
 import { TasksPanel } from "../components/tasks";
@@ -447,17 +448,16 @@ export function ProjectPage() {
             className="button button-outline button-md"><ChartNoAxesCombined size={16}/>概况</Link>
           {can("file.edit") && (
             <>
-              <Button
+              <Tooltip text="可一次选择多个文件上传"><Button
                 variant="outline"
                 size="md"
                 busy={uploading}
-                title="可一次选择多个文件上传"
                 disabled={archived || files.isPending || files.isError}
                 onClick={() => input.current?.click()}
               >
                 <Upload size={16} />
                 上传
-              </Button>
+              </Button></Tooltip>
               <input
                 type="file"
                 multiple
