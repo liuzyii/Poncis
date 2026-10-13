@@ -55,7 +55,7 @@ export function TeamOverviewPage() {
         <dl className="team-overview-counts">
           <div><dt>成员</dt><dd>{members.error || !members.data ? "—" : count(members.data.filter(m => m.active).length)}</dd></div>
           <div><dt>项目集</dt><dd>{visibleSets ? count(visibleSets.length) : "—"}</dd></div>
-          <div><dt>项目</dt><dd>{visibleProjects ? count(visibleProjects.length) : "—"}</dd></div>
+          <div className="team-overview-count-primary"><dt>项目</dt><dd>{visibleProjects ? count(visibleProjects.length) : "—"}</dd></div>
         </dl>
         {visibleProjects && <p className="team-overview-project-status">
           <span>进行中 <strong>{count(visibleProjects.filter(p => p.status === "active").length)}</strong></span>

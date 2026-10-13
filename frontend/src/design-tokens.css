@@ -1,7 +1,10 @@
 /* Shared visual contract. Component styles consume these tokens; geometry stays local. */
 :root {
-  --font-ui: "Source Serif 4", "Poncis Latin Fallback", "Poncis Han Sans UI", "Noto Sans SC", "Source Han Sans SC", "Microsoft YaHei", sans-serif;
-  --font-reading: "Source Serif 4", "Poncis Latin Fallback", "Noto Serif SC", "Source Han Serif SC", "Songti SC", "SimSun", serif;
+  --font-latin: "Source Serif 4", "Poncis Latin Fallback";
+  --font-ui: var(--font-latin), "Poncis Han Sans UI", "Noto Sans SC", "Source Han Sans SC", "Microsoft YaHei", sans-serif;
+  --font-reading: var(--font-latin), "Noto Serif SC", "Source Han Serif SC", "Songti SC", "SimSun", serif;
+  --font-heading: var(--font-reading);
+  --font-number: var(--font-latin), serif;
   --font-body: var(--font-ui);
   --serif: var(--font-reading);
   --text-xs: 0.75rem;
@@ -16,11 +19,19 @@
   --text-list-body: var(--text-md);
   --text-list-meta: var(--text-sm);
   --text-table-heading: var(--text-sm);
+  --text-navigation: var(--text-md);
+  --text-form: var(--text-md);
+  --text-editor-body: var(--text-md);
+  --text-status: var(--text-sm);
   --weight-light: 300;
   --weight-regular: 400;
   --weight-medium: 500;
   --weight-semibold: 600;
   --weight-bold: 700;
+  --weight-heading: var(--weight-regular);
+  --weight-title: var(--weight-medium);
+  --weight-control: var(--weight-medium);
+  --weight-emphasis: var(--weight-semibold);
   --leading-heading: 1.2;
   --leading-tight: 1.4;
   --leading-body: 1.6;

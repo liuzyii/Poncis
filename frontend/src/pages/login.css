@@ -24,7 +24,7 @@
 }
 .login-intro h2 {
   margin-bottom: var(--space-4);
-  font-size: clamp(30px, 3.4vw, 40px);
+  font-size: clamp(var(--text-2xl), 3.4vw, var(--text-3xl));
   line-height: var(--leading-tight);
   letter-spacing: 0.04em;
 }

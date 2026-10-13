@@ -19,7 +19,7 @@
 .site-account-person strong > small { color: var(--secondary-text-color); }
 .site-account-person > div > span { font-size: var(--text-list-meta); color: var(--secondary-text-color); overflow-wrap: anywhere; }
 .site-account-kind { display: flex; gap: var(--space-2); flex-wrap: wrap; font-size: var(--text-list-meta); color: var(--primary-text-color); }
-.site-account-state .badge { font-size: var(--text-list-meta); font-weight: var(--weight-medium); }
+.site-account-state .badge { font-weight: var(--weight-medium); }
 .site-account-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .site-account-actions > .small { font-size: var(--text-list-meta); }
 .site-admin-empty { padding-block: var(--space-6); color: var(--secondary-text-color); font-size: var(--text-sm); }

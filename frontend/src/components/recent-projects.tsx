@@ -4,8 +4,8 @@ import { BookOpen } from "lucide-react";
 import type { RecentProject } from "../lib/types";
 
 // The CSS gives one row and the heading these heights; they also act as the first measurement.
-const ROW_HEIGHT = 40;
-const HEADING_HEIGHT = 28;
+const ROW_HEIGHT = 44;
+const HEADING_HEIGHT = 48;
 
 /** Rows that fit between the heading and the bottom, capped at ten. */
 export function recentProjectLimit(
@@ -108,7 +108,7 @@ export function RecentProjects({ projects }: { projects: RecentProject[] }) {
           </span>
           {shown.map(p => (
             <Link key={p.id} to="/projects/$projectId" params={{ projectId: p.id }} aria-label={`${p.project_set_name} · ${p.name}`}>
-              <BookOpen size={16} strokeWidth={1.5} aria-hidden="true" />
+              <BookOpen size={18} strokeWidth={1.5} aria-hidden="true" />
               <span>{p.name}</span>
             </Link>
           ))}
