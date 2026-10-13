@@ -70,7 +70,7 @@ it("validates UTF-8 text before storing the asset or creating a version", async 
   expect(fetch).not.toHaveBeenCalled();
 });
 
-it("reports exactly how much text was imported when a later source fails without replaying the saved original", async () => {
+it.each([undefined, "internal_error"])("reports partial text import progress and a safe recovery action for %s failures without replaying the saved original", async code => {
   const raw = new File(["one\ntwo\nthree"], "page.txt", { type: "text/plain" });
   Object.defineProperty(raw, "arrayBuffer", { value: () => Promise.resolve(new TextEncoder().encode("one\ntwo\nthree").buffer) });
   let sources = 0;
@@ -90,11 +90,11 @@ it("reports exactly how much text was imported when a later source fails without
       expect(JSON.parse(options?.body as string)).toEqual({
         content: sources === 1 ? "one\n" : "two\n", order_key: sources - 1, requirement: "required",
       });
-      return sources === 1 ? new Response('{"id":"51"}') : new Response('{"error":{"message":"原文导入失败"}}', { status: 500 });
+      return sources === 1 ? new Response('{"id":"51"}') : new Response(JSON.stringify({ error: { code, message: "原文导入失败：内部数据库异常" } }), { status: 500 });
     }
     throw new Error(`Unexpected request: ${String(path)}`);
   });
-  await expect(uploadVersion("11", page, raw, true)).rejects.toThrow("原稿已保存，已导入 1 / 3 行。原文导入失败");
+  await expect(uploadVersion("11", page, raw, true)).rejects.toMatchObject({ message: "原稿已保存，已导入 1 / 3 行。原文导入失败：服务出现错误，请稍后重试。 请在工作台补齐剩余条目。" });
   expect(fetch).toHaveBeenCalledTimes(4);
   expect(sources).toBe(2);
 });

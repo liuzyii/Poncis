@@ -110,7 +110,7 @@ export async function uploadVersion(
   } catch (error) {
     signal?.throwIfAborted();
     throw new Error(
-      `原稿已保存，已导入 ${added} / ${lines.length} 行。${errorMessage(error)} 请在工作台补齐剩余条目。`,
+      `原稿已保存，已导入 ${added} / ${lines.length} 行。原文导入失败：${errorMessage(error)} 请在工作台补齐剩余条目。`,
     );
   }
   signal?.throwIfAborted();
