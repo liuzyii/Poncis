@@ -35,20 +35,33 @@ function mount(content: React.ReactNode) {
   return { ...render(<QueryClientProvider client={client}><NoticeProvider>{content}</NoticeProvider></QueryClientProvider>), client };
 }
 function requests(uploadAsset?: (raw: File) => Promise<Response>, initial = [existing], progress?: Progress) {
-  const pages = [...initial];let assetId = 700;
+  const pages = [...initial];let assetId = 700, fileId = 800 + initial.length;
   return vi.spyOn(globalThis, "fetch").mockImplementation(async (path, options) => {
     const route = String(path), method = options?.method || "GET";
     if (route === "/api/projects/101") return json(progress ? { ...chapter, targets: [{ id: "701", project_id: chapter.project.id, language_code: "zh-TW", description: "", version: 1 }] } : chapter);
     if (route.startsWith("/api/projects/101/files") && method === "GET") return json(pages);
     if (route === "/api/projects/101/files" && method === "POST") {
-      const body = JSON.parse(options?.body as string), page = { ...existing, ...body, display_name: body.name.slice(0, body.name.lastIndexOf(".")), id: String(800 + pages.length), active_version_id: null, version: 1 };
+      const body = JSON.parse(options?.body as string);
+      if (pages.some(page => page.name === body.name)) return json({ error: { message: "真实文件名重复" } }, 409);
+      const page = { ...existing, ...body, display_name: body.name.slice(0, body.name.lastIndexOf(".")), id: String(fileId++), active_version_id: null, version: 1 };
       pages.push(page);return json(page);
     }
     if (route === "/api/projects/101/assets") {
       const raw = (options?.body as FormData).get("file") as File;
       return uploadAsset ? uploadAsset(raw) : json({ id: String(assetId++) });
     }
-    if (/^\/api\/files\/\d+\/versions$/.test(route)) return json({ id: "901" });
+    if (/^\/api\/files\/\d+\/versions$/.test(route)) {
+      const page = pages.find(page => page.id === route.split("/")[3])!;
+      page.active_version_id = "901";page.version++;
+      return json({ id: "901" });
+    }
+    if (/^\/api\/files\/\d+\?expected_version=\d+$/.test(route) && method === "DELETE") {
+      const url = new URL(route, "http://localhost"), index = pages.findIndex(page => page.id === url.pathname.split("/")[3]);
+      if (index < 0) return json({ error: { code: "not_found" } }, 404);
+      if (pages[index].version !== Number(url.searchParams.get("expected_version")))
+        return json({ error: { code: "conflict", message: "File version changed" } }, 409);
+      pages.splice(index, 1);return new Response(null, { status: 204 });
+    }
     if (route.startsWith("/api/projects/101/progress")) return json(progress || { required_count: 0, translated_count: 0, selected_count: 0 });
     throw new Error(`Unexpected request: ${method} ${route}`);
   });
@@ -98,9 +111,9 @@ it("shows successful count and current page while uploading natural page order a
 it("continues after one upload fails and reports partial success with filenames instead of leaving a disabled control", async () => {
   const fetch = requests(raw => Promise.resolve(raw.name === "01-failed.jpg" ? json({ error: { message: "网络暂时不可用" } }, 500) : json({ id: "710" })), []);
   mount(<ProjectPage />);await screen.findByText("暂无文件");
-  await select([new File([], "00-empty.jpg"), new File(["jpeg"], "01-failed.jpg", { type: "image/jpeg" }), new File(["jpeg"], "02-good.jpg", { type: "image/jpeg" })]);
-  expect(await screen.findByText(/已上传 1 \/ 3 个文件。未完成：/)).toBeTruthy();
-  expect(screen.getByRole("alert").textContent).toContain("00-empty");expect(screen.getByRole("alert").textContent).toContain("01-failed：网络暂时不可用");
+  await select([new File(["jpeg"], "01-failed.jpg", { type: "image/jpeg" }), new File(["jpeg"], "02-good.jpg", { type: "image/jpeg" })]);
+  expect(await screen.findByText(/已上传 1 \/ 2 个文件。未完成：/)).toBeTruthy();
+  expect(screen.getByRole("alert").textContent).toContain("01-failed：网络暂时不可用");
   const writes = fetch.mock.calls.filter(([path, options]) => path === "/api/projects/101/files" && options?.method === "POST").map(([, options]) => JSON.parse(options!.body as string));
   expect(writes.map(body => body.name)).toEqual(["01-failed.jpg", "02-good.jpg"]);
   expect(writes.map(body => body.order_key)).toEqual([0, 1]);
@@ -108,6 +121,96 @@ it("continues after one upload fails and reports partial success with filenames 
   expect(screen.queryByText(/正在上传/)).toBeNull();
   expect(screen.getAllByRole("button", { name: "上传" }).every(button => !(button as HTMLButtonElement).disabled)).toBe(true);
 });
+
+it("removes a newly created empty page after its asset fails so the same name can be retried at the 256-page boundary", async () => {
+  let attempts = 0;
+  const initial = Array.from({ length: 255 }, (_, index) => ({ ...existing, id: String(10000 + index), name: `${index}.jpg`, display_name: String(index) }));
+  const fetch = requests(() => Promise.resolve(++attempts === 1 ? json({ error: { message: "上传失败" } }, 500) : json({ id: "710" })), initial);
+  mount(<ProjectPage />);await screen.findByText("254");
+  const raw = new File(["image"], "new.jpg", { type: "image/jpeg" });
+  await select([raw]);
+  await screen.findByText(/已上传 0 \/ 1 个文件/);
+  expect(fetch).toHaveBeenCalledWith("/api/files/1055?expected_version=1", expect.objectContaining({ method: "DELETE" }));
+  await waitFor(() => expect(screen.queryByText("new")).toBeNull());
+  await select([raw]);
+  await screen.findByText("1 个文件已放进项目。");
+  expect(screen.getByText("new")).toBeTruthy();
+  expect(attempts).toBe(2);
+});
+
+it("keeps the new original and successfully imported text when a later line fails", async () => {
+  const fetch = requests(undefined, []), original = fetch.getMockImplementation()!;
+  let sources = 0;
+  fetch.mockImplementation(async (path, options) => {
+    if (path === "/api/file-versions/901/sources") return ++sources === 1
+      ? json({ id: "902" }) : json({ error: { message: "原文导入失败" } }, 500);
+    return original(path, options);
+  });
+  mount(<ProjectPage />);await screen.findByText("暂无文件");
+  const raw = new File(["one\ntwo"], "page.txt", { type: "text/plain" });
+  Object.defineProperty(raw, "arrayBuffer", { value: async () => new TextEncoder().encode("one\ntwo").buffer });
+  await select([raw]);
+  await screen.findByText(/原稿已保存，已导入 1 \/ 2 行/);
+  expect(await screen.findByText("page")).toBeTruthy();
+  expect(fetch).toHaveBeenCalledWith("/api/files/800?expected_version=1", expect.objectContaining({ method: "DELETE" }));
+  await select([raw]);
+  await screen.findByText(/本次上传未开始.*真实文件名重复/);
+  expect(sources).toBe(2);
+});
+
+it("cleans the empty page after leaving an upload without reusing its cancelled signal", async () => {
+  let finish!: (response: Response) => void;
+  const fetch = requests(() => new Promise(resolve => { finish = resolve; }), []);
+  const view = mount(<ProjectPage />);await screen.findByText("暂无文件");
+  await select([new File(["image"], "new.jpg", { type: "image/jpeg" })]);
+  await waitFor(() => expect(finish).toBeDefined());
+  const asset = fetch.mock.calls.find(([path]) => path === "/api/projects/101/assets")!;
+  view.unmount();
+  expect((asset[1]?.signal as AbortSignal).aborted).toBe(true);
+  await act(async () => finish(json({ id: "710" })));
+  await waitFor(() => expect(fetch).toHaveBeenCalledWith("/api/files/800?expected_version=1", expect.objectContaining({ method: "DELETE" })));
+  const cleanup = fetch.mock.calls.find(([, options]) => options?.method === "DELETE")!;
+  expect(cleanup[1]?.signal).toBeUndefined();
+  expect(fetch.mock.calls.some(([path]) => String(path).includes("/versions"))).toBe(false);
+});
+
+it("preserves a committed original when the version response is lost", async () => {
+  const fetch = requests(undefined, []), original = fetch.getMockImplementation()!;
+  fetch.mockImplementation(async (path, options) => {
+    const response = await original(path, options);
+    if (path === "/api/files/800/versions") throw new TypeError("连接中断");
+    return response;
+  });
+  mount(<ProjectPage />);await screen.findByText("暂无文件");
+  await select([new File(["image"], "new.jpg", { type: "image/jpeg" })]);
+  await screen.findByText(/已上传 0 \/ 1 个文件.*连接中断/);
+  expect(await screen.findByText("new")).toBeTruthy();
+  expect(fetch).toHaveBeenCalledWith("/api/files/800?expected_version=1", expect.objectContaining({ method: "DELETE" }));
+});
+
+it.each(["empty", "oversized", "duplicate", "existing", "page-limit", "invalid-text"])(
+  "rejects the entire %s batch before creating any page or uploading any asset", async reason => {
+    const initial = reason === "page-limit"
+      ? Array.from({ length: 255 }, (_, index) => ({ ...existing, id: String(index), name: `${index}.jpg`, display_name: String(index) }))
+      : [{ ...existing, id: "400", name: "folder", display_name: "目录", kind: "folder" as const, active_version_id: null },
+        { ...existing, parent_id: "400", display_name: "用户修改的显示名" }];
+    const fetch = requests(undefined, initial);
+    mount(<ProjectPage />);
+    await screen.findByText(reason === "page-limit" ? "254" : "用户修改的显示名");
+    const good = new File(["image"], "new.jpg", { type: "image/jpeg" });
+    const second = reason === "empty" ? new File([], "bad.jpg")
+      : reason === "duplicate" ? new File(["image"], "new.jpg", { type: "image/jpeg" })
+      : reason === "existing" ? new File(["image"], "old.jpg", { type: "image/jpeg" })
+      : reason === "invalid-text" ? new File(["text"], "bad.txt", { type: "text/plain" })
+      : new File(["image"], "other.jpg", { type: "image/jpeg" });
+    if (reason === "oversized") Object.defineProperty(second, "size", { value: 16 * 1024 * 1024 + 1 });
+    if (reason === "invalid-text") Object.defineProperty(second, "arrayBuffer", { value: async () => new Uint8Array([0xff]).buffer });
+    await select([good, second]);
+    expect(await screen.findByText(/本次上传未开始/)).toBeTruthy();
+    expect(fetch.mock.calls.filter(([, options]) => options?.method === "POST")).toHaveLength(0);
+    expect(screen.queryByText(/正在上传/)).toBeNull();
+  },
+);
 
 it("distinguishes an empty search from an empty project without suggesting uploading more pages", async () => {
   requests();mount(<ProjectPage />);await screen.findByText("old");

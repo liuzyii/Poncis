@@ -167,6 +167,7 @@ type DocumentWriter interface {
 	Asset(context.Context, int64, int64) (AssetReference, error)
 	HasVersion(context.Context, int64, int64) (bool, error)
 	HasRequired(context.Context, int64) (bool, error)
+	PageCount(context.Context, int64) (int, error)
 	CreateFile(context.Context, FileDraft) (File, error)
 	StoreFile(context.Context, File) (File, error)
 	HasChildren(context.Context, int64) (bool, error)
@@ -395,6 +396,15 @@ func (s *DocumentService) CreateFile(ctx context.Context, actor biz.Actor, in Fi
 		}
 		if archived {
 			return &biz.Error{Code: biz.CodeConflict, Message: "Project is archived"}
+		}
+		if in.Kind == "image" || in.Kind == "text" {
+			count, err := w.PageCount(ctx, in.ProjectID)
+			if err != nil {
+				return err
+			}
+			if count >= biz.MaxProjectPages {
+				return &biz.Error{Code: biz.CodeConflict, Message: "每个项目最多包含 256 个页面，请删除不需要的页面或上传到其他项目。"}
+			}
 		}
 		value, err := w.CreateFile(ctx, in)
 		if err != nil {

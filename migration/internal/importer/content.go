@@ -134,6 +134,8 @@ func (p *Plan) files() {
 		}
 		return ak < bk
 	})
+	projectNames := map[string]map[string]string{}
+	projectPages := map[string]int{}
 	for _, group := range keys {
 		versions := groups[group]
 		sort.Slice(versions, func(i, j int) bool {
@@ -155,6 +157,7 @@ func (p *Plan) files() {
 				p.issue("File", logicalOld, "parent", "Parent must be folder", true)
 			}
 		}
+		fileRow := len(p.rows)
 		p.add("File", first, "file", "files", map[string]any{"project_id": p.ref("Project", projectID, "project"), "parent_id": parentID, "name": text(first["name"]), "display_name": displayName(text(first["name"]), fileKind(first)), "kind": fileKind(first), "order_key": int64(len(p.rows))})
 		active := []string{}
 		for i, d := range versions {
@@ -208,8 +211,29 @@ func (p *Plan) files() {
 		} else {
 			p.issue("File", logicalOld, "activated", "No active version; historical group retained", false)
 		}
+		// Intake checks never rename or discard source records to fit the destination.
+		name := text(first["name"])
+		if chosen != "" {
+			name = text(p.index["File"][chosen]["name"])
+		}
+		// Insert the resolved name immediately, avoiding transient collisions with another page's
+		// inactive historical name before the later active-version reference updates.
+		p.rows[fileRow].Values["name"] = name
+		p.rows[fileRow].Values["display_name"] = displayName(name, fileKind(first))
+		if projectNames[projectID] == nil {
+			projectNames[projectID] = map[string]string{}
+		}
+		if previous, exists := projectNames[projectID][name]; exists {
+			p.issue("File", logicalOld, "name", "Duplicate physical filename in project: "+name+" (also "+previous+")", true)
+		}
+		projectNames[projectID][name] = logicalOld
+		if kind := fileKind(first); kind == "image" || kind == "text" {
+			projectPages[projectID]++
+			if projectPages[projectID] == 257 {
+				p.issue("Project", projectID, "files", "Project exceeds 256 pages; an explicit source grouping decision is required", true)
+			}
+		}
 		if chosen != "" && !p.existing["File/"+logicalOld+"/file"] {
-			name := text(p.index["File"][chosen]["name"])
 			p.updates = append(p.updates, update{`UPDATE files SET active_version_id=$2,name=$3,display_name=$4 WHERE id=$1`, []any{logicalID, p.id("File", chosen, "file_version"), name, displayName(name, fileKind(first))}})
 		}
 	}
@@ -271,8 +295,8 @@ func (p *Plan) sources() {
 				p.issue("Source", id, "position_type", "Unknown Labelplus group", false)
 			}
 		}
-		p.add("Source", d, "source", "sources", map[string]any{"file_version_id": p.ref("File", fileID, "file_version"), "project_id": p.ref("Project", projectID, "project"), "content": text(d["content"]), "order_key": number(d["rank"]), "x": x, "y": y, "position_type": placement, "line_break_after": boolean(d["line_feed"]), "requirement": req})
-		p.add("Source", d, "source_history", "source_history", map[string]any{"source_id": p.id("Source", id, "source"), "content": text(d["content"]), "x": x, "y": y, "position_type": placement, "line_break_after": boolean(d["line_feed"]), "source_version": 1, "editor_name": p.editorName(text(d["user"])), "occurred_at": nil})
+		p.add("Source", d, "source", "sources", map[string]any{"file_version_id": p.ref("File", fileID, "file_version"), "project_id": p.ref("Project", projectID, "project"), "content": text(d["content"]), "order_key": number(d["rank"]), "x": x, "y": y, "position_type": placement, "requirement": req})
+		p.add("Source", d, "source_history", "source_history", map[string]any{"source_id": p.id("Source", id, "source"), "content": text(d["content"]), "x": x, "y": y, "position_type": placement, "source_version": 1, "editor_name": p.editorName(text(d["user"])), "occurred_at": nil})
 	}
 	for _, d := range p.data["Tip"] {
 		oldSource := text(d["source"])

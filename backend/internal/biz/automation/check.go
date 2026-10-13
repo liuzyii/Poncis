@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"poncis/backend/internal/biz"
 	"poncis/backend/internal/biz/editing"
@@ -282,7 +283,12 @@ func checkFindings(findings []TextCheckFinding, lines []CheckLine, terms []TermR
 		line, known := texts[finding.SourceID]
 		text := line.value
 		key := identity{finding.SourceID, finding.Kind, finding.Before, finding.After}
-		if !known || (finding.Kind != "term" && finding.Kind != "typo") || strings.TrimSpace(finding.Before) == "" || strings.TrimSpace(finding.After) == "" || strings.TrimSpace(finding.Reason) == "" || finding.Before == finding.After || len(finding.Before) > 2000 || len(finding.After) > 2000 || len(finding.Reason) > 2000 || !strings.Contains(text, finding.Before) || len(text)-len(finding.Before)+len(finding.After) > maxTextBytes || seen[key] {
+		if !known || (finding.Kind != "term" && finding.Kind != "typo") || strings.TrimSpace(finding.Before) == "" || strings.TrimSpace(finding.After) == "" || strings.TrimSpace(finding.Reason) == "" || finding.Before == finding.After || len(finding.Before) > 2000 || len(finding.After) > 2000 || len(finding.Reason) > 2000 || !strings.Contains(text, finding.Before) || seen[key] {
+			filtered++
+			continue
+		}
+		// Model fragments retain their byte budget; the whole replacement follows the saved body contract.
+		if utf8.RuneCountInString(text)-utf8.RuneCountInString(finding.Before)+utf8.RuneCountInString(finding.After) > editing.MaxBodyCharacters {
 			filtered++
 			continue
 		}

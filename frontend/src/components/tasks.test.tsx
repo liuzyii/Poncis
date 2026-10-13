@@ -108,6 +108,44 @@ it("submits a whole-chapter selected-only export with the chosen LabelPlus forma
   expect(useWorkspace.getState().tasks).toEqual([{ id: "export-task", kind: "export", title: "导出文件", projectId: "project" }]);
 });
 
+it.each(["queued", "running"])("blocks only the format of a cached %s project export", async status => {
+  const fetch = vi.spyOn(globalThis, "fetch"), user = userEvent.setup();
+  const { client } = show(exportDialog("project"));
+  act(() => client.setQueryData(["exports", "member", "team", "project", null], {
+    items: [{ id: "existing-export", project_id: "project", format: "zip", status }],
+  }));
+  expect(screen.getByText("本项目已有 zip 导出正在排队或生成，请等待完成后再创建同格式导出。")).toBeTruthy();
+  expect((screen.getByRole("button", { name: "创建导出" }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.submit(screen.getByRole("button", { name: "创建导出" }).closest("form")!);
+  expect(fetch).not.toHaveBeenCalled();
+  screen.getByRole("combobox", { name: "导出格式" }).focus();
+  await user.keyboard("{Enter}");
+  await screen.findByRole("listbox");
+  await user.keyboard("{End}{Enter}");
+  expect((screen.getByRole("button", { name: "创建导出" }) as HTMLButtonElement).disabled).toBe(false);
+  expect(screen.queryByText(/本项目已有 zip/)).toBeNull();
+});
+
+it("unblocks a completed task despite a stale running list and ignores other projects or teams", () => {
+  const { client } = show(exportDialog("project"));
+  act(() => {
+    client.setQueryData(["exports", "member", "team", "project", null], {
+      items: [{ id: "existing-export", project_id: "project", format: "zip", status: "running" }],
+    });
+    client.setQueryData(["task", "export", "existing-export"], {
+      task: { id: "existing-export", project_id: "project", format: "zip", status: "succeeded" },
+    });
+    client.setQueryData(["task", "export", "another-project"], {
+      task: { id: "another-project", project_id: "other-project", format: "zip", status: "running" },
+    });
+    client.setQueryData(["exports", "member", "other-team", "project", null], {
+      items: [{ id: "other-team", project_id: "project", format: "zip", status: "running" }],
+    });
+  });
+  expect((screen.getByRole("button", { name: "创建导出" }) as HTMLButtonElement).disabled).toBe(false);
+  expect(screen.queryByText(/本项目已有/)).toBeNull();
+});
+
 it.each(["account", "team", "project", "unmount"] as const)("keeps a late export response out of the changed %s interface", async changed => {
   let resolve!: (response: Response) => void;
   const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(() => new Promise<Response>(ok => { resolve = ok; })),

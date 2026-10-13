@@ -9,17 +9,16 @@ import (
 )
 
 type sourceRevisionResponse struct {
-	ID             int64      `json:"id,string"`
-	SourceID       int64      `json:"source_id,string"`
-	Content        string     `json:"content"`
-	X              *float64   `json:"x"`
-	Y              *float64   `json:"y"`
-	PositionType   *string    `json:"position_type"`
-	LineBreakAfter *bool      `json:"line_break_after"`
-	SourceVersion  *int64     `json:"source_version"`
-	EditorName     string     `json:"editor_name"`
-	OccurredAt     *time.Time `json:"occurred_at"`
-	RecordedAt     time.Time  `json:"recorded_at"`
+	ID            int64      `json:"id,string"`
+	SourceID      int64      `json:"source_id,string"`
+	Content       string     `json:"content"`
+	X             *float64   `json:"x"`
+	Y             *float64   `json:"y"`
+	PositionType  *string    `json:"position_type"`
+	SourceVersion *int64     `json:"source_version"`
+	EditorName    string     `json:"editor_name"`
+	OccurredAt    *time.Time `json:"occurred_at"`
+	RecordedAt    time.Time  `json:"recorded_at"`
 }
 type translationRevisionResponse struct {
 	ID                 int64      `json:"id,string"`
@@ -84,17 +83,16 @@ func (a *API) translationHistory(c *gin.Context) (any, error) {
 
 func sourceRevisionDTO(v editing.SourceRevision) sourceRevisionResponse {
 	return sourceRevisionResponse{
-		ID:             v.ID,
-		SourceID:       v.SourceID,
-		Content:        v.Content,
-		X:              v.X,
-		Y:              v.Y,
-		PositionType:   v.PositionType,
-		LineBreakAfter: v.LineBreakAfter,
-		SourceVersion:  v.SourceVersion,
-		EditorName:     v.EditorName,
-		OccurredAt:     v.OccurredAt,
-		RecordedAt:     v.RecordedAt,
+		ID:            v.ID,
+		SourceID:      v.SourceID,
+		Content:       v.Content,
+		X:             v.X,
+		Y:             v.Y,
+		PositionType:  v.PositionType,
+		SourceVersion: v.SourceVersion,
+		EditorName:    v.EditorName,
+		OccurredAt:    v.OccurredAt,
+		RecordedAt:    v.RecordedAt,
 	}
 }
 

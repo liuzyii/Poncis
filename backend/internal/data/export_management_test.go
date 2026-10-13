@@ -3,6 +3,7 @@ package data
 import (
 	"context"
 	"errors"
+	"io"
 	"strconv"
 	"strings"
 	"sync"
@@ -71,6 +72,23 @@ func (w *completedExportWriter) CompleteExport(ctx context.Context, task deliver
 	value, err := w.ExportWriter.CompleteExport(ctx, task, artifact)
 	*w.completed = err == nil
 	return value, err
+}
+
+type completionOrderedExportStore struct {
+	delivery.ExportStore
+	blockedPath string
+	completed   <-chan struct{}
+}
+
+func (s completionOrderedExportStore) Put(ctx context.Context, ref delivery.ObjectRef, body io.Reader, meta delivery.PutMetadata) (delivery.ObjectMetadata, error) {
+	if ref.Path == s.blockedPath {
+		select {
+		case <-s.completed:
+		case <-ctx.Done():
+			return delivery.ObjectMetadata{}, ctx.Err()
+		}
+	}
+	return s.ExportStore.Put(ctx, ref, body, meta)
 }
 
 func verifyExportManagement(t *testing.T, ctx context.Context, pool *pgxpool.Pool, repository *DeliveryRepository, exports *delivery.ExportService, store *transactionProbeStore, options delivery.AssetOptions, actor biz.Actor, otherActor, projectID int64) {
@@ -170,29 +188,44 @@ func verifyExportManagement(t *testing.T, ctx context.Context, pool *pgxpool.Poo
 		t.Fatal("repeated execution uploaded a duplicate object")
 	}
 
-	// Acceptance time, across formats and modes, chooses the retained five even if completion reverses.
+	// A waiting ZIP occupies its format slot while newer TXT tasks complete. Its late
+	// completion must not displace a newer accepted artifact, even during concurrent execution.
 	ids := make([]int64, 7)
 	for index := range ids {
 		input := delivery.ExportInput{Format: "labelplus", Mode: "draft"}
-		if index%2 == 0 {
+		if index == 0 {
 			input.Format, input.Mode = "zip", "selected_only"
+		} else if index%2 == 0 {
+			input.Mode = "selected_only"
 		}
 		ids[index] = create("retention-"+time.Unix(int64(index), 0).Format("150405"), input)
-	}
-	for last := len(ids) - 1; last >= 0; last -= 2 {
-		errorsCh := make(chan error, 2)
-		var pending sync.WaitGroup
-		for index := last; index >= 0 && index > last-2; index-- {
-			id := ids[index]
-			pending.Add(1)
-			go func() { defer pending.Done(); errorsCh <- exports.Run(ctx, id) }()
-		}
-		pending.Wait()
-		close(errorsCh)
-		for err := range errorsCh {
-			if err != nil {
+		if index > 0 && index < len(ids)-1 {
+			if err := exports.Run(ctx, ids[index]); err != nil {
 				t.Fatal(err)
 			}
+		}
+	}
+	newestCompleted := make(chan struct{})
+	ordered, err := delivery.NewExportService(repository, completionOrderedExportStore{ExportStore: store, blockedPath: get(ids[0]).Snapshot.Output.Path, completed: newestCompleted}, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	errorsCh = make(chan error, 2)
+	running.Add(2)
+	go func() {
+		defer running.Done()
+		errorsCh <- ordered.Run(ctx, ids[0])
+	}()
+	go func() {
+		defer running.Done()
+		defer close(newestCompleted)
+		errorsCh <- exports.Run(ctx, ids[len(ids)-1])
+	}()
+	running.Wait()
+	close(errorsCh)
+	for err := range errorsCh {
+		if err != nil {
+			t.Fatal(err)
 		}
 	}
 	if available() != delivery.ExportArtifactLimit {

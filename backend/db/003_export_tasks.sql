@@ -27,4 +27,8 @@ ALTER TABLE ONLY app.export_tasks
 ALTER TABLE ONLY app.export_tasks
     ADD CONSTRAINT export_tasks_project_id_created_by_request_key_key UNIQUE (project_id, created_by, request_key);
 
+-- Waiting and running work share one slot per project and output format.
+CREATE UNIQUE INDEX export_tasks_active_format ON app.export_tasks (project_id, format)
+    WHERE status IN ('queued', 'running');
+
 ;

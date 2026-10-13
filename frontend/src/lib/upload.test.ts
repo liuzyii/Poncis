@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useWorkspace } from "./store";
 import type { ProjectFile } from "./types";
-import { sortUploadFiles, uploadDisplayName, uploadVersion, replaceImage } from "./upload";
+import { maxImageBytes, sortUploadFiles, uploadDisplayName, uploadVersion, replaceImage, uploadKind, validateUploadBatch, validateUploadFile, validateUploadName } from "./upload";
 
 const page: ProjectFile = { id: "21", project_id: "11", parent_id: null, name: "page.txt", display_name: "page", kind: "text", order_key: 0, active_version_id: null, archived: false, version: 3 };
 beforeEach(() => useWorkspace.getState().reset());
@@ -15,10 +15,51 @@ it("sorts comic pages naturally without mutating the browser selection", () => {
 
 it.each(["empty", "oversized"])("rejects an %s original before any asset or version write", async kind => {
   const raw = new File(kind === "empty" ? [] : ["x"], "page.jpg", { type: "image/jpeg" });
-  if (kind === "oversized") Object.defineProperty(raw, "size", { value: 32 * 1024 * 1024 + 1 });
+  if (kind === "oversized") Object.defineProperty(raw, "size", { value: maxImageBytes + 1 });
   const fetch = vi.spyOn(globalThis, "fetch");
-  await expect(uploadVersion("11", { ...page, kind: "image" }, raw, false)).rejects.toThrow(kind === "empty" ? "空文件" : "32 MiB");
+  await expect(uploadVersion("11", { ...page, kind: "image" }, raw, false)).rejects.toThrow(kind === "empty" ? "空文件" : "16 MB");
   expect(fetch).not.toHaveBeenCalled();
+});
+
+it("accepts the 16 MB image boundary and keeps the existing 32 MiB text limit", () => {
+  const image = new File(["image"], "page.jpg", { type: "image/jpeg" });
+  Object.defineProperty(image, "size", { value: maxImageBytes });
+  expect(() => validateUploadFile(image)).not.toThrow();
+  const text = new File(["text"], "page.txt", { type: "text/plain" });
+  Object.defineProperty(text, "size", { value: 32 * 1024 * 1024 });
+  expect(() => validateUploadFile(text)).not.toThrow();
+});
+
+it.each(["jpg", "jpeg", "png", "bmp", "gif", "webp"])("recognizes %s without browser MIME and applies image constraints", extension => {
+  const raw = new File(["image bytes checked by server"], `page.${extension.toUpperCase()}`);
+  expect(uploadKind(raw)).toBe("image");
+  expect(() => validateUploadFile(raw, "image")).not.toThrow();
+  Object.defineProperty(raw, "size", { value: maxImageBytes + 1 });
+  expect(() => validateUploadFile(raw)).toThrow("16 MB");
+});
+
+it.each(["tif", "tiff", "heic", "heif", "avif", "svg"])("rejects an unsupported %s image before writing a page, even without browser MIME", extension => {
+  const raw = new File(["unsupported image"], `page.${extension}`);
+  expect(uploadKind(raw)).toBe("image");
+  expect(() => validateUploadFile(raw)).toThrow("图片仅支持 JPG/JPEG、PNG、GIF、WebP、BMP");
+});
+
+it("checks exact real names across folders while allowing replacement of the same file", () => {
+  const existing = [{ ...page, parent_id: "folder", display_name: "用户改名" }];
+  expect(() => validateUploadName("page.txt", existing)).toThrow("真实文件名重复");
+  expect(() => validateUploadName("page.txt", existing, page.id)).not.toThrow();
+  expect(() => validateUploadName("Page.txt", existing)).not.toThrow();
+  expect(() => validateUploadName("page.txt", [{ ...page, archived: true }])).not.toThrow();
+  expect(() => validateUploadName("page.txt", [{ ...page, kind: "folder" }])).not.toThrow();
+});
+
+it("counts only active image and text pages and checks duplicate names within a selection", () => {
+  const existing = Array.from({ length: 255 }, (_, index) => ({ ...page, id: String(index), name: `${index}.txt` }));
+  existing.push({ ...page, id: "folder", name: "folder", kind: "folder" }, { ...page, id: "old", name: "old.txt", archived: true });
+  const raw = new File(["image"], "new.jpg", { type: "image/jpeg" });
+  expect(() => validateUploadBatch([raw], existing)).not.toThrow();
+  expect(() => validateUploadBatch([raw, new File(["image"], "extra.jpg", { type: "image/jpeg" })], existing)).toThrow("当前有 255 个");
+  expect(() => validateUploadBatch([raw, raw], [])).toThrow("多个名为“new.jpg”");
 });
 
 it("validates UTF-8 text before storing the asset or creating a version", async () => {
@@ -37,6 +78,7 @@ it("reports exactly how much text was imported when a later source fails without
     if (path === "/api/projects/11/assets") {
       expect(new Headers(options?.headers).get("Idempotency-Key")).toBeTruthy();
       expect((options?.body as FormData).get("file")).toBe(raw);
+      expect((options?.body as FormData).get("exclude_file_id")).toBe(page.id);
       return new Response('{"id":"31"}');
     }
     if (path === "/api/files/21/versions") {
@@ -45,6 +87,9 @@ it("reports exactly how much text was imported when a later source fails without
     }
     if (path === "/api/file-versions/41/sources") {
       sources++;
+      expect(JSON.parse(options?.body as string)).toEqual({
+        content: sources === 1 ? "one\n" : "two\n", order_key: sources - 1, requirement: "required",
+      });
       return sources === 1 ? new Response('{"id":"51"}') : new Response('{"error":{"message":"原文导入失败"}}', { status: 500 });
     }
     throw new Error(`Unexpected request: ${String(path)}`);

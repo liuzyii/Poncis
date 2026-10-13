@@ -11,32 +11,31 @@ import (
 // Durable snapshots have their own storage contract. Domain structs can change without
 // silently losing fields in queued work, and never carry database serialization tags.
 type storedSource struct {
-	ID             int64    `json:"id,string"`
-	ProjectID      int64    `json:"project_id,string"`
-	FileVersionID  int64    `json:"file_version_id,string"`
-	OrderKey       int64    `json:"order_key"`
-	Content        string   `json:"content"`
-	X              *float64 `json:"x,omitempty"`
-	Y              *float64 `json:"y,omitempty"`
-	PositionType   *string  `json:"position_type,omitempty"`
-	LineBreakAfter *bool    `json:"line_break_after,omitempty"`
-	Requirement    string   `json:"requirement"`
-	Archived       bool     `json:"archived"`
-	TextVersion    int64    `json:"text_version"`
-	Version        int64    `json:"version"`
+	ID            int64    `json:"id,string"`
+	ProjectID     int64    `json:"project_id,string"`
+	FileVersionID int64    `json:"file_version_id,string"`
+	OrderKey      int64    `json:"order_key"`
+	Content       string   `json:"content"`
+	X             *float64 `json:"x,omitempty"`
+	Y             *float64 `json:"y,omitempty"`
+	PositionType  *string  `json:"position_type,omitempty"`
+	Requirement   string   `json:"requirement"`
+	Archived      bool     `json:"archived"`
+	TextVersion   int64    `json:"text_version"`
+	Version       int64    `json:"version"`
 }
 
 func sourceSnapshot(value editing.Source) storedSource {
 	return storedSource{value.ID, value.ProjectID, value.FileVersionID, value.OrderKey,
-		value.Content, value.X, value.Y, value.PositionType, value.LineBreakAfter,
+		value.Content, value.X, value.Y, value.PositionType,
 		value.Requirement, value.Archived, value.TextVersion, value.Version}
 }
 
 func (value storedSource) source() editing.Source {
 	return editing.Source{ID: value.ID, ProjectID: value.ProjectID, FileVersionID: value.FileVersionID,
 		OrderKey: value.OrderKey, Content: value.Content, X: value.X, Y: value.Y,
-		PositionType: value.PositionType, LineBreakAfter: value.LineBreakAfter,
-		Requirement: value.Requirement, Archived: value.Archived,
+		PositionType: value.PositionType,
+		Requirement:  value.Requirement, Archived: value.Archived,
 		TextVersion: value.TextVersion, Version: value.Version}
 }
 

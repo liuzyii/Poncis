@@ -61,7 +61,7 @@ export function automationRows(entries: [string, AutomationDraft][], sources: So
           baseline.content !== live.content || baseline.selected !== live.selected))) continue;
       }
       const source: Source = current ? { ...current } : { id, file_version_id: draft.task.file_version_id || "", order_key: sources.length + rows.size + 1,
-        content: "", x: null, y: null, position_type: null, line_break_after: null, requirement: "required", archived: false, text_version: 1, version: 0 };
+        content: "", x: null, y: null, position_type: null, requirement: "required", archived: false, text_version: 1, version: 0 };
       const appliesOriginal = !current || (draft.kind === "analysis" && args?.mode !== "markers" &&
         (args?.overwrite || !source.content.trim()));
       const appliesMarker = !current || (draft.kind === "analysis" && args?.mode !== "text" &&

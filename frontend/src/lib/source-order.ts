@@ -30,7 +30,7 @@ export function shiftedSourceVersions(before: Source[], after: Source[], changed
       continue;
     if (fresh.file_version_id === old.file_version_id && fresh.content === old.content &&
       fresh.x === old.x && fresh.y === old.y && fresh.position_type === old.position_type &&
-      fresh.line_break_after === old.line_break_after && fresh.requirement === old.requirement &&
+      fresh.requirement === old.requirement &&
       fresh.archived === old.archived && fresh.text_version === old.text_version)
       revisions.set(old.id, fresh.version);
   }

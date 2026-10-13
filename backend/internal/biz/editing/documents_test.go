@@ -18,6 +18,8 @@ type documentRepository struct {
 	commits    int
 	deleted    bool
 	archived   bool
+	pageCount  int
+	pageErr    error
 }
 
 type documentTransaction struct {
@@ -48,6 +50,10 @@ func (w *documentTransaction) LockChapter(context.Context, int64) (bool, error) 
 func (w *documentTransaction) LockFile(context.Context, int64) (FileState, error) {
 	w.repository.operations = append(w.repository.operations, "file")
 	return FileState{File: w.file, AncestorsArchived: w.repository.archived}, nil
+}
+func (w *documentTransaction) PageCount(context.Context, int64) (int, error) {
+	w.repository.operations = append(w.repository.operations, "page count")
+	return w.repository.pageCount, w.repository.pageErr
 }
 
 func (w *documentTransaction) CreateFile(_ context.Context, in FileDraft) (File, error) {
@@ -94,6 +100,43 @@ func TestCreateFilesAreFlatDocuments(t *testing.T) {
 			}
 			if err != nil || value.ParentID != nil || value.Kind != kind || value.Name != "page.JPG" || value.DisplayName != "page" || repository.commits != 1 {
 				t.Fatalf("flat document was not created: %+v, %v", value, err)
+			}
+		})
+	}
+}
+
+func TestCreateFilePageCapacityIsCheckedInsideTheProjectLock(t *testing.T) {
+	queryFailure := errors.New("page count unavailable")
+	for _, row := range []struct {
+		name, kind string
+		count      int
+		err        error
+		blocked    bool
+	}{
+		{"last image", "image", 255, nil, false},
+		{"full image", "image", 256, nil, true},
+		{"full text", "text", 256, nil, true},
+		{"attachment not a page", "attachment", 256, nil, false},
+		{"count unavailable", "text", 0, queryFailure, true},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			repository := &documentRepository{pageCount: row.count, pageErr: row.err}
+			service, _ := NewDocumentService(repository)
+			_, err := service.CreateFile(context.Background(), biz.Actor{ID: 1}, FileDraft{ProjectID: 2, Name: "page.txt", Kind: row.kind})
+			if row.blocked {
+				if err == nil || repository.commits != 0 || repository.file.ID != 0 || !reflect.DeepEqual(repository.operations, []string{"begin", "chapter", "page count"}) {
+					t.Fatal("rejected page was created or capacity was checked outside the lock", err, repository)
+				}
+				if row.err != nil && !errors.Is(err, row.err) {
+					t.Fatal("page count failure was lost", err)
+				}
+				return
+			}
+			if err != nil || repository.commits != 1 {
+				t.Fatal("valid page or attachment was rejected", err, repository)
+			}
+			if row.kind == "attachment" && !reflect.DeepEqual(repository.operations, []string{"begin", "chapter", "notify"}) {
+				t.Fatal("attachment incorrectly consumed page capacity", repository.operations)
 			}
 		})
 	}

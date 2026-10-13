@@ -4,6 +4,7 @@ import { Check, RotateCcw, Save } from "lucide-react";
 import { ApiError } from "../lib/api";
 import { saveSourceDraft } from "../lib/editing-drafts";
 import { parseSourceOrder } from "../lib/source-order";
+import { contentLengthError } from "../lib/text";
 import { sourceDraftKey, useWorkspace, type Draft } from "../lib/store";
 import type { Source } from "../lib/types";
 import { Button, ErrorNotice, useNotice } from "./ui";
@@ -28,6 +29,7 @@ export function SourceInput({ source, number, fileKind, editable, onSaved, onRef
     notice = useNotice(), client = useQueryClient();
   const [rejected, setRejected] = useState(false), orderErrorId = useId();
   const content = draft?.content ?? source.content,
+    contentError = contentLengthError(content, "原文"),
     changes = draft?.sourceChanges || {},
     // An untouched control inherits the stored order, including legacy zero, and is never revalidated.
     rawOrder = draft?.sourceOrderInput,
@@ -92,20 +94,20 @@ export function SourceInput({ source, number, fileKind, editable, onSaved, onRef
   };
   return <div className="source-input-wrap inline-editor-panel">
     <label className="inline-panel-label" htmlFor={`${orderErrorId}-content`}>原文</label>
-    <textarea id={`${orderErrorId}-content`} ref={input} className="translation-input original-input" rows={1} maxLength={100000}
+    <textarea id={`${orderErrorId}-content`} ref={input} className="translation-input original-input" rows={1}
       aria-label={`原文 · 第 ${number} 条`} placeholder="填写原文…" value={content} disabled={!editable}
+      aria-invalid={contentError ? "true" : undefined}
       onChange={e => edit(e.target.value)}
       onKeyDown={e => {
-        if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && editable && dirty && !conflict && !orderInvalid && !saving) {
+        if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && editable && dirty && !conflict && !orderInvalid && !contentError && !saving) {
           e.preventDefault(); save.mutate(useWorkspace.getState().user?.id || "");
         }
       }} />
     {editable && <div className="source-inline-controls">
-      {fileKind === "image" ? <label>标记<Select size="sm" aria-label={`标记类型 · 第 ${number} 条`}
+      {fileKind === "image" && <label>标记<Select size="sm" aria-label={`标记类型 · 第 ${number} 条`}
         value={changes.position_type ?? source.position_type ?? ""}
         onValueChange={value => edit(content, { ...changes, position_type: value as Source["position_type"] })}
-        placeholder="未分类" options={[{ value: "inside", label: "框内" }, { value: "outside", label: "框外" }]} /></label> : <label><input type="checkbox" checked={changes.line_break_after ?? source.line_break_after ?? false}
-        onChange={e => edit(content, { ...changes, line_break_after: e.target.checked })}/>条后换行</label>}
+        placeholder="未分类" options={[{ value: "inside", label: "框内" }, { value: "outside", label: "框外" }]} /></label>}
       <label className="source-order">顺序<input type="number" step={1} min={1} aria-label={`条目顺序 · 第 ${number} 条`}
         aria-invalid={orderInvalid ? "true" : undefined} aria-describedby={orderInvalid ? orderErrorId : undefined}
         value={orderValue} onChange={e => edit(content, changes, e.target.value)}/></label>
@@ -116,7 +118,7 @@ export function SourceInput({ source, number, fileKind, editable, onSaved, onRef
       {editable && <div>
         {dirty && <Button size="sm" variant="ghost" disabled={saving} aria-label={`撤销第 ${number} 条原文草稿`}
           onClick={() => { clearDraft(key); setRejected(false); save.reset(); }}><RotateCcw size={13}/></Button>}
-        <Button size="sm" variant={dirty ? "default" : "ghost"} busy={save.isPending} disabled={!dirty || conflict || orderInvalid || pageSaving}
+        <Button size="sm" variant={dirty ? "default" : "ghost"} busy={save.isPending} disabled={!dirty || conflict || orderInvalid || !!contentError || pageSaving}
           onClick={() => save.mutate(useWorkspace.getState().user?.id || "")}><Save size={13}/>保存原文</Button>
       </div>}
     </div>
@@ -125,6 +127,6 @@ export function SourceInput({ source, number, fileKind, editable, onSaved, onRef
       <Button size="sm" variant="outline" disabled={saving} onClick={() => {
         setDraft(key, { ...draft, baseVersion: source.version }); setRejected(false); save.reset();
       }}>保留原文草稿，以最新版本继续编辑</Button>
-    </div> : <ErrorNotice error={save.error}/>}
+    </div> : <ErrorNotice error={contentError ? new Error(contentError) : save.error}/>}
   </div>;
 }

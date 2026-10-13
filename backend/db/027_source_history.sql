@@ -9,7 +9,6 @@ CREATE TABLE app.source_history (
     x double precision,
     y double precision,
     position_type text,
-    line_break_after boolean,
     source_version bigint,
     editor_name text NOT NULL,
     occurred_at timestamp with time zone,

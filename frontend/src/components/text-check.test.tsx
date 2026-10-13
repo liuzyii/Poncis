@@ -9,7 +9,7 @@ import { NoticeProvider } from "./ui";
 
 const source: Source = {
   id: "501", file_version_id: "401", order_key: 2, content: "東京へ行こう",
-  x: 0.3, y: 0.4, position_type: "inside", line_break_after: null,
+  x: 0.3, y: 0.4, position_type: "inside",
   requirement: "required", archived: false, text_version: 3, version: 4,
 };
 const separator: Source = { ...source, id: "500", order_key: 1, requirement: "separator", content: "" };

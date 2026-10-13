@@ -4,7 +4,7 @@ import type { Source, TrackedTask, User, Task, ModelResult, ProposedTerm, TermEx
 export interface Draft {
   content: string;
   baseVersion: number;
-  sourceChanges?: Partial<Pick<Source, "position_type" | "requirement" | "order_key" | "line_break_after" | "x" | "y">>;
+  sourceChanges?: Partial<Pick<Source, "position_type" | "requirement" | "order_key" | "x" | "y">>;
   /** Raw manual order input; keep empty/invalid edits in the draft, never in API JSON. */
   sourceOrderInput?: string;
 }

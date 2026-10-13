@@ -10,9 +10,13 @@ import (
 	"image/jpeg"
 	"image/png"
 	"io"
+	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/image/bmp"
+	_ "golang.org/x/image/webp"
 
 	"poncis/backend/internal/biz"
 )
@@ -21,6 +25,10 @@ type uploadAdmissionRepository struct {
 	AssetRepository
 	AssetWriter
 	transactions int
+	admissions   int
+	admissionErr error
+	admission    UploadAdmission
+	checked      UploadInput
 	accepted     UploadInput
 	content      []byte
 }
@@ -33,6 +41,11 @@ func (r *uploadAdmissionRepository) WithinAssets(ctx context.Context, _ int64, r
 }
 func (r *uploadAdmissionRepository) FindUpload(context.Context, int64, string) (Asset, bool, error) {
 	return Asset{}, false, nil
+}
+func (r *uploadAdmissionRepository) UploadAdmission(_ context.Context, in UploadInput) (UploadAdmission, error) {
+	r.admissions++
+	r.checked = in
+	return r.admission, r.admissionErr
 }
 func (r *uploadAdmissionRepository) CreateUpload(_ context.Context, in UploadInput, _, _ string, _ AssetOptions) (Asset, error) {
 	r.accepted = in
@@ -52,6 +65,16 @@ func rasterUpload(t *testing.T, format string) []byte {
 		err = jpeg.Encode(&body, picture, nil)
 	case "gif":
 		err = gif.Encode(&body, picture, nil)
+	case "bmp":
+		err = bmp.Encode(&body, picture)
+	case "webp":
+		// Real lossless WebP fixture from x/image v0.46.0.
+		// The fixture exercises its actual bitstream.
+		fixture, err := os.ReadFile("testdata/upload." + format)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fixture
 	default:
 		t.Fatalf("unsupported fixture format %s", format)
 	}
@@ -59,6 +82,23 @@ func rasterUpload(t *testing.T, format string) []byte {
 		t.Fatal(err)
 	}
 	return body.Bytes()
+}
+
+func TestReplacementImageUsesContentInsteadOfFileSuffixAndOfferedMIME(t *testing.T) {
+	for _, format := range []string{"bmp", "webp"} {
+		t.Run(format, func(t *testing.T) {
+			body := rasterUpload(t, format)
+			repository := &uploadAdmissionRepository{admission: UploadAdmission{FileKind: "image", PageCount: 256}}
+			service, _ := NewAssetService(repository, interruptedUploadStore{}, AssetOptions{UploadLimit: 32 * 1024 * 1024})
+			_, err := service.Upload(context.Background(), biz.Actor{ID: 3}, UploadInput{
+				ProjectID: 5, ExcludeFileID: new(int64(9)), Name: "original.jpeg", Kind: "image", ContentType: "image/jpeg",
+				RequestKey: "key", Size: int64(len(body)), Body: bytes.NewReader(body),
+			})
+			if !errors.Is(err, admittedUpload) || repository.accepted.Name != "original.jpeg" || repository.accepted.ContentType != "image/"+format || !bytes.Equal(repository.content, body) {
+				t.Fatal("replacement trusted suffix/MIME or rewrote the source", repository.accepted, err)
+			}
+		})
+	}
 }
 
 func TestUploadContentValidationPrecedesAssetReservation(t *testing.T) {
@@ -69,9 +109,9 @@ func TestUploadContentValidationPrecedesAssetReservation(t *testing.T) {
 		name, kind, contentType, message string
 		body                             []byte
 	}{
-		{"invalid_raster", "image", "image/png", "Supported raster image with at most 40 million pixels required", []byte("not an image")},
-		{"unsupported_svg", "image", "image/svg+xml", "Supported raster image with at most 40 million pixels required", []byte("<svg></svg>")},
-		{"oversize_raster", "image", "image/gif", "Supported raster image with at most 40 million pixels required", oversize},
+		{"invalid_raster", "image", "image/png", invalidImageMessage, []byte("not an image")},
+		{"unsupported_svg", "image", "image/svg+xml", invalidImageMessage, []byte("<svg></svg>")},
+		{"oversize_raster", "image", "image/gif", "图片像素总数不能超过 4000 万，请缩小图片后上传。", oversize},
 		{"non_plain_text", "text", "application/octet-stream", "Plain text upload required", []byte{0, 1, 2}},
 	} {
 		t.Run(row.name, func(t *testing.T) {
@@ -98,14 +138,122 @@ func TestUploadContentValidationPrecedesAssetReservation(t *testing.T) {
 	}
 }
 
+func TestImageUploadLimitAllowsExactly16MBAndRejectsLargerBeforeDecoding(t *testing.T) {
+	body := make([]byte, MaxImageUploadBytes)
+	copy(body, rasterUpload(t, "png"))
+	for _, size := range []int64{MaxImageUploadBytes, MaxImageUploadBytes + 1} {
+		repository := &uploadAdmissionRepository{}
+		service, err := NewAssetService(repository, interruptedUploadStore{}, AssetOptions{UploadLimit: 32 * 1024 * 1024})
+		if err != nil {
+			t.Fatal(err)
+		}
+		content := body
+		if size > MaxImageUploadBytes {
+			// The size rule must answer before even malformed image content is decoded.
+			content = []byte("not an image")
+		}
+		_, err = service.Upload(context.Background(), biz.Actor{ID: 3}, UploadInput{
+			ProjectID: 5, Name: "page.png", Kind: "image", RequestKey: "key", Size: size, Body: bytes.NewReader(content),
+		})
+		if size == MaxImageUploadBytes {
+			if !errors.Is(err, admittedUpload) || repository.admissions != 1 || repository.accepted.Size != MaxImageUploadBytes {
+				t.Fatal("image at the limit was rejected", err, repository.admissions)
+			}
+		} else {
+			var failure *biz.Error
+			if !errors.As(err, &failure) || failure.Code != biz.CodeInvalid || failure.Message != "单张图片不能大于 16 MB" || repository.transactions != 0 {
+				t.Fatal("oversized image entered upload admission", err, repository.transactions)
+			}
+		}
+	}
+	for _, kind := range []string{"text", "attachment"} {
+		if _, err := validateUpload(UploadInput{Name: "content.txt", Kind: kind, RequestKey: "key", Size: MaxImageUploadBytes + 1}, 32*1024*1024); err != nil {
+			t.Fatal("image-specific limit changed other asset kinds", kind, err)
+		}
+	}
+}
+
+func TestActualImagesKeepTheirUploadLimitWhenSubmittedAsAttachments(t *testing.T) {
+	for _, format := range []string{"png", "jpeg", "gif", "bmp", "webp"} {
+		t.Run(format, func(t *testing.T) {
+			for _, size := range []int64{MaxImageUploadBytes, MaxImageUploadBytes + 1} {
+				body := make([]byte, size)
+				copy(body, rasterUpload(t, format))
+				repository := &uploadAdmissionRepository{}
+				service, _ := NewAssetService(repository, interruptedUploadStore{}, AssetOptions{UploadLimit: 32 * 1024 * 1024})
+				_, err := service.Upload(context.Background(), biz.Actor{ID: 3}, UploadInput{
+					ProjectID: 5, Name: "page." + format, Kind: "attachment", ContentType: "image/" + format,
+					RequestKey: "key", Size: int64(len(body)), Body: bytes.NewReader(body),
+				})
+				if size == MaxImageUploadBytes {
+					if !errors.Is(err, admittedUpload) || repository.accepted.Kind != "attachment" {
+						t.Fatal("image attachment at the boundary was rejected or changed kind", err)
+					}
+					continue
+				}
+				var failure *biz.Error
+				if !errors.As(err, &failure) || failure.Code != biz.CodeInvalid || failure.Message != "单张图片不能大于 16 MB" || repository.transactions != 0 {
+					t.Fatal("image attachment bypassed the image limit", err, repository.transactions)
+				}
+			}
+		})
+	}
+}
+
+func TestUploadAdmissionRejectsBeforeCreatingAnAssetAndReceivesExcludedPage(t *testing.T) {
+	for _, admission := range []UploadAdmission{{FileKind: "text", NameTaken: true}, {FileKind: "text", ProjectArchived: true}, {FileKind: "text", FileArchived: true}} {
+		repository := &uploadAdmissionRepository{admission: admission}
+		service, _ := NewAssetService(repository, interruptedUploadStore{}, AssetOptions{UploadLimit: 1024})
+		_, err := service.Upload(context.Background(), biz.Actor{ID: 3}, UploadInput{
+			ProjectID: 5, ExcludeFileID: new(int64(9)), Name: "page.txt", Kind: "text", ContentType: "text/plain",
+			RequestKey: "key", Size: 1, Body: strings.NewReader("x"),
+		})
+		var failure *biz.Error
+		if !errors.As(err, &failure) || failure.Code != biz.CodeConflict || repository.transactions != 1 || repository.admissions != 1 || repository.accepted.ProjectID != 0 || repository.checked.ExcludeFileID == nil || *repository.checked.ExcludeFileID != 9 {
+			t.Fatal("upload admission failed after reserving an asset or lost its page", err, repository)
+		}
+	}
+}
+
+func TestUploadAdmissionUsesPageCountOnlyForNewTranslatablePages(t *testing.T) {
+	for _, row := range []struct {
+		name      string
+		kind      string
+		excluded  *int64
+		admission UploadAdmission
+		code      biz.Code
+	}{
+		{"last image page", "image", nil, UploadAdmission{PageCount: 255}, ""},
+		{"image page limit", "image", nil, UploadAdmission{PageCount: 256}, biz.CodeConflict},
+		{"text page limit", "text", nil, UploadAdmission{PageCount: 256}, biz.CodeConflict},
+		{"replacement at limit", "image", new(int64(9)), UploadAdmission{FileKind: "image", PageCount: 256}, ""},
+		{"attachment at limit", "attachment", nil, UploadAdmission{PageCount: 256}, ""},
+		{"different page kind", "image", new(int64(9)), UploadAdmission{FileKind: "text"}, biz.CodeInvalid},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			err := validateUploadAdmission(UploadInput{Kind: row.kind, ExcludeFileID: row.excluded}, row.admission)
+			if row.code == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			var failure *biz.Error
+			if !errors.As(err, &failure) || failure.Code != row.code {
+				t.Fatal("upload admission accepted an invalid new page", err)
+			}
+		})
+	}
+}
+
 func TestUploadDerivesRasterDimensionsAndRewindsAcceptedContent(t *testing.T) {
-	for _, format := range []string{"png", "jpeg", "gif"} {
+	for _, format := range []string{"png", "jpeg", "gif", "bmp", "webp"} {
 		t.Run(format, func(t *testing.T) {
 			body := rasterUpload(t, format)
 			reader := bytes.NewReader(body)
 			_, _ = reader.Seek(0, io.SeekEnd)
 			repository := &uploadAdmissionRepository{}
-			service, err := NewAssetService(repository, interruptedUploadStore{}, AssetOptions{UploadLimit: 1024})
+			service, err := NewAssetService(repository, interruptedUploadStore{}, AssetOptions{UploadLimit: 32 * 1024 * 1024})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -113,7 +261,12 @@ func TestUploadDerivesRasterDimensionsAndRewindsAcceptedContent(t *testing.T) {
 				ProjectID: 5, Name: "page." + format, Kind: "image", RequestKey: "key", Size: int64(len(body)),
 				Width: new(999), Height: new(999), Body: reader,
 			})
-			if !errors.Is(err, admittedUpload) || repository.transactions != 1 || repository.accepted.Name != "page."+format || repository.accepted.DisplayName != "page" || repository.accepted.Width == nil || *repository.accepted.Width != 2 || repository.accepted.Height == nil || *repository.accepted.Height != 3 || !bytes.Equal(repository.content, body) {
+			width, height := 2, 3
+			switch format {
+			case "webp":
+				width, height = 75, 100
+			}
+			if !errors.Is(err, admittedUpload) || repository.transactions != 1 || repository.accepted.Name != "page."+format || repository.accepted.DisplayName != "page" || repository.accepted.ContentType != "image/"+format || repository.accepted.Width == nil || *repository.accepted.Width != width || repository.accepted.Height == nil || *repository.accepted.Height != height || !bytes.Equal(repository.content, body) {
 				t.Fatal("accepted bytes or real image dimensions changed", repository.accepted, err)
 			}
 		})
@@ -183,6 +336,9 @@ func (r *uploadReceiptRepository) WithinAssets(ctx context.Context, _ int64, run
 }
 func (r *uploadReceiptRepository) FindUpload(context.Context, int64, string) (Asset, bool, error) {
 	return Asset{}, false, nil
+}
+func (r *uploadReceiptRepository) UploadAdmission(context.Context, UploadInput) (UploadAdmission, error) {
+	return UploadAdmission{}, nil
 }
 func (r *uploadReceiptRepository) CreateUpload(context.Context, UploadInput, string, string, AssetOptions) (Asset, error) {
 	return Asset{ID: 7, Status: "pending"}, nil
@@ -260,6 +416,9 @@ func (r *lateUploadRepository) WithinAssets(ctx context.Context, _ int64, run fu
 }
 func (r *lateUploadRepository) FindUpload(context.Context, int64, string) (Asset, bool, error) {
 	return Asset{}, false, nil
+}
+func (r *lateUploadRepository) UploadAdmission(context.Context, UploadInput) (UploadAdmission, error) {
+	return UploadAdmission{}, nil
 }
 func (r *lateUploadRepository) CreateUpload(context.Context, UploadInput, string, string, AssetOptions) (Asset, error) {
 	return Asset{ID: 7, Status: "pending", Location: ObjectRef{Path: "upload.txt"}}, nil

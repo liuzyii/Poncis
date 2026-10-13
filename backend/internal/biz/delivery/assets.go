@@ -11,6 +11,8 @@ import (
 	"poncis/backend/internal/biz"
 )
 
+const MaxImageUploadBytes int64 = 16 * 1024 * 1024
+
 type Asset struct {
 	ID                int64
 	ProjectID         *int64
@@ -33,17 +35,25 @@ type Asset struct {
 	OperationKey      *string
 }
 type UploadInput struct {
-	ProjectID   int64
-	Name        string
-	DisplayName string
-	Kind        string
-	RequestKey  string
-	Checksum    string
-	ContentType string
-	Size        int64
-	Width       *int
-	Height      *int
-	Body        io.ReadSeeker
+	ProjectID     int64
+	ExcludeFileID *int64
+	Name          string
+	DisplayName   string
+	Kind          string
+	RequestKey    string
+	Checksum      string
+	ContentType   string
+	Size          int64
+	Width         *int
+	Height        *int
+	Body          io.ReadSeeker
+}
+type UploadAdmission struct {
+	ProjectArchived bool
+	FileArchived    bool
+	FileKind        string
+	NameTaken       bool
+	PageCount       int
 }
 type AssetOptions struct {
 	FilePrefix   string
@@ -58,6 +68,7 @@ type AssetReader interface {
 type AssetWriter interface {
 	LockAsset(context.Context, int64) (Asset, error)
 	FindUpload(context.Context, int64, string) (Asset, bool, error)
+	UploadAdmission(context.Context, UploadInput) (UploadAdmission, error)
 	CreateUpload(context.Context, UploadInput, string, string, AssetOptions) (Asset, error)
 	StoreAsset(context.Context, Asset) (Asset, error)
 	Notify(context.Context, int64, int64, string) error
@@ -174,6 +185,13 @@ func (s *AssetService) Upload(ctx context.Context, actor biz.Actor, in UploadInp
 			value, err = w.StoreAsset(ctx, next)
 			return err
 		}
+		admission, err := w.UploadAdmission(ctx, in)
+		if err != nil {
+			return err
+		}
+		if err := validateUploadAdmission(in, admission); err != nil {
+			return err
+		}
 		value, err = w.CreateUpload(ctx, in, purpose, operationKey, s.options)
 		return err
 	})
@@ -232,6 +250,25 @@ func (s *AssetService) Upload(ctx context.Context, actor biz.Actor, in UploadInp
 		return Asset{}, err
 	}
 	return value, nil
+}
+
+func validateUploadAdmission(in UploadInput, admission UploadAdmission) error {
+	if admission.ProjectArchived {
+		return &biz.Error{Code: biz.CodeConflict, Message: "项目已归档，无法上传文件。"}
+	}
+	if admission.FileArchived {
+		return &biz.Error{Code: biz.CodeConflict, Message: "页面或所属文件夹已归档，无法上传文件。"}
+	}
+	if in.ExcludeFileID != nil && admission.FileKind != in.Kind {
+		return &biz.Error{Code: biz.CodeInvalid, Message: "上传文件类型与页面类型不一致。"}
+	}
+	if admission.NameTaken {
+		return &biz.Error{Code: biz.CodeConflict, Message: "项目中已存在相同真实文件名的页面，请修改本地文件名后重新上传；修改显示名称不会改变真实文件名。"}
+	}
+	if in.ExcludeFileID == nil && (in.Kind == "image" || in.Kind == "text") && admission.PageCount >= biz.MaxProjectPages {
+		return &biz.Error{Code: biz.CodeConflict, Message: "每个项目最多包含 256 个页面，请删除不需要的页面或上传到其他项目。"}
+	}
+	return nil
 }
 
 // Verify re-probes the stored object of one asset and records what it found.
@@ -312,6 +349,9 @@ func (s *AssetService) Check(ctx context.Context) error {
 // validateUpload checks the offered upload and reports the purpose its kind maps to. The name rule is
 // the same node-name rule the editing tree uses, restated here without depending on it.
 func validateUpload(in UploadInput, limit int64) (string, error) {
+	if in.ExcludeFileID != nil && *in.ExcludeFileID <= 0 {
+		return "", &biz.Error{Code: biz.CodeInvalid, Message: "exclude_file_id 必须是有效的文件 ID"}
+	}
 	if strings.TrimSpace(in.Name) == "" || len(in.Name) > 255 || in.Name == "." || in.Name == ".." || strings.ContainsAny(in.Name, "/\\\x00\r\n") {
 		return "", &biz.Error{Code: biz.CodeInvalid, Message: "Invalid file name"}
 	}

@@ -7,7 +7,7 @@ import { draftKey, sourceDraftKey, useWorkspace } from "../lib/store";
 import type { FileDetail, FileVersion, Source, Task } from "../lib/types";
 
 const version: FileVersion = { id:"version",file_id:"file",asset_id:"asset",version_no:1,previous_version_id:null,source_set_version:4,no_text:false,created_at:"now" };
-const source: Source = {id:"source",file_version_id:"version",order_key:1,content:"原文",x:0.2,y:0.3,position_type:"inside",line_break_after:null,requirement:"required",archived:false,text_version:1,version:2};
+const source: Source = {id:"source",file_version_id:"version",order_key:1,content:"原文",x:0.2,y:0.3,position_type:"inside",requirement:"required",archived:false,text_version:1,version:2};
 const onRefresh=vi.fn(),onCleared=vi.fn();
 beforeEach(()=>{
  useWorkspace.getState().reset();useWorkspace.getState().setUser({id:"actor",name:"成员",email:"actor@example.test",admin:false,disabled:false,is_placeholder:false});useWorkspace.getState().setActiveTeam("team");

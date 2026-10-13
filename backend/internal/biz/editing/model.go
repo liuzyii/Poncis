@@ -3,13 +3,14 @@ package editing
 
 import (
 	"time"
+	"unicode/utf8"
 
 	"poncis/backend/internal/biz"
 )
 
-// maxContentBytes bounds one stored translation. The limit belongs to the business rule, so it
-// is checked here rather than in the HTTP layer or the storage schema.
-const maxContentBytes = 100000
+// MaxBodyCharacters counts Unicode code points for both originals and translations.
+// A character has the same cost regardless of its UTF-8 or UTF-16 representation.
+const MaxBodyCharacters = 1000
 
 // SourceState is the state required to save a translation, including its page's writeability.
 // It is not a database row, an authorization decision, or a HTTP response.
@@ -69,8 +70,8 @@ type Pair struct {
 // Save applies a human last-write-wins edit. Content/source changes clear proofreading;
 // identical saves preserve it. Attribution and the original contributor remain distinct.
 func (p Pair) Save(actor biz.Actor, content string) (Translation, error) {
-	if len(content) > maxContentBytes {
-		return Translation{}, &biz.Error{Code: biz.CodeInvalid, Message: "Translation content too large"}
+	if utf8.RuneCountInString(content) > MaxBodyCharacters {
+		return Translation{}, &biz.Error{Code: biz.CodeInvalid, Message: "每条译文最多允许 1,000 个字符，请缩短内容后保存。"}
 	}
 	if p.TargetProjectID != p.Source.ProjectID {
 		return Translation{}, &biz.Error{Code: biz.CodeInvalid, Message: "Target does not belong to this project"}

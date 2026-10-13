@@ -15719,7 +15719,6 @@ type SourceMutation struct {
 	y                  *float64
 	addy               *float64
 	position_type      *string
-	line_break_after   *bool
 	requirement        *string
 	archived           *bool
 	text_version       *int64
@@ -16256,55 +16255,6 @@ func (m *SourceMutation) ResetPositionType() {
 	delete(m.clearedFields, source.FieldPositionType)
 }
 
-// SetLineBreakAfter sets the "line_break_after" field.
-func (m *SourceMutation) SetLineBreakAfter(b bool) {
-	m.line_break_after = &b
-}
-
-// LineBreakAfter returns the value of the "line_break_after" field in the mutation.
-func (m *SourceMutation) LineBreakAfter() (r bool, exists bool) {
-	v := m.line_break_after
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldLineBreakAfter returns the old "line_break_after" field's value of the Source entity.
-// If the Source object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *SourceMutation) OldLineBreakAfter(ctx context.Context) (v *bool, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldLineBreakAfter is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldLineBreakAfter requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldLineBreakAfter: %w", err)
-	}
-	return oldValue.LineBreakAfter, nil
-}
-
-// ClearLineBreakAfter clears the value of the "line_break_after" field.
-func (m *SourceMutation) ClearLineBreakAfter() {
-	m.line_break_after = nil
-	m.clearedFields[source.FieldLineBreakAfter] = struct{}{}
-}
-
-// LineBreakAfterCleared returns if the "line_break_after" field was cleared in this mutation.
-func (m *SourceMutation) LineBreakAfterCleared() bool {
-	_, ok := m.clearedFields[source.FieldLineBreakAfter]
-	return ok
-}
-
-// ResetLineBreakAfter resets all changes to the "line_break_after" field.
-func (m *SourceMutation) ResetLineBreakAfter() {
-	m.line_break_after = nil
-	delete(m.clearedFields, source.FieldLineBreakAfter)
-}
-
 // SetRequirement sets the "requirement" field.
 func (m *SourceMutation) SetRequirement(s string) {
 	m.requirement = &s
@@ -16577,7 +16527,7 @@ func (m *SourceMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *SourceMutation) Fields() []string {
-	fields := make([]string, 0, 12)
+	fields := make([]string, 0, 11)
 	if m.file_version_id != nil {
 		fields = append(fields, source.FieldFileVersionID)
 	}
@@ -16598,9 +16548,6 @@ func (m *SourceMutation) Fields() []string {
 	}
 	if m.position_type != nil {
 		fields = append(fields, source.FieldPositionType)
-	}
-	if m.line_break_after != nil {
-		fields = append(fields, source.FieldLineBreakAfter)
 	}
 	if m.requirement != nil {
 		fields = append(fields, source.FieldRequirement)
@@ -16636,8 +16583,6 @@ func (m *SourceMutation) Field(name string) (ent.Value, bool) {
 		return m.Y()
 	case source.FieldPositionType:
 		return m.PositionType()
-	case source.FieldLineBreakAfter:
-		return m.LineBreakAfter()
 	case source.FieldRequirement:
 		return m.Requirement()
 	case source.FieldArchived:
@@ -16669,8 +16614,6 @@ func (m *SourceMutation) OldField(ctx context.Context, name string) (ent.Value, 
 		return m.OldY(ctx)
 	case source.FieldPositionType:
 		return m.OldPositionType(ctx)
-	case source.FieldLineBreakAfter:
-		return m.OldLineBreakAfter(ctx)
 	case source.FieldRequirement:
 		return m.OldRequirement(ctx)
 	case source.FieldArchived:
@@ -16736,13 +16679,6 @@ func (m *SourceMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetPositionType(v)
-		return nil
-	case source.FieldLineBreakAfter:
-		v, ok := value.(bool)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetLineBreakAfter(v)
 		return nil
 	case source.FieldRequirement:
 		v, ok := value.(string)
@@ -16904,9 +16840,6 @@ func (m *SourceMutation) ClearedFields() []string {
 	if m.FieldCleared(source.FieldPositionType) {
 		fields = append(fields, source.FieldPositionType)
 	}
-	if m.FieldCleared(source.FieldLineBreakAfter) {
-		fields = append(fields, source.FieldLineBreakAfter)
-	}
 	if m.FieldCleared(source.FieldRequirement) {
 		fields = append(fields, source.FieldRequirement)
 	}
@@ -16948,9 +16881,6 @@ func (m *SourceMutation) ClearField(name string) error {
 	case source.FieldPositionType:
 		m.ClearPositionType()
 		return nil
-	case source.FieldLineBreakAfter:
-		m.ClearLineBreakAfter()
-		return nil
 	case source.FieldRequirement:
 		m.ClearRequirement()
 		return nil
@@ -16991,9 +16921,6 @@ func (m *SourceMutation) ResetField(name string) error {
 		return nil
 	case source.FieldPositionType:
 		m.ResetPositionType()
-		return nil
-	case source.FieldLineBreakAfter:
-		m.ResetLineBreakAfter()
 		return nil
 	case source.FieldRequirement:
 		m.ResetRequirement()
@@ -17073,7 +17000,6 @@ type SourceHistoryMutation struct {
 	y                 *float64
 	addy              *float64
 	position_type     *string
-	line_break_after  *bool
 	source_version    *int64
 	addsource_version *int64
 	editor_name       *string
@@ -17470,55 +17396,6 @@ func (m *SourceHistoryMutation) ResetPositionType() {
 	delete(m.clearedFields, sourcehistory.FieldPositionType)
 }
 
-// SetLineBreakAfter sets the "line_break_after" field.
-func (m *SourceHistoryMutation) SetLineBreakAfter(b bool) {
-	m.line_break_after = &b
-}
-
-// LineBreakAfter returns the value of the "line_break_after" field in the mutation.
-func (m *SourceHistoryMutation) LineBreakAfter() (r bool, exists bool) {
-	v := m.line_break_after
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldLineBreakAfter returns the old "line_break_after" field's value of the SourceHistory entity.
-// If the SourceHistory object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *SourceHistoryMutation) OldLineBreakAfter(ctx context.Context) (v *bool, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldLineBreakAfter is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldLineBreakAfter requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldLineBreakAfter: %w", err)
-	}
-	return oldValue.LineBreakAfter, nil
-}
-
-// ClearLineBreakAfter clears the value of the "line_break_after" field.
-func (m *SourceHistoryMutation) ClearLineBreakAfter() {
-	m.line_break_after = nil
-	m.clearedFields[sourcehistory.FieldLineBreakAfter] = struct{}{}
-}
-
-// LineBreakAfterCleared returns if the "line_break_after" field was cleared in this mutation.
-func (m *SourceHistoryMutation) LineBreakAfterCleared() bool {
-	_, ok := m.clearedFields[sourcehistory.FieldLineBreakAfter]
-	return ok
-}
-
-// ResetLineBreakAfter resets all changes to the "line_break_after" field.
-func (m *SourceHistoryMutation) ResetLineBreakAfter() {
-	m.line_break_after = nil
-	delete(m.clearedFields, sourcehistory.FieldLineBreakAfter)
-}
-
 // SetSourceVersion sets the "source_version" field.
 func (m *SourceHistoryMutation) SetSourceVersion(i int64) {
 	m.source_version = &i
@@ -17757,7 +17634,7 @@ func (m *SourceHistoryMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *SourceHistoryMutation) Fields() []string {
-	fields := make([]string, 0, 10)
+	fields := make([]string, 0, 9)
 	if m.source_id != nil {
 		fields = append(fields, sourcehistory.FieldSourceID)
 	}
@@ -17772,9 +17649,6 @@ func (m *SourceHistoryMutation) Fields() []string {
 	}
 	if m.position_type != nil {
 		fields = append(fields, sourcehistory.FieldPositionType)
-	}
-	if m.line_break_after != nil {
-		fields = append(fields, sourcehistory.FieldLineBreakAfter)
 	}
 	if m.source_version != nil {
 		fields = append(fields, sourcehistory.FieldSourceVersion)
@@ -17806,8 +17680,6 @@ func (m *SourceHistoryMutation) Field(name string) (ent.Value, bool) {
 		return m.Y()
 	case sourcehistory.FieldPositionType:
 		return m.PositionType()
-	case sourcehistory.FieldLineBreakAfter:
-		return m.LineBreakAfter()
 	case sourcehistory.FieldSourceVersion:
 		return m.SourceVersion()
 	case sourcehistory.FieldEditorName:
@@ -17835,8 +17707,6 @@ func (m *SourceHistoryMutation) OldField(ctx context.Context, name string) (ent.
 		return m.OldY(ctx)
 	case sourcehistory.FieldPositionType:
 		return m.OldPositionType(ctx)
-	case sourcehistory.FieldLineBreakAfter:
-		return m.OldLineBreakAfter(ctx)
 	case sourcehistory.FieldSourceVersion:
 		return m.OldSourceVersion(ctx)
 	case sourcehistory.FieldEditorName:
@@ -17888,13 +17758,6 @@ func (m *SourceHistoryMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetPositionType(v)
-		return nil
-	case sourcehistory.FieldLineBreakAfter:
-		v, ok := value.(bool)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetLineBreakAfter(v)
 		return nil
 	case sourcehistory.FieldSourceVersion:
 		v, ok := value.(int64)
@@ -18014,9 +17877,6 @@ func (m *SourceHistoryMutation) ClearedFields() []string {
 	if m.FieldCleared(sourcehistory.FieldPositionType) {
 		fields = append(fields, sourcehistory.FieldPositionType)
 	}
-	if m.FieldCleared(sourcehistory.FieldLineBreakAfter) {
-		fields = append(fields, sourcehistory.FieldLineBreakAfter)
-	}
 	if m.FieldCleared(sourcehistory.FieldSourceVersion) {
 		fields = append(fields, sourcehistory.FieldSourceVersion)
 	}
@@ -18049,9 +17909,6 @@ func (m *SourceHistoryMutation) ClearField(name string) error {
 	case sourcehistory.FieldPositionType:
 		m.ClearPositionType()
 		return nil
-	case sourcehistory.FieldLineBreakAfter:
-		m.ClearLineBreakAfter()
-		return nil
 	case sourcehistory.FieldSourceVersion:
 		m.ClearSourceVersion()
 		return nil
@@ -18083,9 +17940,6 @@ func (m *SourceHistoryMutation) ResetField(name string) error {
 		return nil
 	case sourcehistory.FieldPositionType:
 		m.ResetPositionType()
-		return nil
-	case sourcehistory.FieldLineBreakAfter:
-		m.ResetLineBreakAfter()
 		return nil
 	case sourcehistory.FieldSourceVersion:
 		m.ResetSourceVersion()

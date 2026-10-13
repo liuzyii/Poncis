@@ -3,6 +3,7 @@ import { api } from "./api";
 import { parseSourceOrder } from "./source-order";
 import { draftKey, sourceDraftKey, useWorkspace, type Draft } from "./store";
 import { withTranslationReceipt } from "./translation-cache";
+import { validateContentLength } from "./text";
 import type { Source, Translation } from "./types";
 
 type SourceChanges = NonNullable<Draft["sourceChanges"]>;
@@ -47,6 +48,7 @@ export function saveSourceDraft(
     const remainingDraft = useWorkspace.getState().drafts[key];
     const live = snapshot ? { ...snapshot, baseVersion: remainingDraft?.baseVersion ?? snapshot.baseVersion } : remainingDraft;
     if (!live) return source;
+    validateContentLength(live.content, "原文");
     const rawOrder = live.sourceOrderInput,
       order = rawOrder === undefined ? null : parseSourceOrder(rawOrder);
     if (rawOrder !== undefined && order === null) throw new Error("条目顺序需为正整数");
@@ -102,6 +104,7 @@ export function saveTranslationDraft(
     const live = useWorkspace.getState().drafts[key];
     const sent = snapshot?.content ?? live?.content ?? fallbackRecord?.content;
     if (!targetId || sent === undefined) throw new Error("当前没有待保存的译文。");
+    validateContentLength(sent, "译文");
     const out = await api<Translation>(`/sources/${source.id}/translation`, {
       method: "PUT",
       body: { target_id: targetId, content: sent },

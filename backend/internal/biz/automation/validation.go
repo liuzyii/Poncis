@@ -3,12 +3,13 @@ package automation
 import (
 	"math"
 	"strings"
+	"unicode/utf8"
 
 	"poncis/backend/internal/biz"
+	"poncis/backend/internal/biz/editing"
 )
 
 const maxItems = 3000
-const maxTextBytes = 100000
 
 // A reviewed answer may edit or omit offered rows, but never introduce a different source binding.
 func validateReviewedResult(original *ModelResult, reviewed ModelResult) error {
@@ -53,7 +54,7 @@ func validateTranslationResult(input Input, result ModelResult, reviewed bool) e
 		if !reviewed && strings.TrimSpace(item.Translation) == "" {
 			return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned a blank translation"}
 		}
-		if len(item.Translation) > maxTextBytes {
+		if utf8.RuneCountInString(item.Translation) > editing.MaxBodyCharacters {
 			return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned an oversized translation"}
 		}
 		if input.InitialPage {
@@ -61,7 +62,7 @@ func validateTranslationResult(input Input, result ModelResult, reviewed bool) e
 			if item.SourceID != nil || strings.TrimSpace(deref(item.Content)) == "" {
 				return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned an unknown source"}
 			}
-			if len(*item.Content) > maxTextBytes {
+			if utf8.RuneCountInString(*item.Content) > editing.MaxBodyCharacters {
 				return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned oversized original text"}
 			}
 			if err := item.validateMarker(true); err != nil {
@@ -111,7 +112,7 @@ func validateAnalysisResult(snapshot AnalysisSnapshot, result ModelResult) error
 		if (snapshot.InitialPage || item.Content != nil) && strings.TrimSpace(deref(item.Content)) == "" {
 			return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned blank original text"}
 		}
-		if item.Content != nil && len(*item.Content) > maxTextBytes {
+		if item.Content != nil && utf8.RuneCountInString(*item.Content) > editing.MaxBodyCharacters {
 			return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned oversized original text"}
 		}
 		if err := item.validateMarker(snapshot.InitialPage); err != nil {

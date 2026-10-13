@@ -30,8 +30,6 @@ type Source struct {
 	Y *float64 `json:"y,omitempty"`
 	// PositionType holds the value of the "position_type" field.
 	PositionType *string `json:"position_type,omitempty"`
-	// LineBreakAfter holds the value of the "line_break_after" field.
-	LineBreakAfter *bool `json:"line_break_after,omitempty"`
 	// Requirement holds the value of the "requirement" field.
 	Requirement string `json:"requirement,omitempty"`
 	// Archived holds the value of the "archived" field.
@@ -48,7 +46,7 @@ func (*Source) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case source.FieldLineBreakAfter, source.FieldArchived:
+		case source.FieldArchived:
 			values[i] = new(sql.NullBool)
 		case source.FieldX, source.FieldY:
 			values[i] = new(sql.NullFloat64)
@@ -121,13 +119,6 @@ func (_m *Source) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.PositionType = new(string)
 				*_m.PositionType = value.String
-			}
-		case source.FieldLineBreakAfter:
-			if value, ok := values[i].(*sql.NullBool); !ok {
-				return fmt.Errorf("unexpected type %T for field line_break_after", values[i])
-			} else if value.Valid {
-				_m.LineBreakAfter = new(bool)
-				*_m.LineBreakAfter = value.Bool
 			}
 		case source.FieldRequirement:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -214,11 +205,6 @@ func (_m *Source) String() string {
 	if v := _m.PositionType; v != nil {
 		builder.WriteString("position_type=")
 		builder.WriteString(*v)
-	}
-	builder.WriteString(", ")
-	if v := _m.LineBreakAfter; v != nil {
-		builder.WriteString("line_break_after=")
-		builder.WriteString(fmt.Sprintf("%v", *v))
 	}
 	builder.WriteString(", ")
 	builder.WriteString("requirement=")

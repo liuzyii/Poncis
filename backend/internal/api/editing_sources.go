@@ -16,24 +16,22 @@ type sourceEditRequest struct {
 	Y               *float64 `json:"y"`
 	ClearPosition   bool     `json:"clear_position"`
 	PositionType    *string  `json:"position_type"`
-	LineBreakAfter  *bool    `json:"line_break_after"`
 	OrderKey        *int64   `json:"order_key"`
 	Requirement     *string  `json:"requirement"`
 	Archived        *bool    `json:"archived"`
 }
 type sourceResponse struct {
-	ID             int64    `json:"id,string"`
-	FileVersionID  int64    `json:"file_version_id,string"`
-	OrderKey       int64    `json:"order_key"`
-	Content        string   `json:"content"`
-	X              *float64 `json:"x"`
-	Y              *float64 `json:"y"`
-	PositionType   *string  `json:"position_type"`
-	LineBreakAfter *bool    `json:"line_break_after"`
-	Requirement    string   `json:"requirement"`
-	Archived       bool     `json:"archived"`
-	TextVersion    int64    `json:"text_version"`
-	Version        int64    `json:"version"`
+	ID            int64    `json:"id,string"`
+	FileVersionID int64    `json:"file_version_id,string"`
+	OrderKey      int64    `json:"order_key"`
+	Content       string   `json:"content"`
+	X             *float64 `json:"x"`
+	Y             *float64 `json:"y"`
+	PositionType  *string  `json:"position_type"`
+	Requirement   string   `json:"requirement"`
+	Archived      bool     `json:"archived"`
+	TextVersion   int64    `json:"text_version"`
+	Version       int64    `json:"version"`
 }
 type proofreadRequest struct {
 	ExpectedVersion *int64 `json:"expected_version"`
@@ -59,7 +57,6 @@ func (a *API) editSource(c *gin.Context) (any, error) {
 			Y:               in.Y,
 			ClearPosition:   in.ClearPosition,
 			PositionType:    in.PositionType,
-			LineBreakAfter:  in.LineBreakAfter,
 			OrderKey:        in.OrderKey,
 			Requirement:     in.Requirement,
 			Archived:        in.Archived,
@@ -117,17 +114,16 @@ func (a *API) restoreCurrentTranslation(c *gin.Context) (any, error) {
 
 func sourceDTO(value editing.Source) sourceResponse {
 	return sourceResponse{
-		ID:             value.ID,
-		FileVersionID:  value.FileVersionID,
-		OrderKey:       value.OrderKey,
-		Content:        value.Content,
-		X:              value.X,
-		Y:              value.Y,
-		PositionType:   value.PositionType,
-		LineBreakAfter: value.LineBreakAfter,
-		Requirement:    value.Requirement,
-		Archived:       value.Archived,
-		TextVersion:    value.TextVersion,
-		Version:        value.Version,
+		ID:            value.ID,
+		FileVersionID: value.FileVersionID,
+		OrderKey:      value.OrderKey,
+		Content:       value.Content,
+		X:             value.X,
+		Y:             value.Y,
+		PositionType:  value.PositionType,
+		Requirement:   value.Requirement,
+		Archived:      value.Archived,
+		TextVersion:   value.TextVersion,
+		Version:       value.Version,
 	}
 }

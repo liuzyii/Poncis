@@ -191,26 +191,6 @@ func (_u *SourceUpdate) ClearPositionType() *SourceUpdate {
 	return _u
 }
 
-// SetLineBreakAfter sets the "line_break_after" field.
-func (_u *SourceUpdate) SetLineBreakAfter(v bool) *SourceUpdate {
-	_u.mutation.SetLineBreakAfter(v)
-	return _u
-}
-
-// SetNillableLineBreakAfter sets the "line_break_after" field if the given value is not nil.
-func (_u *SourceUpdate) SetNillableLineBreakAfter(v *bool) *SourceUpdate {
-	if v != nil {
-		_u.SetLineBreakAfter(*v)
-	}
-	return _u
-}
-
-// ClearLineBreakAfter clears the value of the "line_break_after" field.
-func (_u *SourceUpdate) ClearLineBreakAfter() *SourceUpdate {
-	_u.mutation.ClearLineBreakAfter()
-	return _u
-}
-
 // SetRequirement sets the "requirement" field.
 func (_u *SourceUpdate) SetRequirement(v string) *SourceUpdate {
 	_u.mutation.SetRequirement(v)
@@ -402,12 +382,6 @@ func (_u *SourceUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.PositionTypeCleared() {
 		_spec.ClearField(source.FieldPositionType, field.TypeString)
-	}
-	if value, ok := _u.mutation.LineBreakAfter(); ok {
-		_spec.SetField(source.FieldLineBreakAfter, field.TypeBool, value)
-	}
-	if _u.mutation.LineBreakAfterCleared() {
-		_spec.ClearField(source.FieldLineBreakAfter, field.TypeBool)
 	}
 	if value, ok := _u.mutation.Requirement(); ok {
 		_spec.SetField(source.FieldRequirement, field.TypeString, value)
@@ -621,26 +595,6 @@ func (_u *SourceUpdateOne) SetNillablePositionType(v *string) *SourceUpdateOne {
 // ClearPositionType clears the value of the "position_type" field.
 func (_u *SourceUpdateOne) ClearPositionType() *SourceUpdateOne {
 	_u.mutation.ClearPositionType()
-	return _u
-}
-
-// SetLineBreakAfter sets the "line_break_after" field.
-func (_u *SourceUpdateOne) SetLineBreakAfter(v bool) *SourceUpdateOne {
-	_u.mutation.SetLineBreakAfter(v)
-	return _u
-}
-
-// SetNillableLineBreakAfter sets the "line_break_after" field if the given value is not nil.
-func (_u *SourceUpdateOne) SetNillableLineBreakAfter(v *bool) *SourceUpdateOne {
-	if v != nil {
-		_u.SetLineBreakAfter(*v)
-	}
-	return _u
-}
-
-// ClearLineBreakAfter clears the value of the "line_break_after" field.
-func (_u *SourceUpdateOne) ClearLineBreakAfter() *SourceUpdateOne {
-	_u.mutation.ClearLineBreakAfter()
 	return _u
 }
 
@@ -865,12 +819,6 @@ func (_u *SourceUpdateOne) sqlSave(ctx context.Context) (_node *Source, err erro
 	}
 	if _u.mutation.PositionTypeCleared() {
 		_spec.ClearField(source.FieldPositionType, field.TypeString)
-	}
-	if value, ok := _u.mutation.LineBreakAfter(); ok {
-		_spec.SetField(source.FieldLineBreakAfter, field.TypeBool, value)
-	}
-	if _u.mutation.LineBreakAfterCleared() {
-		_spec.ClearField(source.FieldLineBreakAfter, field.TypeBool)
 	}
 	if value, ok := _u.mutation.Requirement(); ok {
 		_spec.SetField(source.FieldRequirement, field.TypeString, value)

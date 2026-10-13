@@ -11,7 +11,6 @@ CREATE TABLE app.sources (
     x double precision,
     y double precision,
     position_type text,
-    line_break_after boolean,
     requirement text DEFAULT 'required'::text NOT NULL,
     archived boolean DEFAULT false NOT NULL,
     text_version bigint DEFAULT 1 NOT NULL,

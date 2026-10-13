@@ -145,7 +145,7 @@ it("inserts a term at the cursor into an existing draft without saving or losing
 });
 
 function original(id:string,content:string,changes:Partial<Source>={}):Source {
- return {id,file_version_id:"version",order_key:1,content,x:null,y:null,position_type:null,line_break_after:null,requirement:"required",archived:false,text_version:1,version:1,...changes};
+ return {id,file_version_id:"version",order_key:1,content,x:null,y:null,position_type:null,requirement:"required",archived:false,text_version:1,version:1,...changes};
 }
 function term(id:string,source:string,target=`译文-${source}`):Term {
  return {id,term_base_id:"bank",source,target,tip:"",origin:0,last_editor_name:"成员",created_at:"2026-10-08",edit_time:"2026-10-08",version:1};

@@ -301,6 +301,13 @@ func (w *documentWriter) HasRequired(ctx context.Context, versionID int64) (bool
 		Exist(ctx)
 }
 
+// PageCount observes capacity while the caller holds the project's structural lock.
+func (w *documentWriter) PageCount(ctx context.Context, projectID int64) (int, error) {
+	var count int
+	err := w.tx.QueryRow(ctx, `SELECT count(*) FROM files WHERE project_id=$1 AND NOT archived AND kind IN ('image','text')`, projectID).Scan(&count)
+	return count, err
+}
+
 // CreateFile writes one node; the database owns archived and version.
 func (w *documentWriter) CreateFile(ctx context.Context, draft editing.FileDraft) (editing.File, error) {
 	client := postgres.ORM(w.tx)
@@ -454,7 +461,6 @@ func (w *documentWriter) CreateSource(ctx context.Context, page editing.PageStat
 		SetNillableX(value.X).
 		SetNillableY(value.Y).
 		SetNillablePositionType(value.PositionType).
-		SetNillableLineBreakAfter(value.LineBreakAfter).
 		SetRequirement(value.Requirement).
 		Save(ctx)
 	if err != nil {

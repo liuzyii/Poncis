@@ -45,8 +45,8 @@ func (s *transactionProbeStore) probe(ctx context.Context, ref delivery.ObjectRe
 	var transactions int
 	// Resolve the accepted task through its frozen path; object paths do not encode database IDs.
 	err = connection.QueryRow(bounded, `SELECT count(*) FROM pg_stat_activity s JOIN pg_locks l ON l.pid=s.pid
-JOIN export_tasks t ON l.classid::bigint=((hashtextextended('export-execution:'||t.id::text,0)>>32)&4294967295)
- AND l.objid::bigint=(hashtextextended('export-execution:'||t.id::text,0)&4294967295)
+JOIN export_tasks t ON l.classid::bigint=((hashtextextended('export-execution:'||t.project_id::text||':'||t.format,0)>>32)&4294967295)
+ AND l.objid::bigint=(hashtextextended('export-execution:'||t.project_id::text||':'||t.format,0)&4294967295)
 WHERE s.datname=current_database() AND s.state='idle in transaction' AND l.locktype='advisory' AND l.granted
  AND t.input_snapshot_json #>> '{output,path}'=$1`, ref.Path).Scan(&transactions)
 	connection.Release()
@@ -87,6 +87,7 @@ func verifyFileNames(t *testing.T, ctx context.Context, actor biz.Actor, repo *E
 		t.Fatal("file title update rewrote the stored original", unchanged, err)
 	}
 	upload.Name, upload.RequestKey = "replacement.PNG", "replacement-image"
+	upload.ExcludeFileID = &file.ID
 	upload.Body = bytes.NewReader(imageBody(t))
 	replacement, err := assets.Upload(ctx, actor, upload)
 	if err != nil || replacement.Name != "replacement.PNG" || replacement.DisplayName != "replacement" {

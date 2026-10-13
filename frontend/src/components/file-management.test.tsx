@@ -25,9 +25,9 @@ beforeEach(() => {
       : new Response(null, { status: 204 }));
 });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
-function mount(file = page, options: { editable?: boolean; renamable?: boolean } = {}) {
+function mount(file = page, options: { editable?: boolean; renamable?: boolean; projectFiles?: ProjectFile[] } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-  const content = (value: ProjectFile) => <FileManagement file={value} {...options}
+  const content = (value: ProjectFile) => <FileManagement file={value} projectFiles={options.projectFiles || [value]} {...options}
     onClose={onClose} onChanged={onChanged} onRefresh={onRefresh} />;
   const view = render(content(file), { wrapper: ({ children }) => (
     <QueryClientProvider client={client}><NoticeProvider>{children}</NoticeProvider></QueryClientProvider>
@@ -166,6 +166,7 @@ it("uploads the selected local image only after saving and refreshes the new cur
   vi.mocked(fetch).mockImplementation(async (path, options) => {
     if (path === "/api/projects/8/assets") {
       expect((options?.body as FormData).get("file")).toBe(raw);
+      expect((options?.body as FormData).get("exclude_file_id")).toBe(page.id);
       return new Response('{"id":"31"}');
     }
     expect(path).toBe("/api/files/12/image");
@@ -179,6 +180,28 @@ it("uploads the selected local image only after saving and refreshes the new cur
   expect(fetch).toHaveBeenCalledTimes(2);
   view.unmount();
   expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:replacement-preview");
+});
+
+it.each(["oversized", "duplicate"])("rejects an %s replacement before a rename or upload", reason => {
+  mount(page, { projectFiles: [page, { ...page, id: "other", name: "updated.png", parent_id: "folder" }] });
+  const raw = new File(["replacement"], reason === "duplicate" ? "updated.png" : "big.jpg", { type: "image/jpeg" });
+  if (reason === "oversized") Object.defineProperty(raw, "size", { value: 16 * 1024 * 1024 + 1 });
+  fireEvent.change(screen.getByLabelText("显示名称"), { target: { value: "新的显示名" } });
+  fireEvent.change(screen.getByLabelText("更换图片"), { target: { files: [raw] } });
+  expect(screen.getByRole("alert").textContent).toContain(reason === "duplicate" ? "真实文件名重复" : "16 MB");
+  expect(screen.queryByRole("img", { name: "更换图片预览" })).toBeNull();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("allows a same-name replacement even when the project already has 256 pages", async () => {
+  mount(page, { projectFiles: [page, ...Array.from({ length: 255 }, (_, index) => ({ ...page, id: String(100 + index), name: `${index}.png` }))] });
+  const raw = new File(["image"], page.name, { type: "image/jpeg" });
+  fireEvent.change(screen.getByLabelText("更换图片"), { target: { files: [raw] } });
+  expect(screen.queryByRole("alert")).toBeNull();
+  vi.mocked(fetch).mockImplementation(async () => new Response('{"id":"31"}'));
+  fireEvent.click(screen.getByRole("button", { name: "保存" }));
+  await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
+  expect(fetch).toHaveBeenCalledTimes(2);
 });
 
 it("retains a successful rename receipt when replacement fails and retries only the remaining upload", async () => {

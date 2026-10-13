@@ -4,6 +4,7 @@ import { Check, MessageSquare, Pencil, RotateCcw, Save } from "lucide-react";
 import { api, ApiError } from "../lib/api";
 import { draftKey, sourceDraftKey, useWorkspace } from "../lib/store";
 import { saveTranslationDraft } from "../lib/editing-drafts";
+import { contentLengthError } from "../lib/text";
 import type { Source, Translation } from "../lib/types";
 import { Button, ErrorNotice, IconButton } from "./ui";
 import { SourceInput } from "./source-input";
@@ -166,6 +167,7 @@ export function TranslationInput({
     clearDraft = useWorkspace((s) => s.clearDraft),
     client = useQueryClient();
   const content = draft?.content ?? record?.content ?? "",
+    contentError = contentLengthError(content, "译文"),
     dirty = !!draft,
     stale = !!record && record.source_text_version !== source.text_version,
     // Human saves are last-write-wins: a newer server copy never blocks this draft.
@@ -245,6 +247,7 @@ export function TranslationInput({
         rows={1}
         placeholder={loading ? "正在读取译文…" : "输入译文…"}
         value={content}
+        aria-invalid={contentError ? "true" : undefined}
         disabled={!editable || loading || !targetId}
         onScroll={event => setInputScroll(event.currentTarget.scrollTop)}
         onFocus={() => onEditorFocus?.(text => {
@@ -270,6 +273,7 @@ export function TranslationInput({
             (e.ctrlKey || e.metaKey) &&
             e.key === "Enter" &&
             canSave &&
+            !contentError &&
             !save.isPending
           ) {
             e.preventDefault();
@@ -316,7 +320,7 @@ export function TranslationInput({
               <Button
                 size="dense"
                 variant={dirty ? "default" : "ghost"}
-                disabled={!canSave}
+                disabled={!canSave || !!contentError}
                 busy={save.isPending}
                 onClick={() => save.mutate(useWorkspace.getState().user?.id || "")}
               >
@@ -327,7 +331,7 @@ export function TranslationInput({
           </div>
         </div>
       )}
-      <ErrorNotice error={save.error || select.error} />
+      <ErrorNotice error={contentError ? new Error(contentError) : save.error || select.error} />
     </div>
   );
 }

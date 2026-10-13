@@ -9,17 +9,16 @@ import (
 
 // Revision projections are business history, independent of old-data import evidence.
 type SourceRevision struct {
-	ID             int64
-	SourceID       int64
-	Content        string
-	X              *float64
-	Y              *float64
-	PositionType   *string
-	LineBreakAfter *bool
-	SourceVersion  *int64
-	EditorName     string
-	OccurredAt     *time.Time
-	RecordedAt     time.Time
+	ID            int64
+	SourceID      int64
+	Content       string
+	X             *float64
+	Y             *float64
+	PositionType  *string
+	SourceVersion *int64
+	EditorName    string
+	OccurredAt    *time.Time
+	RecordedAt    time.Time
 }
 type TranslationRevision struct {
 	ID                 int64

@@ -138,26 +138,6 @@ func (_u *SourceHistoryUpdate) ClearPositionType() *SourceHistoryUpdate {
 	return _u
 }
 
-// SetLineBreakAfter sets the "line_break_after" field.
-func (_u *SourceHistoryUpdate) SetLineBreakAfter(v bool) *SourceHistoryUpdate {
-	_u.mutation.SetLineBreakAfter(v)
-	return _u
-}
-
-// SetNillableLineBreakAfter sets the "line_break_after" field if the given value is not nil.
-func (_u *SourceHistoryUpdate) SetNillableLineBreakAfter(v *bool) *SourceHistoryUpdate {
-	if v != nil {
-		_u.SetLineBreakAfter(*v)
-	}
-	return _u
-}
-
-// ClearLineBreakAfter clears the value of the "line_break_after" field.
-func (_u *SourceHistoryUpdate) ClearLineBreakAfter() *SourceHistoryUpdate {
-	_u.mutation.ClearLineBreakAfter()
-	return _u
-}
-
 // SetSourceVersion sets the "source_version" field.
 func (_u *SourceHistoryUpdate) SetSourceVersion(v int64) *SourceHistoryUpdate {
 	_u.mutation.ResetSourceVersion()
@@ -319,12 +299,6 @@ func (_u *SourceHistoryUpdate) sqlSave(ctx context.Context) (_node int, err erro
 	if _u.mutation.PositionTypeCleared() {
 		_spec.ClearField(sourcehistory.FieldPositionType, field.TypeString)
 	}
-	if value, ok := _u.mutation.LineBreakAfter(); ok {
-		_spec.SetField(sourcehistory.FieldLineBreakAfter, field.TypeBool, value)
-	}
-	if _u.mutation.LineBreakAfterCleared() {
-		_spec.ClearField(sourcehistory.FieldLineBreakAfter, field.TypeBool)
-	}
 	if value, ok := _u.mutation.SourceVersion(); ok {
 		_spec.SetField(sourcehistory.FieldSourceVersion, field.TypeInt64, value)
 	}
@@ -477,26 +451,6 @@ func (_u *SourceHistoryUpdateOne) SetNillablePositionType(v *string) *SourceHist
 // ClearPositionType clears the value of the "position_type" field.
 func (_u *SourceHistoryUpdateOne) ClearPositionType() *SourceHistoryUpdateOne {
 	_u.mutation.ClearPositionType()
-	return _u
-}
-
-// SetLineBreakAfter sets the "line_break_after" field.
-func (_u *SourceHistoryUpdateOne) SetLineBreakAfter(v bool) *SourceHistoryUpdateOne {
-	_u.mutation.SetLineBreakAfter(v)
-	return _u
-}
-
-// SetNillableLineBreakAfter sets the "line_break_after" field if the given value is not nil.
-func (_u *SourceHistoryUpdateOne) SetNillableLineBreakAfter(v *bool) *SourceHistoryUpdateOne {
-	if v != nil {
-		_u.SetLineBreakAfter(*v)
-	}
-	return _u
-}
-
-// ClearLineBreakAfter clears the value of the "line_break_after" field.
-func (_u *SourceHistoryUpdateOne) ClearLineBreakAfter() *SourceHistoryUpdateOne {
-	_u.mutation.ClearLineBreakAfter()
 	return _u
 }
 
@@ -690,12 +644,6 @@ func (_u *SourceHistoryUpdateOne) sqlSave(ctx context.Context) (_node *SourceHis
 	}
 	if _u.mutation.PositionTypeCleared() {
 		_spec.ClearField(sourcehistory.FieldPositionType, field.TypeString)
-	}
-	if value, ok := _u.mutation.LineBreakAfter(); ok {
-		_spec.SetField(sourcehistory.FieldLineBreakAfter, field.TypeBool, value)
-	}
-	if _u.mutation.LineBreakAfterCleared() {
-		_spec.ClearField(sourcehistory.FieldLineBreakAfter, field.TypeBool)
 	}
 	if value, ok := _u.mutation.SourceVersion(); ok {
 		_spec.SetField(sourcehistory.FieldSourceVersion, field.TypeInt64, value)

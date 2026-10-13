@@ -2,12 +2,14 @@ package data
 
 import (
 	"context"
+	"errors"
 	"path"
 	"strconv"
 	"strings"
 	"time"
 
 	entsql "entgo.io/ent/dialect/sql"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/riverqueue/river"
 
@@ -20,7 +22,8 @@ import (
 	"poncis/backend/internal/data/postgres"
 )
 
-// WithinExportExecution owns one PostgreSQL session lock across I/O, without holding a transaction.
+// WithinExportExecution owns the project's format slot across I/O, without holding a transaction.
+// A cancelled task may still be finishing a storage call when its successor is admitted.
 // Every SQL operation in the callback uses this connection, including detached failure receipts.
 func (r *DeliveryRepository) WithinExportExecution(ctx context.Context, id int64, run func(delivery.ExportRepository) error) error {
 	connection, err := r.pool.Acquire(ctx)
@@ -28,6 +31,16 @@ func (r *DeliveryRepository) WithinExportExecution(ctx context.Context, id int64
 		return storageError(err)
 	}
 	key := "export-execution:" + strconv.FormatInt(id, 10)
+	var projectID int64
+	var format string
+	err = connection.QueryRow(ctx, `SELECT project_id,format FROM export_tasks WHERE id=$1`, id).Scan(&projectID, &format)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		connection.Release()
+		return storageError(err)
+	}
+	if err == nil {
+		key = "export-execution:" + strconv.FormatInt(projectID, 10) + ":" + format
+	}
 	if _, err = connection.Exec(ctx, `SELECT pg_advisory_lock(hashtextextended($1,0))`, key); err != nil {
 		// A cancelled lock request can have acquired the lock before losing its response.
 		closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

@@ -255,9 +255,22 @@ func (a *API) uploadAsset(c *gin.Context) (any, error) {
 			_ = part.Close()
 			continue
 		}
+		if part.FormName() == "exclude_file_id" {
+			b, err := io.ReadAll(io.LimitReader(part, 32))
+			_ = part.Close()
+			if err != nil {
+				return nil, err
+			}
+			if !validID(string(b)) {
+				return nil, &biz.Error{Code: biz.CodeInvalid, Message: "exclude_file_id 必须是有效的文件 ID"}
+			}
+			id := requestID(string(b))
+			input.ExcludeFileID = &id
+			continue
+		}
 		if part.FormName() != "file" || found || part.FileName() == "" {
 			_ = part.Close()
-			return nil, &biz.Error{Code: biz.CodeInvalid, Message: "Exactly one file and optional kind are supported"}
+			return nil, &biz.Error{Code: biz.CodeInvalid, Message: "Exactly one file with optional kind and exclude_file_id is supported"}
 		}
 		found = true
 		input.Name = part.FileName()

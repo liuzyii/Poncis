@@ -88,11 +88,6 @@ func PositionType(v string) predicate.Source {
 	return predicate.Source(sql.FieldEQ(FieldPositionType, v))
 }
 
-// LineBreakAfter applies equality check predicate on the "line_break_after" field. It's identical to LineBreakAfterEQ.
-func LineBreakAfter(v bool) predicate.Source {
-	return predicate.Source(sql.FieldEQ(FieldLineBreakAfter, v))
-}
-
 // Requirement applies equality check predicate on the "requirement" field. It's identical to RequirementEQ.
 func Requirement(v string) predicate.Source {
 	return predicate.Source(sql.FieldEQ(FieldRequirement, v))
@@ -491,26 +486,6 @@ func PositionTypeEqualFold(v string) predicate.Source {
 // PositionTypeContainsFold applies the ContainsFold predicate on the "position_type" field.
 func PositionTypeContainsFold(v string) predicate.Source {
 	return predicate.Source(sql.FieldContainsFold(FieldPositionType, v))
-}
-
-// LineBreakAfterEQ applies the EQ predicate on the "line_break_after" field.
-func LineBreakAfterEQ(v bool) predicate.Source {
-	return predicate.Source(sql.FieldEQ(FieldLineBreakAfter, v))
-}
-
-// LineBreakAfterNEQ applies the NEQ predicate on the "line_break_after" field.
-func LineBreakAfterNEQ(v bool) predicate.Source {
-	return predicate.Source(sql.FieldNEQ(FieldLineBreakAfter, v))
-}
-
-// LineBreakAfterIsNil applies the IsNil predicate on the "line_break_after" field.
-func LineBreakAfterIsNil() predicate.Source {
-	return predicate.Source(sql.FieldIsNull(FieldLineBreakAfter))
-}
-
-// LineBreakAfterNotNil applies the NotNil predicate on the "line_break_after" field.
-func LineBreakAfterNotNil() predicate.Source {
-	return predicate.Source(sql.FieldNotNull(FieldLineBreakAfter))
 }
 
 // RequirementEQ applies the EQ predicate on the "requirement" field.

@@ -29,6 +29,11 @@ ALTER TABLE ONLY app.files
 
 CREATE INDEX files_tree ON app.files USING btree (project_id, parent_id, order_key, id);
 
+-- Physical filenames identify live documents across the whole project, including folders.
+-- Historical assets and editable display names do not participate in this identity.
+CREATE UNIQUE INDEX files_live_name ON app.files (project_id, name)
+    WHERE NOT archived AND kind <> 'folder';
+
 CREATE TRIGGER files_tree_check BEFORE INSERT OR UPDATE OF parent_id ON app.files FOR EACH ROW EXECUTE FUNCTION app.validate_file_tree();
 
 ;

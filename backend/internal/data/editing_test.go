@@ -240,6 +240,7 @@ func TestSharedTranslationPostgresAtomicity(t *testing.T) {
 	t.Run("complete-project-writes", func(t *testing.T) { verifyProjectCommands(t, ctx, pool, first, team) })
 	t.Run("complete-document-lifecycle", func(t *testing.T) { verifyDocuments(t, ctx, pool, first, otherProject, otherTarget) })
 	t.Run("complete-delivery-lifecycle", func(t *testing.T) { verifyDelivery(t, ctx, pool, first, second, set) })
+	t.Run("upload-and-export-admission", func(t *testing.T) { verifyUploadExportAdmission(t, ctx, pool, first, second, set) })
 	t.Run("editing-history-retention", func(t *testing.T) { verifyEditingHistorySnapshotsAndRetention(t, ctx, pool) })
 	_, err = service.SaveTranslation(ctx, biz.Actor{ID: first}, editing.SaveTranslationCommand{SourceID: source, TargetID: target, Content: "historical page"})
 	if !errors.As(err, &failure) || failure.Code != biz.CodeConflict {

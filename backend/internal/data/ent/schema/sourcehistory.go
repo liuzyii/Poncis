@@ -22,7 +22,6 @@ func (SourceHistory) Fields() []ent.Field {
 		field.Float("x").Optional().Nillable(),
 		field.Float("y").Optional().Nillable(),
 		field.String("position_type").Optional().Nillable(),
-		field.Bool("line_break_after").Optional().Nillable(),
 		field.Int64("source_version").Optional().Nillable(),
 		field.String("editor_name"),
 		field.Time("occurred_at").Optional().Nillable(),

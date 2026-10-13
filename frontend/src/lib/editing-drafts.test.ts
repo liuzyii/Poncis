@@ -4,13 +4,14 @@ import { api } from "./api";
 import { saveSourceDraft, saveTranslationDraft } from "./editing-drafts";
 import { draftKey, sourceDraftKey, useWorkspace } from "./store";
 import type { Source, Translation, User } from "./types";
+import { maxContentCharacters } from "./text";
 
 vi.mock("./api", () => ({ api: vi.fn() }));
 const request = vi.mocked(api);
 const actor: User = { id: "member", name: "成员", email: "member@example.test",
   admin: false, disabled: false, is_placeholder: false };
 const source: Source = { id: "source", file_version_id: "page-version", content: "原文", order_key: 10,
-  x: 0.3, y: 0.4, position_type: "inside", line_break_after: null, requirement: "required",
+  x: 0.3, y: 0.4, position_type: "inside", requirement: "required",
   archived: false, version: 1, text_version: 1 };
 const translation: Translation = { id: "translation", source_id: source.id, target_id: "target",
   content: "译文", version: 2, contributor_id: actor.id, source_text_version: 1,
@@ -30,6 +31,17 @@ beforeEach(() => {
   request.mockReset();
 });
 afterEach(() => useWorkspace.getState().reset());
+
+it.each(["original", "translation"])("rejects an oversized %s before any request while keeping the entire draft", async kind => {
+  const key = kind === "original" ? originalKey : translatedKey,
+    draft = { content: "𠮷".repeat(maxContentCharacters + 1), baseVersion: 1 };
+  useWorkspace.getState().setDraft(key, draft);
+  const saving = kind === "original" ? saveSourceDraft(new QueryClient(), source, actor.id)
+    : saveTranslationDraft(new QueryClient(), source, "target", actor.id, translation);
+  await expect(saving).rejects.toThrow("当前有 1,001 个");
+  expect(request).not.toHaveBeenCalled();
+  expect(useWorkspace.getState().drafts[key]).toEqual(draft);
+});
 
 it("shares a source receipt between page and individual saves, preserving edits made in flight", async () => {
   const client = new QueryClient(), sent = deferred<Source>();

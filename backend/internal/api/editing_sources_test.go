@@ -40,12 +40,12 @@ func TestOriginalProofreadingAndRestoreRoutesKeepThePublicContract(t *testing.T)
 		router.ServeHTTP(recorder, req)
 		return recorder
 	}
-	for _, body := range []string{`{}`, `{"expected_version":null}`, `{"expected_version":0}`, `{"expected_version":1,"actor_id":"forged"}`} {
+	for _, body := range []string{`{}`, `{"expected_version":null}`, `{"expected_version":0}`, `{"expected_version":1,"actor_id":"forged"}`, `{"expected_version":1,"line_break_after":true}`} {
 		if response := request(http.MethodPatch, "/api/sources/"+strconv.FormatInt(source, 10), body); response.Code != 400 {
 			t.Fatalf("invalid original patch returned %d: %s", response.Code, response.Body.String())
 		}
 	}
-	response := request(http.MethodPatch, "/api/sources/"+strconv.FormatInt(source, 10), `{"expected_version":1,"content":"new original","clear_position":true}`)
+	response := request(http.MethodPatch, "/api/sources/"+strconv.FormatInt(source, 10), `{"expected_version":1,"content":"new original\nsecond line","clear_position":true}`)
 	if response.Code != 200 {
 		t.Fatalf("original edit returned %d: %s", response.Code, response.Body.String())
 	}
@@ -53,13 +53,19 @@ func TestOriginalProofreadingAndRestoreRoutesKeepThePublicContract(t *testing.T)
 	if err := json.Unmarshal(response.Body.Bytes(), &original); err != nil {
 		t.Fatal(err)
 	}
-	for _, field := range []string{"id", "file_version_id", "order_key", "content", "x", "y", "position_type", "line_break_after", "requirement", "archived", "text_version", "version"} {
+	for _, field := range []string{"id", "file_version_id", "order_key", "content", "x", "y", "position_type", "requirement", "archived", "text_version", "version"} {
 		if _, ok := original[field]; !ok {
 			t.Fatalf("missing source JSON field %s", field)
 		}
 	}
 	if original["x"] != nil || original["y"] != nil || original["version"] != float64(2) || original["text_version"] != float64(2) {
 		t.Fatal("original DTO changed version/null contract")
+	}
+	if original["content"] != "new original\nsecond line" {
+		t.Fatal("original edit changed the user's line breaks")
+	}
+	if _, exists := original["line_break_after"]; exists {
+		t.Fatal("removed line-break control leaked into the response")
 	}
 	if response := request(http.MethodPatch, "/api/sources/"+strconv.FormatInt(source, 10), `{"expected_version":1,"content":"stale"}`); response.Code != 409 {
 		t.Fatal("stale original patch was not a conflict")

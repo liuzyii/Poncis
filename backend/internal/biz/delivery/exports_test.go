@@ -7,12 +7,26 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"path"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"poncis/backend/internal/biz"
 )
+
+func safePath(value string) bool {
+	if value == "" || path.IsAbs(value) || strings.ContainsAny(value, "\\\x00\r\n") {
+		return false
+	}
+	for _, part := range strings.Split(value, "/") {
+		if part == "" || part == "." || part == ".." {
+			return false
+		}
+	}
+	return true
+}
 
 type exportReceiptFixture struct {
 	ExportRepository
@@ -222,10 +236,10 @@ func TestExportClosedReceiptConnectionRemainsRecoverableWithoutAnotherPut(t *tes
 	}
 }
 
-func TestZIPKeepsTranslatedTextAndDecimalOutputIdentity(t *testing.T) {
+func TestZIPKeepsTranslatedTextLineBreaksAndDecimalOutputIdentity(t *testing.T) {
 	const id int64 = 9007199254740993
 	snapshot := Snapshot{ID: id, Files: []ExportFile{{Path: "chapter.txt", Kind: "text", Sources: []ExportSource{
-		{Content: "第一行", LineBreakAfter: new(true)}, {Content: "第二行"},
+		{Content: "第一行\n\n第二行\r\n"}, {Content: "第三行"}, {Content: "紧接第三行"},
 	}}}}
 	var output bytes.Buffer
 	contentType, err := (&ExportService{}).Build(context.Background(), snapshot, "zip", &output)
@@ -248,7 +262,7 @@ func TestZIPKeepsTranslatedTextAndDecimalOutputIdentity(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if string(entries["translated/chapter.txt"]) != "第一行\n第二行" || len(entries["translations.txt"]) == 0 {
+	if string(entries["translated/chapter.txt"]) != "第一行\n\n第二行\r\n第三行紧接第三行" || len(entries["translations.txt"]) == 0 {
 		t.Fatal("translation files differ")
 	}
 	var metadata struct {
@@ -259,42 +273,184 @@ func TestZIPKeepsTranslatedTextAndDecimalOutputIdentity(t *testing.T) {
 	}
 }
 
-func TestZIPEntriesShareOneContentBudget(t *testing.T) {
-	snapshot := Snapshot{Files: []ExportFile{{Path: "chapter.txt", Kind: "text", Sources: []ExportSource{
-		{Content: strings.Repeat("translation ", 512)},
-	}}}}
-	service := &ExportService{}
-	var complete bytes.Buffer
-	if _, err := service.Build(context.Background(), snapshot, "zip", &complete); err != nil {
+func TestLabelplusMatchesMoeflowWireFormat(t *testing.T) {
+	// This mirrors moeflow's test_to_labelplus fixture and its two parsers: a
+	// version/group header, real relative filenames and normalized coordinates.
+	// Marked empty entries retain their position; unmarked empty entries are skipped.
+	snapshot := Snapshot{Files: []ExportFile{
+		{Path: "file0.png", Kind: "image"},
+		{Path: "file1.png", Kind: "image", Sources: []ExportSource{
+			{Content: "f1t1-new", X: new(0.11111), Y: new(0.22222), PositionType: new("inside")},
+			{Content: "f1t2-select", X: new(0.99999), Y: new(0.123456789), PositionType: new("inside")},
+			{X: new(1.0), Y: new(0.0), PositionType: new("inside")},
+			{},
+			{Content: "一行\n\n二行\r\n三行\r四行", X: new(0.00001), Y: new(1.0), PositionType: new("outside")},
+		}},
+		{Path: "f1/f2/file2.jpg", Kind: "image", Sources: []ExportSource{
+			{Content: "f2t1-proofread", X: new(0.0), Y: new(0.0), PositionType: new("inside")},
+			{Content: "f2t2", X: new(0.0), Y: new(0.0), PositionType: new("inside")},
+		}},
+		{Path: "file3.txt", Kind: "text", Sources: []ExportSource{{Content: "f3t1"}, {Content: "f3t2"}}},
+		{Path: "reference.pdf", Kind: "attachment"},
+	}}
+	want := "1,0\r\n-\r\n框内\r\n框外\r\n-\r\n可使用 LabelPlus Photoshop 脚本导入 psd 中\r\n" +
+		">>>>>>>>[file0.png]<<<<<<<<\r\n" +
+		">>>>>>>>[file1.png]<<<<<<<<\r\n" +
+		"----------------[1]----------------[0.11111,0.22222,1]\r\nf1t1-new\r\n" +
+		"----------------[2]----------------[0.99999,0.123456789,1]\r\nf1t2-select\r\n" +
+		"----------------[3]----------------[1.0,0.0,1]\r\n\r\n" +
+		"----------------[5]----------------[1e-05,1.0,2]\r\n一行\r\n\r\n二行\r\n三行\r\n四行\r\n" +
+		">>>>>>>>[f1/f2/file2.jpg]<<<<<<<<\r\n" +
+		"----------------[1]----------------[0.0,0.0,1]\r\nf2t1-proofread\r\n" +
+		"----------------[2]----------------[0.0,0.0,1]\r\nf2t2\r\n"
+	var output bytes.Buffer
+	contentType, err := (&ExportService{}).Build(context.Background(), snapshot, "labelplus", &output)
+	if err != nil || contentType != "text/plain; charset=utf-8" || output.String() != want {
+		t.Fatalf("moeflow LabelPlus byte format differs: %v, %q", err, output.String())
+	}
+}
+
+type originalBytesStore struct {
+	ObjectStore
+	objects map[string][]byte
+	opens   []string
+	closed  int
+}
+
+func (s *originalBytesStore) Open(_ context.Context, ref ObjectRef) (io.ReadCloser, error) {
+	value, ok := s.objects[ref.Path]
+	if !ok {
+		return nil, ErrObjectMissing
+	}
+	s.opens = append(s.opens, ref.Path)
+	return &originalBytesReader{Reader: bytes.NewReader(value), store: s}, nil
+}
+
+type originalBytesReader struct {
+	io.Reader
+	store *originalBytesStore
+}
+
+func (r *originalBytesReader) Close() error { r.store.closed++; return nil }
+
+func TestZIPIncludesUploadedTextAndAttachmentsWithoutChangingTranslationBytes(t *testing.T) {
+	store := &originalBytesStore{objects: map[string][]byte{
+		"raw-image":      {0xff, 0xd8, 0x00, 0xff, 0xd9},
+		"raw-text":       []byte("原文\r\n第二行\n\n"),
+		"raw-attachment": {0x25, 0x50, 0x44, 0x46, 0x00, 0x01},
+	}}
+	snapshot := Snapshot{Files: []ExportFile{
+		{Path: "chapter/page.jpg", Kind: "image", ObjectRef: &ObjectRef{Path: "raw-image"}},
+		{Path: "chapter/story.txt", Kind: "text", ObjectRef: &ObjectRef{Path: "raw-text"}, Sources: []ExportSource{{Content: "第一条\n"}, {Content: "第二条"}}},
+		{Path: "notes/reference.pdf", Kind: "attachment", ObjectRef: &ObjectRef{Path: "raw-attachment"}},
+		{Path: "manual.txt", Kind: "text", Sources: []ExportSource{{Content: "手工正文"}}},
+	}}
+	var output bytes.Buffer
+	if _, err := (&ExportService{store: store}).Build(context.Background(), snapshot, "zip", &output); err != nil {
 		t.Fatal(err)
 	}
-	archive, err := zip.NewReader(bytes.NewReader(complete.Bytes()), int64(complete.Len()))
+	archive, err := zip.NewReader(bytes.NewReader(output.Bytes()), int64(output.Len()))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var total, labels int64
+	entries := map[string][]byte{}
 	for _, entry := range archive.File {
-		total += int64(entry.UncompressedSize64)
-		if entry.Name == "translations.txt" {
-			labels = int64(entry.UncompressedSize64)
+		body, err := entry.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		entries[entry.Name], err = io.ReadAll(body)
+		body.Close()
+		if err != nil {
+			t.Fatal(err)
 		}
 	}
-	if labels == 0 || total <= int64(complete.Len()) {
-		t.Fatal("fixture must include translations.txt and fit the compressed budget")
+	for name, want := range map[string][]byte{
+		"images/chapter/page.jpg":         store.objects["raw-image"],
+		"originals/chapter/story.txt":     store.objects["raw-text"],
+		"attachments/notes/reference.pdf": store.objects["raw-attachment"],
+		"translated/chapter/story.txt":    []byte("第一条\n第二条"),
+		"translated/manual.txt":           []byte("手工正文"),
+	} {
+		if !bytes.Equal(entries[name], want) {
+			t.Fatal("uploaded original or translation bytes were lost", name, entries[name])
+		}
 	}
-	for _, budget := range []int64{total, total - 1} {
-		var output bytes.Buffer
-		contentType, err := service.build(context.Background(), snapshot, "zip", &output, budget)
-		if budget == total {
-			if err != nil || contentType != "application/zip" || !bytes.Equal(output.Bytes(), complete.Bytes()) {
-				t.Fatal("exact content budget must produce the complete archive", err)
+	if len(entries) != 7 || store.closed != 3 || len(store.opens) != 3 {
+		t.Fatal("ZIP lost an entry or did not close exactly the originals it read", len(entries), store)
+	}
+	labels := string(entries["translations.txt"])
+	if !strings.Contains(labels, ">>>>>>>>[chapter/page.jpg]<<<<<<<<") || strings.Contains(labels, "story.txt") || strings.Contains(labels, "reference.pdf") || strings.Contains(labels, "manual.txt") {
+		t.Fatal("LabelPlus incorrectly includes files outside its image format", labels)
+	}
+}
+
+type zeroExportReader struct{}
+
+func (zeroExportReader) Read(value []byte) (int, error) {
+	clear(value)
+	return len(value), nil
+}
+
+type largeOriginalStore struct {
+	ObjectStore
+	size int64
+}
+
+func (s *largeOriginalStore) Open(context.Context, ObjectRef) (io.ReadCloser, error) {
+	return io.NopCloser(io.LimitReader(zeroExportReader{}, s.size)), nil
+}
+
+func TestZIPStreamsPastFormerImageAndTotalContentLimits(t *testing.T) {
+	const imageSize = 32*1024*1024 + 1
+	snapshot := Snapshot{Files: make([]ExportFile, 9)}
+	for i := range snapshot.Files {
+		snapshot.Files[i] = ExportFile{Path: "page-" + strconv.Itoa(i) + ".jpg", Kind: "image", ObjectRef: &ObjectRef{Path: "original"}}
+	}
+	service := &ExportService{store: &largeOriginalStore{size: imageSize}}
+	var output bytes.Buffer
+	contentType, err := service.Build(context.Background(), snapshot, "zip", &output)
+	if err != nil || contentType != "application/zip" {
+		t.Fatal(contentType, err)
+	}
+	archive, err := zip.NewReader(bytes.NewReader(output.Bytes()), int64(output.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var total int64
+	images := 0
+	for _, entry := range archive.File {
+		if strings.HasPrefix(entry.Name, "images/") {
+			if entry.UncompressedSize64 != imageSize {
+				t.Fatal("an original was truncated at the former image limit", entry.Name, entry.UncompressedSize64)
 			}
-			continue
+			images++
+			total += int64(entry.UncompressedSize64)
 		}
-		var failure *biz.Error
-		if !errors.As(err, &failure) || failure.Code != biz.CodeInvalid || failure.Message != "ZIP content exceeds size limit" {
-			t.Fatal("ZIP entries, including translations.txt, did not share the content budget", err)
+	}
+	if images != 9 || total <= 256*1024*1024 {
+		t.Fatal("the archive did not pass the former aggregate content limit", images, total)
+	}
+}
+
+type exportByteCounter int64
+
+func (w *exportByteCounter) Write(value []byte) (int, error) {
+	*w += exportByteCounter(len(value))
+	return len(value), nil
+}
+
+func TestExportWriterHasNoFixedTotalSizeLimit(t *testing.T) {
+	var total exportByteCounter
+	writer := &exportWriter{ctx: context.Background(), dst: &total}
+	chunk := make([]byte, 64*1024)
+	for i := 0; i <= 4096; i++ {
+		if _, err := writer.Write(chunk); err != nil {
+			t.Fatal("export output hit the removed 256 MiB limit", err)
 		}
+	}
+	if total <= 256*1024*1024 {
+		t.Fatal("the output did not pass the former total size limit", total)
 	}
 }
 
@@ -360,16 +516,30 @@ func exportErrorMessage(t *testing.T, err error, code biz.Code, parts ...string)
 	return failure.Message
 }
 
-func TestExportAdmissionDistinguishesUnsafeAndDuplicateRealNames(t *testing.T) {
-	_, err := prepareSnapshot(Snapshot{Files: []ExportFile{{Path: "../bad.jpg", DisplayName: "封面", Kind: "image"}}}, "labelplus")
-	unsafe := exportErrorMessage(t, err, biz.CodeInvalid, "封面", "../bad.jpg", "路径", "文件设置", "更换", "修改显示名不会改变实际文件名")
-	_, err = prepareSnapshot(Snapshot{Files: []ExportFile{
+func TestExportNamesAreSafeAndResolveRealNameCollisions(t *testing.T) {
+	original := Snapshot{Files: []ExportFile{
 		{Path: "same.jpg", DisplayName: "第一页", Kind: "image"},
 		{Path: "same.jpg", DisplayName: "第二页", Kind: "image"},
-	}}, "labelplus")
-	duplicate := exportErrorMessage(t, err, biz.CodeInvalid, "第一页", "第二页", "same.jpg", "重复", "不同文件名", "条目会保留", "移除重复页面")
-	if unsafe == duplicate {
-		t.Fatal("two distinct export failures were combined into one message")
+		{Path: "same (2).jpg", Kind: "image"},
+		{Path: "same.jpg", Kind: "image"},
+	}}
+	prepared, err := prepareSnapshot(original, "labelplus")
+	if err != nil {
+		t.Fatal("real-name collisions still prevent an export", err)
+	}
+	for i, expected := range []string{"same.jpg", "same (3).jpg", "same (2).jpg", "same (4).jpg"} {
+		if prepared.Files[i].Path != expected {
+			t.Fatal("export name resolution overwrote another page", prepared.Files)
+		}
+	}
+	if original.Files[1].Path != "same.jpg" || original.Files[3].Path != "same.jpg" {
+		t.Fatal("export name resolution changed the original snapshot")
+	}
+	for _, name := range []string{"../bad.jpg", "/etc/page.jpg", "C:\\folder\\page.jpg", "folder//./../page.jpg", "bad\r\nname.jpg", "\x00", ""} {
+		prepared, err := prepareSnapshot(Snapshot{Files: []ExportFile{{Path: name, Kind: "image"}}}, "labelplus")
+		if err != nil || !safePath(prepared.Files[0].Path) || strings.Contains(prepared.Files[0].Path, ":") {
+			t.Fatal("export output retained an unsafe name", name, prepared, err)
+		}
 	}
 	value, err := prepareSnapshot(Snapshot{Files: []ExportFile{
 		{Path: "first.jpg", DisplayName: "同一个显示名称", Kind: "image"},
@@ -377,6 +547,79 @@ func TestExportAdmissionDistinguishesUnsafeAndDuplicateRealNames(t *testing.T) {
 	}}, "labelplus")
 	if err != nil || len(value.Files) != 2 || value.Files[0].Path != "first.jpg" || value.Files[1].Path != "second.jpg" {
 		t.Fatal("display-name collisions changed the actual export path rule", value, err)
+	}
+}
+
+func TestLabelplusIgnoresTextPagePathsAndKeepsOriginalEntryNumbers(t *testing.T) {
+	snapshot := Snapshot{Files: []ExportFile{
+		{Path: "../not-consumed.txt", Kind: "text"},
+		{Path: "../not-consumed.txt", Kind: "text"},
+		{Path: "page.jpg", Kind: "image", Sources: []ExportSource{
+			{SourceID: 1, DisplayOrder: 2, Requirement: "required"},
+			{SourceID: 2, DisplayOrder: 7, Content: "译文", X: new(0.2), Y: new(0.3), PositionType: new("inside")},
+			{SourceID: 3, Requirement: "required"},
+			{SourceID: 4, Content: "末尾", X: new(0.4), Y: new(0.5), PositionType: new("outside")},
+		}},
+	}}
+	prepared, err := prepareSnapshot(snapshot, "labelplus")
+	if err != nil || len(prepared.Warnings) != 2 {
+		t.Fatal("unconsumed paths or empty unmarked translations blocked LabelPlus", prepared, err)
+	}
+	var output bytes.Buffer
+	if _, err := (&ExportService{}).Build(context.Background(), snapshot, "labelplus", &output); err != nil {
+		t.Fatal(err)
+	}
+	labels := output.String()
+	if strings.Contains(labels, "not-consumed") || !strings.Contains(labels, "----------------[7]----------------") || !strings.Contains(labels, "----------------[4]----------------") || strings.Contains(labels, "----------------[1]----------------") || strings.Contains(labels, "----------------[3]----------------") {
+		t.Fatal("skipping empty translations changed the saved entry numbering", labels)
+	}
+}
+
+func TestZIPUsesTheSameResolvedNamesForOriginalsAndLabelplus(t *testing.T) {
+	snapshot := Snapshot{Files: []ExportFile{
+		{Path: "../same.jpg", Kind: "image", ObjectRef: &ObjectRef{Path: "original-one"}, Sources: []ExportSource{
+			{Content: "第一条", X: new(0.2), Y: new(0.3), PositionType: new("inside")},
+		}},
+		{Path: "same.jpg", Kind: "image", ObjectRef: &ObjectRef{Path: "original-two"}, Sources: []ExportSource{
+			{SourceID: 22, Requirement: "required"},
+			{Content: "第二条", X: new(0.4), Y: new(0.5), PositionType: new("outside")},
+		}},
+	}}
+	var output bytes.Buffer
+	service := &ExportService{store: &largeOriginalStore{size: 1}}
+	if _, err := service.Build(context.Background(), snapshot, "zip", &output); err != nil {
+		t.Fatal(err)
+	}
+	archive, err := zip.NewReader(bytes.NewReader(output.Bytes()), int64(output.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries := map[string][]byte{}
+	for _, entry := range archive.File {
+		if !safePath(entry.Name) {
+			t.Fatal("ZIP contains a dangerous extraction path", entry.Name)
+		}
+		if _, duplicate := entries[entry.Name]; duplicate {
+			t.Fatal("ZIP contains duplicate extraction paths", entry.Name)
+		}
+		body, err := entry.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		entries[entry.Name], err = io.ReadAll(body)
+		body.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	labels := string(entries["translations.txt"])
+	for _, name := range []string{"same.jpg", "same (2).jpg"} {
+		if len(entries["images/"+name]) != 1 || !strings.Contains(labels, ">>>>>>>>["+name+"]<<<<<<<<") {
+			t.Fatal("LabelPlus refers to a different original name than the ZIP", name, labels)
+		}
+	}
+	if !strings.Contains(string(entries["errors.txt"]), "same (2).jpg <22> missing_translation") {
+		t.Fatal("an empty unmarked entry lost its missing-translation warning", string(entries["errors.txt"]))
 	}
 }
 
@@ -460,6 +703,33 @@ func TestExportOriginalFailureKeepsAssetAccessPolicyAndCause(t *testing.T) {
 	exportErrorMessage(t, err, biz.CodeConflict, "正文页", "缺少原图记录")
 	if reader.reads != 0 {
 		t.Fatal("missing original identity still attempted an asset read")
+	}
+}
+
+func TestExportIncludesEveryUploadedOriginalUnderTheSameAccessPolicy(t *testing.T) {
+	for _, kind := range []string{"text", "attachment"} {
+		t.Run(kind, func(t *testing.T) {
+			_, purpose, label := exportOriginalKind(kind)
+			file := ExportFile{Path: "reference.dat", DisplayName: "参考资料", Kind: kind, AssetID: new(int64(7)), ObjectRef: &ObjectRef{Path: "files/7"}}
+			reader := &exportOriginalReader{asset: Asset{Status: "ready", AccessState: "open", Purpose: purpose}}
+			if err := checkOriginalAccess(context.Background(), reader, Snapshot{Files: []ExportFile{file}}, "zip"); err != nil || reader.reads != 1 {
+				t.Fatal("uploaded non-image original was excluded from access validation", err, reader.reads)
+			}
+			reader.asset.AccessState = "restricted"
+			exportErrorMessage(t, checkOriginalAccess(context.Background(), reader, Snapshot{Files: []ExportFile{file}}, "zip"), biz.CodeConflict, "参考资料", label, "不可访问", "重新上传")
+			reader.reads = 0
+			if err := checkOriginalAccess(context.Background(), reader, Snapshot{Files: []ExportFile{file}}, "labelplus"); err != nil || reader.reads != 0 {
+				t.Fatal("non-image originals restricted LabelPlus", err, reader.reads)
+			}
+			file.ObjectRef = nil
+			_, err := prepareSnapshot(Snapshot{Files: []ExportFile{file}}, "zip")
+			exportErrorMessage(t, err, biz.CodeConflict, "参考资料", label, "存储位置", "重新上传")
+		})
+	}
+	reader := &exportOriginalReader{}
+	manual := Snapshot{Files: []ExportFile{{Path: "manual.txt", Kind: "text", Sources: []ExportSource{{Content: "译文"}}}}}
+	if err := checkOriginalAccess(context.Background(), reader, manual, "zip"); err != nil || reader.reads != 0 {
+		t.Fatal("manual text page gained an uploaded-original requirement", err, reader.reads)
 	}
 }
 

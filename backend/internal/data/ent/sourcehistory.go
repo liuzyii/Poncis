@@ -27,8 +27,6 @@ type SourceHistory struct {
 	Y *float64 `json:"y,omitempty"`
 	// PositionType holds the value of the "position_type" field.
 	PositionType *string `json:"position_type,omitempty"`
-	// LineBreakAfter holds the value of the "line_break_after" field.
-	LineBreakAfter *bool `json:"line_break_after,omitempty"`
 	// SourceVersion holds the value of the "source_version" field.
 	SourceVersion *int64 `json:"source_version,omitempty"`
 	// EditorName holds the value of the "editor_name" field.
@@ -45,8 +43,6 @@ func (*SourceHistory) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case sourcehistory.FieldLineBreakAfter:
-			values[i] = new(sql.NullBool)
 		case sourcehistory.FieldX, sourcehistory.FieldY:
 			values[i] = new(sql.NullFloat64)
 		case sourcehistory.FieldID, sourcehistory.FieldSourceID, sourcehistory.FieldSourceVersion:
@@ -108,13 +104,6 @@ func (_m *SourceHistory) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.PositionType = new(string)
 				*_m.PositionType = value.String
-			}
-		case sourcehistory.FieldLineBreakAfter:
-			if value, ok := values[i].(*sql.NullBool); !ok {
-				return fmt.Errorf("unexpected type %T for field line_break_after", values[i])
-			} else if value.Valid {
-				_m.LineBreakAfter = new(bool)
-				*_m.LineBreakAfter = value.Bool
 			}
 		case sourcehistory.FieldSourceVersion:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
@@ -197,11 +186,6 @@ func (_m *SourceHistory) String() string {
 	if v := _m.PositionType; v != nil {
 		builder.WriteString("position_type=")
 		builder.WriteString(*v)
-	}
-	builder.WriteString(", ")
-	if v := _m.LineBreakAfter; v != nil {
-		builder.WriteString("line_break_after=")
-		builder.WriteString(fmt.Sprintf("%v", *v))
 	}
 	builder.WriteString(", ")
 	if v := _m.SourceVersion; v != nil {

@@ -74,20 +74,6 @@ func (_c *SourceHistoryCreate) SetNillablePositionType(v *string) *SourceHistory
 	return _c
 }
 
-// SetLineBreakAfter sets the "line_break_after" field.
-func (_c *SourceHistoryCreate) SetLineBreakAfter(v bool) *SourceHistoryCreate {
-	_c.mutation.SetLineBreakAfter(v)
-	return _c
-}
-
-// SetNillableLineBreakAfter sets the "line_break_after" field if the given value is not nil.
-func (_c *SourceHistoryCreate) SetNillableLineBreakAfter(v *bool) *SourceHistoryCreate {
-	if v != nil {
-		_c.SetLineBreakAfter(*v)
-	}
-	return _c
-}
-
 // SetSourceVersion sets the "source_version" field.
 func (_c *SourceHistoryCreate) SetSourceVersion(v int64) *SourceHistoryCreate {
 	_c.mutation.SetSourceVersion(v)
@@ -241,10 +227,6 @@ func (_c *SourceHistoryCreate) createSpec() (*SourceHistory, *sqlgraph.CreateSpe
 	if value, ok := _c.mutation.PositionType(); ok {
 		_spec.SetField(sourcehistory.FieldPositionType, field.TypeString, value)
 		_node.PositionType = &value
-	}
-	if value, ok := _c.mutation.LineBreakAfter(); ok {
-		_spec.SetField(sourcehistory.FieldLineBreakAfter, field.TypeBool, value)
-		_node.LineBreakAfter = &value
 	}
 	if value, ok := _c.mutation.SourceVersion(); ok {
 		_spec.SetField(sourcehistory.FieldSourceVersion, field.TypeInt64, value)

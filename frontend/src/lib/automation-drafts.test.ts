@@ -5,7 +5,7 @@ import { draftKey, sourceDraftKey, useWorkspace, type AutomationDraft } from "./
 import type { AnalysisTask, Source, Translation } from "./types";
 
 const source: Source = { id: "source", file_version_id: "version", order_key: 1, content: "已保存原文", x: 0.1, y: 0.2,
-  position_type: "inside", line_break_after: null, requirement: "required", archived: false, text_version: 1, version: 2 };
+  position_type: "inside", requirement: "required", archived: false, text_version: 1, version: 2 };
 const baseline: Translation = { id: "translation", source_id: source.id, target_id: "target", contributor_id: "actor", content: "已保存译文",
   selected: false, source_text_version: 1, version: 1, updated_at: null };
 function entries(mode: "both" | "markers" | "text" = "both", overwrite = true, kind: "analysis" | "prefill" = "analysis"): [string, AutomationDraft][] {

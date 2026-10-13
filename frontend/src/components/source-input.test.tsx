@@ -5,11 +5,12 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vite
 import { api } from "../lib/api";
 import { sourceDraftKey, useWorkspace } from "../lib/store";
 import type { Source } from "../lib/types";
+import { maxContentCharacters } from "../lib/text";
 import { NoticeProvider } from "./ui";
 import { SourceInput } from "./source-input";
 
 const source: Source = { id: "source", file_version_id: "version", content: "あ…", order_key: 3,
-  x: 0.3, y: 0.4, position_type: "inside", line_break_after: null, requirement: "required",
+  x: 0.3, y: 0.4, position_type: "inside", requirement: "required",
   archived: false, version: 1, text_version: 1 };
 const key = sourceDraftKey("source", "member");
 const scrollIntoView = Object.getOwnPropertyDescriptor(Element.prototype, "scrollIntoView");
@@ -29,12 +30,12 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-function setup(editable = true) {
+function setup(editable = true, fileKind = "image") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity }, mutations: { retry: false } } });
   client.setQueryData(["file", "file"], { sources: [source] });
   function Subject() {
     const query = useQuery({ queryKey: ["file", "file"], queryFn: () => api<{ sources: Source[] }>("/files/file") });
-    return <SourceInput source={query.data!.sources[0]} number={1} fileKind="image" editable={editable}
+    return <SourceInput source={query.data!.sources[0]} number={1} fileKind={fileKind} editable={editable}
       onSaved={out => { client.setQueryData(["file", "file"], { sources: [out] }); }}
       onRefresh={() => client.invalidateQueries({ queryKey: ["file", "file"] })}/>;
   }
@@ -42,6 +43,39 @@ function setup(editable = true) {
   return client;
 }
 function original() { return screen.getByRole("textbox", { name: "原文 · 第 1 条" }) as HTMLTextAreaElement; }
+it.each(["中", "𠮷"])("saves 1,000 %s original characters without truncating supplementary characters or whitespace", async character => {
+  const content = ` \n${character.repeat(maxContentCharacters - 4)}\n `;
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ ...source, content, version: 2 })));
+  setup(true, "text");
+  expect(original().maxLength).toBe(-1);
+  fireEvent.change(original(), { target: { value: content } });
+  expect(original().value).toBe(content);
+  expect(screen.queryByRole("alert")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "保存原文" }));
+  await waitFor(() => expect(useWorkspace.getState().drafts[key]).toBeUndefined());
+  expect(JSON.parse(fetch.mock.calls[0][1]?.body as string).content).toBe(content);
+});
+it("preserves an oversized original draft with an accurate character count and blocks button and shortcut saves", () => {
+  const fetch = vi.spyOn(globalThis, "fetch"), content = "𠮷".repeat(maxContentCharacters + 1);
+  setup();
+  fireEvent.change(original(), { target: { value: content } });
+  expect(screen.getByRole("alert").textContent).toContain("原文最多允许 1,000 个字符，当前有 1,001 个");
+  expect(original().getAttribute("aria-invalid")).toBe("true");
+  expect((screen.getByRole("button", { name: "保存原文" }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.keyDown(original(), { key: "Enter", ctrlKey: true });
+  expect(fetch).not.toHaveBeenCalled();
+  expect(useWorkspace.getState().drafts[key].content).toBe(content);
+});
+it("saves multiline text exactly as entered without a separate line-ending control", async () => {
+  const content = "第一行\n\n第三行\n";
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ ...source, content, version: 2 })));
+  setup(true, "text");
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  fireEvent.change(original(), { target: { value: content } });
+  fireEvent.click(screen.getByRole("button", { name: "保存原文" }));
+  await waitFor(() => expect(useWorkspace.getState().drafts[key]).toBeUndefined());
+  expect(JSON.parse(fetch.mock.calls[0][1]?.body as string)).toEqual({ expected_version: 1, content });
+});
 it("does not announce an old account's save after its asynchronous page refresh finishes",async()=>{
  vi.spyOn(globalThis,"fetch").mockResolvedValue(new Response(JSON.stringify({...source,content:"已提交",version:2})));
  let finish!:()=>void;

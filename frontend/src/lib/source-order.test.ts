@@ -10,7 +10,7 @@ it.each(["", " ", "0", "-1", "1.5", "1e2", "NaN", "Infinity", "9007199254740992"
 
 function source(id: string, order: number, extra: Partial<Source> = {}): Source {
   return { id, file_version_id: "page", order_key: order, content: `原文 ${id}`,
-    x: 0.2, y: 0.3, position_type: "inside", line_break_after: null,
+    x: 0.2, y: 0.3, position_type: "inside",
     requirement: "required", archived: false, text_version: 1, version: 1, ...extra };
 }
 function shifted(old: Source, position: number): Source {
@@ -52,7 +52,7 @@ it("recognizes a legacy move even when the returned logical position equals its 
 
 it.each([
   { content: "他人改过原文" }, { x: 0.4 }, { y: null }, { position_type: "outside" as const },
-  { line_break_after: true }, { requirement: "ignored" as const }, { archived: true },
+  { requirement: "ignored" as const }, { archived: true },
   { text_version: 2 }, { version: 3 }, { order_key: 4 }, { file_version_id: "other-page" },
 ])("does not rebase a peer with concurrent changes %j", concurrent => {
   const old = source("1", 1), added = source("2", 1), fresh = { ...shifted(old, 2), ...concurrent };

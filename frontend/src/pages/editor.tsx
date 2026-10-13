@@ -30,6 +30,7 @@ import { saveSourceDraft, saveTranslationDraft } from "../lib/editing-drafts";
 import { automationRows, editAutomationItem, usePageAutomation } from "../lib/automation-drafts";
 import { AutomationDraftCard } from "../components/automation-draft-card";
 import { parseSourceOrder, shiftedSourceVersions } from "../lib/source-order";
+import { validateContentLength } from "../lib/text";
 import type {
   FileDetail,
   FileVersion,
@@ -260,8 +261,14 @@ export function EditorPage() {
         throw new Error("当前权限无法保存本页的部分修改，请联系团队管理员。");
       // Check the whole form before sending any known-invalid order.
       for (const source of originals) {
+        validateContentLength(pending[sourceDraftKey(source.id, sent.userId)].content, "原文");
         const order = pending[sourceDraftKey(source.id, sent.userId)].sourceOrderInput;
         if (order !== undefined && parseSourceOrder(order) === null) throw new Error("条目顺序需为正整数，请先修正。");
+      }
+      for (const source of translations) validateContentLength(pending[draftKey(source.id, sent.targetId, sent.userId)].content, "译文");
+      for (const row of automationRows(automation, sources, sent.targetId, sent.userId, client)) {
+        if (row.appliesOriginal) validateContentLength(row.item.content || "", "原文");
+        if (row.draft.kind === "prefill") validateContentLength(row.item.translation || "", "译文");
       }
       for(const term of pageTerms.flatMap(draft=>draft.proposals))if(!term.source.trim())throw new Error("术语原文不能为空，请先修正候选。");
       const current = () => currentEditorScope.current === sent.scope;
@@ -275,6 +282,10 @@ export function EditorPage() {
         const beforeSources = client.getQueryData<FileDetail>(["file", sent.fileId])?.sources || sources;
         const rows = automationRows(entries, beforeSources, sent.targetId, sent.userId, client).filter(row => row.key === key);
         const result = { items: rows.map(row => row.item) };
+        for (const row of rows) {
+          if (row.appliesOriginal) validateContentLength(row.item.content || "", "原文");
+          if (generated.kind === "prefill") validateContentLength(row.item.translation || "", "译文");
+        }
         for (const row of rows) if (row.appliesOriginal && !row.item.content?.trim())
           throw new Error("自动化原文不能为空，请先修正或丢弃候选。");
         const receipt = await api<Task>(`/${generated.kind}-tasks/${generated.task.id}/apply`, { method: "POST", body: { result } });

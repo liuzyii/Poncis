@@ -11,12 +11,12 @@ import (
 
 func TestDurableAutomationSnapshots(t *testing.T) {
 	// An independently written fixture verifies the current persisted contract.
-	raw := []byte(`{"file_id":"2170419830","file_version_id":"3080064536","asset_id":"3008443898","source_set_version":12,"source_language":"ja","target_language":"zh-CN","initial_page":false,"sources":[{"source":{"id":"400234023","project_id":"703916114","file_version_id":"3080064536","order_key":9,"content":"東京","x":0.4,"y":0.7,"position_type":"inside","line_break_after":false,"requirement":"required","archived":false,"text_version":4,"version":6},"replace":{"translation_id":"3185987134","expected_version":8},"current":{"id":"3185987134","version":8,"content":"东京","selected":true}}],"terms":[{"id":"2731417303","source":"東京","target":"东京","tip":"地名","version":3}],"context":{"version":1,"project":{"name":"作品"},"current_page":{"file_id":"2170419830","file_version_id":"3080064536"}},"snapshot_version":2}`)
+	raw := []byte(`{"file_id":"2170419830","file_version_id":"3080064536","asset_id":"3008443898","source_set_version":12,"source_language":"ja","target_language":"zh-CN","initial_page":false,"sources":[{"source":{"id":"400234023","project_id":"703916114","file_version_id":"3080064536","order_key":9,"content":"東京\n\n第二行\r\n","x":0.4,"y":0.7,"position_type":"inside","requirement":"required","archived":false,"text_version":4,"version":6},"replace":{"translation_id":"3185987134","expected_version":8},"current":{"id":"3185987134","version":8,"content":"东京","selected":true}}],"terms":[{"id":"2731417303","source":"東京","target":"东京","tip":"地名","version":3}],"context":{"version":1,"project":{"name":"作品"},"current_page":{"file_id":"2170419830","file_version_id":"3080064536"}},"snapshot_version":2}`)
 	in, err := decodePrefillInput(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if in.FileVersionID != 3080064536 || in.SourceSetVersion != 12 || in.Sources[0].Source.TextVersion != 4 || in.Sources[0].Current == nil || in.Sources[0].Current.Version != 8 || !in.Sources[0].Current.Selected || in.Sources[0].Source.LineBreakAfter == nil || *in.Sources[0].Source.LineBreakAfter || in.Context.Project.Name != "作品" {
+	if in.FileVersionID != 3080064536 || in.SourceSetVersion != 12 || in.Sources[0].Source.TextVersion != 4 || in.Sources[0].Source.Content != "東京\n\n第二行\r\n" || in.Sources[0].Current == nil || in.Sources[0].Current.Version != 8 || !in.Sources[0].Current.Selected || in.Context.Project.Name != "作品" {
 		t.Fatal("persisted identity, edit protection or context was lost")
 	}
 	encoded, err := encodePrefillInput(in)

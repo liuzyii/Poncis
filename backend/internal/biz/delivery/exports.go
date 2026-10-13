@@ -44,14 +44,13 @@ type Warning struct {
 	Kind     string `json:"kind"`
 }
 type ExportSource struct {
-	DisplayOrder   int      `json:"display_order,omitempty"`
-	Requirement    string   `json:"requirement"`
-	SourceID       int64    `json:"source_id,string"`
-	Content        string   `json:"content"`
-	X              *float64 `json:"x"`
-	Y              *float64 `json:"y"`
-	PositionType   *string  `json:"position_type"`
-	LineBreakAfter *bool    `json:"line_break_after"`
+	DisplayOrder int      `json:"display_order,omitempty"`
+	Requirement  string   `json:"requirement"`
+	SourceID     int64    `json:"source_id,string"`
+	Content      string   `json:"content"`
+	X            *float64 `json:"x"`
+	Y            *float64 `json:"y"`
+	PositionType *string  `json:"position_type"`
 }
 type ExportFile struct {
 	FileID      int64          `json:"file_id,string"`
@@ -320,7 +319,7 @@ func (s *ExportService) run(ctx context.Context, id int64) error {
 	}
 	defer func() { _ = file.Close(); _ = os.Remove(file.Name()) }()
 	hash := sha256.New()
-	contentType, err := s.Build(ctx, snapshot, task.Format, io.MultiWriter(file, hash))
+	contentType, err := s.build(ctx, snapshot, task.Format, io.MultiWriter(file, hash))
 	if err != nil {
 		return fail("build_failed", err)
 	}
@@ -443,28 +442,28 @@ func (s *ExportService) Cleanup(ctx context.Context, id int64, location ObjectRe
 	})
 }
 
-// Build writes the artifact and reports its content type. The whole output is bounded, and every
-// archive entry name is checked before it is written.
+// Build prepares an independent snapshot before writing it. Accepted tasks already hold this
+// prepared plan, so the worker writes it directly without repeating static format validation.
 func (s *ExportService) Build(ctx context.Context, snapshot Snapshot, format string, dst io.Writer) (string, error) {
-	return s.build(ctx, snapshot, format, dst, maxExportBytes)
+	prepared, err := prepareSnapshot(snapshot, format)
+	if err != nil {
+		return "", err
+	}
+	return s.build(ctx, prepared, format, dst)
 }
 
-func (s *ExportService) build(ctx context.Context, snapshot Snapshot, format string, dst io.Writer, budget int64) (string, error) {
-	compressed, content := budget, budget
-	limited := &boundedWriter{ctx: ctx, dst: dst, remaining: &compressed, message: "Export exceeds 256 MiB"}
+func (s *ExportService) build(ctx context.Context, snapshot Snapshot, format string, dst io.Writer) (string, error) {
+	writer := &exportWriter{ctx: ctx, dst: dst}
 	if format == "labelplus" {
-		return "text/plain; charset=utf-8", WriteLabelplus(limited, snapshot)
+		return "text/plain; charset=utf-8", WriteLabelplus(writer, snapshot)
 	}
-	archive := zip.NewWriter(limited)
+	archive := zip.NewWriter(writer)
 	create := func(name string) (io.Writer, error) {
-		if !safePath(name) {
-			return nil, &biz.Error{Code: biz.CodeInvalid, Message: "Unsafe ZIP path"}
-		}
 		writer, err := archive.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Deflate})
 		if err != nil {
 			return nil, err
 		}
-		return &boundedWriter{ctx: ctx, dst: writer, remaining: &content, message: "ZIP content exceeds size limit"}, nil
+		return &exportWriter{ctx: ctx, dst: writer}, nil
 	}
 	writeBytes := func(name string, body []byte) error {
 		writer, err := create(name)
@@ -502,18 +501,13 @@ func (s *ExportService) build(ctx context.Context, snapshot Snapshot, format str
 				if _, err := io.WriteString(writer, src.Content); err != nil {
 					return "", err
 				}
-				if src.LineBreakAfter != nil && *src.LineBreakAfter {
-					if _, err := io.WriteString(writer, "\n"); err != nil {
-						return "", err
-					}
-				}
 			}
-			continue
 		}
 		if file.ObjectRef == nil {
 			continue
 		}
-		writer, err := create("images/" + file.Path)
+		directory, _, _ := exportOriginalKind(file.Kind)
+		writer, err := create(directory + "/" + file.Path)
 		if err != nil {
 			return "", err
 		}
@@ -546,62 +540,85 @@ func checkOriginalAccess(ctx context.Context, reader AssetReader, snapshot Snaps
 		return nil
 	}
 	for _, file := range snapshot.Files {
-		if file.Kind != "image" {
+		_, purpose, label := exportOriginalKind(file.Kind)
+		if purpose == "" || (file.Kind == "text" && file.AssetID == nil && file.ObjectRef == nil) {
 			continue
 		}
 		if file.AssetID == nil {
+			if file.Kind != "image" {
+				return &biz.Error{Code: biz.CodeConflict, Message: fmt.Sprintf("文件“%s”缺少%s记录，无法打包 zip。请重新上传此文件后创建导出。", exportPageLabel(file), label)}
+			}
 			return &biz.Error{Code: biz.CodeConflict, Message: fmt.Sprintf("页面“%s”缺少原图记录，无法打包 zip。请核验原图或更换图片后重新创建导出，也可选择 txt（LabelPlus）仅导出译文。", exportPageLabel(file))}
 		}
 		if file.ObjectRef == nil {
-			return &biz.Error{Code: biz.CodeConflict, Message: missingExportImage(file)}
+			return &biz.Error{Code: biz.CodeConflict, Message: missingExportOriginal(file)}
 		}
 		value, err := reader.Asset(ctx, *file.AssetID)
 		if err != nil {
 			message := fmt.Sprintf("页面“%s”的原图无法读取。请核验原图或更换图片后重新创建导出，也可选择 txt（LabelPlus）仅导出译文。", exportPageLabel(file))
+			if file.Kind != "image" {
+				message = fmt.Sprintf("文件“%s”的%s无法读取。请重新上传此文件后创建导出。", exportPageLabel(file), label)
+			}
 			var failure *biz.Error
 			if errors.As(err, &failure) {
 				return &biz.Error{Code: failure.Code, Reason: failure.Reason, Message: message, Cause: err}
 			}
 			return fmt.Errorf("%s：%w", message, err)
 		}
-		if err := availableImage(value); err != nil {
-			return &biz.Error{Code: biz.CodeConflict, Message: fmt.Sprintf("页面“%s”的原图已失效或不可访问。请核验原图或更换图片后重新创建导出，也可选择 txt（LabelPlus）仅导出译文。", exportPageLabel(file)), Cause: err}
+		if value.Status != "ready" || value.AccessState != "open" || value.Purpose != purpose {
+			message := fmt.Sprintf("文件“%s”的%s已失效或不可访问。请重新上传此文件后创建导出。", exportPageLabel(file), label)
+			if file.Kind == "image" {
+				message = fmt.Sprintf("页面“%s”的原图已失效或不可访问。请核验原图或更换图片后重新创建导出，也可选择 txt（LabelPlus）仅导出译文。", exportPageLabel(file))
+			}
+			return &biz.Error{Code: biz.CodeConflict, Message: message}
 		}
 	}
 	return nil
 }
 
-// prepareSnapshot applies the export rules to the frozen snapshot: safe and unique paths, marker
-// completeness, the missing-translation list, and the originals a ZIP cannot do without.
+// prepareSnapshot creates safe, unique output names and validates only facts the format consumes.
+// Renaming an export entry never changes its stored filename or physical storage path.
 func prepareSnapshot(snapshot Snapshot, format string) (Snapshot, error) {
 	if snapshot.Warnings == nil {
 		snapshot.Warnings = []Warning{}
 	}
-	if snapshot.Files == nil {
-		snapshot.Files = []ExportFile{}
-	}
-	paths := map[string]string{}
+	snapshot.Files = append([]ExportFile{}, snapshot.Files...)
+	reserved := map[string]bool{}
 	for i := range snapshot.Files {
 		file := &snapshot.Files[i]
-		if !safePath(file.Path) {
-			return Snapshot{}, &biz.Error{Code: biz.CodeInvalid, Message: fmt.Sprintf("页面“%s”的实际文件名“%s”包含不支持的路径字符或目录片段，无法导出。请在文件设置中更换为文件名不含该路径内容的原稿；修改显示名不会改变实际文件名。", exportPageLabel(*file), file.Path)}
+		if format == "labelplus" && file.Kind != "image" {
+			continue
 		}
-		if previous, duplicate := paths[file.Path]; duplicate {
-			return Snapshot{}, &biz.Error{Code: biz.CodeInvalid, Message: fmt.Sprintf("页面“%s”与页面“%s”的实际文件名“%s”重复，无法导出。请在文件设置中更换为不同文件名的原稿（条目会保留），或移除重复页面；修改显示名不会改变实际文件名。", exportPageLabel(*file), previous, file.Path)}
+		file.Path = exportPath(file.Path)
+		reserved[file.Path] = true
+	}
+	used := map[string]bool{}
+	for i := range snapshot.Files {
+		file := &snapshot.Files[i]
+		if format == "labelplus" && file.Kind != "image" {
+			continue
 		}
-		paths[file.Path] = exportPageLabel(*file)
-		if format == "zip" && file.Kind == "image" && file.ObjectRef == nil {
-			return Snapshot{}, &biz.Error{Code: biz.CodeConflict, Message: missingExportImage(*file)}
+		if used[file.Path] {
+			ext := path.Ext(file.Path)
+			stem := strings.TrimSuffix(file.Path, ext)
+			for suffix := 2; ; suffix++ {
+				candidate := fmt.Sprintf("%s (%d)%s", stem, suffix, ext)
+				if !reserved[candidate] && !used[candidate] {
+					file.Path = candidate
+					break
+				}
+			}
+		}
+		used[file.Path] = true
+		if format == "zip" && file.ObjectRef == nil && (file.Kind == "image" || file.Kind == "attachment" || file.AssetID != nil) {
+			return Snapshot{}, &biz.Error{Code: biz.CodeConflict, Message: missingExportOriginal(*file)}
 		}
 		for sourceIndex, source := range file.Sources {
 			if source.Content == "" && source.Requirement == "required" {
 				snapshot.Warnings = append(snapshot.Warnings, Warning{SourceID: source.SourceID, Kind: "missing_translation"})
 			}
-			if file.Kind == "image" && (source.X == nil || source.Y == nil || source.PositionType == nil) {
-				order := source.DisplayOrder
-				if order < 1 {
-					order = sourceIndex + 1
-				}
+			if file.Kind == "image" && source.Content != "" && (source.X == nil || source.Y == nil || source.PositionType == nil) {
+				order := exportSourceOrder(source, sourceIndex)
 				missing := []string{}
 				if source.X == nil || source.Y == nil {
 					missing = append(missing, "标记坐标")
@@ -616,6 +633,31 @@ func prepareSnapshot(snapshot Snapshot, format string) (Snapshot, error) {
 	return snapshot, nil
 }
 
+func exportSourceOrder(source ExportSource, index int) int {
+	if source.DisplayOrder > 0 {
+		return source.DisplayOrder
+	}
+	return index + 1
+}
+
+// exportPath retains the directory structure using safe filename segments. Stored names are
+// untouched; empty, absolute and traversal segments never become archive entry paths.
+func exportPath(value string) string {
+	parts := strings.Split(strings.ReplaceAll(value, "\\", "/"), "/")
+	clean := make([]string, 0, len(parts))
+	for _, part := range parts {
+		name := safeFileName(part)
+		if name == "" || name == "." || name == ".." {
+			continue
+		}
+		clean = append(clean, name)
+	}
+	if len(clean) == 0 {
+		return "page"
+	}
+	return strings.Join(clean, "/")
+}
+
 func exportPageLabel(file ExportFile) string {
 	if strings.TrimSpace(file.DisplayName) != "" {
 		return file.DisplayName
@@ -623,8 +665,24 @@ func exportPageLabel(file ExportFile) string {
 	return biz.FileDisplayName(path.Base(file.Path), file.Kind)
 }
 
-func missingExportImage(file ExportFile) string {
-	return fmt.Sprintf("页面“%s”缺少原图存储位置，无法打包 zip。请核验原图或更换图片后重试，也可选择 txt（LabelPlus）仅导出译文。", exportPageLabel(file))
+func exportOriginalKind(kind string) (directory, purpose, label string) {
+	switch kind {
+	case "image":
+		return "images", "source_image", "原图"
+	case "text":
+		return "originals", "source_text", "原始文本"
+	case "attachment":
+		return "attachments", "attachment", "附件"
+	}
+	return "", "", ""
+}
+
+func missingExportOriginal(file ExportFile) string {
+	if file.Kind == "image" {
+		return fmt.Sprintf("页面“%s”缺少原图存储位置，无法打包 zip。请核验原图或更换图片后重试，也可选择 txt（LabelPlus）仅导出译文。", exportPageLabel(file))
+	}
+	_, _, label := exportOriginalKind(file.Kind)
+	return fmt.Sprintf("文件“%s”缺少%s存储位置，无法打包 zip。请重新上传此文件后创建导出。", exportPageLabel(file), label)
 }
 
 // normalizeExport applies the documented defaults and refuses unknown modes and formats.
@@ -644,24 +702,11 @@ func normalizeExport(in ExportInput) (ExportInput, error) {
 	return in, nil
 }
 
-// safePath accepts only a clean relative archive path.
-func safePath(p string) bool {
-	if p == "" || path.IsAbs(p) || strings.ContainsAny(p, "\\\x00\r\n") {
-		return false
-	}
-	for _, part := range strings.Split(p, "/") {
-		if part == "" || part == "." || part == ".." {
-			return false
-		}
-	}
-	return true
-}
-
 func windowsLines(s string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n"), "\n", "\r\n")
 }
 
-// WriteLabelplus writes the LabelPlus text the Photoshop workflow imports.
+// WriteLabelplus writes the prepared image entries the Photoshop workflow imports.
 func WriteLabelplus(out io.Writer, snapshot Snapshot) error {
 	if _, err := io.WriteString(out, "1,0\r\n-\r\n框内\r\n框外\r\n-\r\n可使用 LabelPlus Photoshop 脚本导入 psd 中\r\n"); err != nil {
 		return err
@@ -674,14 +719,16 @@ func WriteLabelplus(out io.Writer, snapshot Snapshot) error {
 			return err
 		}
 		for i, source := range file.Sources {
-			if source.X == nil || source.Y == nil || source.PositionType == nil {
-				return &biz.Error{Code: biz.CodeInvalid, Message: "Image source missing marker"}
+			// moeflow writes marked empty entries too. An unmarked empty entry has no
+			// LabelPlus representation and must not prevent the other entries exporting.
+			if source.Content == "" && (source.X == nil || source.Y == nil || source.PositionType == nil) {
+				continue
 			}
 			group := 1
 			if *source.PositionType == "outside" {
 				group = 2
 			}
-			if _, err := fmt.Fprintf(out, "----------------[%d]----------------[%s,%s,%d]\r\n%s\r\n", i+1, strconv.FormatFloat(*source.X, 'f', -1, 64), strconv.FormatFloat(*source.Y, 'f', -1, 64), group, windowsLines(source.Content)); err != nil {
+			if _, err := fmt.Fprintf(out, "----------------[%d]----------------[%s,%s,%d]\r\n%s\r\n", exportSourceOrder(source, i), labelplusCoordinate(*source.X), labelplusCoordinate(*source.Y), group, windowsLines(source.Content)); err != nil {
 				return err
 			}
 		}
@@ -689,43 +736,33 @@ func WriteLabelplus(out io.Writer, snapshot Snapshot) error {
 	return nil
 }
 
-type boundedWriter struct {
-	ctx       context.Context
-	dst       io.Writer
-	remaining *int64
-	message   string
+func labelplusCoordinate(value float64) string {
+	result := strconv.FormatFloat(value, 'g', -1, 64)
+	if !strings.ContainsAny(result, ".e") {
+		result += ".0"
+	}
+	return result
 }
 
-// Write refuses anything that would push the artifact past its total size limit.
-func (w *boundedWriter) Write(value []byte) (int, error) {
+type exportWriter struct {
+	ctx context.Context
+	dst io.Writer
+}
+
+func (w *exportWriter) Write(value []byte) (int, error) {
 	if err := w.ctx.Err(); err != nil {
 		return 0, err
 	}
-	if int64(len(value)) > *w.remaining {
-		return 0, &biz.Error{Code: biz.CodeInvalid, Message: w.message}
-	}
-	n, err := w.dst.Write(value)
-	*w.remaining -= int64(n)
-	return n, err
+	return w.dst.Write(value)
 }
 
-const maxExportBytes = 256 * 1024 * 1024
-const maxZIPSourceBytes = 32 * 1024 * 1024
-
-// addOriginal copies one original into the archive, bounded both by the per-image limit and by the
-// entry writer's shared content budget.
+// addOriginal streams an original while respecting task cancellation.
 func addOriginal(ctx context.Context, writer io.Writer, body io.Reader) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	n, err := io.Copy(writer, io.LimitReader(exportReader{ctx: ctx, body: body}, maxZIPSourceBytes+1))
-	if err != nil {
-		return err
-	}
-	if n > maxZIPSourceBytes {
-		return &biz.Error{Code: biz.CodeInvalid, Message: "ZIP source exceeds size limit"}
-	}
-	return nil
+	_, err := io.Copy(writer, exportReader{ctx: ctx, body: body})
+	return err
 }
 
 type exportReader struct {

@@ -136,7 +136,6 @@ export interface Source {
   x: number | null;
   y: number | null;
   position_type: "inside" | "outside" | null;
-  line_break_after: boolean | null;
   requirement: "required" | "separator" | "ignored";
   archived: boolean;
   text_version: number;
@@ -269,6 +268,7 @@ export interface Task {
   artifact_asset_id?: string | null;
   error: string | null;
   project_id: string;
+  format?: "zip" | "labelplus";
   file_id?: string;
   page_name?: string;
   target_id?: string;

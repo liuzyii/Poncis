@@ -7,7 +7,7 @@ import { DeleteSource } from "./delete-source";
 import { NoticeProvider } from "./ui";
 
 const source: Source = { id: "source-2", file_version_id: "page", order_key: 2, content: "消す原文",
-  x: 0.5, y: 0.4, position_type: "inside", line_break_after: null, requirement: "required",
+  x: 0.5, y: 0.4, position_type: "inside", requirement: "required",
   archived: false, version: 4, text_version: 2 };
 const originalKey = sourceDraftKey(source.id, "member"), translationKey = draftKey(source.id, "target", "member");
 const survivingKey = draftKey("source-3", "target", "member");

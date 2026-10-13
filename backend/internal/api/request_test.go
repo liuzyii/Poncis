@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"poncis/backend/internal/biz/editing"
 )
 
 func TestRequestDecoderRequiresOneJSONObject(t *testing.T) {
@@ -45,6 +46,21 @@ func TestRequestDecoderRequiresOneJSONObject(t *testing.T) {
 	}
 	if accepted != 2 {
 		t.Fatal("valid request did not reach the command once", accepted)
+	}
+}
+
+func TestRequestDecoderAcceptsEscapedSupplementaryBodyAtCharacterLimit(t *testing.T) {
+	gin.SetMode(gin.ReleaseMode)
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	// JSON permits an escaped surrogate pair for one Unicode character.
+	body := `{"content":"` + strings.Repeat(`\ud842\udfb7`, editing.MaxBodyCharacters) + `"}`
+	c.Request = httptest.NewRequest("POST", "/request", strings.NewReader(body))
+	c.Request.Header.Set("Content-Type", "application/json")
+	value, err := decode[struct {
+		Content string `json:"content"`
+	}](c)
+	if err != nil || value.Content != strings.Repeat("𠮷", editing.MaxBodyCharacters) {
+		t.Fatalf("transport narrowed the body character limit: %v", err)
 	}
 }
 

@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { api, ApiError, errorMessage, operationKey } from "../lib/api";
 import { exportCreationError, exportFailureMessage } from "../lib/export-errors";
+import { useRunningExportFormat } from "../lib/export-state";
 import { useWorkspace } from "../lib/store";
 import { reopenTaskBatch, useAutomationRunning } from "../lib/task-batches";
 import type {
@@ -159,6 +160,7 @@ export function ExportDialog({
     userId = useWorkspace(state => state.user?.id || ""),
     teamId = useWorkspace(state => state.activeTeamId);
   const scope = [userId, teamId, projectId, format, mode].join(":"), currentScope = useRef(scope);
+  const running = useRunningExportFormat(projectId, format);
   currentScope.current = scope;
   const command = useMutation({
     mutationFn: (input: { scope: string; userId: string; teamId: string; projectId: string; format: string; mode: string; key: string }) =>
@@ -176,6 +178,10 @@ export function ExportDialog({
       state.addTasks([
         { id: out.task_id, kind: "export", title: "导出文件", projectId: input.projectId },
       ]);
+      client.setQueryData<ExportDetail>(["task", "export", out.task_id], {
+        task: { id: out.task_id, project_id: input.projectId, format: input.format as "zip" | "labelplus", status: "queued", error: null },
+        warnings: [], file_count: 0,
+      });
       void client.invalidateQueries({ queryKey: ["task", "export", out.task_id] });
       void client.invalidateQueries({ queryKey: ["exports", input.userId, input.teamId] });
       if (currentScope.current !== input.scope || state.activeTeamId !== input.teamId) return;
@@ -203,7 +209,7 @@ export function ExportDialog({
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (!projectId || !canCreate || busy) return;
+          if (!projectId || !canCreate || busy || running) return;
           command.mutate({ scope, userId, teamId, projectId, format, mode, key: key.current ?? (key.current = operationKey()) });
         }}
       >
@@ -217,6 +223,10 @@ export function ExportDialog({
               options={[{ value: "draft", label: "已保存" }, { value: "selected_only", label: "已校对" }]}/>
           </Field>
         </div>
+        <p className="help-note">{format === "zip"
+          ? "ZIP 包含原稿图片、上传的原始文本、参考附件及译文。"
+          : "TXT 使用 moeflow 兼容的 LabelPlus 格式，仅包含图片页面的标记与译文；文本页面和参考附件请选择 ZIP。"}</p>
+        {running && <p className="help-note" role="status">本项目已有 {format === "zip" ? "zip" : "txt（LabelPlus）"} 导出正在排队或生成，请等待完成后再创建同格式导出。</p>}
         <ErrorNotice error={exportCreationError(error)} />
         <div className="dialog-footer">
           <Button
@@ -227,7 +237,7 @@ export function ExportDialog({
           >
             取消
           </Button>
-          <Button busy={busy} disabled={!projectId || !canCreate} type="submit">
+          <Button busy={busy} disabled={!projectId || !canCreate || running} type="submit">
             <Download size={16} />
             创建导出
           </Button>

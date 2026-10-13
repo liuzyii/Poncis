@@ -5,11 +5,12 @@ import { NoticeProvider } from "../components/ui";
 import { api } from "../lib/api";
 import { draftKey, useWorkspace } from "../lib/store";
 import type { Source, Translation } from "../lib/types";
+import { maxContentCharacters } from "../lib/text";
 import { TranslationInput } from "../components/translation-editor";
 
 const source: Source = {
   id: "source", file_version_id: "version", order_key: 1, content: "原文",
-  x: 0.3, y: 0.4, position_type: "inside", line_break_after: null,
+  x: 0.3, y: 0.4, position_type: "inside",
   requirement: "required", archived: false, text_version: 1, version: 1,
 };
 const record: Translation = {
@@ -52,6 +53,33 @@ function setup(options: {
   render(<QueryClientProvider client={client}><NoticeProvider><Subject /></NoticeProvider></QueryClientProvider>);
   return client;
 }
+
+it.each(["中", "𠮷"])("saves a 1,000-character %s translation with its original whitespace intact", async character => {
+  const content = ` \n${character.repeat(maxContentCharacters - 4)}\n `;
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ ...record, content, version: 2 })));
+  setup();
+  const input = screen.getByRole("textbox") as HTMLTextAreaElement;
+  expect(input.maxLength).toBe(-1);
+  fireEvent.change(input, { target: { value: content } });
+  expect(input.value).toBe(content);
+  expect(screen.queryByRole("alert")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "保存" }));
+  await waitFor(() => expect(useWorkspace.getState().drafts[key]).toBeUndefined());
+  expect(JSON.parse(fetch.mock.calls[0][1]?.body as string)).toEqual({ target_id: "target", content });
+});
+
+it("keeps an oversized translation draft and blocks its button and shortcut with a character-count explanation", () => {
+  const fetch = vi.spyOn(globalThis, "fetch"), content = "𠮷".repeat(maxContentCharacters + 1);
+  setup();
+  const input = screen.getByRole("textbox") as HTMLTextAreaElement;
+  fireEvent.change(input, { target: { value: content } });
+  expect(screen.getByRole("alert").textContent).toContain("译文最多允许 1,000 个字符，当前有 1,001 个");
+  expect(input.getAttribute("aria-invalid")).toBe("true");
+  expect((screen.getByRole("button", { name: "保存" }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.keyDown(input, { key: "Enter", metaKey: true });
+  expect(fetch).not.toHaveBeenCalled();
+  expect(useWorkspace.getState().drafts[key].content).toBe(content);
+});
 
 it("retains the old text typed back during a save and sends it with the acknowledged version next", async () => {
   let finish!: (response: Response) => void;

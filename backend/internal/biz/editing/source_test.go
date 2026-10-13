@@ -84,7 +84,7 @@ func TestOriginalPatchRejectsStaleUnavailableAndInvalidValues(t *testing.T) {
 		{"requirement", nil, SourcePatch{ExpectedVersion: 4, Requirement: pointer("")}, biz.CodeInvalid},
 		{"zero order", nil, SourcePatch{ExpectedVersion: 4, OrderKey: pointer(int64(0))}, biz.CodeInvalid},
 		{"negative order", nil, SourcePatch{ExpectedVersion: 4, OrderKey: pointer(int64(-2))}, biz.CodeInvalid},
-		{"byte limit", nil, SourcePatch{ExpectedVersion: 4, Content: pointer(strings.Repeat("あ", 33334))}, biz.CodeInvalid},
+		{"character limit", nil, SourcePatch{ExpectedVersion: 4, Content: pointer(strings.Repeat("あ", MaxBodyCharacters+1))}, biz.CodeInvalid},
 		{"blank required text", func(p *SourcePage) { p.Kind = "text" }, SourcePatch{ExpectedVersion: 4, Content: pointer(" "), Requirement: pointer("required")}, biz.CodeInvalid},
 	}
 	for _, tc := range cases {

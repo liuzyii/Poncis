@@ -49,6 +49,63 @@ func TestDisplayNamePreservesFilenameBoundaries(t *testing.T) {
 	}
 }
 
+func TestImportFileIntakeUsesResolvedPhysicalNamesAndLogicalPages(t *testing.T) {
+	ctx, db := importTestDatabase(t)
+	for _, test := range []struct {
+		name      string
+		pages     int
+		duplicate bool
+		blocked   bool
+	}{
+		{"256 pages", 256, false, false},
+		{"257 pages", 257, false, true},
+		{"same name across folders", 2, true, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir, manifest := fixture(t)
+			data, m, err := Load(dir, manifest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			data["User"][0]["email"] = m.SourceInstance + "@migration.test"
+			original := data["File"][0]
+			for i := 1; i < test.pages; i++ {
+				copy := Document{}
+				for key, value := range original {
+					copy[key] = value
+				}
+				copy["_id"] = fmt.Sprintf("page-%d", i)
+				copy["name"] = fmt.Sprintf("page-%d.jpg", i)
+				copy["save_name"] = fmt.Sprintf("page-%d.jpg", i)
+				if test.duplicate {
+					copy["name"] = original["name"]
+					copy["parent"] = "folder"
+					data["File"] = append(data["File"], Document{"_id": "folder", "project": original["project"], "type": float64(1), "name": "folder"})
+				}
+				data["File"] = append(data["File"], copy)
+			}
+			plan, err := Build(ctx, db, data, m)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if plan.Blocked() != test.blocked {
+				t.Fatalf("blocked=%t: %v", plan.Blocked(), plan.Report.Issues)
+			}
+			if test.blocked {
+				found := false
+				for _, issue := range plan.Report.Issues {
+					if issue.Severity == "blocking" && (issue.Field == "name" || issue.Field == "files") {
+						found = true
+					}
+				}
+				if !found {
+					t.Fatal("missing explicit intake conflict", plan.Report.Issues)
+				}
+			}
+		})
+	}
+}
+
 func TestImportRealNameDisplayNameAndVersionMapping(t *testing.T) {
 	ctx, db := importTestDatabase(t)
 	dir, manifest := fixture(t)
@@ -204,6 +261,49 @@ func TestLoadRejectsEmptyOrTrailingCollectionData(t *testing.T) {
 			}
 			if _, _, err := Load(dir, manifest); err == nil {
 				t.Fatal("incomplete or extra collection input was silently accepted")
+			}
+		})
+	}
+}
+
+func TestImportPreservesContentWithoutNewlineFlags(t *testing.T) {
+	for _, flag := range []any{true, false, nil} {
+		t.Run(fmt.Sprint(flag), func(t *testing.T) {
+			ctx, db := importTestDatabase(t)
+			dir, manifest := fixture(t)
+			data, m, err := Load(dir, manifest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			data["User"][0]["email"] = m.SourceInstance + "@migration.test"
+			original, draft, proof := "原文\r\n\n末行\r ", "初稿\n\n", "校对\r\n\n末行\r"
+			data["Source"][0]["content"] = original
+			data["Source"][0]["line_feed"] = flag
+			data["Translation"][0]["content"] = draft
+			data["Translation"][0]["proofread_content"] = proof
+			plan, err := Build(ctx, db, data, m)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := plan.Apply(ctx); err != nil {
+				t.Fatal(err)
+			}
+			sourceID := plan.id("Source", "source1", "source")
+			translationID := plan.id("Translation", "translation1", "translation")
+			var current, history string
+			if err := db.QueryRow(ctx, `SELECT s.content,h.content FROM sources s JOIN source_history h ON h.source_id=s.id WHERE s.id=$1`, sourceID).Scan(&current, &history); err != nil || current != original || history != original {
+				t.Fatal("source newlines changed", current, history, err)
+			}
+			if err := db.QueryRow(ctx, `SELECT content FROM translations WHERE id=$1`, translationID).Scan(&current); err != nil || current != proof {
+				t.Fatal("translation newlines changed", current, err)
+			}
+			var preserved bool
+			if err := db.QueryRow(ctx, `SELECT count(*)=2 AND bool_and(content IN ($2,$3)) FROM translation_history WHERE translation_id=$1`, translationID, draft, proof).Scan(&preserved); err != nil || !preserved {
+				t.Fatal("historical newlines changed", preserved, err)
+			}
+			var columns int
+			if err := db.QueryRow(ctx, `SELECT count(*) FROM information_schema.columns WHERE table_schema='app' AND table_name IN ('sources','source_history') AND column_name='line_break_after'`).Scan(&columns); err != nil || columns != 0 {
+				t.Fatal("independent newline control remains in schema", columns, err)
 			}
 		})
 	}

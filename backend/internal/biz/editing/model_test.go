@@ -80,7 +80,7 @@ func TestHumanSaveRejectsUnwritablePairs(t *testing.T) {
 		{"archived page", func(p *Pair) { p.Source.FileArchived = true }, "text", biz.CodeConflict},
 		{"historical page", func(p *Pair) { p.Source.CurrentVersion = false }, "text", biz.CodeConflict},
 		{"foreign target", func(p *Pair) { p.TargetProjectID = 2595706941 }, "text", biz.CodeInvalid},
-		{"oversize bytes", func(*Pair) {}, strings.Repeat("日", 33334), biz.CodeInvalid},
+		{"oversize characters", func(*Pair) {}, strings.Repeat("日", MaxBodyCharacters+1), biz.CodeInvalid},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			pair := base
@@ -89,6 +89,31 @@ func TestHumanSaveRejectsUnwritablePairs(t *testing.T) {
 			var failure *biz.Error
 			if !errors.As(err, &failure) || failure.Code != tc.code {
 				t.Fatalf("want %s, got %v", tc.code, err)
+			}
+		})
+	}
+}
+
+func TestBodyLimitCountsCharactersAndPreservesInput(t *testing.T) {
+	pair := Pair{Source: SourceState{ID: 1, ProjectID: 2, TextVersion: 1, CurrentVersion: true}, TargetID: 3, TargetProjectID: 2}
+	for _, character := range []string{"a", "日", "𠮷"} {
+		t.Run(character, func(t *testing.T) {
+			// Include whitespace and CRLF at the exact shared limit; saving never trims them.
+			body := " \r\n" + strings.Repeat(character, MaxBodyCharacters-3)
+			translation, err := pair.Save(biz.Actor{ID: 4}, body)
+			if err != nil || translation.Content != body {
+				t.Fatalf("valid translation was rejected or rewritten: %v", err)
+			}
+			source := Source{Content: body, Requirement: "required"}
+			if err := source.Validate("text"); err != nil {
+				t.Fatalf("valid original was rejected: %v", err)
+			}
+			if _, err := pair.Save(biz.Actor{ID: 4}, body+character); err == nil {
+				t.Fatal("translation above the character limit was accepted")
+			}
+			source.Content += character
+			if err := source.Validate("text"); err == nil {
+				t.Fatal("original above the character limit was accepted")
 			}
 		})
 	}

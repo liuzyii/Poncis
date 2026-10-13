@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { NoticeProvider } from "../components/ui";
 import { api } from "../lib/api";
 import { useWorkspace, draftKey } from "../lib/store";
+import { maxContentCharacters } from "../lib/text";
 import type { FileDetail, ProjectDetail, ProjectFile, Source, SourceHistory, Translation, TranslationHistory } from "../lib/types";
 import { EditorPage } from "./editor";
 import { NewSourceDialog } from "../components/new-source-dialog";
@@ -31,7 +32,6 @@ const source: Source = {
   x: 0.3,
   y: 0.4,
   position_type: "inside",
-  line_break_after: null,
   requirement: "required",
   archived: false,
   text_version: 1,
@@ -246,6 +246,49 @@ it("waits for the new source and current page to refresh before closing the crea
   expect(onClose).not.toHaveBeenCalled();
   finishRefresh();
   await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+});
+
+it("creates a maximum-length supplementary-character original without the HTML UTF-16 limit", async () => {
+  const content = ` \n${"𠮷".repeat(maxContentCharacters - 4)}\n `;
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ ...source, content })));
+  const client = new QueryClient(), onSaved = vi.fn();
+  render(<QueryClientProvider client={client}><NoticeProvider>
+    <NewSourceDialog source={{}} versionId="version" fileKind="text" order={1} onSaved={onSaved} onClose={vi.fn()}/>
+  </NoticeProvider></QueryClientProvider>);
+  const input = screen.getByRole("textbox", { name: "原文" }) as HTMLTextAreaElement;
+  expect(input.maxLength).toBe(-1);
+  fireEvent.change(input, { target: { value: content } });
+  fireEvent.click(screen.getByRole("button", { name: "保存条目" }));
+  await waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
+  expect(JSON.parse(fetch.mock.calls[0][1]?.body as string).content).toBe(content);
+});
+
+it("explains an oversized new original and rejects direct form submission without altering its text", () => {
+  const fetch = vi.spyOn(globalThis, "fetch"), content = "中".repeat(maxContentCharacters + 1);
+  const client = new QueryClient();
+  render(<QueryClientProvider client={client}><NoticeProvider>
+    <NewSourceDialog source={{}} versionId="version" fileKind="text" order={1} onSaved={vi.fn()} onClose={vi.fn()}/>
+  </NoticeProvider></QueryClientProvider>);
+  const input = screen.getByRole("textbox", { name: "原文" }) as HTMLTextAreaElement;
+  fireEvent.change(input, { target: { value: content } });
+  expect(screen.getByRole("alert").textContent).toContain("原文最多允许 1,000 个字符，当前有 1,001 个");
+  expect((screen.getByRole("button", { name: "保存条目" }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.submit(input.closest("form")!);
+  expect(fetch).not.toHaveBeenCalled();
+  expect(input.value).toBe(content);
+});
+it("creates a text source using its entered line breaks without extra formatting metadata", async () => {
+  const content = "第一行\n\n最后一行\n", created = { ...source, content };
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify(created)));
+  const onSaved = vi.fn(), client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+  render(<QueryClientProvider client={client}><NoticeProvider>
+    <NewSourceDialog source={{}} versionId="version" fileKind="text" order={1} onSaved={onSaved} onClose={vi.fn()}/>
+  </NoticeProvider></QueryClientProvider>);
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  fireEvent.change(screen.getByRole("textbox", { name: "原文" }), { target: { value: content } });
+  fireEvent.click(screen.getByRole("button", { name: "保存条目" }));
+  await waitFor(() => expect(onSaved).toHaveBeenCalledWith(created));
+  expect(JSON.parse(fetch.mock.calls[0][1]?.body as string)).toEqual({ content, order_key: 1, requirement: "required" });
 });
 it("keeps a submitted new source stable and ignores its receipt after changing teams",async()=>{
  let finish!:(response:Response)=>void;

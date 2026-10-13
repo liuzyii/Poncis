@@ -65,11 +65,6 @@ func (w *editingWriter) StoreSource(ctx context.Context, change editing.SourceCh
 	} else {
 		update = update.ClearPositionType()
 	}
-	if value.LineBreakAfter != nil {
-		update = update.SetLineBreakAfter(*value.LineBreakAfter)
-	} else {
-		update = update.ClearLineBreakAfter()
-	}
 	row, err := update.Save(ctx)
 	if err != nil {
 		return editing.Source{}, err
@@ -125,12 +120,12 @@ func (w *editingWriter) recordSources(ctx context.Context, rows []editing.Source
 		Columns(
 			sourcehistory.FieldSourceID, sourcehistory.FieldContent,
 			sourcehistory.FieldX, sourcehistory.FieldY, sourcehistory.FieldPositionType,
-			sourcehistory.FieldLineBreakAfter, sourcehistory.FieldSourceVersion,
+			sourcehistory.FieldSourceVersion,
 			sourcehistory.FieldEditorName, sourcehistory.FieldOccurredAt,
 		)
 	for _, row := range rows {
 		insert.Values(row.ID, row.Content, row.X, row.Y, row.PositionType,
-			row.LineBreakAfter, row.Version, w.editorName, entsql.Expr("now()"))
+			row.Version, w.editorName, entsql.Expr("now()"))
 	}
 	_, err := postgres.EntExec(ctx, w.tx, insert)
 	return err
@@ -267,18 +262,17 @@ func (w *editingWriter) invalidateProofreading(ctx context.Context, sourceID int
 // sourceValue projects the storage row into the business value.
 func sourceValue(row *entmodel.Source) editing.Source {
 	return editing.Source{
-		ID:             row.ID,
-		ProjectID:      row.ProjectID,
-		FileVersionID:  row.FileVersionID,
-		OrderKey:       row.OrderKey,
-		Content:        row.Content,
-		X:              row.X,
-		Y:              row.Y,
-		PositionType:   row.PositionType,
-		LineBreakAfter: row.LineBreakAfter,
-		Requirement:    row.Requirement,
-		Archived:       row.Archived,
-		TextVersion:    row.TextVersion,
-		Version:        row.Version,
+		ID:            row.ID,
+		ProjectID:     row.ProjectID,
+		FileVersionID: row.FileVersionID,
+		OrderKey:      row.OrderKey,
+		Content:       row.Content,
+		X:             row.X,
+		Y:             row.Y,
+		PositionType:  row.PositionType,
+		Requirement:   row.Requirement,
+		Archived:      row.Archived,
+		TextVersion:   row.TextVersion,
+		Version:       row.Version,
 	}
 }

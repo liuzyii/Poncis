@@ -80,17 +80,16 @@ func (r *EditingRepository) SourceHistory(ctx context.Context, id int64) ([]edit
 	values := make([]editing.SourceRevision, 0, len(rows))
 	for _, row := range rows {
 		values = append(values, editing.SourceRevision{
-			ID:             row.ID,
-			SourceID:       row.SourceID,
-			Content:        row.Content,
-			X:              row.X,
-			Y:              row.Y,
-			PositionType:   row.PositionType,
-			LineBreakAfter: row.LineBreakAfter,
-			SourceVersion:  row.SourceVersion,
-			EditorName:     row.EditorName,
-			OccurredAt:     row.OccurredAt,
-			RecordedAt:     row.RecordedAt,
+			ID:            row.ID,
+			SourceID:      row.SourceID,
+			Content:       row.Content,
+			X:             row.X,
+			Y:             row.Y,
+			PositionType:  row.PositionType,
+			SourceVersion: row.SourceVersion,
+			EditorName:    row.EditorName,
+			OccurredAt:    row.OccurredAt,
+			RecordedAt:    row.RecordedAt,
 		})
 	}
 	return values, nil

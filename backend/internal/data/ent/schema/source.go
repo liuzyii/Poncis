@@ -24,7 +24,6 @@ func (Source) Fields() []ent.Field {
 		field.Float("x").Optional().Nillable(),
 		field.Float("y").Optional().Nillable(),
 		field.String("position_type").Optional().Nillable(),
-		field.Bool("line_break_after").Optional().Nillable(),
 		field.String("requirement").Optional(),
 		field.Bool("archived").Optional(),
 		field.Int64("text_version").Optional(),

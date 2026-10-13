@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Marker } from "./marker";
 import type { Source } from "../lib/types";
 
-const source: Source = { id: "source", file_version_id: "page", content: "原文", order_key: 1, x: 0.5, y: 0.5, position_type: "inside", line_break_after: null, requirement: "required", archived: false, text_version: 1, version: 1 };
+const source: Source = { id: "source", file_version_id: "page", content: "原文", order_key: 1, x: 0.5, y: 0.5, position_type: "inside", requirement: "required", archived: false, text_version: 1, version: 1 };
 beforeEach(() => {
   class TestPointerEvent extends MouseEvent {
     pointerId: number;

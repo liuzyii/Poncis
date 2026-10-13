@@ -3,25 +3,25 @@ package editing
 import (
 	"math"
 	"strings"
+	"unicode/utf8"
 
 	"poncis/backend/internal/biz"
 )
 
 // Source is original text and its optional marker, not a transport or database row.
 type Source struct {
-	ID             int64
-	ProjectID      int64
-	FileVersionID  int64
-	OrderKey       int64
-	Content        string
-	X              *float64
-	Y              *float64
-	PositionType   *string
-	LineBreakAfter *bool
-	Requirement    string
-	Archived       bool
-	TextVersion    int64
-	Version        int64
+	ID            int64
+	ProjectID     int64
+	FileVersionID int64
+	OrderKey      int64
+	Content       string
+	X             *float64
+	Y             *float64
+	PositionType  *string
+	Requirement   string
+	Archived      bool
+	TextVersion   int64
+	Version       int64
 }
 
 // SourcePage is the locked write projection. Historical pages remain readable elsewhere.
@@ -50,7 +50,6 @@ type SourcePatch struct {
 	Y               *float64
 	ClearPosition   bool
 	PositionType    *string
-	LineBreakAfter  *bool
 	OrderKey        *int64
 	Requirement     *string
 	Archived        *bool
@@ -65,15 +64,13 @@ type SourceChange struct {
 	CompactOrder  bool
 }
 
-const maxSourceBytes = 100000
-
 // Validate applies the rules an original text line must satisfy for its page kind.
 func (s Source) Validate(kind string) error {
 	if s.OrderKey < 0 {
 		return &biz.Error{Code: biz.CodeInvalid, Message: "Source order must be a positive position"}
 	}
-	if len(s.Content) > maxSourceBytes {
-		return &biz.Error{Code: biz.CodeInvalid, Message: "Source content too large"}
+	if utf8.RuneCountInString(s.Content) > MaxBodyCharacters {
+		return &biz.Error{Code: biz.CodeInvalid, Message: "每条原文最多允许 1,000 个字符，请缩短内容后保存。"}
 	}
 	if (s.X == nil) != (s.Y == nil) {
 		return &biz.Error{Code: biz.CodeInvalid, Message: "Both marker coordinates are required"}
@@ -142,9 +139,6 @@ func (p SourcePage) Apply(in SourcePatch) (SourceChange, error) {
 	}
 	if in.PositionType != nil {
 		next.PositionType = new(*in.PositionType)
-	}
-	if in.LineBreakAfter != nil {
-		next.LineBreakAfter = new(*in.LineBreakAfter)
 	}
 	if in.OrderKey != nil {
 		next.OrderKey = *in.OrderKey

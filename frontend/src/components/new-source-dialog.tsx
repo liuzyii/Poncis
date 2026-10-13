@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { parseSourceOrder } from "../lib/source-order";
+import { contentLengthError, validateContentLength } from "../lib/text";
 import { useWorkspace } from "../lib/store";
 import type { Source } from "../lib/types";
 import { Button, Dialog, ErrorNotice, Field, useNotice } from "./ui";
@@ -24,7 +25,6 @@ export function NewSourceDialog({
 }) {
   const [content, setContent] = useState(""),
     [position, setPosition] = useState("inside"),
-    [lineBreak, setLineBreak] = useState(false),
     [orderInput, setOrderInput] = useState(String(source?.order_key ?? order)),
     notice = useNotice(),
     userId = useWorkspace(s => s.user?.id),teamId=useWorkspace(s=>s.activeTeamId);
@@ -38,10 +38,10 @@ export function NewSourceDialog({
     initializedSource.current = source;
     setContent(source?.content || "");
     setPosition(source?.position_type || "inside");
-    setLineBreak(source?.line_break_after || false);
     setOrderInput(String(source?.order_key ?? order));
   }, [source, order]);
   const effectiveRequirement = fileKind === "text" && !content.trim() ? "separator" : "required",
+    contentError = contentLengthError(content, "原文"),
     parsedOrder = parseSourceOrder(orderInput),
     orderInvalid = parsedOrder === null;
   const save = useMutation({
@@ -50,6 +50,7 @@ export function NewSourceDialog({
       // The submit button is disabled too; this keeps a direct form callback from posting a coerced order.
       const orderKey = parseSourceOrder(orderInput);
       if (orderKey === null) throw new Error("条目顺序需为正整数");
+      validateContentLength(content, "原文");
       const updated = await api<Source>(`/file-versions/${sent.versionId}/sources`, {
         method: "POST",
         body: {
@@ -63,7 +64,7 @@ export function NewSourceDialog({
                     source?.y !== undefined && source?.y !== null
                   ? { x: source.x, y: source.y } : {}),
               }
-            : { line_break_after: lineBreak }),
+            : {}),
         },
       });
       return { updated, sent };
@@ -90,7 +91,7 @@ export function NewSourceDialog({
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (source===null||orderInvalid || save.isPending||!e.currentTarget.reportValidity()) return;
+          if (source===null||orderInvalid || contentError || save.isPending||!e.currentTarget.reportValidity()) return;
           save.mutate({ source, versionId, userId,teamId });
         }}
       >
@@ -101,7 +102,7 @@ export function NewSourceDialog({
             disabled={save.isPending}
             value={content}
             onChange={(e) => setContent(e.target.value)}
-            maxLength={100000}
+            aria-invalid={contentError ? "true" : undefined}
           />
         </Field>
         <div className="form-row">
@@ -121,26 +122,16 @@ export function NewSourceDialog({
         {orderInvalid && (
           <p className="muted">条目顺序需为正整数，保存前请修正。</p>
         )}
-        {fileKind === "image" ? (
+        {fileKind === "image" && (
           <Field label="标记类型">
             <Select aria-label="标记类型" value={position} disabled={save.isPending} onValueChange={setPosition}
               options={[{ value: "inside", label: "框内" }, { value: "outside", label: "框外" }]} />
           </Field>
-        ) : (
-          <label className="check-label">
-            <input
-              type="checkbox"
-              disabled={save.isPending}
-              checked={lineBreak}
-              onChange={(e) => setLineBreak(e.target.checked)}
-            />
-            本条之后换行
-          </label>
         )}
-        <ErrorNotice error={save.error} />
+        <ErrorNotice error={contentError ? new Error(contentError) : save.error} />
         <div className="dialog-footer split">
           <span />
-          <Button type="submit" busy={save.isPending} disabled={orderInvalid}>
+          <Button type="submit" busy={save.isPending} disabled={orderInvalid || !!contentError}>
             保存条目
           </Button>
         </div>

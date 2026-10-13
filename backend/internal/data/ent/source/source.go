@@ -25,8 +25,6 @@ const (
 	FieldY = "y"
 	// FieldPositionType holds the string denoting the position_type field in the database.
 	FieldPositionType = "position_type"
-	// FieldLineBreakAfter holds the string denoting the line_break_after field in the database.
-	FieldLineBreakAfter = "line_break_after"
 	// FieldRequirement holds the string denoting the requirement field in the database.
 	FieldRequirement = "requirement"
 	// FieldArchived holds the string denoting the archived field in the database.
@@ -49,7 +47,6 @@ var Columns = []string{
 	FieldX,
 	FieldY,
 	FieldPositionType,
-	FieldLineBreakAfter,
 	FieldRequirement,
 	FieldArchived,
 	FieldTextVersion,
@@ -112,11 +109,6 @@ func ByY(opts ...sql.OrderTermOption) OrderOption {
 // ByPositionType orders the results by the position_type field.
 func ByPositionType(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldPositionType, opts...).ToFunc()
-}
-
-// ByLineBreakAfter orders the results by the line_break_after field.
-func ByLineBreakAfter(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldLineBreakAfter, opts...).ToFunc()
 }
 
 // ByRequirement orders the results by the requirement field.

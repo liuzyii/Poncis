@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { api, ApiError, errorMessage } from "../lib/api";
 
-import { sortUploadFiles, uploadDisplayName, uploadVersion, validateUploadFile } from "../lib/upload";
+import { sortUploadFiles, uploadDisplayName, uploadVersion, uploadKind, validateUploadBatch } from "../lib/upload";
 import { readTextLines } from "../lib/text";
 import { FilePreview } from "../components/file-preview";
 import { FileManagement } from "../components/file-management";
@@ -250,31 +250,50 @@ export function ProjectPage() {
         controller.signal.throwIfAborted();
       };
       let completed = 0;
+      try {
+        validateUploadBatch(batch.files, files.data || []);
+        for (const file of batch.files) {
+          assertScope();
+          if (uploadKind(file) === "text" && can("source.edit")) await readTextLines(file);
+        }
+      } catch (error) {
+        controller.signal.throwIfAborted();
+        throw new Error(`本次上传未开始。${errorMessage(error)}`, { cause: error });
+      }
       let order = (files.data || []).reduce((max, file) => Math.max(max, file.order_key), -1) + 1;
       const failures: string[] = [];
       setUploadProgress({ scope: batch.scope, completed, total: batch.files.length, name: batch.files[0]?.name || "" });
       for (const file of batch.files) {
         assertScope();
         setUploadProgress({ scope: batch.scope, completed, total: batch.files.length, name: file.name });
+        let record: ProjectFile | undefined, versionSaved = false;
         try {
-          validateUploadFile(file);
-          const kind = file.type.startsWith("image/") || /\.(png|jpe?g|gif)$/i.test(file.name)
-            ? "image"
-            : file.type === "text/plain" || /\.txt$/i.test(file.name) ? "text" : "attachment";
-          if (kind === "text" && can("source.edit")) await readTextLines(file);
+          const kind = uploadKind(file);
           assertScope();
-          const record = await api<ProjectFile>(`/projects/${batch.projectId}/files`, {
+          record = await api<ProjectFile>(`/projects/${batch.projectId}/files`, {
             method: "POST", body: { name: file.name, kind, order_key: order }, signal: controller.signal,
           });
           order++;
           assertScope();
           await uploadVersion(batch.projectId, record, file, can("source.edit"), controller.signal);
+          versionSaved = true;
           assertScope();
           completed++;
           setUploadProgress({ scope: batch.scope, completed, total: batch.files.length, name: file.name });
         } catch (error) {
+          let message = errorMessage(error);
+          if (record && !versionSaved && useWorkspace.getState().user?.id === batch.userId) {
+            try {
+              // A new version increments this revision, so a completed or partially imported page cannot be removed.
+              // Cleanup survives cancellation of the upload itself.
+              await api(`/files/${record.id}?expected_version=${record.version}`, { method: "DELETE" });
+            } catch (cleanupError) {
+              if (!(cleanupError instanceof ApiError && [404, 409].includes(cleanupError.status)))
+                message += ` 空页面清理未完成，请在文件设置中删除该空页面后重试。${errorMessage(cleanupError)}`;
+            }
+          }
           if (controller.signal.aborted) throw error;
-          failures.push(`${uploadDisplayName(file.name)}：${errorMessage(error)}`);
+          failures.push(`${uploadDisplayName(file.name)}：${message}`);
         }
       }
       if (failures.length) throw new Error(`已上传 ${completed} / ${batch.files.length} 个文件。未完成：${failures.join("；")}`);
@@ -447,6 +466,7 @@ export function ProjectPage() {
       <TasksPanel projectId={projectId} />
       {selectedFile && <FileManagement key={`${uploadScope}:${selectedFile.id}`}
         file={files.data?.find(file => file.id === selectedFile.id) || selectedFile}
+        projectFiles={files.data || []}
         editable={can("file.edit")}
         renamable={!archived}
         onClose={() => setFileSelection(null)} onRefresh={() => files.refetch()}

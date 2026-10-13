@@ -77,7 +77,7 @@ it.each([false, true])("updates the real notes panel after restoring history, pr
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity }, mutations: { retry: false } } });
   const key = ["translations", record.source_id, record.target_id], progressKey = ["progress", "project", "target"];
   const source: Source = { id: record.source_id, file_version_id: "file-version", order_key: 1, content: "原文",
-    x: null, y: null, position_type: null, line_break_after: null, requirement: "required", archived: false, text_version: 1, version: 1 };
+    x: null, y: null, position_type: null, requirement: "required", archived: false, text_version: 1, version: 1 };
   client.setQueryData(key, [record]);
   client.setQueryData(progressKey, { selected_count: 0 });
   function ConnectedNotes() {

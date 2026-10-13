@@ -21,8 +21,6 @@ const (
 	FieldY = "y"
 	// FieldPositionType holds the string denoting the position_type field in the database.
 	FieldPositionType = "position_type"
-	// FieldLineBreakAfter holds the string denoting the line_break_after field in the database.
-	FieldLineBreakAfter = "line_break_after"
 	// FieldSourceVersion holds the string denoting the source_version field in the database.
 	FieldSourceVersion = "source_version"
 	// FieldEditorName holds the string denoting the editor_name field in the database.
@@ -43,7 +41,6 @@ var Columns = []string{
 	FieldX,
 	FieldY,
 	FieldPositionType,
-	FieldLineBreakAfter,
 	FieldSourceVersion,
 	FieldEditorName,
 	FieldOccurredAt,
@@ -96,11 +93,6 @@ func ByY(opts ...sql.OrderTermOption) OrderOption {
 // ByPositionType orders the results by the position_type field.
 func ByPositionType(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldPositionType, opts...).ToFunc()
-}
-
-// ByLineBreakAfter orders the results by the line_break_after field.
-func ByLineBreakAfter(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldLineBreakAfter, opts...).ToFunc()
 }
 
 // BySourceVersion orders the results by the source_version field.

@@ -101,20 +101,6 @@ func (_c *SourceCreate) SetNillablePositionType(v *string) *SourceCreate {
 	return _c
 }
 
-// SetLineBreakAfter sets the "line_break_after" field.
-func (_c *SourceCreate) SetLineBreakAfter(v bool) *SourceCreate {
-	_c.mutation.SetLineBreakAfter(v)
-	return _c
-}
-
-// SetNillableLineBreakAfter sets the "line_break_after" field if the given value is not nil.
-func (_c *SourceCreate) SetNillableLineBreakAfter(v *bool) *SourceCreate {
-	if v != nil {
-		_c.SetLineBreakAfter(*v)
-	}
-	return _c
-}
-
 // SetRequirement sets the "requirement" field.
 func (_c *SourceCreate) SetRequirement(v string) *SourceCreate {
 	_c.mutation.SetRequirement(v)
@@ -281,10 +267,6 @@ func (_c *SourceCreate) createSpec() (*Source, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.PositionType(); ok {
 		_spec.SetField(source.FieldPositionType, field.TypeString, value)
 		_node.PositionType = &value
-	}
-	if value, ok := _c.mutation.LineBreakAfter(); ok {
-		_spec.SetField(source.FieldLineBreakAfter, field.TypeBool, value)
-		_node.LineBreakAfter = &value
 	}
 	if value, ok := _c.mutation.Requirement(); ok {
 		_spec.SetField(source.FieldRequirement, field.TypeString, value)

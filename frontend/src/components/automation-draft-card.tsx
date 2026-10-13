@@ -1,8 +1,9 @@
 import { useRef } from "react";
 import { Trash2 } from "lucide-react";
-import { IconButton } from "./ui";
+import { ErrorNotice, IconButton } from "./ui";
 import { useWorkspace, draftKey, sourceDraftKey } from "../lib/store";
 import { editAutomationItem, type AutomationRow } from "../lib/automation-drafts";
+import { contentLengthError } from "../lib/text";
 
 type Props = {
   row: AutomationRow; number: number; targetId: string; editable: boolean; sourceEditable?: boolean;
@@ -10,6 +11,8 @@ type Props = {
 };
 export function AutomationDraftCard({ row, number, targetId, editable, sourceEditable = editable, onEditorFocus }: Props) {
   const input = useRef<HTMLTextAreaElement>(null), userId = useWorkspace(s => s.user?.id || "");
+  const originalError = contentLengthError(row.source.content, "原文"),
+    translationError = row.draft.kind === "prefill" ? contentLengthError(row.item.translation || "", "译文") : undefined;
   const change = (field: "content" | "translation", value: string) => {
     const state = useWorkspace.getState(), key = field === "content" ? sourceDraftKey(row.source.id, userId) : draftKey(row.source.id, targetId, userId);
     const manual = state.drafts[key];
@@ -33,11 +36,14 @@ export function AutomationDraftCard({ row, number, targetId, editable, sourceEdi
     <label className="field">
       <span>第 {number} 条原文草稿</span>
       <textarea aria-label={`第 ${number} 条原文草稿`} value={row.source.content} disabled={!sourceEditable}
+        aria-invalid={originalError ? "true" : undefined}
         onChange={event => change("content", event.target.value)}/>
     </label>
+    <ErrorNotice error={originalError ? new Error(originalError) : null}/>
     {row.draft.kind === "prefill" && <label className="field">
       <span>第 {number} 条译文草稿</span>
       <textarea ref={input} aria-label={`第 ${number} 条译文草稿`} value={row.item.translation} disabled={!editable}
+        aria-invalid={translationError ? "true" : undefined}
         onChange={event => change("translation", event.target.value)} onFocus={() => onEditorFocus?.(text => {
           const field = input.current;
           if (!field || !editable) return false;
@@ -45,5 +51,6 @@ export function AutomationDraftCard({ row, number, targetId, editable, sourceEdi
           return true;
         })}/>
     </label>}
+    <ErrorNotice error={translationError ? new Error(translationError) : null}/>
   </article>;
 }

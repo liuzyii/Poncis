@@ -343,24 +343,22 @@ func (a *API) documentNoText(c *gin.Context) (any, error) {
 // addDocumentSource adds one original line to the page named by the path.
 func (a *API) addDocumentSource(c *gin.Context) (any, error) {
 	in, err := decode[struct {
-		Content        string   `json:"content"`
-		OrderKey       int64    `json:"order_key"`
-		X              *float64 `json:"x"`
-		Y              *float64 `json:"y"`
-		PositionType   *string  `json:"position_type"`
-		LineBreakAfter *bool    `json:"line_break_after"`
-		Requirement    *string  `json:"requirement"`
+		Content      string   `json:"content"`
+		OrderKey     int64    `json:"order_key"`
+		X            *float64 `json:"x"`
+		Y            *float64 `json:"y"`
+		PositionType *string  `json:"position_type"`
+		Requirement  *string  `json:"requirement"`
 	}](c)
 	if err != nil {
 		return nil, err
 	}
 	value := editing.Source{
-		OrderKey:       in.OrderKey,
-		Content:        in.Content,
-		X:              in.X,
-		Y:              in.Y,
-		PositionType:   in.PositionType,
-		LineBreakAfter: in.LineBreakAfter,
+		OrderKey:     in.OrderKey,
+		Content:      in.Content,
+		X:            in.X,
+		Y:            in.Y,
+		PositionType: in.PositionType,
 	}
 	if in.Requirement != nil {
 		value.Requirement = *in.Requirement

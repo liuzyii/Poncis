@@ -171,6 +171,33 @@ func (w *assetWriter) FindUpload(ctx context.Context, projectID int64, key strin
 	return assetValue(row), true, nil
 }
 
+// UploadAdmission reads intake facts under the project lock before any external storage write.
+func (w *assetWriter) UploadAdmission(ctx context.Context, in delivery.UploadInput) (delivery.UploadAdmission, error) {
+	var state delivery.UploadAdmission
+	var status string
+	if err := w.tx.QueryRow(ctx, `SELECT status FROM projects WHERE id=$1 FOR NO KEY UPDATE`, in.ProjectID).Scan(&status); err != nil {
+		return state, err
+	}
+	state.ProjectArchived = status == "archived"
+	if in.ExcludeFileID != nil {
+		if err := w.tx.QueryRow(ctx, `WITH RECURSIVE ancestors AS (
+ SELECT id,parent_id,kind,archived FROM files WHERE id=$1 AND project_id=$2
+ UNION ALL SELECT f.id,f.parent_id,f.kind,f.archived FROM files f JOIN ancestors a ON f.id=a.parent_id
+) SELECT (SELECT kind FROM ancestors WHERE id=$1),bool_or(archived) FROM ancestors HAVING count(*)>0`, *in.ExcludeFileID, in.ProjectID).Scan(&state.FileKind, &state.FileArchived); err != nil {
+			return state, err
+		}
+	}
+	if err := w.tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM files WHERE project_id=$1 AND NOT archived AND kind<>'folder' AND name=$2 AND ($3::bigint IS NULL OR id<>$3))`, in.ProjectID, in.Name, in.ExcludeFileID).Scan(&state.NameTaken); err != nil {
+		return state, err
+	}
+	if in.ExcludeFileID == nil && (in.Kind == "image" || in.Kind == "text") {
+		if err := w.tx.QueryRow(ctx, `SELECT count(*) FROM files WHERE project_id=$1 AND NOT archived AND kind IN ('image','text')`, in.ProjectID).Scan(&state.PageCount); err != nil {
+			return state, err
+		}
+	}
+	return state, nil
+}
+
 // CreateUpload writes one pending asset. The unique relative path and short extension
 // belong here; access state, retention and creation time are database defaults.
 func (w *assetWriter) CreateUpload(ctx context.Context, in delivery.UploadInput, purpose string, key string, options delivery.AssetOptions) (delivery.Asset, error) {
@@ -356,7 +383,7 @@ WITH RECURSIVE tree AS (
  SELECT f.id FROM tree f JOIN scope p ON f.parent_id=p.id
 ), chosen AS (
  SELECT f.*,v.asset_id FROM tree f JOIN file_versions v ON v.id=f.active_version_id
- WHERE f.kind IN('image','text') AND ($2::bigint IS NULL OR f.id IN(SELECT id FROM scope))
+ WHERE f.kind IN('image','text','attachment') AND ($2::bigint IS NULL OR f.id IN(SELECT id FROM scope))
 )
 SELECT jsonb_build_object(
  'version',2,'mode',$3::text,'warnings','[]'::jsonb,
@@ -378,7 +405,7 @@ SELECT jsonb_build_object(
      'display_order',src.display_order,
      'content',CASE WHEN src.requirement='separator' THEN src.content ELSE COALESCE(t.content,'') END,
      'requirement',src.requirement,'x',src.x,'y',src.y,
-     'position_type',src.position_type,'line_break_after',src.line_break_after
+     'position_type',src.position_type
     ) ORDER BY src.order_key,src.id),'[]'::jsonb)
     FROM (
      SELECT s.*,row_number() OVER(ORDER BY s.order_key,s.id) AS display_order

@@ -149,6 +149,50 @@ func TestTextCheckKeepsOnlyEvidenceAndLeavesRepeatedFragmentForManualEditing(t *
 	}
 }
 
+func TestTextCheckReplacementLimitCountsUnicodeCharacters(t *testing.T) {
+	for _, character := range []struct{ name, value string }{{"English", "a"}, {"Chinese", "文"}, {"supplementary", "𠮷"}} {
+		t.Run(character.name, func(t *testing.T) {
+			text := " " + strings.Repeat(character.value, editing.MaxBodyCharacters-5) + "x\r\n "
+			for _, after := range []string{"正", "正𠮷"} {
+				findings := []TextCheckFinding{{SourceID: 1, Kind: "typo", Before: "x", After: after, Reason: "修改一个字符"}}
+				kept, filtered, err := checkFindings(findings, []CheckLine{{SourceID: 1, Target: text}}, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if after == "正" {
+					if len(kept) != 1 || filtered != 0 || kept[0].Replacement != strings.Replace(text, "x", after, 1) {
+						t.Fatal("legal Unicode replacement was filtered or its whitespace changed")
+					}
+				} else if len(kept) != 0 || filtered != 1 {
+					t.Fatal("replacement exceeded the saved body character limit")
+				}
+			}
+		})
+	}
+}
+
+func TestTextCheckFindingFragmentsKeepTheirModelByteBudget(t *testing.T) {
+	for _, field := range []string{"before", "after", "reason"} {
+		t.Run(field, func(t *testing.T) {
+			finding := TextCheckFinding{SourceID: 1, Kind: "typo", Before: "x", After: "正", Reason: "纠错"}
+			text := "x"
+			oversized := strings.Repeat("文", 667) // 2,001 UTF-8 bytes, below the body character limit.
+			switch field {
+			case "before":
+				finding.Before, text = oversized, oversized
+			case "after":
+				finding.After = oversized
+			case "reason":
+				finding.Reason = oversized
+			}
+			kept, filtered, err := checkFindings([]TextCheckFinding{finding}, []CheckLine{{SourceID: 1, Target: text}}, nil)
+			if err != nil || len(kept) != 0 || filtered != 1 {
+				t.Fatalf("model byte budget was enlarged: findings=%d, filtered=%d, error=%v", len(kept), filtered, err)
+			}
+		})
+	}
+}
+
 func TestTextCheckTermsFollowTheBankInsteadOfTheTargetWritingSystem(t *testing.T) {
 	snapshot := savedCheckSnapshot()
 	snapshot.LanguagePair.Target = "zh-TW"

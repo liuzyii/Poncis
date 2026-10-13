@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { NoticeProvider } from "../components/ui";
 import { draftKey, sourceDraftKey, useWorkspace, type AutomationDraft } from "../lib/store";
+import { maxContentCharacters } from "../lib/text";
 import type { FileDetail, FileVersion, Progress, ProjectDetail, ProjectFile, Source, Translation, Task, AnalysisTask, ModelResult, Term } from "../lib/types";
 import { EditorPage } from "./editor";
 
@@ -64,7 +65,7 @@ const historicalVersion: FileVersion = {
 };
 const currentSource: Source = {
   id: "502", file_version_id: "402", order_key: 1, content: "当前原文",
-  x: 0.3, y: 0.4, position_type: "inside", line_break_after: null,
+  x: 0.3, y: 0.4, position_type: "inside",
   requirement: "required", archived: false, text_version: 1, version: 1,
 };
 const historicalSource: Source = { ...currentSource, id: "501", file_version_id: "401", content: "历史原文" };
@@ -183,6 +184,17 @@ function pageDraft(source: Source, content: string, original = false) {
     content, baseVersion: source.version,
   });
 }
+
+it.each(["original", "translation"])("validates every %s character count before a whole-page save writes anything", async kind => {
+  pageDraft(currentSource, kind === "original" ? "𠮷".repeat(maxContentCharacters + 1) : "有效原文", true);
+  pageDraft(currentSource, kind === "translation" ? "中".repeat(maxContentCharacters + 1) : "有效译文");
+  const view = mount(), io = mockPageRequests(view.detail);
+  fireEvent.click(pageSave());
+  await waitFor(() => expect(screen.getAllByText(/当前有 1,001 个/)).toHaveLength(kind === "original" ? 1 : 2));
+  expect(screen.getAllByText(/当前有 1,001 个/)[0].textContent).toContain(kind === "original" ? "原文" : "译文");
+  expect(io.writes).toEqual([]);
+  expect(Object.keys(useWorkspace.getState().drafts)).toHaveLength(2);
+});
 
 it("saves current-page source and translation drafts, including an unmounted fifty-first entry, and leaves other scopes intact", async () => {
   const originals = Array.from({ length: 51 }, (_, index) => ({ ...currentSource, id: `source-${index + 1}`, order_key: index + 1 }));
@@ -758,6 +770,19 @@ function candidate(kind: "analysis" | "prefill" = "analysis", existing = false) 
   useWorkspace.getState().setAutomationDraft(key, draft);
   return { key, draft };
 }
+
+it.each(["content", "translation"] as const)("keeps an oversized automation %s candidate out of page-save requests", async field => {
+  const generated = candidate("prefill");
+  generated.draft.result.items[0][field] = "𠮷".repeat(maxContentCharacters + 1);
+  useWorkspace.getState().setAutomationDraft(generated.key, generated.draft);
+  const view = mount(false, "image", []), io = automationRequests(view.detail, generated);
+  const label = field === "content" ? "第 1 条原文草稿" : "第 1 条译文草稿";
+  expect((await screen.findByRole("textbox", { name: label })).getAttribute("aria-invalid")).toBe("true");
+  fireEvent.click(pageSave());
+  await waitFor(() => expect(screen.getAllByText(/当前有 1,001 个/)).toHaveLength(2));
+  expect(io.writes).toEqual([]);
+  expect(useWorkspace.getState().automationDrafts[generated.key].result.items[0][field]).toBe(generated.draft.result.items[0][field]);
+});
 function automationRequests(initial: FileDetail, generated: ReturnType<typeof candidate>) {
   let detail = initial;
   const records = new Map(initial.sources.map(source => [source.id, translation(source)]));

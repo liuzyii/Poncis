@@ -4,7 +4,7 @@ import { ImagePlus, Save, Trash2, X } from "lucide-react";
 import { api, ApiError, errorMessage } from "../lib/api";
 import type { ProjectFile } from "../lib/types";
 import { useCommandContext, type CommandContext } from "../lib/command-context";
-import { uploadDisplayName, replaceImage, validateUploadFile } from "../lib/upload";
+import { imageUploadAccept, uploadDisplayName, replaceImage, validateUploadFile, validateUploadName } from "../lib/upload";
 import { Button, Dialog, ErrorNotice, Field, useNotice } from "./ui";
 
 interface FileCommand extends CommandContext {
@@ -18,8 +18,9 @@ interface FileSaveCommand extends FileCommand {
   replacement: File | null;
 }
 
-export function FileManagement({ file, editable = true, renamable = true, onClose, onChanged, onRefresh }: {
+export function FileManagement({ file, projectFiles, editable = true, renamable = true, onClose, onChanged, onRefresh }: {
   file: ProjectFile;
+  projectFiles: ProjectFile[];
   editable?: boolean;
   renamable?: boolean;
   onClose: () => void;
@@ -30,6 +31,7 @@ export function FileManagement({ file, editable = true, renamable = true, onClos
   const [savedFile, setSavedFile] = useState(file);
   const [replacement, setReplacement] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
+  const [previewFailed, setPreviewFailed] = useState(false);
   const [selectionError, setSelectionError] = useState<Error | null>(null);
   const uploadController = useRef<AbortController | null>(null), picker = useRef<HTMLInputElement>(null);
   const [confirmation, setConfirmation] = useState<number | null>(null);
@@ -55,6 +57,10 @@ export function FileManagement({ file, editable = true, renamable = true, onClos
   const save = useMutation({
     mutationFn: async (sent: FileSaveCommand) => {
       if (!isCurrent(sent)) throw new Error("操作对象已改变，请重新确认。");
+      if (sent.replacement) {
+        validateUploadFile(sent.replacement, "image");
+        validateUploadName(sent.replacement.name, projectFiles, sent.fileId);
+      }
       const controller = new AbortController();
       uploadController.current = controller;
       let stored = sent.file, renamed = false;
@@ -109,6 +115,7 @@ export function FileManagement({ file, editable = true, renamable = true, onClos
     if (!canSave) uploadController.current?.abort();
   }, [canSave]);
   useEffect(() => {
+    setPreviewFailed(false);
     if (!replacement) { setPreview(null); return; }
     const url = URL.createObjectURL(replacement);
     setPreview(url);
@@ -134,14 +141,14 @@ export function FileManagement({ file, editable = true, renamable = true, onClos
       {file.kind === "image" && <>
         <div className="field">
           <span>更换图片</span>
-          <input ref={picker} type="file" hidden aria-label="更换图片" accept="image/*" disabled={busy || !canSave} onChange={event => {
+          <input ref={picker} type="file" hidden aria-label="更换图片" accept={imageUploadAccept} disabled={busy || !canSave} onChange={event => {
             const selected = event.target.files?.[0];
             event.target.value = "";
             if (!selected) return;
             save.reset();
             try {
-              if (!selected.type.startsWith("image/")) throw new Error("请选择图片文件。");
-              validateUploadFile(selected);
+              validateUploadFile(selected, "image");
+              validateUploadName(selected.name, projectFiles, file.id);
               setSelectionError(null); setReplacement(selected);
             } catch (error) {
               setSelectionError(error as Error); setReplacement(null);
@@ -155,7 +162,8 @@ export function FileManagement({ file, editable = true, renamable = true, onClos
           </div>
         </div>
         {replacement && <div className="replacement-preview">
-          {preview && <img src={preview} alt="更换图片预览" />}
+          {preview && !previewFailed && <img src={preview} alt="更换图片预览" onError={() => setPreviewFailed(true)} />}
+          {previewFailed && <p className="help-note">当前浏览器无法直接预览所选图片。仍可保存更换，下载文件保持原图。</p>}
           <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => setReplacement(null)}><X size={14}/>取消更换</Button>
         </div>}
         <p className="muted">更换图片不会影响既有的翻译条目</p>

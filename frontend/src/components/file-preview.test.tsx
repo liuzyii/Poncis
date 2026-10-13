@@ -12,7 +12,7 @@ const file: ProjectFile = {
 const displayName = "i-0005";
 const source: Source = {
   id: "401", file_version_id: "301", order_key: 1, content: "原文", x: 0.1, y: 0.2,
-  position_type: "inside", line_break_after: null, requirement: "required", archived: false, text_version: 1, version: 1,
+  position_type: "inside", requirement: "required", archived: false, text_version: 1, version: 1,
 };
 const detail: FileDetail = {
   file, versions: [{ id: "301", file_id: file.id, version_no: 1, previous_version_id: null,

@@ -249,7 +249,7 @@ func (s *LocalStore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	name := q.Get("download")
 	// Uploaded HTML/SVG and other active formats must never execute on the application's origin.
-	if name != "" || (contentType != "image/jpeg" && contentType != "image/png" && contentType != "image/gif" && contentType != "image/webp") {
+	if name != "" || (contentType != "image/jpeg" && contentType != "image/png" && contentType != "image/gif" && contentType != "image/webp" && contentType != "image/bmp") {
 		if name == "" {
 			name = path.Base(q.Get("path"))
 		}

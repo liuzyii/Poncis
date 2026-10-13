@@ -7,7 +7,7 @@ import { SourceInput } from "./source-input";
 import { NoticeProvider } from "./ui";
 
 const source: Source = { id: "order-source", file_version_id: "version", content: "原文", order_key: 3,
-  x: 0.3, y: 0.4, position_type: "inside", line_break_after: null, requirement: "required",
+  x: 0.3, y: 0.4, position_type: "inside", requirement: "required",
   archived: false, version: 1, text_version: 1 };
 const key = sourceDraftKey(source.id, "order-member");
 beforeEach(() => {

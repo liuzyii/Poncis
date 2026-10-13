@@ -79,11 +79,6 @@ func PositionType(v string) predicate.SourceHistory {
 	return predicate.SourceHistory(sql.FieldEQ(FieldPositionType, v))
 }
 
-// LineBreakAfter applies equality check predicate on the "line_break_after" field. It's identical to LineBreakAfterEQ.
-func LineBreakAfter(v bool) predicate.SourceHistory {
-	return predicate.SourceHistory(sql.FieldEQ(FieldLineBreakAfter, v))
-}
-
 // SourceVersion applies equality check predicate on the "source_version" field. It's identical to SourceVersionEQ.
 func SourceVersion(v int64) predicate.SourceHistory {
 	return predicate.SourceHistory(sql.FieldEQ(FieldSourceVersion, v))
@@ -382,26 +377,6 @@ func PositionTypeEqualFold(v string) predicate.SourceHistory {
 // PositionTypeContainsFold applies the ContainsFold predicate on the "position_type" field.
 func PositionTypeContainsFold(v string) predicate.SourceHistory {
 	return predicate.SourceHistory(sql.FieldContainsFold(FieldPositionType, v))
-}
-
-// LineBreakAfterEQ applies the EQ predicate on the "line_break_after" field.
-func LineBreakAfterEQ(v bool) predicate.SourceHistory {
-	return predicate.SourceHistory(sql.FieldEQ(FieldLineBreakAfter, v))
-}
-
-// LineBreakAfterNEQ applies the NEQ predicate on the "line_break_after" field.
-func LineBreakAfterNEQ(v bool) predicate.SourceHistory {
-	return predicate.SourceHistory(sql.FieldNEQ(FieldLineBreakAfter, v))
-}
-
-// LineBreakAfterIsNil applies the IsNil predicate on the "line_break_after" field.
-func LineBreakAfterIsNil() predicate.SourceHistory {
-	return predicate.SourceHistory(sql.FieldIsNull(FieldLineBreakAfter))
-}
-
-// LineBreakAfterNotNil applies the NotNil predicate on the "line_break_after" field.
-func LineBreakAfterNotNil() predicate.SourceHistory {
-	return predicate.SourceHistory(sql.FieldNotNull(FieldLineBreakAfter))
 }
 
 // SourceVersionEQ applies the EQ predicate on the "source_version" field.

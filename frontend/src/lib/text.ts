@@ -2,20 +2,31 @@ export interface TextLine {
   content: string;
   order_key: number;
   requirement: "required" | "separator";
-  line_break_after: boolean;
 }
 
-// Preserve blank lines and the final newline without adding a phantom trailing row.
+export const maxContentCharacters = 1000;
+
+/** Count Unicode code points without changing spaces or line endings. */
+export const textCharacterCount = (content: string) => Array.from(content).length;
+
+export function contentLengthError(content: string, label = "正文"): string | undefined {
+  const count = textCharacterCount(content);
+  if (count > maxContentCharacters)
+    return `${label}最多允许 ${maxContentCharacters.toLocaleString("zh-CN")} 个字符，当前有 ${count.toLocaleString("zh-CN")} 个。请缩短正文后重试。`;
+}
+
+export function validateContentLength(content: string, label = "正文") {
+  const error = contentLengthError(content, label);
+  if (error) throw new Error(error);
+}
+
+// Keep each original line ending in its content, without a phantom trailing row.
 export function splitText(text: string): TextLine[] {
-  if (!text) return [];
-  const lines = text.replace(/\r\n?/g, "\n").split("\n");
-  const endsWithBreak = lines[lines.length - 1] === "";
-  if (endsWithBreak) lines.pop();
+  const lines = text.match(/[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+$/g) || [];
   return lines.map((content, order_key) => ({
     content,
     order_key,
     requirement: content.trim() ? "required" : "separator",
-    line_break_after: order_key < lines.length - 1 || endsWithBreak,
   }));
 }
 
@@ -29,9 +40,6 @@ export async function readTextLines(file: File): Promise<TextLine[]> {
     throw new Error("文本原稿须使用 UTF-8 编码。请转换编码后重新上传。");
   }
   const lines = splitText(text);
-  if (
-    lines.some((line) => new TextEncoder().encode(line.content).length > 100000)
-  )
-    throw new Error("有一行原文超过 100 KB，请拆成较短的行后上传。");
+  lines.forEach((line, index) => validateContentLength(line.content, `第 ${index + 1} 行原文`));
   return lines;
 }
