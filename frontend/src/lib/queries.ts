@@ -29,9 +29,13 @@ export const queryClient = new QueryClient({
     mutations: { retry: false },
   },
 });
+// Project lists are fully loaded before sorting; keep API cursor order in the cache.
+const newestProjectsFirst = (projects: Project[]) => [...projects].sort((a, b) =>
+  (Date.parse(b.created_at) || 0) - (Date.parse(a.created_at) || 0) || b.id.localeCompare(a.id, "en", { numeric: true }),
+);
 export const useProjects = () => {
   const team=useWorkspace(s=>s.activeTeamId);
-  return useQuery({queryKey:["projects",team],queryFn:({signal})=>team?listAll<Project>(`/projects?team_id=${team}`,signal):Promise.resolve([])});
+  return useQuery({queryKey:["projects",team],queryFn:({signal})=>team?listAll<Project>(`/projects?team_id=${team}`,signal):Promise.resolve([]),select:newestProjectsFirst});
 };
 // Account and team are both cache identity. No creation-time or all-project fallback.
 export const useRecentProjects = () => {

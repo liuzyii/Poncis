@@ -3,8 +3,33 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { useProjects, useProjectSet } from "./queries";
 import { useWorkspace } from "./store";
+import type { Project } from "./types";
 
 afterEach(()=>{vi.restoreAllMocks();useWorkspace.getState().reset()});
+it("orders the complete project list by creation across cursor pages without changing cached API order", async () => {
+ const project = (id: string, created_at: string): Project => ({
+  id, name: `项目 ${id}`, created_at, team_id: "one", project_set_id: "work", description: "", source_language: "ja", tags: [], status: "active", version: 1,
+ });
+ const first = [project("1", "2026-10-03T00:00:00Z"), project("2", "2026-10-05T00:00:00Z")];
+ const second = [project("4", "2026-10-12T00:00:00Z"), project("5", ""),
+  project("9007199254740992", "2026-10-05T00:00:00Z"), project("9007199254740993", "2026-10-05T00:00:00Z")];
+ let finishSecond!: (response: Response) => void;
+ const fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(async path => new URL(String(path), location.origin).searchParams.has("after")
+  ? new Promise<Response>(resolve => { finishSecond = resolve; })
+  : new Response(JSON.stringify(first), { headers: { "X-Next-Cursor": "2" } }));
+ const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+ function Probe() { const query = useProjects(); return query.isPending ? <span>载入中</span> : <ol>{query.data?.map(p => <li key={p.id}>{p.name}</li>)}</ol>; }
+ useWorkspace.getState().setActiveTeam("one");
+ render(<QueryClientProvider client={client}><Probe /></QueryClientProvider>);
+ await waitFor(() => expect(finishSecond).toBeDefined());
+ expect(screen.queryByRole("listitem")).toBeNull();
+ await act(async () => finishSecond(new Response(JSON.stringify(second))));
+ await waitFor(() => expect(screen.getAllByRole("listitem").map(item => item.textContent)).toEqual([
+  "项目 4", "项目 9007199254740993", "项目 9007199254740992", "项目 2", "项目 1", "项目 5",
+ ]));
+ expect(new URL(String(fetcher.mock.calls[1][0]), location.origin).searchParams.get("after")).toBe("2");
+ expect(client.getQueryData<Project[]>(["projects", "one"])?.map(p => p.id)).toEqual([...first, ...second].map(p => p.id));
+});
 it("does not display an old team's delayed response after switching",async()=>{
  let finishOld:(r:Response)=>void=()=>{};
  const fetcher=vi.spyOn(globalThis,"fetch").mockImplementation(async path=>{

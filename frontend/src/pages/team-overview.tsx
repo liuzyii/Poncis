@@ -28,9 +28,7 @@ export function TeamOverviewPage() {
   });
   const visibleProjects = projects.error ? undefined : projects.data?.filter(p => p.team_id === activeTeam);
   const visibleSets = sets.error ? undefined : sets.data?.filter(s => s.team_id === activeTeam);
-  const recent = [...(visibleProjects || [])].filter(p => p.status !== "archived").sort((a, b) =>
-    (Date.parse(b.created_at) || 0) - (Date.parse(a.created_at) || 0) || a.id.localeCompare(b.id, "en", { numeric: true }),
-  ).slice(0, 6);
+  const recent = (visibleProjects || []).filter(p => p.status !== "archived").slice(0, 6);
 
   return <div className="page team-overview-page">
     <SectionTitle title="概览" />
