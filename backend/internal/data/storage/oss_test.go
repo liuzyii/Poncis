@@ -18,7 +18,7 @@ import (
 	"poncis/backend/internal/biz/delivery"
 )
 
-func TestOSSExportPutRequiresNeverVersionedBucketAndNoHiddenRetry(t *testing.T) {
+func TestOSSPutRequiresNeverVersionedBucketAndNoHiddenRetry(t *testing.T) {
 	for _, status := range []string{"", "Enabled", "Suspended", "Unexpected", "wrong-name", "missing-name"} {
 		t.Run("version-"+status, func(t *testing.T) {
 			gets, puts := 0, 0
@@ -39,7 +39,7 @@ func TestOSSExportPutRequiresNeverVersionedBucketAndNoHiddenRetry(t *testing.T) 
 				if r.Method == http.MethodPut {
 					puts++
 					if r.Header.Get("x-oss-forbid-overwrite") != "true" {
-						t.Error("export PUT omitted overwrite protection")
+						t.Error("object PUT omitted overwrite protection")
 					}
 					_, _ = io.Copy(io.Discard, r.Body)
 					w.WriteHeader(http.StatusServiceUnavailable)
@@ -54,13 +54,13 @@ func TestOSSExportPutRequiresNeverVersionedBucketAndNoHiddenRetry(t *testing.T) 
 				WithUsePathStyle(true).WithHttpClient(server.Client()).WithRetryMaxAttempts(3).
 				WithCredentialsProvider(credentials.NewStaticCredentialsProvider("isolated", "isolated", ""))
 			client := oss.NewClient(cfg)
-			store := &OSSStore{client: client, management: client}
-			_, err := store.Put(context.Background(), delivery.ObjectRef{Bucket: "isolated-bucket", Key: "outputs/test.txt"}, bytes.NewReader([]byte("abc")), delivery.PutMetadata{Size: 3, Checksum: "synthetic", ContentType: "text/plain", RequireUnversioned: true})
+			store := &OSSStore{cfg: Config{OSSBucket: "isolated-bucket"}, client: client, management: client}
+			_, err := store.Put(context.Background(), delivery.ObjectRef{Path: "outputs/test.txt"}, bytes.NewReader([]byte("abc")), delivery.PutMetadata{Size: 3, Checksum: "synthetic", ContentType: "text/plain"})
 			if err == nil || gets != 1 {
 				t.Fatal("versioning gate was not checked", gets, puts, err)
 			}
 			if status == "" && puts != 1 {
-				t.Fatal("SDK retried an uncertain export PUT", puts)
+				t.Fatal("SDK retried an uncertain object PUT", puts)
 			}
 			if status != "" && puts != 0 {
 				t.Fatal("versioned bucket received a PUT", status, puts)
@@ -69,15 +69,23 @@ func TestOSSExportPutRequiresNeverVersionedBucketAndNoHiddenRetry(t *testing.T) 
 	}
 }
 
-func TestOSSOrdinaryUploadKeepsExistingBehavior(t *testing.T) {
+func TestOSSPutUsesConfiguredBucketAndImmutablePath(t *testing.T) {
 	gets, puts := 0, 0
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("x-oss-request-id", "isolated-request")
-		if r.Method == http.MethodGet {
+		if r.URL.Path != "/isolated-bucket/" && r.URL.Path != "/isolated-bucket/files/test.txt" {
+			t.Errorf("request did not use configured bucket: %s", r.URL.Path)
+		}
+		if r.Method == http.MethodGet && r.URL.Query().Has("bucketInfo") {
 			gets++
+			_, _ = io.WriteString(w, "<BucketInfo><Bucket><Name>isolated-bucket</Name></Bucket></BucketInfo>")
+			return
 		}
 		if r.Method == http.MethodPut {
 			puts++
+			if r.URL.Path != "/isolated-bucket/files/test.txt" || r.Header.Get("x-oss-forbid-overwrite") != "true" {
+				t.Error("PUT did not retain the immutable path")
+			}
 			_, _ = io.Copy(io.Discard, r.Body)
 			return
 		}
@@ -88,10 +96,10 @@ func TestOSSOrdinaryUploadKeepsExistingBehavior(t *testing.T) {
 		WithUsePathStyle(true).WithHttpClient(server.Client()).
 		WithCredentialsProvider(credentials.NewStaticCredentialsProvider("isolated", "isolated", ""))
 	client := oss.NewClient(cfg)
-	store := &OSSStore{client: client, management: client}
-	_, err := store.Put(context.Background(), delivery.ObjectRef{Bucket: "isolated-bucket", Key: "files/test.txt"}, bytes.NewReader([]byte("abc")), delivery.PutMetadata{Size: 3, Checksum: "synthetic", ContentType: "text/plain"})
-	if err != nil || gets != 0 || puts != 1 {
-		t.Fatal("ordinary upload gained export-only versioning checks", gets, puts, err)
+	store := &OSSStore{cfg: Config{OSSBucket: "isolated-bucket"}, client: client, management: client}
+	_, err := store.Put(context.Background(), delivery.ObjectRef{Path: "files/test.txt"}, bytes.NewReader([]byte("abc")), delivery.PutMetadata{Size: 3, Checksum: "synthetic", ContentType: "text/plain"})
+	if err != nil || gets != 1 || puts != 1 {
+		t.Fatal("immutable object upload failed", gets, puts, err)
 	}
 }
 
@@ -115,14 +123,13 @@ func TestOSSReadSigningUsesPublicOrCustomOrigin(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			version := "external-oss-version"
-			signed, err := store.SignRead(context.Background(), delivery.ObjectRef{Region: cfg.OSSRegion, Bucket: cfg.OSSBucket, Key: "files/原稿.jpg", VersionID: &version}, delivery.ReadOptions{TTL: time.Minute, Style: "cover"})
+			signed, err := store.SignRead(context.Background(), delivery.ObjectRef{Path: "files/原稿.jpg"}, delivery.ReadOptions{TTL: time.Minute, Style: "cover"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			u, err := url.Parse(signed.URL)
-			if err != nil || u.Host != tc.host || u.Path != "/files/原稿.jpg" || u.Query().Get("versionId") != version || u.Query().Get("x-oss-process") != "style/cover" {
-				t.Fatalf("signed read lost its public origin, path, external version or style: %v", err)
+			if err != nil || u.Host != tc.host || u.Path != "/files/原稿.jpg" || u.Query().Has("versionId") || u.Query().Get("x-oss-process") != "style/cover" {
+				t.Fatalf("signed read lost its public origin, path or style: %v", err)
 			}
 		})
 	}
@@ -150,7 +157,7 @@ func TestOSSRejectsNonOriginConfigurationAndCancelledCDNRead(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := store.SignRead(ctx, delivery.ObjectRef{Key: "original.jpg"}, delivery.ReadOptions{TTL: time.Minute}); !errors.Is(err, context.Canceled) {
+	if _, err := store.SignRead(ctx, delivery.ObjectRef{Path: "original.jpg"}, delivery.ReadOptions{TTL: time.Minute}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("CDN signing ignored cancellation: %v", err)
 	}
 }

@@ -262,7 +262,7 @@ func (r *lateUploadRepository) FindUpload(context.Context, int64, string) (Asset
 	return Asset{}, false, nil
 }
 func (r *lateUploadRepository) CreateUpload(context.Context, UploadInput, string, string, AssetOptions) (Asset, error) {
-	return Asset{ID: 7, Status: "pending", Location: ObjectRef{Bucket: "synthetic", Key: "upload.txt"}}, nil
+	return Asset{ID: 7, Status: "pending", Location: ObjectRef{Path: "upload.txt"}}, nil
 }
 func (r *lateUploadRepository) LockAsset(context.Context, int64) (Asset, error) {
 	return r.completed, nil
@@ -279,14 +279,14 @@ func (r *lateUploadRepository) Notify(context.Context, int64, int64, string) err
 type lateUploadStore struct{ AssetStore }
 
 func (lateUploadStore) Stat(context.Context, ObjectRef) (ObjectMetadata, error) {
-	return ObjectMetadata{Size: 1, Checksum: "same-content", VersionID: new("later-upload")}, nil
+	return ObjectMetadata{Size: 1, Checksum: "same-content"}, nil
 }
 
-func TestLateUploadCompletionKeepsTheFirstPublishedVersion(t *testing.T) {
+func TestLateUploadCompletionKeepsTheFirstPublishedState(t *testing.T) {
 	for _, status := range []string{"ready", "archived"} {
 		t.Run(status, func(t *testing.T) {
 			repository := &lateUploadRepository{completed: Asset{ID: 7, Status: status, AccessState: "blocked",
-				Location: ObjectRef{Bucket: "synthetic", Key: "upload.txt", VersionID: new("already-published")}}}
+				Location: ObjectRef{Path: "upload.txt"}, Checksum: new("already-published")}}
 			service, err := NewAssetService(repository, lateUploadStore{}, AssetOptions{UploadLimit: 1024})
 			if err != nil {
 				t.Fatal(err)
@@ -296,7 +296,7 @@ func TestLateUploadCompletionKeepsTheFirstPublishedVersion(t *testing.T) {
 				ContentType: "text/plain", Checksum: "same-content", Body: strings.NewReader("x"),
 			})
 			if status == "ready" {
-				if err != nil || value.Status != "ready" || value.AccessState != "blocked" || value.Location.VersionID == nil || *value.Location.VersionID != "already-published" {
+				if err != nil || value.Status != "ready" || value.AccessState != "blocked" || value.Location != repository.completed.Location || value.Checksum == nil || *value.Checksum != "already-published" {
 					t.Fatal("late completion replaced the already-published asset state", value, err)
 				}
 			} else {

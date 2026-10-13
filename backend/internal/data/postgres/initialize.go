@@ -89,6 +89,7 @@ func checkAppSchema(ctx context.Context, db DBTX, schema string) error {
  AND EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=$1 AND table_name='sessions' AND column_name='token_hash' AND data_type='bytea')
  AND EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=$1 AND table_name='membership_requests' AND column_name='creator_name_snapshot' AND data_type='text')
  AND EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=$1 AND table_name='assets' AND column_name='name' AND data_type='text' AND is_nullable='NO')
+ AND EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=$1 AND table_name='assets' AND column_name='path' AND data_type='text' AND is_nullable='NO')
  AND EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=$1 AND table_name='files' AND column_name='display_name' AND data_type='text' AND is_nullable='NO')
  AND EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=$1 AND table_name='analysis_tasks' AND column_name='applied_items' AND data_type='jsonb' AND is_nullable='NO')
  AND to_regclass(format('%I.object_id_seq',$1::text)) IS NOT NULL`, schema).Scan(&compatible); err != nil {

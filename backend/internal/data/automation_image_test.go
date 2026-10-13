@@ -82,13 +82,13 @@ func verifyAutomationImageWorkflow(t *testing.T, ctx context.Context, pool *pgxp
 		t.Fatal(err)
 	}
 	imageAsset := fixtureID()
-	imageRef := delivery.ObjectRef{Region: "local", Bucket: "local", Key: "files/" + strconv.FormatInt(imageAsset, 10)}
+	imageRef := delivery.ObjectRef{Path: "files/" + strconv.FormatInt(imageAsset, 10)}
 	imageBytes := []byte("synthetic image bytes")
 	checksum := fmt.Sprintf("%x", sha256.Sum256(imageBytes))
 	if _, err = store.Put(ctx, imageRef, bytes.NewReader(imageBytes), delivery.PutMetadata{Size: int64(len(imageBytes)), Checksum: checksum, ContentType: "image/png"}); err != nil {
 		t.Fatal(err)
 	}
-	exec(`INSERT INTO assets(id,project_id,purpose,name,display_name,oss_region,oss_bucket,oss_key,size_bytes,content_type,status) VALUES($1,$2,'source_image','page.png','page','local','local',$3,$4,'image/png','ready')`, imageAsset, projectID, imageRef.Key, len(imageBytes))
+	exec(`INSERT INTO assets(id,project_id,purpose,name,display_name,path,size_bytes,content_type,status) VALUES($1,$2,'source_image','page.png','page',$3,$4,'image/png','ready')`, imageAsset, projectID, imageRef.Path, len(imageBytes))
 	editingRepo, err := NewEditingRepository(pool)
 	if err != nil {
 		t.Fatal(err)

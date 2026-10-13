@@ -22,9 +22,6 @@ import (
 	"poncis/backend/internal/biz/delivery"
 )
 
-// Local references reuse the physical location fields without changing legacy OSS references.
-const localLocation = "local"
-
 type LocalStore struct {
 	directory string
 	publicURL string
@@ -46,9 +43,9 @@ func NewLocal(cfg Config) (*LocalStore, error) {
 	return &LocalStore{directory: cfg.LocalStorageDir, publicURL: strings.TrimSuffix(cfg.PublicURL, "/"), secret: cfg.SessionSecret}, nil
 }
 
-// localKey accepts only a clean relative path inside the storage root.
-func localKey(ref delivery.ObjectRef) error {
-	if ref.Region != localLocation || ref.Bucket != localLocation || ref.VersionID != nil || ref.Key == "" || ref.Key == "." || strings.ContainsAny(ref.Key, "\\\x00") || !filepath.IsLocal(ref.Key) || path.Clean(ref.Key) != ref.Key {
+// localPath accepts only a clean relative path inside the storage root.
+func localPath(ref delivery.ObjectRef) error {
+	if ref.Path == "" || ref.Path == "." || strings.ContainsAny(ref.Path, "\\\x00") || !filepath.IsLocal(ref.Path) || path.Clean(ref.Path) != ref.Path {
 		return &biz.Error{Code: biz.CodeInvalid, Message: "Invalid local object reference"}
 	}
 	return nil
@@ -70,7 +67,7 @@ func (r contextReader) Read(p []byte) (int, error) {
 // Put writes one object through a temporary file, verifies its size and checksum, and only then
 // publishes it atomically. An existing object is never overwritten.
 func (s *LocalStore) Put(ctx context.Context, ref delivery.ObjectRef, body io.Reader, meta delivery.PutMetadata) (delivery.ObjectMetadata, error) {
-	if err := localKey(ref); err != nil {
+	if err := localPath(ref); err != nil {
 		return delivery.ObjectMetadata{}, err
 	}
 	if meta.Size < 0 {
@@ -81,10 +78,10 @@ func (s *LocalStore) Put(ctx context.Context, ref delivery.ObjectRef, body io.Re
 		return delivery.ObjectMetadata{}, err
 	}
 	defer root.Close()
-	if err = root.MkdirAll(path.Dir(ref.Key), 0750); err != nil {
+	if err = root.MkdirAll(path.Dir(ref.Path), 0750); err != nil {
 		return delivery.ObjectMetadata{}, err
 	}
-	temporary := path.Join(path.Dir(ref.Key), ".upload-"+rand.Text())
+	temporary := path.Join(path.Dir(ref.Path), ".upload-"+rand.Text())
 	file, err := root.OpenFile(temporary, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return delivery.ObjectMetadata{}, err
@@ -110,7 +107,7 @@ func (s *LocalStore) Put(ctx context.Context, ref delivery.ObjectRef, body io.Re
 		return delivery.ObjectMetadata{}, err
 	}
 	// Link publishes the complete object atomically and refuses to overwrite an existing version.
-	if err = root.Link(temporary, ref.Key); err != nil {
+	if err = root.Link(temporary, ref.Path); err != nil {
 		return delivery.ObjectMetadata{}, err
 	}
 	return delivery.ObjectMetadata{Size: size, ContentType: meta.ContentType, Checksum: checksum}, nil
@@ -121,7 +118,7 @@ func (s *LocalStore) open(ctx context.Context, ref delivery.ObjectRef) (*os.File
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if err := localKey(ref); err != nil {
+	if err := localPath(ref); err != nil {
 		return nil, err
 	}
 	root, err := os.OpenRoot(s.directory)
@@ -129,7 +126,7 @@ func (s *LocalStore) open(ctx context.Context, ref delivery.ObjectRef) (*os.File
 		return nil, err
 	}
 	defer root.Close()
-	f, err := root.Open(ref.Key)
+	f, err := root.Open(ref.Path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, delivery.ErrObjectMissing
 	}
@@ -184,14 +181,14 @@ func (s *LocalStore) SignRead(ctx context.Context, ref delivery.ObjectRef, opt d
 	if err := ctx.Err(); err != nil {
 		return delivery.SignedURL{}, err
 	}
-	if err := localKey(ref); err != nil {
+	if err := localPath(ref); err != nil {
 		return delivery.SignedURL{}, err
 	}
 	if opt.TTL <= 0 || opt.TTL > time.Hour {
 		return delivery.SignedURL{}, &biz.Error{Code: biz.CodeInvalid, Message: "Invalid URL TTL"}
 	}
 	expires := time.Now().UTC().Add(opt.TTL).Truncate(time.Second)
-	q := url.Values{"key": {ref.Key}, "expires": {strconv.FormatInt(expires.Unix(), 10)}}
+	q := url.Values{"path": {ref.Path}, "expires": {strconv.FormatInt(expires.Unix(), 10)}}
 	if opt.DownloadName != "" {
 		q.Set("download", opt.DownloadName)
 	}
@@ -212,7 +209,7 @@ func (s *LocalStore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for key, values := range q {
-		if len(values) != 1 || (key != "key" && key != "expires" && key != "download" && key != "signature") {
+		if len(values) != 1 || (key != "path" && key != "expires" && key != "download" && key != "signature") {
 			http.Error(w, "Invalid signed URL", 403)
 			return
 		}
@@ -224,7 +221,7 @@ func (s *LocalStore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Signed URL expired or invalid", 403)
 		return
 	}
-	f, err := s.open(r.Context(), delivery.ObjectRef{Region: localLocation, Bucket: localLocation, Key: q.Get("key")})
+	f, err := s.open(r.Context(), delivery.ObjectRef{Path: q.Get("path")})
 	if err != nil {
 		http.NotFound(w, r)
 		return
@@ -254,12 +251,12 @@ func (s *LocalStore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Uploaded HTML/SVG and other active formats must never execute on the application's origin.
 	if name != "" || (contentType != "image/jpeg" && contentType != "image/png" && contentType != "image/gif" && contentType != "image/webp") {
 		if name == "" {
-			name = path.Base(q.Get("key"))
+			name = path.Base(q.Get("path"))
 		}
 		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
 		w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
 	}
-	http.ServeContent(w, r, path.Base(q.Get("key")), info.ModTime(), f)
+	http.ServeContent(w, r, path.Base(q.Get("path")), info.ModTime(), f)
 }
 
 // Check proves the directory is writable with a probe file.
@@ -288,7 +285,7 @@ func (s *LocalStore) Delete(ctx context.Context, ref delivery.ObjectRef) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := localKey(ref); err != nil {
+	if err := localPath(ref); err != nil {
 		return err
 	}
 	root, err := os.OpenRoot(s.directory)
@@ -296,7 +293,7 @@ func (s *LocalStore) Delete(ctx context.Context, ref delivery.ObjectRef) error {
 		return err
 	}
 	defer root.Close()
-	err = root.Remove(ref.Key)
+	err = root.Remove(ref.Path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}

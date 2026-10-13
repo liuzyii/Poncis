@@ -23,14 +23,8 @@ const (
 	FieldName = "name"
 	// FieldDisplayName holds the string denoting the display_name field in the database.
 	FieldDisplayName = "display_name"
-	// FieldOssRegion holds the string denoting the oss_region field in the database.
-	FieldOssRegion = "oss_region"
-	// FieldOssBucket holds the string denoting the oss_bucket field in the database.
-	FieldOssBucket = "oss_bucket"
-	// FieldOssKey holds the string denoting the oss_key field in the database.
-	FieldOssKey = "oss_key"
-	// FieldOssVersionID holds the string denoting the oss_version_id field in the database.
-	FieldOssVersionID = "oss_version_id"
+	// FieldPath holds the string denoting the path field in the database.
+	FieldPath = "path"
 	// FieldSizeBytes holds the string denoting the size_bytes field in the database.
 	FieldSizeBytes = "size_bytes"
 	// FieldContentType holds the string denoting the content_type field in the database.
@@ -66,10 +60,7 @@ var Columns = []string{
 	FieldPurpose,
 	FieldName,
 	FieldDisplayName,
-	FieldOssRegion,
-	FieldOssBucket,
-	FieldOssKey,
-	FieldOssVersionID,
+	FieldPath,
 	FieldSizeBytes,
 	FieldContentType,
 	FieldWidth,
@@ -136,24 +127,9 @@ func ByDisplayName(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldDisplayName, opts...).ToFunc()
 }
 
-// ByOssRegion orders the results by the oss_region field.
-func ByOssRegion(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldOssRegion, opts...).ToFunc()
-}
-
-// ByOssBucket orders the results by the oss_bucket field.
-func ByOssBucket(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldOssBucket, opts...).ToFunc()
-}
-
-// ByOssKey orders the results by the oss_key field.
-func ByOssKey(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldOssKey, opts...).ToFunc()
-}
-
-// ByOssVersionID orders the results by the oss_version_id field.
-func ByOssVersionID(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldOssVersionID, opts...).ToFunc()
+// ByPath orders the results by the path field.
+func ByPath(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldPath, opts...).ToFunc()
 }
 
 // BySizeBytes orders the results by the size_bytes field.

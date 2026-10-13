@@ -36,7 +36,7 @@ func TestAPIServesSignedLocalObject(t *testing.T) {
 	}
 	body := []byte("local original")
 	sum := sha256.Sum256(body)
-	ref := delivery.ObjectRef{Region: "local", Bucket: "local", Key: "original.txt"}
+	ref := delivery.ObjectRef{Path: "original.txt"}
 	if _, err := store.Put(ctx, ref, bytes.NewReader(body), delivery.PutMetadata{Size: int64(len(body)), Checksum: hex.EncodeToString(sum[:])}); err != nil {
 		t.Fatal(err)
 	}

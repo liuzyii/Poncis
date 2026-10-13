@@ -84,24 +84,9 @@ func DisplayName(v string) predicate.Asset {
 	return predicate.Asset(sql.FieldEQ(FieldDisplayName, v))
 }
 
-// OssRegion applies equality check predicate on the "oss_region" field. It's identical to OssRegionEQ.
-func OssRegion(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldEQ(FieldOssRegion, v))
-}
-
-// OssBucket applies equality check predicate on the "oss_bucket" field. It's identical to OssBucketEQ.
-func OssBucket(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldEQ(FieldOssBucket, v))
-}
-
-// OssKey applies equality check predicate on the "oss_key" field. It's identical to OssKeyEQ.
-func OssKey(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldEQ(FieldOssKey, v))
-}
-
-// OssVersionID applies equality check predicate on the "oss_version_id" field. It's identical to OssVersionIDEQ.
-func OssVersionID(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldEQ(FieldOssVersionID, v))
+// Path applies equality check predicate on the "path" field. It's identical to PathEQ.
+func Path(v string) predicate.Asset {
+	return predicate.Asset(sql.FieldEQ(FieldPath, v))
 }
 
 // SizeBytes applies equality check predicate on the "size_bytes" field. It's identical to SizeBytesEQ.
@@ -504,274 +489,69 @@ func DisplayNameContainsFold(v string) predicate.Asset {
 	return predicate.Asset(sql.FieldContainsFold(FieldDisplayName, v))
 }
 
-// OssRegionEQ applies the EQ predicate on the "oss_region" field.
-func OssRegionEQ(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldEQ(FieldOssRegion, v))
+// PathEQ applies the EQ predicate on the "path" field.
+func PathEQ(v string) predicate.Asset {
+	return predicate.Asset(sql.FieldEQ(FieldPath, v))
 }
 
-// OssRegionNEQ applies the NEQ predicate on the "oss_region" field.
-func OssRegionNEQ(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldNEQ(FieldOssRegion, v))
+// PathNEQ applies the NEQ predicate on the "path" field.
+func PathNEQ(v string) predicate.Asset {
+	return predicate.Asset(sql.FieldNEQ(FieldPath, v))
 }
 
-// OssRegionIn applies the In predicate on the "oss_region" field.
-func OssRegionIn(vs ...string) predicate.Asset {
-	return predicate.Asset(sql.FieldIn(FieldOssRegion, vs...))
+// PathIn applies the In predicate on the "path" field.
+func PathIn(vs ...string) predicate.Asset {
+	return predicate.Asset(sql.FieldIn(FieldPath, vs...))
 }
 
-// OssRegionNotIn applies the NotIn predicate on the "oss_region" field.
-func OssRegionNotIn(vs ...string) predicate.Asset {
-	return predicate.Asset(sql.FieldNotIn(FieldOssRegion, vs...))
+// PathNotIn applies the NotIn predicate on the "path" field.
+func PathNotIn(vs ...string) predicate.Asset {
+	return predicate.Asset(sql.FieldNotIn(FieldPath, vs...))
 }
 
-// OssRegionGT applies the GT predicate on the "oss_region" field.
-func OssRegionGT(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldGT(FieldOssRegion, v))
+// PathGT applies the GT predicate on the "path" field.
+func PathGT(v string) predicate.Asset {
+	return predicate.Asset(sql.FieldGT(FieldPath, v))
 }
 
-// OssRegionGTE applies the GTE predicate on the "oss_region" field.
-func OssRegionGTE(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldGTE(FieldOssRegion, v))
+// PathGTE applies the GTE predicate on the "path" field.
+func PathGTE(v string) predicate.Asset {
+	return predicate.Asset(sql.FieldGTE(FieldPath, v))
 }
 
-// OssRegionLT applies the LT predicate on the "oss_region" field.
-func OssRegionLT(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldLT(FieldOssRegion, v))
+// PathLT applies the LT predicate on the "path" field.
+func PathLT(v string) predicate.Asset {
+	return predicate.Asset(sql.FieldLT(FieldPath, v))
 }
 
-// OssRegionLTE applies the LTE predicate on the "oss_region" field.
-func OssRegionLTE(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldLTE(FieldOssRegion, v))
+// PathLTE applies the LTE predicate on the "path" field.
+func PathLTE(v string) predicate.Asset {
+	return predicate.Asset(sql.FieldLTE(FieldPath, v))
 }
 
-// OssRegionContains applies the Contains predicate on the "oss_region" field.
-func OssRegionContains(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldContains(FieldOssRegion, v))
+// PathContains applies the Contains predicate on the "path" field.
+func PathContains(v string) predicate.Asset {
+	return predicate.Asset(sql.FieldContains(FieldPath, v))
 }
 
-// OssRegionHasPrefix applies the HasPrefix predicate on the "oss_region" field.
-func OssRegionHasPrefix(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldHasPrefix(FieldOssRegion, v))
+// PathHasPrefix applies the HasPrefix predicate on the "path" field.
+func PathHasPrefix(v string) predicate.Asset {
+	return predicate.Asset(sql.FieldHasPrefix(FieldPath, v))
 }
 
-// OssRegionHasSuffix applies the HasSuffix predicate on the "oss_region" field.
-func OssRegionHasSuffix(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldHasSuffix(FieldOssRegion, v))
+// PathHasSuffix applies the HasSuffix predicate on the "path" field.
+func PathHasSuffix(v string) predicate.Asset {
+	return predicate.Asset(sql.FieldHasSuffix(FieldPath, v))
 }
 
-// OssRegionEqualFold applies the EqualFold predicate on the "oss_region" field.
-func OssRegionEqualFold(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldEqualFold(FieldOssRegion, v))
+// PathEqualFold applies the EqualFold predicate on the "path" field.
+func PathEqualFold(v string) predicate.Asset {
+	return predicate.Asset(sql.FieldEqualFold(FieldPath, v))
 }
 
-// OssRegionContainsFold applies the ContainsFold predicate on the "oss_region" field.
-func OssRegionContainsFold(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldContainsFold(FieldOssRegion, v))
-}
-
-// OssBucketEQ applies the EQ predicate on the "oss_bucket" field.
-func OssBucketEQ(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldEQ(FieldOssBucket, v))
-}
-
-// OssBucketNEQ applies the NEQ predicate on the "oss_bucket" field.
-func OssBucketNEQ(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldNEQ(FieldOssBucket, v))
-}
-
-// OssBucketIn applies the In predicate on the "oss_bucket" field.
-func OssBucketIn(vs ...string) predicate.Asset {
-	return predicate.Asset(sql.FieldIn(FieldOssBucket, vs...))
-}
-
-// OssBucketNotIn applies the NotIn predicate on the "oss_bucket" field.
-func OssBucketNotIn(vs ...string) predicate.Asset {
-	return predicate.Asset(sql.FieldNotIn(FieldOssBucket, vs...))
-}
-
-// OssBucketGT applies the GT predicate on the "oss_bucket" field.
-func OssBucketGT(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldGT(FieldOssBucket, v))
-}
-
-// OssBucketGTE applies the GTE predicate on the "oss_bucket" field.
-func OssBucketGTE(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldGTE(FieldOssBucket, v))
-}
-
-// OssBucketLT applies the LT predicate on the "oss_bucket" field.
-func OssBucketLT(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldLT(FieldOssBucket, v))
-}
-
-// OssBucketLTE applies the LTE predicate on the "oss_bucket" field.
-func OssBucketLTE(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldLTE(FieldOssBucket, v))
-}
-
-// OssBucketContains applies the Contains predicate on the "oss_bucket" field.
-func OssBucketContains(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldContains(FieldOssBucket, v))
-}
-
-// OssBucketHasPrefix applies the HasPrefix predicate on the "oss_bucket" field.
-func OssBucketHasPrefix(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldHasPrefix(FieldOssBucket, v))
-}
-
-// OssBucketHasSuffix applies the HasSuffix predicate on the "oss_bucket" field.
-func OssBucketHasSuffix(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldHasSuffix(FieldOssBucket, v))
-}
-
-// OssBucketEqualFold applies the EqualFold predicate on the "oss_bucket" field.
-func OssBucketEqualFold(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldEqualFold(FieldOssBucket, v))
-}
-
-// OssBucketContainsFold applies the ContainsFold predicate on the "oss_bucket" field.
-func OssBucketContainsFold(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldContainsFold(FieldOssBucket, v))
-}
-
-// OssKeyEQ applies the EQ predicate on the "oss_key" field.
-func OssKeyEQ(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldEQ(FieldOssKey, v))
-}
-
-// OssKeyNEQ applies the NEQ predicate on the "oss_key" field.
-func OssKeyNEQ(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldNEQ(FieldOssKey, v))
-}
-
-// OssKeyIn applies the In predicate on the "oss_key" field.
-func OssKeyIn(vs ...string) predicate.Asset {
-	return predicate.Asset(sql.FieldIn(FieldOssKey, vs...))
-}
-
-// OssKeyNotIn applies the NotIn predicate on the "oss_key" field.
-func OssKeyNotIn(vs ...string) predicate.Asset {
-	return predicate.Asset(sql.FieldNotIn(FieldOssKey, vs...))
-}
-
-// OssKeyGT applies the GT predicate on the "oss_key" field.
-func OssKeyGT(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldGT(FieldOssKey, v))
-}
-
-// OssKeyGTE applies the GTE predicate on the "oss_key" field.
-func OssKeyGTE(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldGTE(FieldOssKey, v))
-}
-
-// OssKeyLT applies the LT predicate on the "oss_key" field.
-func OssKeyLT(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldLT(FieldOssKey, v))
-}
-
-// OssKeyLTE applies the LTE predicate on the "oss_key" field.
-func OssKeyLTE(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldLTE(FieldOssKey, v))
-}
-
-// OssKeyContains applies the Contains predicate on the "oss_key" field.
-func OssKeyContains(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldContains(FieldOssKey, v))
-}
-
-// OssKeyHasPrefix applies the HasPrefix predicate on the "oss_key" field.
-func OssKeyHasPrefix(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldHasPrefix(FieldOssKey, v))
-}
-
-// OssKeyHasSuffix applies the HasSuffix predicate on the "oss_key" field.
-func OssKeyHasSuffix(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldHasSuffix(FieldOssKey, v))
-}
-
-// OssKeyEqualFold applies the EqualFold predicate on the "oss_key" field.
-func OssKeyEqualFold(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldEqualFold(FieldOssKey, v))
-}
-
-// OssKeyContainsFold applies the ContainsFold predicate on the "oss_key" field.
-func OssKeyContainsFold(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldContainsFold(FieldOssKey, v))
-}
-
-// OssVersionIDEQ applies the EQ predicate on the "oss_version_id" field.
-func OssVersionIDEQ(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldEQ(FieldOssVersionID, v))
-}
-
-// OssVersionIDNEQ applies the NEQ predicate on the "oss_version_id" field.
-func OssVersionIDNEQ(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldNEQ(FieldOssVersionID, v))
-}
-
-// OssVersionIDIn applies the In predicate on the "oss_version_id" field.
-func OssVersionIDIn(vs ...string) predicate.Asset {
-	return predicate.Asset(sql.FieldIn(FieldOssVersionID, vs...))
-}
-
-// OssVersionIDNotIn applies the NotIn predicate on the "oss_version_id" field.
-func OssVersionIDNotIn(vs ...string) predicate.Asset {
-	return predicate.Asset(sql.FieldNotIn(FieldOssVersionID, vs...))
-}
-
-// OssVersionIDGT applies the GT predicate on the "oss_version_id" field.
-func OssVersionIDGT(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldGT(FieldOssVersionID, v))
-}
-
-// OssVersionIDGTE applies the GTE predicate on the "oss_version_id" field.
-func OssVersionIDGTE(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldGTE(FieldOssVersionID, v))
-}
-
-// OssVersionIDLT applies the LT predicate on the "oss_version_id" field.
-func OssVersionIDLT(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldLT(FieldOssVersionID, v))
-}
-
-// OssVersionIDLTE applies the LTE predicate on the "oss_version_id" field.
-func OssVersionIDLTE(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldLTE(FieldOssVersionID, v))
-}
-
-// OssVersionIDContains applies the Contains predicate on the "oss_version_id" field.
-func OssVersionIDContains(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldContains(FieldOssVersionID, v))
-}
-
-// OssVersionIDHasPrefix applies the HasPrefix predicate on the "oss_version_id" field.
-func OssVersionIDHasPrefix(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldHasPrefix(FieldOssVersionID, v))
-}
-
-// OssVersionIDHasSuffix applies the HasSuffix predicate on the "oss_version_id" field.
-func OssVersionIDHasSuffix(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldHasSuffix(FieldOssVersionID, v))
-}
-
-// OssVersionIDIsNil applies the IsNil predicate on the "oss_version_id" field.
-func OssVersionIDIsNil() predicate.Asset {
-	return predicate.Asset(sql.FieldIsNull(FieldOssVersionID))
-}
-
-// OssVersionIDNotNil applies the NotNil predicate on the "oss_version_id" field.
-func OssVersionIDNotNil() predicate.Asset {
-	return predicate.Asset(sql.FieldNotNull(FieldOssVersionID))
-}
-
-// OssVersionIDEqualFold applies the EqualFold predicate on the "oss_version_id" field.
-func OssVersionIDEqualFold(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldEqualFold(FieldOssVersionID, v))
-}
-
-// OssVersionIDContainsFold applies the ContainsFold predicate on the "oss_version_id" field.
-func OssVersionIDContainsFold(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldContainsFold(FieldOssVersionID, v))
+// PathContainsFold applies the ContainsFold predicate on the "path" field.
+func PathContainsFold(v string) predicate.Asset {
+	return predicate.Asset(sql.FieldContainsFold(FieldPath, v))
 }
 
 // SizeBytesEQ applies the EQ predicate on the "size_bytes" field.

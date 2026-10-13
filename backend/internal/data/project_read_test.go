@@ -193,8 +193,8 @@ func verifyProjectStatistics(t *testing.T, ctx context.Context, pool *pgxpool.Po
 	asset := func(projectID int64, purpose, status string, size any) int64 {
 		t.Helper()
 		id := fixtureID()
-		exec(`INSERT INTO assets(id,project_id,purpose,name,display_name,oss_region,oss_bucket,oss_key,status,size_bytes)
-VALUES($1,$2,$3,'statistics asset','statistics asset','local','local',$4,$5,$6)`, id, projectID, purpose, "stats/"+strconv.FormatInt(id, 10), status, size)
+		exec(`INSERT INTO assets(id,project_id,purpose,name,display_name,path,status,size_bytes)
+VALUES($1,$2,$3,'statistics asset','statistics asset',$4,$5,$6)`, id, projectID, purpose, "stats/"+strconv.FormatInt(id, 10), status, size)
 		return id
 	}
 	sharedAsset := asset(chapter, "page", "ready", int64(10))

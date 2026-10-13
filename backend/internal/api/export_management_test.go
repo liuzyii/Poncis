@@ -132,14 +132,14 @@ func newExportAPI(t *testing.T, actor iam.Account, permission string) (*gin.Engi
 	gin.SetMode(gin.ReleaseMode)
 	repo := &exportAPIRepository{
 		record: delivery.ExportRecord{Task: delivery.ExportTask{ID: exportAPITaskID, ProjectID: exportAPIProjectID, TargetID: exportAPITargetID, CreatedBy: exportAPIActorID, Status: "succeeded", ArtifactAssetID: new(exportAPIAssetID)}, Snapshot: delivery.Snapshot{Files: []delivery.ExportFile{}, Warnings: []delivery.Warning{}}},
-		asset:  delivery.Asset{ID: exportAPIAssetID, ProjectID: new(exportAPIProjectID), Purpose: "export", Name: "作品.zip", DisplayName: "用户展示名", Status: "ready", AccessState: "open", Location: delivery.ObjectRef{Bucket: "private-bucket", Key: "private-key"}},
+		asset:  delivery.Asset{ID: exportAPIAssetID, ProjectID: new(exportAPIProjectID), Purpose: "export", Name: "作品.zip", DisplayName: "用户展示名", Status: "ready", AccessState: "open", Location: delivery.ObjectRef{Path: "private-artifact-path"}},
 	}
 	store := &exportAPIStore{}
 	assets, err := delivery.NewAssetService(repo, store, delivery.AssetOptions{URLTTL: 15 * time.Minute})
 	if err != nil {
 		t.Fatal(err)
 	}
-	exports, err := delivery.NewExportService(repo, store, delivery.AssetOptions{Location: delivery.ObjectRef{Bucket: "private-bucket"}, OutputPrefix: "private-outputs/"})
+	exports, err := delivery.NewExportService(repo, store, delivery.AssetOptions{OutputPrefix: "private-outputs/"})
 	if err != nil {
 		t.Fatal(err)
 	}

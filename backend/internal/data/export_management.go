@@ -2,7 +2,9 @@ package data
 
 import (
 	"context"
+	"path"
 	"strconv"
+	"strings"
 	"time"
 
 	entsql "entgo.io/ent/dialect/sql"
@@ -179,5 +181,7 @@ func (w *exportWriter) pruneExportArtifacts(ctx context.Context, projectID int64
 
 // Malformed cleanup inputs never reach storage.
 func validExportCleanupLocation(location delivery.ObjectRef) bool {
-	return location.Region != "" && location.Bucket != "" && location.Key != ""
+	value := location.Path
+	return value != "" && value != "." && value != ".." && !path.IsAbs(value) &&
+		!strings.HasPrefix(value, "../") && !strings.ContainsAny(value, "\\\x00") && path.Clean(value) == value
 }

@@ -46,7 +46,6 @@ type UploadInput struct {
 	Body        io.ReadSeeker
 }
 type AssetOptions struct {
-	Location     ObjectRef
 	FilePrefix   string
 	OutputPrefix string
 	CoverStyle   string
@@ -195,7 +194,7 @@ func (s *AssetService) Upload(ctx context.Context, actor biz.Actor, in UploadInp
 		if _, err = in.Body.Seek(0, io.SeekStart); err != nil {
 			return value, err
 		}
-		meta, err = s.store.Put(ctx, value.Location, in.Body, PutMetadata{Size: in.Size, ContentType: in.ContentType, Checksum: in.Checksum})
+		_, err = s.store.Put(ctx, value.Location, in.Body, PutMetadata{Size: in.Size, ContentType: in.ContentType, Checksum: in.Checksum})
 		if err != nil {
 			// A ready object is never downgraded; only the still-pending row is marked unavailable.
 			// An interrupted request still needs its bounded failure receipt to finish.
@@ -213,7 +212,7 @@ func (s *AssetService) Upload(ctx context.Context, actor biz.Actor, in UploadInp
 			return err
 		}
 		// Another retry may have published this upload while storage was being probed.
-		// Keep its completed object version and avoid a second completion notification.
+		// Keep its completed state and avoid a second completion notification.
 		if next.Status == "ready" {
 			value = next
 			return nil
@@ -223,7 +222,6 @@ func (s *AssetService) Upload(ctx context.Context, actor biz.Actor, in UploadInp
 		}
 		next.Status = "ready"
 		next.UnavailableReason = nil
-		next.Location.VersionID = meta.VersionID
 		value, err = w.StoreAsset(ctx, next)
 		if err != nil {
 			return err

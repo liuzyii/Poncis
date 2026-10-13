@@ -30,7 +30,7 @@ func TestCompleteDeliveryEntryAndPublicProtocol(t *testing.T) {
 	gin.SetMode(gin.ReleaseMode)
 	const id int64 = 810167527
 	const projectID int64 = 826945146
-	fixture := &deliveryRead{value: delivery.Asset{ID: id, ProjectID: func() *int64 { v := projectID; return &v }(), Purpose: "source_image", Location: delivery.ObjectRef{Bucket: "private-bucket", Key: "private-key"}}, record: delivery.ExportRecord{Task: delivery.ExportTask{ID: id, ProjectID: projectID, Status: "queued"}, Snapshot: delivery.Snapshot{Files: []delivery.ExportFile{{ObjectRef: &delivery.ObjectRef{Bucket: "private-bucket", Key: "private-key"}}}, Output: &delivery.ObjectRef{Bucket: "private-output", Key: "private-output-key"}, Warnings: []delivery.Warning{}}}}
+	fixture := &deliveryRead{value: delivery.Asset{ID: id, ProjectID: func() *int64 { v := projectID; return &v }(), Purpose: "source_image", Location: delivery.ObjectRef{Path: "private-source-path"}}, record: delivery.ExportRecord{Task: delivery.ExportTask{ID: id, ProjectID: projectID, Status: "queued"}, Snapshot: delivery.Snapshot{Files: []delivery.ExportFile{{ObjectRef: &delivery.ObjectRef{Path: "private-source-path"}}}, Output: &delivery.ObjectRef{Path: "private-output-path"}, Warnings: []delivery.Warning{}}}}
 	assets, err := delivery.NewAssetService(fixture, nil, delivery.AssetOptions{})
 	if err != nil {
 		t.Fatal(err)

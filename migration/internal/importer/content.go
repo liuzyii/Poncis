@@ -26,7 +26,7 @@ func fileKind(d Document) string {
 	}
 }
 
-// displayName initializes the title without changing the original filename or OSS key.
+// displayName initializes the title without changing the original filename or storage path.
 func displayName(name, kind string) string {
 	if kind == "folder" {
 		return name
@@ -173,7 +173,7 @@ func (p *Plan) files() {
 			}
 			var asset any
 			if save := text(d["save_name"]); save != "" {
-				status := "registered"
+				status := "ready"
 				var reason any
 				access := "open"
 				n := number(d["file_not_exist_reason"])
@@ -181,15 +181,11 @@ func (p *Plan) files() {
 					status = "unavailable"
 					reason = fmt.Sprint(n)
 				}
-				if p.Manifest.StoragePending && n == 0 {
-					status = "unavailable"
-					reason = "storage_location_unconfigured"
-				}
 				if number(d["safe_status"]) == 5 || n == 4 {
 					access = "blocked"
 				}
 				asset = p.id("File", id, "asset")
-				p.add("File", d, "asset", "assets", map[string]any{"project_id": p.ref("Project", projectID, "project"), "purpose": map[string]string{"image": "source_image", "text": "source_text", "attachment": "attachment"}[fileKind(d)], "name": text(d["name"]), "display_name": displayName(text(d["name"]), fileKind(d)), "oss_region": p.Manifest.OSSRegion, "oss_bucket": p.Manifest.OSSBucket, "oss_key": p.Manifest.FilePrefix + save, "status": status, "access_state": access, "unavailable_reason": reason, "retention": "protected"})
+				p.add("File", d, "asset", "assets", map[string]any{"project_id": p.ref("Project", projectID, "project"), "purpose": map[string]string{"image": "source_image", "text": "source_text", "attachment": "attachment"}[fileKind(d)], "name": text(d["name"]), "display_name": displayName(text(d["name"]), fileKind(d)), "path": p.Manifest.FilePrefix + save, "status": status, "access_state": access, "unavailable_reason": reason, "retention": "protected"})
 				p.metadata = append(p.metadata, metadataRow{Table: "asset_origins", Values: map[string]any{"asset_id": asset, "legacy_md5": text(d["md5"])}})
 			}
 			p.add("File", d, "file_version", "file_versions", map[string]any{"file_id": logicalID, "project_id": p.ref("Project", projectID, "project"), "version_no": i + 1, "previous_version_id": nil, "asset_id": asset, "created_at": nil})
@@ -424,13 +420,7 @@ func (p *Plan) artifacts() {
 		}
 		id := text(d["_id"])
 		projectID := text(d["project"])
-		status := "registered"
-		var reason any
-		if p.Manifest.StoragePending {
-			status = "unavailable"
-			reason = "storage_location_unconfigured"
-		}
-		p.add("Output", d, "asset", "assets", map[string]any{"project_id": p.ref("Project", projectID, "project"), "purpose": "export", "name": text(d["file_name"]), "display_name": displayName(text(d["file_name"]), "attachment"), "oss_region": p.Manifest.OSSRegion, "oss_bucket": p.Manifest.OSSBucket, "oss_key": p.Manifest.OutputPrefix + id + "/" + text(d["file_name"]), "status": status, "unavailable_reason": reason, "retention": "protected"})
+		p.add("Output", d, "asset", "assets", map[string]any{"project_id": p.ref("Project", projectID, "project"), "purpose": "export", "name": text(d["file_name"]), "display_name": displayName(text(d["file_name"]), "attachment"), "path": p.Manifest.OutputPrefix + id + "/" + text(d["file_name"]), "status": "ready", "retention": "protected"})
 		p.add("Output", d, "legacy_artifact", "legacy_artifacts", map[string]any{"project_id": p.ref("Project", projectID, "project"), "target_id": p.ref("Target", text(d["target"]), "target"), "asset_id": p.id("Output", id, "asset")})
 	}
 }

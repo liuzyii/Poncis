@@ -29,14 +29,8 @@ type Asset struct {
 	Name string `json:"name,omitempty"`
 	// DisplayName holds the value of the "display_name" field.
 	DisplayName string `json:"display_name,omitempty"`
-	// OssRegion holds the value of the "oss_region" field.
-	OssRegion string `json:"oss_region,omitempty"`
-	// OssBucket holds the value of the "oss_bucket" field.
-	OssBucket string `json:"oss_bucket,omitempty"`
-	// OssKey holds the value of the "oss_key" field.
-	OssKey string `json:"oss_key,omitempty"`
-	// OssVersionID holds the value of the "oss_version_id" field.
-	OssVersionID *string `json:"oss_version_id,omitempty"`
+	// Path holds the value of the "path" field.
+	Path string `json:"path,omitempty"`
 	// SizeBytes holds the value of the "size_bytes" field.
 	SizeBytes *int64 `json:"size_bytes,omitempty"`
 	// ContentType holds the value of the "content_type" field.
@@ -69,7 +63,7 @@ func (*Asset) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case asset.FieldID, asset.FieldProjectID, asset.FieldTeamID, asset.FieldUserID, asset.FieldSizeBytes, asset.FieldWidth, asset.FieldHeight:
 			values[i] = new(sql.NullInt64)
-		case asset.FieldPurpose, asset.FieldName, asset.FieldDisplayName, asset.FieldOssRegion, asset.FieldOssBucket, asset.FieldOssKey, asset.FieldOssVersionID, asset.FieldContentType, asset.FieldChecksum, asset.FieldStatus, asset.FieldAccessState, asset.FieldUnavailableReason, asset.FieldRetention, asset.FieldOperationKey:
+		case asset.FieldPurpose, asset.FieldName, asset.FieldDisplayName, asset.FieldPath, asset.FieldContentType, asset.FieldChecksum, asset.FieldStatus, asset.FieldAccessState, asset.FieldUnavailableReason, asset.FieldRetention, asset.FieldOperationKey:
 			values[i] = new(sql.NullString)
 		case asset.FieldCreatedAt:
 			values[i] = new(sql.NullTime)
@@ -133,30 +127,11 @@ func (_m *Asset) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.DisplayName = value.String
 			}
-		case asset.FieldOssRegion:
+		case asset.FieldPath:
 			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field oss_region", values[i])
+				return fmt.Errorf("unexpected type %T for field path", values[i])
 			} else if value.Valid {
-				_m.OssRegion = value.String
-			}
-		case asset.FieldOssBucket:
-			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field oss_bucket", values[i])
-			} else if value.Valid {
-				_m.OssBucket = value.String
-			}
-		case asset.FieldOssKey:
-			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field oss_key", values[i])
-			} else if value.Valid {
-				_m.OssKey = value.String
-			}
-		case asset.FieldOssVersionID:
-			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field oss_version_id", values[i])
-			} else if value.Valid {
-				_m.OssVersionID = new(string)
-				*_m.OssVersionID = value.String
+				_m.Path = value.String
 			}
 		case asset.FieldSizeBytes:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
@@ -291,19 +266,8 @@ func (_m *Asset) String() string {
 	builder.WriteString("display_name=")
 	builder.WriteString(_m.DisplayName)
 	builder.WriteString(", ")
-	builder.WriteString("oss_region=")
-	builder.WriteString(_m.OssRegion)
-	builder.WriteString(", ")
-	builder.WriteString("oss_bucket=")
-	builder.WriteString(_m.OssBucket)
-	builder.WriteString(", ")
-	builder.WriteString("oss_key=")
-	builder.WriteString(_m.OssKey)
-	builder.WriteString(", ")
-	if v := _m.OssVersionID; v != nil {
-		builder.WriteString("oss_version_id=")
-		builder.WriteString(*v)
-	}
+	builder.WriteString("path=")
+	builder.WriteString(_m.Path)
 	builder.WriteString(", ")
 	if v := _m.SizeBytes; v != nil {
 		builder.WriteString("size_bytes=")

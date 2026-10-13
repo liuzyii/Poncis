@@ -76,7 +76,7 @@ func exportListDTO(value delivery.ExportListItem) exportListResponse {
 		SizeBytes: value.SizeBytes, Available: value.Available}
 }
 
-// assetDTO publishes the public asset fields only: the physical location and the operation key stay
+// assetDTO publishes the public asset fields only: the storage path and the operation key stay
 // inside the domain.
 func assetDTO(value delivery.Asset) assetResponse {
 	return assetResponse{
@@ -353,8 +353,8 @@ func (a *API) exportDetails(c *gin.Context) (any, error) {
 	return gin.H{"task": exportDTO(record.Task), "warnings": record.Snapshot.Warnings, "file_count": len(record.Snapshot.Files)}, nil
 }
 
-// exportSnapshot publishes the frozen snapshot with every physical object reference removed, so the
-// bucket and key never leave the domain. The file list is copied first: clearing a reference must
+// exportSnapshot publishes the frozen snapshot with every storage reference removed, so private
+// paths never leave the domain. The file list is copied first: clearing a reference must
 // never reach the snapshot the repository returned, whose lines are shared but never modified.
 func (a *API) exportSnapshot(c *gin.Context) (any, error) {
 	record := c.MustGet("deliveryExport").(delivery.ExportRecord)

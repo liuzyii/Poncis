@@ -80,35 +80,9 @@ func (_c *AssetCreate) SetDisplayName(v string) *AssetCreate {
 	return _c
 }
 
-// SetOssRegion sets the "oss_region" field.
-func (_c *AssetCreate) SetOssRegion(v string) *AssetCreate {
-	_c.mutation.SetOssRegion(v)
-	return _c
-}
-
-// SetOssBucket sets the "oss_bucket" field.
-func (_c *AssetCreate) SetOssBucket(v string) *AssetCreate {
-	_c.mutation.SetOssBucket(v)
-	return _c
-}
-
-// SetOssKey sets the "oss_key" field.
-func (_c *AssetCreate) SetOssKey(v string) *AssetCreate {
-	_c.mutation.SetOssKey(v)
-	return _c
-}
-
-// SetOssVersionID sets the "oss_version_id" field.
-func (_c *AssetCreate) SetOssVersionID(v string) *AssetCreate {
-	_c.mutation.SetOssVersionID(v)
-	return _c
-}
-
-// SetNillableOssVersionID sets the "oss_version_id" field if the given value is not nil.
-func (_c *AssetCreate) SetNillableOssVersionID(v *string) *AssetCreate {
-	if v != nil {
-		_c.SetOssVersionID(*v)
-	}
+// SetPath sets the "path" field.
+func (_c *AssetCreate) SetPath(v string) *AssetCreate {
+	_c.mutation.SetPath(v)
 	return _c
 }
 
@@ -307,14 +281,8 @@ func (_c *AssetCreate) check() error {
 	if _, ok := _c.mutation.DisplayName(); !ok {
 		return &ValidationError{Name: "display_name", err: errors.New(`ent: missing required field "Asset.display_name"`)}
 	}
-	if _, ok := _c.mutation.OssRegion(); !ok {
-		return &ValidationError{Name: "oss_region", err: errors.New(`ent: missing required field "Asset.oss_region"`)}
-	}
-	if _, ok := _c.mutation.OssBucket(); !ok {
-		return &ValidationError{Name: "oss_bucket", err: errors.New(`ent: missing required field "Asset.oss_bucket"`)}
-	}
-	if _, ok := _c.mutation.OssKey(); !ok {
-		return &ValidationError{Name: "oss_key", err: errors.New(`ent: missing required field "Asset.oss_key"`)}
+	if _, ok := _c.mutation.Path(); !ok {
+		return &ValidationError{Name: "path", err: errors.New(`ent: missing required field "Asset.path"`)}
 	}
 	if _, ok := _c.mutation.Status(); !ok {
 		return &ValidationError{Name: "status", err: errors.New(`ent: missing required field "Asset.status"`)}
@@ -380,21 +348,9 @@ func (_c *AssetCreate) createSpec() (*Asset, *sqlgraph.CreateSpec) {
 		_spec.SetField(asset.FieldDisplayName, field.TypeString, value)
 		_node.DisplayName = value
 	}
-	if value, ok := _c.mutation.OssRegion(); ok {
-		_spec.SetField(asset.FieldOssRegion, field.TypeString, value)
-		_node.OssRegion = value
-	}
-	if value, ok := _c.mutation.OssBucket(); ok {
-		_spec.SetField(asset.FieldOssBucket, field.TypeString, value)
-		_node.OssBucket = value
-	}
-	if value, ok := _c.mutation.OssKey(); ok {
-		_spec.SetField(asset.FieldOssKey, field.TypeString, value)
-		_node.OssKey = value
-	}
-	if value, ok := _c.mutation.OssVersionID(); ok {
-		_spec.SetField(asset.FieldOssVersionID, field.TypeString, value)
-		_node.OssVersionID = &value
+	if value, ok := _c.mutation.Path(); ok {
+		_spec.SetField(asset.FieldPath, field.TypeString, value)
+		_node.Path = value
 	}
 	if value, ok := _c.mutation.SizeBytes(); ok {
 		_spec.SetField(asset.FieldSizeBytes, field.TypeInt64, value)

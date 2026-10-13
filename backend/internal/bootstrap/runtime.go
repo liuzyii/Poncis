@@ -65,11 +65,7 @@ func New(db *pgxpool.Pool, cfg conf.Config, store delivery.ObjectStore, model *l
 	if err != nil {
 		return nil, err
 	}
-	location := delivery.ObjectRef{Region: cfg.OSSRegion, Bucket: cfg.OSSBucket}
-	if cfg.StorageProvider == "local" {
-		location = delivery.ObjectRef{Region: "local", Bucket: "local"}
-	}
-	options := delivery.AssetOptions{Location: location, FilePrefix: cfg.FilePrefix, OutputPrefix: cfg.OutputPrefix, CoverStyle: cfg.CoverStyle, UploadLimit: cfg.UploadLimit, URLTTL: time.Duration(cfg.URLTTL) * time.Second}
+	options := delivery.AssetOptions{FilePrefix: cfg.FilePrefix, OutputPrefix: cfg.OutputPrefix, CoverStyle: cfg.CoverStyle, UploadLimit: cfg.UploadLimit, URLTTL: time.Duration(cfg.URLTTL) * time.Second}
 	assets, err := delivery.NewAssetService(assetRecords, store, options)
 	if err != nil {
 		return nil, err

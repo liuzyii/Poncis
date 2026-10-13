@@ -1263,12 +1263,12 @@ func newAutomationFixture(t *testing.T, ctx context.Context, pool *pgxpool.Pool,
 		t.Fatal(err)
 	}
 	f.asset = fixtureID()
-	ref := delivery.ObjectRef{Region: "local", Bucket: "local", Key: "files/" + strconv.FormatInt(f.asset, 10)}
+	ref := delivery.ObjectRef{Path: "files/" + strconv.FormatInt(f.asset, 10)}
 	raw := []byte("synthetic page only; never sent to a real provider")
 	if _, err := f.store.Put(ctx, ref, bytes.NewReader(raw), delivery.PutMetadata{Size: int64(len(raw)), Checksum: fmt.Sprintf("%x", sha256.Sum256(raw)), ContentType: "image/png"}); err != nil {
 		t.Fatal(err)
 	}
-	f.exec(`INSERT INTO assets(id,project_id,purpose,name,display_name,oss_region,oss_bucket,oss_key,size_bytes,content_type,status) VALUES($1,$2,'source_image','synthetic.png','synthetic','local','local',$3,$4,'image/png','ready')`, f.asset, f.project, ref.Key, len(raw))
+	f.exec(`INSERT INTO assets(id,project_id,purpose,name,display_name,path,size_bytes,content_type,status) VALUES($1,$2,'source_image','synthetic.png','synthetic',$3,$4,'image/png','ready')`, f.asset, f.project, ref.Path, len(raw))
 	return f
 }
 

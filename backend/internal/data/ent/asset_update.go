@@ -152,68 +152,6 @@ func (_u *AssetUpdate) SetNillableDisplayName(v *string) *AssetUpdate {
 	return _u
 }
 
-// SetOssRegion sets the "oss_region" field.
-func (_u *AssetUpdate) SetOssRegion(v string) *AssetUpdate {
-	_u.mutation.SetOssRegion(v)
-	return _u
-}
-
-// SetNillableOssRegion sets the "oss_region" field if the given value is not nil.
-func (_u *AssetUpdate) SetNillableOssRegion(v *string) *AssetUpdate {
-	if v != nil {
-		_u.SetOssRegion(*v)
-	}
-	return _u
-}
-
-// SetOssBucket sets the "oss_bucket" field.
-func (_u *AssetUpdate) SetOssBucket(v string) *AssetUpdate {
-	_u.mutation.SetOssBucket(v)
-	return _u
-}
-
-// SetNillableOssBucket sets the "oss_bucket" field if the given value is not nil.
-func (_u *AssetUpdate) SetNillableOssBucket(v *string) *AssetUpdate {
-	if v != nil {
-		_u.SetOssBucket(*v)
-	}
-	return _u
-}
-
-// SetOssKey sets the "oss_key" field.
-func (_u *AssetUpdate) SetOssKey(v string) *AssetUpdate {
-	_u.mutation.SetOssKey(v)
-	return _u
-}
-
-// SetNillableOssKey sets the "oss_key" field if the given value is not nil.
-func (_u *AssetUpdate) SetNillableOssKey(v *string) *AssetUpdate {
-	if v != nil {
-		_u.SetOssKey(*v)
-	}
-	return _u
-}
-
-// SetOssVersionID sets the "oss_version_id" field.
-func (_u *AssetUpdate) SetOssVersionID(v string) *AssetUpdate {
-	_u.mutation.SetOssVersionID(v)
-	return _u
-}
-
-// SetNillableOssVersionID sets the "oss_version_id" field if the given value is not nil.
-func (_u *AssetUpdate) SetNillableOssVersionID(v *string) *AssetUpdate {
-	if v != nil {
-		_u.SetOssVersionID(*v)
-	}
-	return _u
-}
-
-// ClearOssVersionID clears the value of the "oss_version_id" field.
-func (_u *AssetUpdate) ClearOssVersionID() *AssetUpdate {
-	_u.mutation.ClearOssVersionID()
-	return _u
-}
-
 // SetSizeBytes sets the "size_bytes" field.
 func (_u *AssetUpdate) SetSizeBytes(v int64) *AssetUpdate {
 	_u.mutation.ResetSizeBytes()
@@ -532,21 +470,6 @@ func (_u *AssetUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if value, ok := _u.mutation.DisplayName(); ok {
 		_spec.SetField(asset.FieldDisplayName, field.TypeString, value)
 	}
-	if value, ok := _u.mutation.OssRegion(); ok {
-		_spec.SetField(asset.FieldOssRegion, field.TypeString, value)
-	}
-	if value, ok := _u.mutation.OssBucket(); ok {
-		_spec.SetField(asset.FieldOssBucket, field.TypeString, value)
-	}
-	if value, ok := _u.mutation.OssKey(); ok {
-		_spec.SetField(asset.FieldOssKey, field.TypeString, value)
-	}
-	if value, ok := _u.mutation.OssVersionID(); ok {
-		_spec.SetField(asset.FieldOssVersionID, field.TypeString, value)
-	}
-	if _u.mutation.OssVersionIDCleared() {
-		_spec.ClearField(asset.FieldOssVersionID, field.TypeString)
-	}
 	if value, ok := _u.mutation.SizeBytes(); ok {
 		_spec.SetField(asset.FieldSizeBytes, field.TypeInt64, value)
 	}
@@ -761,68 +684,6 @@ func (_u *AssetUpdateOne) SetNillableDisplayName(v *string) *AssetUpdateOne {
 	if v != nil {
 		_u.SetDisplayName(*v)
 	}
-	return _u
-}
-
-// SetOssRegion sets the "oss_region" field.
-func (_u *AssetUpdateOne) SetOssRegion(v string) *AssetUpdateOne {
-	_u.mutation.SetOssRegion(v)
-	return _u
-}
-
-// SetNillableOssRegion sets the "oss_region" field if the given value is not nil.
-func (_u *AssetUpdateOne) SetNillableOssRegion(v *string) *AssetUpdateOne {
-	if v != nil {
-		_u.SetOssRegion(*v)
-	}
-	return _u
-}
-
-// SetOssBucket sets the "oss_bucket" field.
-func (_u *AssetUpdateOne) SetOssBucket(v string) *AssetUpdateOne {
-	_u.mutation.SetOssBucket(v)
-	return _u
-}
-
-// SetNillableOssBucket sets the "oss_bucket" field if the given value is not nil.
-func (_u *AssetUpdateOne) SetNillableOssBucket(v *string) *AssetUpdateOne {
-	if v != nil {
-		_u.SetOssBucket(*v)
-	}
-	return _u
-}
-
-// SetOssKey sets the "oss_key" field.
-func (_u *AssetUpdateOne) SetOssKey(v string) *AssetUpdateOne {
-	_u.mutation.SetOssKey(v)
-	return _u
-}
-
-// SetNillableOssKey sets the "oss_key" field if the given value is not nil.
-func (_u *AssetUpdateOne) SetNillableOssKey(v *string) *AssetUpdateOne {
-	if v != nil {
-		_u.SetOssKey(*v)
-	}
-	return _u
-}
-
-// SetOssVersionID sets the "oss_version_id" field.
-func (_u *AssetUpdateOne) SetOssVersionID(v string) *AssetUpdateOne {
-	_u.mutation.SetOssVersionID(v)
-	return _u
-}
-
-// SetNillableOssVersionID sets the "oss_version_id" field if the given value is not nil.
-func (_u *AssetUpdateOne) SetNillableOssVersionID(v *string) *AssetUpdateOne {
-	if v != nil {
-		_u.SetOssVersionID(*v)
-	}
-	return _u
-}
-
-// ClearOssVersionID clears the value of the "oss_version_id" field.
-func (_u *AssetUpdateOne) ClearOssVersionID() *AssetUpdateOne {
-	_u.mutation.ClearOssVersionID()
 	return _u
 }
 
@@ -1173,21 +1034,6 @@ func (_u *AssetUpdateOne) sqlSave(ctx context.Context) (_node *Asset, err error)
 	}
 	if value, ok := _u.mutation.DisplayName(); ok {
 		_spec.SetField(asset.FieldDisplayName, field.TypeString, value)
-	}
-	if value, ok := _u.mutation.OssRegion(); ok {
-		_spec.SetField(asset.FieldOssRegion, field.TypeString, value)
-	}
-	if value, ok := _u.mutation.OssBucket(); ok {
-		_spec.SetField(asset.FieldOssBucket, field.TypeString, value)
-	}
-	if value, ok := _u.mutation.OssKey(); ok {
-		_spec.SetField(asset.FieldOssKey, field.TypeString, value)
-	}
-	if value, ok := _u.mutation.OssVersionID(); ok {
-		_spec.SetField(asset.FieldOssVersionID, field.TypeString, value)
-	}
-	if _u.mutation.OssVersionIDCleared() {
-		_spec.ClearField(asset.FieldOssVersionID, field.TypeString)
 	}
 	if value, ok := _u.mutation.SizeBytes(); ok {
 		_spec.SetField(asset.FieldSizeBytes, field.TypeInt64, value)

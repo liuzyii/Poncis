@@ -15,7 +15,7 @@ func TestCommandArgumentsRejectIgnoredValuesBeforeIO(t *testing.T) {
 	for key, value := range map[string]string{
 		"APP_PUBLIC_URL": "http://example.test", "DB_SCHEMA": "app", "STORAGE_PROVIDER": "oss",
 		"DB_PORT": "1", "DB_MAX_CONNECTIONS": "15", "WORKER_CONCURRENCY": "4",
-		"OSS_URL_TTL_SECONDS": "900", "UPLOAD_MAX_BYTES": "33554432", "OSS_VIA_CDN": "false",
+		"STORAGE_URL_TTL_SECONDS": "900", "UPLOAD_MAX_BYTES": "33554432", "OSS_VIA_CDN": "false",
 	} {
 		t.Setenv(key, value)
 	}

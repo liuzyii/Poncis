@@ -47,23 +47,18 @@ func NewDeliveryRepository(db *pgxpool.Pool, queue *river.Client[pgx.Tx]) (*Deli
 	return &DeliveryRepository{db: db, pool: db, queue: queue}, nil
 }
 
-// assetValue projects the stored asset; every nullable column keeps its absence, and the physical
-// location becomes the object reference the business layer carries around.
+// assetValue projects the stored asset; nullable columns keep their absence and the storage
+// reference contains only the path relative to the configured storage root.
 func assetValue(row *entmodel.Asset) delivery.Asset {
 	return delivery.Asset{
-		ID:          row.ID,
-		ProjectID:   row.ProjectID,
-		TeamID:      row.TeamID,
-		UserID:      row.UserID,
-		Purpose:     row.Purpose,
-		Name:        row.Name,
-		DisplayName: row.DisplayName,
-		Location: delivery.ObjectRef{
-			Region:    row.OssRegion,
-			Bucket:    row.OssBucket,
-			Key:       row.OssKey,
-			VersionID: row.OssVersionID,
-		},
+		ID:                row.ID,
+		ProjectID:         row.ProjectID,
+		TeamID:            row.TeamID,
+		UserID:            row.UserID,
+		Purpose:           row.Purpose,
+		Name:              row.Name,
+		DisplayName:       row.DisplayName,
+		Location:          delivery.ObjectRef{Path: row.Path},
 		SizeBytes:         row.SizeBytes,
 		ContentType:       row.ContentType,
 		Width:             row.Width,
@@ -176,7 +171,7 @@ func (w *assetWriter) FindUpload(ctx context.Context, projectID int64, key strin
 	return assetValue(row), true, nil
 }
 
-// CreateUpload writes one pending asset. The physical key, the identifier and the short extension
+// CreateUpload writes one pending asset. The unique relative path and short extension
 // belong here; access state, retention and creation time are database defaults.
 func (w *assetWriter) CreateUpload(ctx context.Context, in delivery.UploadInput, purpose string, key string, options delivery.AssetOptions) (delivery.Asset, error) {
 	client := postgres.ORM(w.tx)
@@ -184,13 +179,12 @@ func (w *assetWriter) CreateUpload(ctx context.Context, in delivery.UploadInput,
 	if err != nil {
 		return delivery.Asset{}, err
 	}
-	// The stored key carries a short lower-case extension so downloads keep a familiar suffix.
+	// The stored path carries a short lower-case extension so downloads keep a familiar suffix.
 	ext := strings.ToLower(filepath.Ext(in.Name))
 	if len(ext) > 12 {
 		ext = ""
 	}
-	location := options.Location
-	location.Key = options.FilePrefix + strconv.FormatInt(id, 10) + ext
+	location := delivery.NewObjectRef(options.FilePrefix, ext)
 	// The database owns access_state, retention and created_at; absent coordinates stay NULL.
 	row, err := client.Asset.Create().
 		SetID(id).
@@ -198,9 +192,7 @@ func (w *assetWriter) CreateUpload(ctx context.Context, in delivery.UploadInput,
 		SetPurpose(purpose).
 		SetName(in.Name).
 		SetDisplayName(in.DisplayName).
-		SetOssRegion(location.Region).
-		SetOssBucket(location.Bucket).
-		SetOssKey(location.Key).
+		SetPath(location.Path).
 		SetSizeBytes(in.Size).
 		SetContentType(in.ContentType).
 		SetNillableWidth(in.Width).
@@ -220,7 +212,7 @@ func (w *assetWriter) CreateUpload(ctx context.Context, in delivery.UploadInput,
 }
 
 // StoreAsset writes only the mutable storage facts of an asset: status, access, reason, size,
-// content type, checksum and the object version. Owner, name and purpose are never touched here, and
+// content type and checksum. Owner, name, path and purpose are never touched here, and
 // a nil storage pointer skips its column while a nil reason clears it.
 func (w *assetWriter) StoreAsset(ctx context.Context, value delivery.Asset) (delivery.Asset, error) {
 	client := postgres.ORM(w.tx)
@@ -240,9 +232,6 @@ func (w *assetWriter) StoreAsset(ctx context.Context, value delivery.Asset) (del
 	}
 	if value.Checksum != nil {
 		update = update.SetChecksum(*value.Checksum)
-	}
-	if value.Location.VersionID != nil {
-		update = update.SetOssVersionID(*value.Location.VersionID)
 	}
 	row, err := update.Save(ctx)
 	if err != nil {
@@ -317,6 +306,10 @@ func (r *DeliveryRepository) FailExport(ctx context.Context, id int64, code stri
 				}
 			}
 		}
+		// An invalid snapshot has no allocated output object to retire.
+		if location.Path == "" {
+			return nil
+		}
 		return writer.EnqueueExportCleanup(ctx, id, location)
 	}))
 }
@@ -377,7 +370,7 @@ SELECT jsonb_build_object(
   SELECT COALESCE(jsonb_agg(jsonb_build_object(
    'file_id',f.id::text,'display_name',f.display_name,'path',f.path,'kind',f.kind,'asset_id',f.asset_id::text,
    'object_ref',CASE WHEN a.status='ready' AND a.access_state='open' THEN jsonb_build_object(
-    'region',a.oss_region,'bucket',a.oss_bucket,'key',a.oss_key,'version_id',a.oss_version_id
+    'path',a.path
    ) ELSE NULL END,
    'sources',(
     SELECT COALESCE(jsonb_agg(jsonb_build_object(
@@ -420,15 +413,6 @@ func (w *exportWriter) CreateExport(ctx context.Context, projectID int64, actorI
 		return delivery.ExportTask{}, err
 	}
 	snapshot.ID = id
-	if snapshot.Output != nil {
-		output := *snapshot.Output
-		ext := ".txt"
-		if in.Format == "zip" {
-			ext = ".zip"
-		}
-		output.Key += strconv.FormatInt(id, 10) + ext
-		snapshot.Output = &output
-	}
 	encoded, err := json.Marshal(snapshot)
 	if err != nil {
 		return delivery.ExportTask{}, err
@@ -503,10 +487,7 @@ func (w *exportWriter) CompleteExport(ctx context.Context, value delivery.Export
 		SetPurpose("export").
 		SetName(artifact.Name).
 		SetDisplayName(artifact.DisplayName).
-		SetOssRegion(artifact.Location.Region).
-		SetOssBucket(artifact.Location.Bucket).
-		SetOssKey(artifact.Location.Key).
-		SetNillableOssVersionID(artifact.Location.VersionID).
+		SetPath(artifact.Location.Path).
 		SetSizeBytes(artifact.Size).
 		SetContentType(artifact.ContentType).
 		SetChecksum(artifact.Checksum).

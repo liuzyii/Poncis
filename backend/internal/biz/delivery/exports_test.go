@@ -66,7 +66,7 @@ func (r *exportReceiptFixture) CompleteExport(_ context.Context, _ ExportTask, _
 	r.record.Task.ArtifactAssetID = new(int64(13))
 	return r.record.Task, nil
 }
-func (r *exportReceiptFixture) FailExport(ctx context.Context, _ int64, _ string, _ ObjectRef) error {
+func (r *exportReceiptFixture) FailExport(ctx context.Context, _ int64, code string, location ObjectRef) error {
 	r.failureContexts = append(r.failureContexts, ctx)
 	if r.closed {
 		return errExportConnectionClosed
@@ -76,8 +76,11 @@ func (r *exportReceiptFixture) FailExport(ctx context.Context, _ int64, _ string
 	}
 	if r.record.Task.Status != "succeeded" && r.record.Task.Status != "cancelled" {
 		r.record.Task.Status = "failed"
+		r.record.Task.Error = &code
 	}
-	r.cleanupCount++
+	if location.Path != "" {
+		r.cleanupCount++
+	}
 	return nil
 }
 func (r *exportReceiptFixture) EnqueueExportCleanup(context.Context, int64, ObjectRef) error {
@@ -90,11 +93,13 @@ type exportReceiptStore struct {
 	meta      ObjectMetadata
 	exists    bool
 	puts      int
+	refs      []ObjectRef
 	statError func() error
 	afterPut  func() error
 }
 
-func (s *exportReceiptStore) Stat(context.Context, ObjectRef) (ObjectMetadata, error) {
+func (s *exportReceiptStore) Stat(_ context.Context, ref ObjectRef) (ObjectMetadata, error) {
+	s.refs = append(s.refs, ref)
 	if s.statError != nil {
 		return ObjectMetadata{}, s.statError()
 	}
@@ -103,7 +108,8 @@ func (s *exportReceiptStore) Stat(context.Context, ObjectRef) (ObjectMetadata, e
 	}
 	return s.meta, nil
 }
-func (s *exportReceiptStore) Put(_ context.Context, _ ObjectRef, _ io.Reader, metadata PutMetadata) (ObjectMetadata, error) {
+func (s *exportReceiptStore) Put(_ context.Context, ref ObjectRef, _ io.Reader, metadata PutMetadata) (ObjectMetadata, error) {
+	s.refs = append(s.refs, ref)
 	s.puts++
 	s.exists = true
 	s.meta = ObjectMetadata{Size: metadata.Size, ContentType: metadata.ContentType, Checksum: metadata.Checksum}
@@ -114,8 +120,60 @@ func (s *exportReceiptStore) Put(_ context.Context, _ ObjectRef, _ io.Reader, me
 }
 
 func exportReceiptTestFixture() *exportReceiptFixture {
-	output := ObjectRef{Region: "local", Bucket: "local", Key: "outputs/12.txt"}
+	output := ObjectRef{Path: "outputs/12.txt"}
 	return &exportReceiptFixture{record: ExportRecord{Task: ExportTask{ID: 12, ProjectID: 10, CreatedBy: 11, Format: "labelplus", Status: "queued"}, Snapshot: Snapshot{Output: &output}}}
+}
+
+func TestSnapshotStoresOnlyProviderNeutralPaths(t *testing.T) {
+	snapshot := Snapshot{
+		Files:  []ExportFile{{Path: "page.jpg", ObjectRef: &ObjectRef{Path: "files/7.jpg"}}},
+		Output: &ObjectRef{Path: "outputs/12.zip"},
+	}
+	body, err := json.Marshal(snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stored struct {
+		Files []struct {
+			ObjectRef map[string]string `json:"object_ref"`
+		} `json:"files"`
+		Output map[string]string `json:"output"`
+	}
+	if err := json.Unmarshal(body, &stored); err != nil {
+		t.Fatal(err)
+	}
+	if len(stored.Files) != 1 || len(stored.Files[0].ObjectRef) != 1 || stored.Files[0].ObjectRef["path"] != "files/7.jpg" || len(stored.Output) != 1 || stored.Output["path"] != "outputs/12.zip" {
+		t.Fatal("snapshot contains a provider-specific storage reference", string(body))
+	}
+}
+
+func TestObjectPathsAreIndependentAndKeepAcceptedExportPath(t *testing.T) {
+	service, _ := NewExportService(&exportReceiptFixture{}, &exportReceiptStore{}, AssetOptions{OutputPrefix: "changed-output/"})
+	for _, extension := range []string{".png", ".zip", ".txt"} {
+		first, second := NewObjectRef("accepted/", extension), NewObjectRef("accepted/", extension)
+		if first == second || !strings.HasPrefix(first.Path, "accepted/") || !strings.HasSuffix(first.Path, extension) || !safePath(first.Path) {
+			t.Fatal("new objects did not receive independent relative paths", first, second)
+		}
+		record := ExportRecord{Task: ExportTask{ID: 12}, Snapshot: Snapshot{Output: &first}}
+		got, err := service.outputLocation(record)
+		if err != nil || got != first {
+			t.Fatal("runtime prefix or task identity replaced the accepted export path", got, err)
+		}
+	}
+}
+
+func TestExportWithoutAcceptedOutputPathFailsBeforeStorageIO(t *testing.T) {
+	for _, output := range []*ObjectRef{nil, {}} {
+		repository := exportReceiptTestFixture()
+		repository.record.Snapshot.Output = output
+		store := &exportReceiptStore{}
+		service, _ := NewExportService(repository, store, AssetOptions{OutputPrefix: "must-not-fallback/"})
+		err := service.Run(context.Background(), repository.record.Task.ID)
+		exportErrorMessage(t, err, biz.CodeConflict, "缺少已冻结的文件路径", "重新创建导出")
+		if repository.record.Task.Status != "failed" || repository.record.Task.Error == nil || *repository.record.Task.Error != "snapshot_invalid" || repository.cleanupCount != 0 || len(store.refs) != 0 {
+			t.Fatal("invalid snapshot accessed storage or did not persist a clear failure", repository.record, store.refs)
+		}
+	}
 }
 
 func TestExportFailureReceiptSurvivesWorkerCancellation(t *testing.T) {
@@ -139,6 +197,8 @@ func TestExportFailureReceiptSurvivesWorkerCancellation(t *testing.T) {
 
 func TestExportClosedReceiptConnectionRemainsRecoverableWithoutAnotherPut(t *testing.T) {
 	repository := exportReceiptTestFixture()
+	accepted := NewObjectRef("accepted/", ".txt")
+	repository.record.Snapshot.Output = &accepted
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	store := &exportReceiptStore{afterPut: func() error {
@@ -146,7 +206,7 @@ func TestExportClosedReceiptConnectionRemainsRecoverableWithoutAnotherPut(t *tes
 		cancel()
 		return context.Canceled
 	}}
-	service, _ := NewExportService(repository, store, AssetOptions{})
+	service, _ := NewExportService(repository, store, AssetOptions{OutputPrefix: "changed-output/"})
 	err := service.Run(ctx, 12)
 	if !errors.Is(err, context.Canceled) || !errors.Is(err, errExportConnectionClosed) || repository.record.Task.Status != "running" {
 		t.Fatal("lost connection was incorrectly committed as a terminal failure", err, repository.record.Task.Status)
@@ -154,6 +214,11 @@ func TestExportClosedReceiptConnectionRemainsRecoverableWithoutAnotherPut(t *tes
 	repository.closed, store.afterPut = false, nil
 	if err := service.Run(context.Background(), 12); err != nil || repository.record.Task.Status != "succeeded" || store.puts != 1 {
 		t.Fatal("queue recovery repeated PUT or failed to commit the recovered object", store.puts, err)
+	}
+	for _, ref := range store.refs {
+		if ref != accepted {
+			t.Fatal("queue recovery allocated a different output path", ref, accepted)
+		}
 	}
 }
 
@@ -369,7 +434,7 @@ func (r *exportOriginalReader) Asset(context.Context, int64) (Asset, error) {
 }
 
 func TestExportOriginalFailureKeepsAssetAccessPolicyAndCause(t *testing.T) {
-	file := ExportFile{Path: "real.jpg", DisplayName: "正文页", Kind: "image", AssetID: new(int64(7)), ObjectRef: &ObjectRef{Key: "images/real.jpg"}}
+	file := ExportFile{Path: "real.jpg", DisplayName: "正文页", Kind: "image", AssetID: new(int64(7)), ObjectRef: &ObjectRef{Path: "images/real.jpg"}}
 	snapshot := Snapshot{Files: []ExportFile{file}}
 	permission := &biz.Error{Code: biz.CodeForbidden, Reason: "asset_access_denied", Message: "Permission denied"}
 	reader := &exportOriginalReader{err: permission}

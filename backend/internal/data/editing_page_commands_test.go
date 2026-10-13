@@ -38,8 +38,8 @@ func capturePageRecords(t *testing.T, ctx context.Context, pool *pgxpool.Pool, p
 func insertReplacementAsset(f *automationFixture) int64 {
 	f.t.Helper()
 	id := fixtureID()
-	f.exec(`INSERT INTO assets(id,project_id,purpose,name,display_name,oss_region,oss_bucket,oss_key,content_type,status)
-		VALUES($1,$2,'source_image','replacement.webp','replacement','local','local',$3,'image/webp','ready')`, id, f.project, "synthetic/replacement/"+strconv.FormatInt(id, 10))
+	f.exec(`INSERT INTO assets(id,project_id,purpose,name,display_name,path,content_type,status)
+		VALUES($1,$2,'source_image','replacement.webp','replacement',$3,'image/webp','ready')`, id, f.project, "synthetic/replacement/"+strconv.FormatInt(id, 10))
 	return id
 }
 
@@ -147,7 +147,7 @@ func verifyPageCommands(t *testing.T, ctx context.Context, pool *pgxpool.Pool, a
 			t.Fatal("replacement rewrote old or replacement assets", err)
 		}
 		receipt, err := exports.Export(ctx, exportID)
-		if err != nil || len(receipt.Snapshot.Files) != 1 || !reflect.DeepEqual(receipt.Snapshot.Files[0], frozen.Files[0]) || receipt.Snapshot.Files[0].ObjectRef == nil || receipt.Snapshot.Files[0].ObjectRef.Key != "files/"+strconv.FormatInt(f.asset, 10) {
+		if err != nil || len(receipt.Snapshot.Files) != 1 || !reflect.DeepEqual(receipt.Snapshot.Files[0], frozen.Files[0]) || receipt.Snapshot.Files[0].ObjectRef == nil || receipt.Snapshot.Files[0].ObjectRef.Path != "files/"+strconv.FormatInt(f.asset, 10) {
 			t.Fatal("replacement changed the stored export's original image", receipt, err)
 		}
 		_, err = f.documents.ReplaceImage(ctx, f.actor, editing.ImageReplacement{FileID: file.ID, AssetID: f.asset, ExpectedVersion: file.Version})

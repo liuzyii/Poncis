@@ -97,7 +97,7 @@ func TestPageRemovalPostgresAtomicity(t *testing.T) {
 	prefills := []int64{fixtureID(), fixtureID(), fixtureID()}
 	analyses := []int64{fixtureID(), fixtureID()}
 	scopedExport, wholeExport, termID := fixtureID(), fixtureID(), fixtureID()
-	pageDeleteExec(t, ctx, pool, `INSERT INTO assets(id,project_id,purpose,name,display_name,oss_region,oss_bucket,oss_key,status) VALUES($1,$2,'source_image','synthetic.png','synthetic','local','local','synthetic.png','ready')`, assetID, projectID)
+	pageDeleteExec(t, ctx, pool, `INSERT INTO assets(id,project_id,purpose,name,display_name,path,status) VALUES($1,$2,'source_image','synthetic.png','synthetic','synthetic.png','ready')`, assetID, projectID)
 	pageDeleteExec(t, ctx, pool, `INSERT INTO files(id,project_id,name,display_name,kind,order_key) VALUES($1,$3,'remove.png','remove','image',10),($2,$3,'retain.png','retain','image',20)`, fileID, siblingID, projectID)
 	for i, version := range versions {
 		owner, number := fileID, i+1
@@ -287,11 +287,11 @@ func verifyDeletedPageInference(t *testing.T, ctx context.Context, pool *pgxpool
 	}
 	image := []byte("synthetic image bytes")
 	assetID := fixtureID()
-	ref := delivery.ObjectRef{Region: "local", Bucket: "local", Key: "page-delete/" + strconv.FormatInt(assetID, 10)}
+	ref := delivery.ObjectRef{Path: "page-delete/" + strconv.FormatInt(assetID, 10)}
 	if _, err := store.Put(ctx, ref, bytes.NewReader(image), delivery.PutMetadata{Size: int64(len(image)), ContentType: "image/png", Checksum: fmt.Sprintf("%x", sha256.Sum256(image))}); err != nil {
 		t.Fatal(err)
 	}
-	pageDeleteExec(t, ctx, pool, `INSERT INTO assets(id,project_id,purpose,name,display_name,oss_region,oss_bucket,oss_key,size_bytes,content_type,status) VALUES($1,$2,'source_image','synthetic.png','synthetic','local','local',$3,$4,'image/png','ready')`, assetID, projectID, ref.Key, len(image))
+	pageDeleteExec(t, ctx, pool, `INSERT INTO assets(id,project_id,purpose,name,display_name,path,size_bytes,content_type,status) VALUES($1,$2,'source_image','synthetic.png','synthetic',$3,$4,'image/png','ready')`, assetID, projectID, ref.Path, len(image))
 	for _, kind := range []string{"prefill", "analysis"} {
 		t.Run(kind, func(t *testing.T) {
 			fileKind := "text"

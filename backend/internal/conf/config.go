@@ -68,7 +68,7 @@ func Load() (Config, error) {
 		OSSBucket: env("OSS_BUCKET_NAME", ""), OSSKeyID: env("OSS_ACCESS_KEY_ID", ""),
 		OSSKeySecret: env("OSS_ACCESS_KEY_SECRET", ""), OSSToken: env("OSS_SECURITY_TOKEN", ""),
 		StorageDomain: env("STORAGE_DOMAIN", ""), CDNKey: env("CDN_URL_KEY_A", ""),
-		FilePrefix: env("OSS_FILE_PREFIX", "files/"), OutputPrefix: env("OSS_OUTPUT_PREFIX", "outputs/"),
+		FilePrefix: env("STORAGE_FILE_PREFIX", "files/"), OutputPrefix: env("STORAGE_OUTPUT_PREFIX", "outputs/"),
 		CoverStyle: env("OSS_PROCESS_COVER_NAME", "cover"), ProbeKey: env("OSS_PROBE_OBJECT_KEY", ""),
 		LLMBaseURL: env("LLM_API_BASE_URL", ""), LLMKey: env("LLM_API_KEY", ""), LLMModel: env("LLM_MODEL", ""),
 		HeartbeatFile: env("WORKER_HEARTBEAT_FILE", "/tmp/worker-heartbeat.json"),
@@ -83,7 +83,7 @@ func Load() (Config, error) {
 		{"DB_PORT", "5432", 65535, &port},
 		{"DB_MAX_CONNECTIONS", "15", 1000, &connections},
 		{"WORKER_CONCURRENCY", "4", 100, &concurrency},
-		{"OSS_URL_TTL_SECONDS", "900", 3600, &ttl},
+		{"STORAGE_URL_TTL_SECONDS", "900", 3600, &ttl},
 		{"UPLOAD_MAX_BYTES", "33554432", 32 * 1024 * 1024, &limit},
 	} {
 		value, err := strconv.Atoi(env(number.name, number.fallback))

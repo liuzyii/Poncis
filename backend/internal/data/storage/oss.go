@@ -69,30 +69,26 @@ func NewOSS(cfg Config) (*OSSStore, error) {
 // Put uploads one object with its declared size, content type and checksum, and the store refuses to
 // overwrite an existing object.
 func (s *OSSStore) Put(ctx context.Context, ref delivery.ObjectRef, body io.Reader, meta delivery.PutMetadata) (delivery.ObjectMetadata, error) {
-	var options []func(*oss.Options)
-	if meta.RequireUnversioned {
-		information, err := s.management.GetBucketInfo(ctx, &oss.GetBucketInfoRequest{Bucket: oss.Ptr(ref.Bucket)})
-		if err != nil {
-			return delivery.ObjectMetadata{}, err
-		}
-		if oss.ToString(information.BucketInfo.Name) != ref.Bucket {
-			return delivery.ObjectMetadata{}, &biz.Error{Code: biz.CodeUnavailable, Message: "Export bucket information is incomplete"}
-		}
-		if oss.ToString(information.BucketInfo.Versioning) != "" {
-			return delivery.ObjectMetadata{}, &biz.Error{Code: biz.CodeConflict, Message: "Export output requires an unversioned bucket"}
-		}
-		// An uncertain PUT is reconciled by the workflow; do not hide another upload in SDK retries.
-		options = append(options, func(options *oss.Options) { options.RetryMaxAttempts = oss.Ptr(1) })
+	information, err := s.management.GetBucketInfo(ctx, &oss.GetBucketInfoRequest{Bucket: oss.Ptr(s.cfg.OSSBucket)})
+	if err != nil {
+		return delivery.ObjectMetadata{}, err
 	}
-	r, e := s.client.PutObject(ctx, &oss.PutObjectRequest{Bucket: oss.Ptr(ref.Bucket), Key: oss.Ptr(ref.Key), Body: body, ContentLength: oss.Ptr(meta.Size), ContentType: oss.Ptr(meta.ContentType), Metadata: map[string]string{"sha256": meta.Checksum}, ForbidOverwrite: oss.Ptr("true")}, options...)
+	if oss.ToString(information.BucketInfo.Name) != s.cfg.OSSBucket {
+		return delivery.ObjectMetadata{}, &biz.Error{Code: biz.CodeUnavailable, Message: "Object storage bucket information is incomplete"}
+	}
+	if oss.ToString(information.BucketInfo.Versioning) != "" {
+		return delivery.ObjectMetadata{}, &biz.Error{Code: biz.CodeConflict, Message: "Object storage requires an unversioned bucket"}
+	}
+	// An uncertain PUT is reconciled by the caller; do not hide another upload in SDK retries.
+	_, e := s.client.PutObject(ctx, &oss.PutObjectRequest{Bucket: oss.Ptr(s.cfg.OSSBucket), Key: oss.Ptr(ref.Path), Body: body, ContentLength: oss.Ptr(meta.Size), ContentType: oss.Ptr(meta.ContentType), Metadata: map[string]string{"sha256": meta.Checksum}, ForbidOverwrite: oss.Ptr("true")}, func(options *oss.Options) { options.RetryMaxAttempts = oss.Ptr(1) })
 	if e != nil {
 		return delivery.ObjectMetadata{}, e
 	}
-	return delivery.ObjectMetadata{Size: meta.Size, ContentType: meta.ContentType, VersionID: r.VersionId, Checksum: meta.Checksum}, nil
+	return delivery.ObjectMetadata{Size: meta.Size, ContentType: meta.ContentType, Checksum: meta.Checksum}, nil
 }
 
 func (s *OSSStore) Open(ctx context.Context, ref delivery.ObjectRef) (io.ReadCloser, error) {
-	r, e := s.client.GetObject(ctx, &oss.GetObjectRequest{Bucket: oss.Ptr(ref.Bucket), Key: oss.Ptr(ref.Key), VersionId: ref.VersionID})
+	r, e := s.client.GetObject(ctx, &oss.GetObjectRequest{Bucket: oss.Ptr(s.cfg.OSSBucket), Key: oss.Ptr(ref.Path)})
 	if e != nil {
 		return nil, objectError(e)
 	}
@@ -100,11 +96,11 @@ func (s *OSSStore) Open(ctx context.Context, ref delivery.ObjectRef) (io.ReadClo
 }
 
 func (s *OSSStore) Stat(ctx context.Context, ref delivery.ObjectRef) (delivery.ObjectMetadata, error) {
-	r, e := s.client.HeadObject(ctx, &oss.HeadObjectRequest{Bucket: oss.Ptr(ref.Bucket), Key: oss.Ptr(ref.Key), VersionId: ref.VersionID})
+	r, e := s.client.HeadObject(ctx, &oss.HeadObjectRequest{Bucket: oss.Ptr(s.cfg.OSSBucket), Key: oss.Ptr(ref.Path)})
 	if e != nil {
 		return delivery.ObjectMetadata{}, objectError(e)
 	}
-	return delivery.ObjectMetadata{Size: r.ContentLength, ContentType: oss.ToString(r.ContentType), VersionID: r.VersionId, Checksum: r.Metadata["sha256"]}, nil
+	return delivery.ObjectMetadata{Size: r.ContentLength, ContentType: oss.ToString(r.ContentType), Checksum: r.Metadata["sha256"]}, nil
 }
 
 // objectError reports an absent object as the delivery port's own missing-object answer.
@@ -127,7 +123,7 @@ func (s *OSSStore) SignRead(ctx context.Context, ref delivery.ObjectRef, opt del
 	}
 	if s.cfg.OSSViaCDN {
 		u, _ := url.Parse(s.cfg.StorageDomain)
-		u.Path = "/" + ref.Key
+		u.Path = "/" + ref.Path
 		expires := time.Now().UTC().Add(opt.TTL)
 		hexTime := fmt.Sprintf("%x", expires.Unix())
 		sum := md5.Sum([]byte(s.cfg.CDNKey + u.EscapedPath() + hexTime))
@@ -136,9 +132,6 @@ func (s *OSSStore) SignRead(ctx context.Context, ref delivery.ObjectRef, opt del
 		decoded, _ := url.PathUnescape(u.RawPath)
 		u.Path = decoded
 		q := u.Query()
-		if ref.VersionID != nil {
-			q.Set("versionId", *ref.VersionID)
-		}
 		if opt.Style != "" {
 			q.Set("x-oss-process", "style/"+opt.Style)
 		}
@@ -148,7 +141,7 @@ func (s *OSSStore) SignRead(ctx context.Context, ref delivery.ObjectRef, opt del
 		u.RawQuery = q.Encode()
 		return delivery.SignedURL{URL: u.String(), ExpiresAt: expires}, nil
 	}
-	r := &oss.GetObjectRequest{Bucket: oss.Ptr(ref.Bucket), Key: oss.Ptr(ref.Key), VersionId: ref.VersionID}
+	r := &oss.GetObjectRequest{Bucket: oss.Ptr(s.cfg.OSSBucket), Key: oss.Ptr(ref.Path)}
 	if opt.Style != "" {
 		r.Process = oss.Ptr("style/" + opt.Style)
 	}
@@ -169,13 +162,13 @@ func (s *OSSStore) Check(ctx context.Context) error {
 		return err
 	}
 	if s.cfg.ProbeKey != "" {
-		_, err := s.Stat(ctx, delivery.ObjectRef{Region: s.cfg.OSSRegion, Bucket: s.cfg.OSSBucket, Key: s.cfg.ProbeKey})
+		_, err := s.Stat(ctx, delivery.ObjectRef{Path: s.cfg.ProbeKey})
 		return err
 	}
 	return nil
 }
 
 func (s *OSSStore) Delete(ctx context.Context, ref delivery.ObjectRef) error {
-	_, err := s.client.DeleteObject(ctx, &oss.DeleteObjectRequest{Bucket: oss.Ptr(ref.Bucket), Key: oss.Ptr(ref.Key), VersionId: ref.VersionID})
+	_, err := s.client.DeleteObject(ctx, &oss.DeleteObjectRequest{Bucket: oss.Ptr(s.cfg.OSSBucket), Key: oss.Ptr(ref.Path)})
 	return err
 }

@@ -20,7 +20,7 @@ import (
 //go:embed legacy-field-mapping.csv
 var mappingFiles embed.FS
 
-const MappingVersion = "v0.14"
+const MappingVersion = "v0.15"
 
 type Document map[string]any
 type Dataset map[string][]Document
@@ -34,11 +34,8 @@ type Manifest struct {
 	PermissionMap         map[string][]string `json:"permission_map"`
 	FileGroups            map[string]string   `json:"file_groups"`
 	ActiveVersions        map[string]string   `json:"active_versions"`
-	OSSRegion             string              `json:"oss_region"`
-	OSSBucket             string              `json:"oss_bucket"`
 	FilePrefix            string              `json:"file_prefix"`
 	OutputPrefix          string              `json:"output_prefix"`
-	StoragePending        bool                `json:"storage_pending,omitempty"`
 	DefaultSourceLanguage string              `json:"default_source_language,omitempty"`
 	DefaultTargetLanguage string              `json:"default_target_language,omitempty"`
 }
@@ -93,12 +90,6 @@ func Load(directory, manifestPath string) (Dataset, Manifest, error) {
 	}
 	if manifest.SourceInstance == "" || manifest.SourceVersion == "" || manifest.SnapshotID == "" || !manifest.WritesStopped {
 		return nil, manifest, fmt.Errorf("manifest must identify source/version/snapshot and assert stopped writers")
-	}
-	if (manifest.OSSRegion == "" || manifest.OSSBucket == "") && !manifest.StoragePending {
-		return nil, manifest, fmt.Errorf("legacy OSS region and bucket required")
-	}
-	if manifest.StoragePending && (manifest.OSSRegion != "" || manifest.OSSBucket != "") {
-		return nil, manifest, fmt.Errorf("pending storage must leave both location fields empty; do not invent a location")
 	}
 	var trailing any
 	if d.Decode(&trailing) != io.EOF {

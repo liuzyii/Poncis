@@ -88,9 +88,6 @@ func Build(ctx context.Context, db *pgxpool.Pool, data Dataset, manifest Manifes
 		}
 	}
 	p.accounts()
-	if manifest.StoragePending {
-		p.issue("Asset", "", "storage", "Original object keys retained; image access requires verified storage configuration", false)
-	}
 	p.organization()
 	p.rolesAndMemberships()
 	p.glossaries()

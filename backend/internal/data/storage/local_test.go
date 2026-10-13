@@ -39,7 +39,7 @@ func TestLocalPutDoesNotPublishAfterFinalReadCancels(t *testing.T) {
 	digest := sha256.Sum256(body)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	ref := delivery.ObjectRef{Region: "local", Bucket: "local", Key: "files/cancelled.txt"}
+	ref := delivery.ObjectRef{Path: "files/cancelled.txt"}
 	_, err = store.Put(ctx, ref, &cancelledFinalRead{body: body, cancel: cancel}, delivery.PutMetadata{
 		Size: int64(len(body)), ContentType: "text/plain", Checksum: hex.EncodeToString(digest[:]),
 	})

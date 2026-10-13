@@ -14,8 +14,8 @@ func clearConfigurationEnvironment(t *testing.T) {
 		"DB_SCHEMA", "DB_SSLMODE", "DB_MAX_CONNECTIONS", "APP_PUBLIC_URL", "SESSION_SECRET",
 		"STORAGE_PROVIDER", "LOCAL_STORAGE_DIR", "OSS_REGION", "OSS_ENDPOINT", "OSS_BUCKET_NAME",
 		"OSS_ACCESS_KEY_ID", "OSS_ACCESS_KEY_SECRET", "OSS_SECURITY_TOKEN", "STORAGE_DOMAIN",
-		"CDN_URL_KEY_A", "OSS_FILE_PREFIX", "OSS_OUTPUT_PREFIX", "OSS_PROCESS_COVER_NAME",
-		"OSS_PROBE_OBJECT_KEY", "OSS_URL_TTL_SECONDS", "OSS_VIA_CDN", "UPLOAD_MAX_BYTES",
+		"CDN_URL_KEY_A", "STORAGE_FILE_PREFIX", "STORAGE_OUTPUT_PREFIX", "OSS_PROCESS_COVER_NAME",
+		"OSS_PROBE_OBJECT_KEY", "STORAGE_URL_TTL_SECONDS", "OSS_VIA_CDN", "UPLOAD_MAX_BYTES",
 		"LLM_API_BASE_URL", "LLM_API_KEY", "LLM_MODEL", "WORKER_CONCURRENCY", "WORKER_HEARTBEAT_FILE",
 	} {
 		t.Setenv(key, "")
@@ -41,7 +41,7 @@ func TestLoadUsesDefaultsOnlyForAbsentEnvironment(t *testing.T) {
 	t.Setenv("APP_PUBLIC_URL", "https://example.test/")
 	t.Setenv("STORAGE_PROVIDER", "local")
 	t.Setenv("LOCAL_STORAGE_DIR", t.TempDir())
-	t.Setenv("OSS_FILE_PREFIX", "")
+	t.Setenv("STORAGE_FILE_PREFIX", "")
 	t.Setenv("LLM_API_KEY", "isolated-key")
 	c, err = Load()
 	if err != nil {
@@ -57,7 +57,7 @@ func TestLoadRejectsInvalidNumericEnvironment(t *testing.T) {
 	for _, tc := range []struct{ key, value string }{
 		{"DB_PORT", ""}, {"DB_PORT", "not-a-number"}, {"DB_PORT", "0"}, {"DB_PORT", "-1"}, {"DB_PORT", "65536"},
 		{"DB_MAX_CONNECTIONS", "1001"}, {"WORKER_CONCURRENCY", "101"},
-		{"OSS_URL_TTL_SECONDS", "3601"}, {"UPLOAD_MAX_BYTES", "33554433"},
+		{"STORAGE_URL_TTL_SECONDS", "3601"}, {"UPLOAD_MAX_BYTES", "33554433"},
 	} {
 		t.Run(tc.key+"="+tc.value, func(t *testing.T) {
 			clearConfigurationEnvironment(t)

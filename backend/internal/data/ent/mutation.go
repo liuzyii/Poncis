@@ -1575,10 +1575,7 @@ type AssetMutation struct {
 	purpose            *string
 	name               *string
 	display_name       *string
-	oss_region         *string
-	oss_bucket         *string
-	oss_key            *string
-	oss_version_id     *string
+	_path              *string
 	size_bytes         *int64
 	addsize_bytes      *int64
 	content_type       *string
@@ -2021,161 +2018,40 @@ func (m *AssetMutation) ResetDisplayName() {
 	m.display_name = nil
 }
 
-// SetOssRegion sets the "oss_region" field.
-func (m *AssetMutation) SetOssRegion(s string) {
-	m.oss_region = &s
+// SetPath sets the "path" field.
+func (m *AssetMutation) SetPath(s string) {
+	m._path = &s
 }
 
-// OssRegion returns the value of the "oss_region" field in the mutation.
-func (m *AssetMutation) OssRegion() (r string, exists bool) {
-	v := m.oss_region
+// Path returns the value of the "path" field in the mutation.
+func (m *AssetMutation) Path() (r string, exists bool) {
+	v := m._path
 	if v == nil {
 		return
 	}
 	return *v, true
 }
 
-// OldOssRegion returns the old "oss_region" field's value of the Asset entity.
+// OldPath returns the old "path" field's value of the Asset entity.
 // If the Asset object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *AssetMutation) OldOssRegion(ctx context.Context) (v string, err error) {
+func (m *AssetMutation) OldPath(ctx context.Context) (v string, err error) {
 	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldOssRegion is only allowed on UpdateOne operations")
+		return v, errors.New("OldPath is only allowed on UpdateOne operations")
 	}
 	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldOssRegion requires an ID field in the mutation")
+		return v, errors.New("OldPath requires an ID field in the mutation")
 	}
 	oldValue, err := m.oldValue(ctx)
 	if err != nil {
-		return v, fmt.Errorf("querying old value for OldOssRegion: %w", err)
+		return v, fmt.Errorf("querying old value for OldPath: %w", err)
 	}
-	return oldValue.OssRegion, nil
+	return oldValue.Path, nil
 }
 
-// ResetOssRegion resets all changes to the "oss_region" field.
-func (m *AssetMutation) ResetOssRegion() {
-	m.oss_region = nil
-}
-
-// SetOssBucket sets the "oss_bucket" field.
-func (m *AssetMutation) SetOssBucket(s string) {
-	m.oss_bucket = &s
-}
-
-// OssBucket returns the value of the "oss_bucket" field in the mutation.
-func (m *AssetMutation) OssBucket() (r string, exists bool) {
-	v := m.oss_bucket
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldOssBucket returns the old "oss_bucket" field's value of the Asset entity.
-// If the Asset object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *AssetMutation) OldOssBucket(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldOssBucket is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldOssBucket requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldOssBucket: %w", err)
-	}
-	return oldValue.OssBucket, nil
-}
-
-// ResetOssBucket resets all changes to the "oss_bucket" field.
-func (m *AssetMutation) ResetOssBucket() {
-	m.oss_bucket = nil
-}
-
-// SetOssKey sets the "oss_key" field.
-func (m *AssetMutation) SetOssKey(s string) {
-	m.oss_key = &s
-}
-
-// OssKey returns the value of the "oss_key" field in the mutation.
-func (m *AssetMutation) OssKey() (r string, exists bool) {
-	v := m.oss_key
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldOssKey returns the old "oss_key" field's value of the Asset entity.
-// If the Asset object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *AssetMutation) OldOssKey(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldOssKey is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldOssKey requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldOssKey: %w", err)
-	}
-	return oldValue.OssKey, nil
-}
-
-// ResetOssKey resets all changes to the "oss_key" field.
-func (m *AssetMutation) ResetOssKey() {
-	m.oss_key = nil
-}
-
-// SetOssVersionID sets the "oss_version_id" field.
-func (m *AssetMutation) SetOssVersionID(s string) {
-	m.oss_version_id = &s
-}
-
-// OssVersionID returns the value of the "oss_version_id" field in the mutation.
-func (m *AssetMutation) OssVersionID() (r string, exists bool) {
-	v := m.oss_version_id
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldOssVersionID returns the old "oss_version_id" field's value of the Asset entity.
-// If the Asset object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *AssetMutation) OldOssVersionID(ctx context.Context) (v *string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldOssVersionID is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldOssVersionID requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldOssVersionID: %w", err)
-	}
-	return oldValue.OssVersionID, nil
-}
-
-// ClearOssVersionID clears the value of the "oss_version_id" field.
-func (m *AssetMutation) ClearOssVersionID() {
-	m.oss_version_id = nil
-	m.clearedFields[asset.FieldOssVersionID] = struct{}{}
-}
-
-// OssVersionIDCleared returns if the "oss_version_id" field was cleared in this mutation.
-func (m *AssetMutation) OssVersionIDCleared() bool {
-	_, ok := m.clearedFields[asset.FieldOssVersionID]
-	return ok
-}
-
-// ResetOssVersionID resets all changes to the "oss_version_id" field.
-func (m *AssetMutation) ResetOssVersionID() {
-	m.oss_version_id = nil
-	delete(m.clearedFields, asset.FieldOssVersionID)
+// ResetPath resets all changes to the "path" field.
+func (m *AssetMutation) ResetPath() {
+	m._path = nil
 }
 
 // SetSizeBytes sets the "size_bytes" field.
@@ -2801,7 +2677,7 @@ func (m *AssetMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *AssetMutation) Fields() []string {
-	fields := make([]string, 0, 21)
+	fields := make([]string, 0, 18)
 	if m.project_id != nil {
 		fields = append(fields, asset.FieldProjectID)
 	}
@@ -2820,17 +2696,8 @@ func (m *AssetMutation) Fields() []string {
 	if m.display_name != nil {
 		fields = append(fields, asset.FieldDisplayName)
 	}
-	if m.oss_region != nil {
-		fields = append(fields, asset.FieldOssRegion)
-	}
-	if m.oss_bucket != nil {
-		fields = append(fields, asset.FieldOssBucket)
-	}
-	if m.oss_key != nil {
-		fields = append(fields, asset.FieldOssKey)
-	}
-	if m.oss_version_id != nil {
-		fields = append(fields, asset.FieldOssVersionID)
+	if m._path != nil {
+		fields = append(fields, asset.FieldPath)
 	}
 	if m.size_bytes != nil {
 		fields = append(fields, asset.FieldSizeBytes)
@@ -2885,14 +2752,8 @@ func (m *AssetMutation) Field(name string) (ent.Value, bool) {
 		return m.Name()
 	case asset.FieldDisplayName:
 		return m.DisplayName()
-	case asset.FieldOssRegion:
-		return m.OssRegion()
-	case asset.FieldOssBucket:
-		return m.OssBucket()
-	case asset.FieldOssKey:
-		return m.OssKey()
-	case asset.FieldOssVersionID:
-		return m.OssVersionID()
+	case asset.FieldPath:
+		return m.Path()
 	case asset.FieldSizeBytes:
 		return m.SizeBytes()
 	case asset.FieldContentType:
@@ -2936,14 +2797,8 @@ func (m *AssetMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldName(ctx)
 	case asset.FieldDisplayName:
 		return m.OldDisplayName(ctx)
-	case asset.FieldOssRegion:
-		return m.OldOssRegion(ctx)
-	case asset.FieldOssBucket:
-		return m.OldOssBucket(ctx)
-	case asset.FieldOssKey:
-		return m.OldOssKey(ctx)
-	case asset.FieldOssVersionID:
-		return m.OldOssVersionID(ctx)
+	case asset.FieldPath:
+		return m.OldPath(ctx)
 	case asset.FieldSizeBytes:
 		return m.OldSizeBytes(ctx)
 	case asset.FieldContentType:
@@ -3017,33 +2872,12 @@ func (m *AssetMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetDisplayName(v)
 		return nil
-	case asset.FieldOssRegion:
+	case asset.FieldPath:
 		v, ok := value.(string)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
-		m.SetOssRegion(v)
-		return nil
-	case asset.FieldOssBucket:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetOssBucket(v)
-		return nil
-	case asset.FieldOssKey:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetOssKey(v)
-		return nil
-	case asset.FieldOssVersionID:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetOssVersionID(v)
+		m.SetPath(v)
 		return nil
 	case asset.FieldSizeBytes:
 		v, ok := value.(int64)
@@ -3236,9 +3070,6 @@ func (m *AssetMutation) ClearedFields() []string {
 	if m.FieldCleared(asset.FieldUserID) {
 		fields = append(fields, asset.FieldUserID)
 	}
-	if m.FieldCleared(asset.FieldOssVersionID) {
-		fields = append(fields, asset.FieldOssVersionID)
-	}
 	if m.FieldCleared(asset.FieldSizeBytes) {
 		fields = append(fields, asset.FieldSizeBytes)
 	}
@@ -3291,9 +3122,6 @@ func (m *AssetMutation) ClearField(name string) error {
 		return nil
 	case asset.FieldUserID:
 		m.ClearUserID()
-		return nil
-	case asset.FieldOssVersionID:
-		m.ClearOssVersionID()
 		return nil
 	case asset.FieldSizeBytes:
 		m.ClearSizeBytes()
@@ -3351,17 +3179,8 @@ func (m *AssetMutation) ResetField(name string) error {
 	case asset.FieldDisplayName:
 		m.ResetDisplayName()
 		return nil
-	case asset.FieldOssRegion:
-		m.ResetOssRegion()
-		return nil
-	case asset.FieldOssBucket:
-		m.ResetOssBucket()
-		return nil
-	case asset.FieldOssKey:
-		m.ResetOssKey()
-		return nil
-	case asset.FieldOssVersionID:
-		m.ResetOssVersionID()
+	case asset.FieldPath:
+		m.ResetPath()
 		return nil
 	case asset.FieldSizeBytes:
 		m.ResetSizeBytes()

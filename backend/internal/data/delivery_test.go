@@ -10,7 +10,6 @@ import (
 	"image"
 	"image/png"
 	"io"
-	"path"
 	"poncis/backend/internal/biz"
 	"poncis/backend/internal/biz/delivery"
 	"poncis/backend/internal/biz/editing"
@@ -44,12 +43,12 @@ func (s *transactionProbeStore) probe(ctx context.Context, ref delivery.ObjectRe
 		s.t.Fatal("external storage cannot observe its execution connection", err)
 	}
 	var transactions int
-	fileName := path.Base(ref.Key)
-	objectID := strings.TrimSuffix(fileName, path.Ext(fileName))
+	// Resolve the accepted task through its frozen path; object paths do not encode database IDs.
 	err = connection.QueryRow(bounded, `SELECT count(*) FROM pg_stat_activity s JOIN pg_locks l ON l.pid=s.pid
+JOIN export_tasks t ON l.classid::bigint=((hashtextextended('export-execution:'||t.id::text,0)>>32)&4294967295)
+ AND l.objid::bigint=(hashtextextended('export-execution:'||t.id::text,0)&4294967295)
 WHERE s.datname=current_database() AND s.state='idle in transaction' AND l.locktype='advisory' AND l.granted
-AND l.classid::bigint=((hashtextextended($1,0)>>32)&4294967295)
-AND l.objid::bigint=(hashtextextended($1,0)&4294967295)`, "export-execution:"+objectID).Scan(&transactions)
+ AND t.input_snapshot_json #>> '{output,path}'=$1`, ref.Path).Scan(&transactions)
 	connection.Release()
 	if err != nil || transactions != 0 {
 		s.t.Fatal("external storage is inside a SQL transaction", transactions, err)
@@ -169,7 +168,7 @@ func verifyDelivery(t *testing.T, ctx context.Context, pool *pgxpool.Pool, actor
 		t.Fatal(err)
 	}
 	store := &transactionProbeStore{ObjectStore: local, pool: pool, t: t}
-	options := delivery.AssetOptions{Location: delivery.ObjectRef{Region: "local", Bucket: "local"}, FilePrefix: "files/", OutputPrefix: "outputs/", UploadLimit: 1024 * 1024, URLTTL: time.Minute}
+	options := delivery.AssetOptions{FilePrefix: "files/", OutputPrefix: "outputs/", UploadLimit: 1024 * 1024, URLTTL: time.Minute}
 	assets, err := delivery.NewAssetService(repository, store, options)
 	if err != nil {
 		t.Fatal(err)
@@ -187,7 +186,7 @@ func verifyDelivery(t *testing.T, ctx context.Context, pool *pgxpool.Pool, actor
 	sum := sha256.Sum256(body)
 	upload := delivery.UploadInput{ProjectID: projectID, Name: "page.png", Kind: "image", RequestKey: "upload", Checksum: hex.EncodeToString(sum[:]), ContentType: "image/png", Size: int64(len(body)), Body: bytes.NewReader(body)}
 	asset, err := assets.Upload(ctx, actor, upload)
-	if err != nil || asset.Status != "ready" || asset.Location.Key == "" || asset.ProjectID == nil || *asset.ProjectID != projectID {
+	if err != nil || asset.Status != "ready" || asset.Location.Path == "" || asset.ProjectID == nil || *asset.ProjectID != projectID {
 		t.Fatal(asset, err)
 	}
 	if asset.Width == nil || *asset.Width != 2 || asset.Height == nil || *asset.Height != 3 {
@@ -196,9 +195,12 @@ func verifyDelivery(t *testing.T, ctx context.Context, pool *pgxpool.Pool, actor
 	if asset.Name != "page.png" || asset.DisplayName != "page" {
 		t.Fatal("upload did not separate the original filename from its display title", asset)
 	}
+	if !strings.HasPrefix(asset.Location.Path, options.FilePrefix) || !strings.HasSuffix(asset.Location.Path, ".png") || asset.Location.Path == options.FilePrefix+strconv.FormatInt(asset.ID, 10)+".png" {
+		t.Fatal("upload path was not allocated independently of the database identifier", asset.Location)
+	}
 	verifyExportAccessLock(t, ctx, pool, actorID, asset.ID)
 	again, err := assets.Upload(ctx, actor, upload)
-	if err != nil || again.ID != asset.ID || store.putCount.Load() != 1 {
+	if err != nil || again.ID != asset.ID || again.Location != asset.Location || store.putCount.Load() != 1 {
 		t.Fatal("idempotent upload wrote another object", again, err, store.putCount.Load())
 	}
 	wrong := upload

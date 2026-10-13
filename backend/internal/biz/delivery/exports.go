@@ -84,7 +84,7 @@ type Snapshot struct {
 	CreatedAt time.Time       `json:"created_at"`
 	Files     []ExportFile    `json:"files"`
 	Warnings  []Warning       `json:"warnings"`
-	// Output persists the accepted task's destination, independently of later runtime configuration.
+	// Output keeps the accepted task's path even if the configured output prefix changes later.
 	Output *ObjectRef `json:"output,omitempty"`
 }
 type ExportRecord struct {
@@ -164,9 +164,11 @@ func (s *ExportService) Create(ctx context.Context, actor biz.Actor, projectID i
 				return 0, err
 			}
 			snapshot.CreatedAt = time.Now().UTC()
-			output := s.options.Location
-			output.Key = s.options.OutputPrefix
-			output.VersionID = nil
+			extension := ".txt"
+			if normalized.Format == "zip" {
+				extension = ".zip"
+			}
+			output := NewObjectRef(s.options.OutputPrefix, extension)
 			snapshot.Output = &output
 			prepared, err := prepareSnapshot(snapshot, normalized.Format)
 			if err != nil {
@@ -253,11 +255,15 @@ func (s *ExportService) Cancel(ctx context.Context, actor biz.Actor, id int64) (
 		if current.Status != "queued" && current.Status != "running" {
 			return &biz.Error{Code: biz.CodeConflict, Message: "Export is already finished"}
 		}
+		location, err := s.outputLocation(record)
+		if err != nil {
+			return err
+		}
 		value, err = w.CancelExport(ctx, current)
 		if err != nil {
 			return err
 		}
-		return w.EnqueueExportCleanup(ctx, id, s.outputLocation(record))
+		return w.EnqueueExportCleanup(ctx, id, location)
 	})
 	if err != nil {
 		return ExportTask{}, err
@@ -287,7 +293,7 @@ func (s *ExportService) run(ctx context.Context, id int64) error {
 		return nil
 	}
 	task, snapshot := record.Task, record.Snapshot
-	location := s.outputLocation(record)
+	location, locationErr := s.outputLocation(record)
 	fail := func(code string, cause error) error {
 		receiptCtx, cancel := exportReceiptContext(ctx)
 		defer cancel()
@@ -300,6 +306,9 @@ func (s *ExportService) run(ctx context.Context, id int64) error {
 			return errors.Join(cause, err)
 		}
 		return cause
+	}
+	if locationErr != nil {
+		return fail("snapshot_invalid", locationErr)
 	}
 	// A snapshot freezes content and versions, but never freezes permission to read an original.
 	if err := checkOriginalAccess(ctx, s.repository, snapshot, task.Format); err != nil {
@@ -334,7 +343,7 @@ func (s *ExportService) run(ctx context.Context, id int64) error {
 			return fail("object_conflict", &biz.Error{Code: biz.CodeConflict, Message: "Export object differs"})
 		}
 	case errors.Is(probe, ErrObjectMissing):
-		meta, err = s.store.Put(ctx, location, file, PutMetadata{Size: size, ContentType: contentType, Checksum: checksum, RequireUnversioned: true})
+		_, err = s.store.Put(ctx, location, file, PutMetadata{Size: size, ContentType: contentType, Checksum: checksum})
 		if err != nil {
 			// A lost upload response is reconciled before deciding whether the task failed.
 			probeCtx, cancel := exportReceiptContext(ctx)
@@ -343,12 +352,10 @@ func (s *ExportService) run(ctx context.Context, id int64) error {
 			if probeErr != nil || found.Size != size || found.Checksum != checksum {
 				return fail("upload_failed", err)
 			}
-			meta = found
 		}
 	default:
 		return fail("storage_failed", probe)
 	}
-	location.VersionID = meta.VersionID
 	name := exportFileName(snapshot.Project, ext)
 	artifact := Artifact{
 		Name:        name,
@@ -389,18 +396,11 @@ func exportReceiptContext(ctx context.Context) (context.Context, context.CancelF
 	return context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 }
 
-func (s *ExportService) outputLocation(record ExportRecord) ObjectRef {
-	if record.Snapshot.Output != nil {
-		return *record.Snapshot.Output
+func (s *ExportService) outputLocation(record ExportRecord) (ObjectRef, error) {
+	if record.Snapshot.Output == nil || record.Snapshot.Output.Path == "" {
+		return ObjectRef{}, &biz.Error{Code: biz.CodeConflict, Message: "导出任务缺少已冻结的文件路径，无法继续。请重新创建导出。"}
 	}
-	ext := ".txt"
-	if record.Task.Format == "zip" {
-		ext = ".zip"
-	}
-	location := s.options.Location
-	location.Key = s.options.OutputPrefix + strconv.FormatInt(record.Task.ID, 10) + ext
-	location.VersionID = nil
-	return location
+	return *record.Snapshot.Output, nil
 }
 
 // Cleanup uses the same session lock as Run, so it cannot delete an object being published.
@@ -432,14 +432,13 @@ func (s *ExportService) Cleanup(ctx context.Context, id int64, location ObjectRe
 				location = artifact.Location
 			}
 		}
-		meta, err := s.store.Stat(ctx, location)
+		_, err = s.store.Stat(ctx, location)
 		if errors.Is(err, ErrObjectMissing) {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		location.VersionID = meta.VersionID
 		return s.store.Delete(ctx, location)
 	})
 }

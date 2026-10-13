@@ -3,6 +3,8 @@ package data
 import (
 	"context"
 	"errors"
+	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -12,6 +14,29 @@ import (
 	"poncis/backend/internal/biz"
 	"poncis/backend/internal/biz/delivery"
 )
+
+func TestExportCleanupAcceptsOnlyRelativeStoragePaths(t *testing.T) {
+	for _, test := range []struct {
+		path  string
+		valid bool
+	}{
+		{"outputs/123.zip", true},
+		{"outputs/中文.txt", true},
+		{"", false},
+		{".", false},
+		{"..", false},
+		{"../123.zip", false},
+		{"/outputs/123.zip", false},
+		{"outputs/../123.zip", false},
+		{"outputs//123.zip", false},
+		{"outputs\\123.zip", false},
+		{"outputs/123\x00.zip", false},
+	} {
+		if got := validExportCleanupLocation(delivery.ObjectRef{Path: test.path}); got != test.valid {
+			t.Errorf("cleanup path %q: got %t, want %t", test.path, got, test.valid)
+		}
+	}
+}
 
 // uncertainExportRepository loses the final response after a real PostgreSQL commit.
 type uncertainExportRepository struct {
@@ -94,7 +119,7 @@ func verifyExportManagement(t *testing.T, ctx context.Context, pool *pgxpool.Poo
 	// The output reference is frozen even when the retrying process has changed configuration.
 	stable := create("stable-output", delivery.ExportInput{})
 	frozen := get(stable)
-	if frozen.Snapshot.Output == nil || frozen.Snapshot.Output.Key == options.OutputPrefix || frozen.Task.TargetID != frozen.Snapshot.Project.TargetID {
+	if frozen.Snapshot.Output == nil || !strings.HasPrefix(frozen.Snapshot.Output.Path, options.OutputPrefix) || !strings.HasSuffix(frozen.Snapshot.Output.Path, ".txt") || frozen.Snapshot.Output.Path == options.OutputPrefix+strconv.FormatInt(stable, 10)+".txt" || frozen.Task.TargetID != frozen.Snapshot.Project.TargetID {
 		t.Fatal("output or automatic target was not frozen", frozen)
 	}
 	changed := options

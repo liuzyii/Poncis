@@ -80,7 +80,7 @@ func TestImportRealNameDisplayNameAndVersionMapping(t *testing.T) {
 		{"file1", "chapter.scan.jpg", "chapter.scan", "actual-prefix/原来 storage name.png"},
 		{"file2", "replacement.PNG", "replacement", "actual-prefix/unchanged-object-key.png"},
 	} {
-		if err := db.QueryRow(ctx, `SELECT name,display_name,oss_key FROM assets WHERE id=$1`, plan.id("File", tc.old, "asset")).Scan(&name, &display, &key); err != nil || name != tc.name || display != tc.display || key != tc.key {
+		if err := db.QueryRow(ctx, `SELECT name,display_name,path FROM assets WHERE id=$1`, plan.id("File", tc.old, "asset")).Scan(&name, &display, &key); err != nil || name != tc.name || display != tc.display || key != tc.key {
 			t.Fatal("asset filename mapping", name, display, key, err)
 		}
 	}
@@ -157,7 +157,7 @@ func fixture(t *testing.T) (string, string) {
 		}
 	}
 	manifest := filepath.Join(t.TempDir(), "manifest.json")
-	raw, e := json.Marshal(Manifest{SourceInstance: uuid.NewString(), SourceVersion: "pinned-v1", SnapshotID: "offline-1", WritesStopped: true, OSSRegion: "cn-hangzhou", OSSBucket: "old-bucket", FilePrefix: "actual-prefix/", OutputPrefix: ""})
+	raw, e := json.Marshal(Manifest{SourceInstance: uuid.NewString(), SourceVersion: "pinned-v1", SnapshotID: "offline-1", WritesStopped: true, FilePrefix: "actual-prefix/", OutputPrefix: ""})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -420,7 +420,7 @@ func TestImportTransactionAndIdempotency(t *testing.T) {
 	if e = db.QueryRow(ctx, `SELECT count(*) FROM translation_history WHERE translation_id=$1`, plan.id("Translation", "translation1", "translation")).Scan(&history); e != nil || history != 2 {
 		t.Fatal(history, e)
 	}
-	if e = db.QueryRow(ctx, `SELECT oss_key FROM assets WHERE id=$1`, plan.id("File", "file1", "asset")).Scan(&key); e != nil || key != "actual-prefix/原来 storage name.png" {
+	if e = db.QueryRow(ctx, `SELECT path FROM assets WHERE id=$1`, plan.id("File", "file1", "asset")).Scan(&key); e != nil || key != "actual-prefix/原来 storage name.png" {
 		t.Fatal("physical key was renamed", key, e)
 	}
 	if e = db.QueryRow(ctx, `SELECT legacy_md5 FROM import_meta.asset_origins WHERE asset_id=$1`, plan.id("File", "file1", "asset")).Scan(&key); e != nil || key != "original-md5" {
@@ -499,9 +499,6 @@ func TestImportLanguageEditionsKeepTargetsAndAutomaticBases(t *testing.T) {
 	data["User"][0]["email"] = m.SourceInstance + "@migration.test"
 	data["Project"] = append(data["Project"], Document{"_id": "chapter2", "team": "team1", "project_set": "set1", "name": "另一语言的话", "source_language": "ja"})
 	data["Target"] = append(data["Target"], Document{"_id": "target2", "project": "chapter2", "language": "zh-TW"})
-	m.StoragePending = true
-	m.OSSRegion = ""
-	m.OSSBucket = ""
 	plan, err := Build(ctx, db, data, m)
 	if err != nil {
 		t.Fatal(err)
@@ -531,8 +528,9 @@ func TestImportLanguageEditionsKeepTargetsAndAutomaticBases(t *testing.T) {
 			t.Fatal("target identity/language changed", err)
 		}
 	}
-	var status, key, reason string
-	if err = db.QueryRow(ctx, `SELECT status,oss_key,unavailable_reason FROM assets WHERE id=$1`, plan.id("File", "file1", "asset")).Scan(&status, &key, &reason); err != nil || status != "unavailable" || reason != "storage_location_unconfigured" || key != "actual-prefix/原来 storage name.png" {
-		t.Fatal("pending storage lost original key", err)
+	var status, path string
+	var reason *string
+	if err = db.QueryRow(ctx, `SELECT status,path,unavailable_reason FROM assets WHERE id=$1`, plan.id("File", "file1", "asset")).Scan(&status, &path, &reason); err != nil || status != "ready" || reason != nil || path != "actual-prefix/原来 storage name.png" {
+		t.Fatal("storage-neutral import lost original path", err)
 	}
 }
