@@ -50,4 +50,6 @@ it("recovers after empty loading and shrinking, and never renders a partial row"
  height=55;act(()=>notify());expect(screen.queryAllByRole("link")).toHaveLength(0);
  height=428;act(()=>notify());expect(screen.getAllByRole("link")).toHaveLength(10);
  expect(screen.getAllByRole("link")[0].getAttribute("href")).toBe("/projects/14");
+ expect(screen.getAllByRole("link")[0].hasAttribute("title")).toBe(false);
+ expect(screen.getByRole("link",{name:"作品 · 14"})).toBeTruthy();
 });

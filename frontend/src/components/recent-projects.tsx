@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
+import { BookOpen } from "lucide-react";
 import type { RecentProject } from "../lib/types";
 
 // The CSS gives one row and the heading these heights; they also act as the first measurement.
@@ -105,9 +106,9 @@ export function RecentProjects({ projects }: { projects: RecentProject[] }) {
           <span className="recent-projects-heading" ref={heading}>
             最近项目
           </span>
-          {shown.map((p, i) => (
-            <Link key={p.id} to="/projects/$projectId" params={{ projectId: p.id }} title={`${p.project_set_name} · ${p.name}`}>
-              <span className={`project-dot dot-${i % 3}`} />
+          {shown.map(p => (
+            <Link key={p.id} to="/projects/$projectId" params={{ projectId: p.id }} aria-label={`${p.project_set_name} · ${p.name}`}>
+              <BookOpen size={16} strokeWidth={1.5} aria-hidden="true" />
               <span>{p.name}</span>
             </Link>
           ))}
