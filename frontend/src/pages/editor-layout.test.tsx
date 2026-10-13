@@ -500,7 +500,7 @@ it.each([
   expect(vi.mocked(globalThis.fetch)).not.toHaveBeenCalled();
 });
 
-it("keeps chapter navigation above and splits original editing and viewing actions into floating toolbar groups", () => {
+it("keeps chapter navigation above and separates original toolbars from the scrollable manuscript", () => {
   const view = mount();
   const original = screen.getByRole("region", { name: "原稿" });
   expect(view.container.querySelector(".editor-header")).toBeNull();
@@ -523,6 +523,10 @@ it("keeps chapter navigation above and splits original editing and viewing actio
   const viewer = within(original).getByRole("toolbar", { name: "原稿查看工具" });
   expect(tools.parentElement?.classList.contains("canvas-edit-controls")).toBe(true);
   expect(viewer.parentElement?.classList.contains("canvas-view-controls")).toBe(true);
+  const canvas = original.querySelector(".canvas-scroll")!;
+  expect(canvas.contains(tools)).toBe(false);
+  expect(canvas.contains(viewer)).toBe(false);
+  expect(tools.closest(".canvas-tool-rail")).toBe(viewer.closest(".canvas-tool-rail"));
   for (const name of ["增加条目", "保存修改", "清空本页条目", "缩小原稿", "放大原稿", "适应画布"]) {
     const group = ["缩小原稿", "放大原稿", "适应画布"].includes(name) ? viewer : tools;
     const button = within(group).getByRole("button", { name });

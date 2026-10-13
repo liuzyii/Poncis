@@ -160,7 +160,8 @@ export function EditorPage() {
     if (!workspace || !canvas) return;
     const measure = () => {
       const style = getComputedStyle(canvas);
-      const paddingX = (Number.parseFloat(style.paddingLeft) || 0) + (Number.parseFloat(style.paddingRight) || 0);
+      const toolsWidth = Math.max(0, (canvas.parentElement?.clientWidth || canvas.clientWidth) - canvas.clientWidth);
+      const paddingX = (Number.parseFloat(style.paddingLeft) || 0) + (Number.parseFloat(style.paddingRight) || 0) + toolsWidth;
       const paddingY = (Number.parseFloat(style.paddingTop) || 0) + (Number.parseFloat(style.paddingBottom) || 0);
       const next = { width: workspace.clientWidth, height: Math.max(0, canvas.clientHeight - paddingY), paddingX, wide: window.matchMedia("(min-width: 1191px)").matches };
       setCanvasSize(old => old.width === next.width && old.height === next.height && old.paddingX === next.paddingX && old.wide === next.wide ? old : next);
@@ -501,132 +502,136 @@ export function EditorPage() {
             </nav>
           </header>
           <ErrorNotice error={savePage.error} />
-          <div ref={canvasElement} className={`canvas-scroll ${addMode ? "placing-marker" : ""}`}>
-            {kind === "image" ? (
-              image.isPending && version?.asset_id ? (
-                <Loading label="正在展开原稿…" />
-              ) : image.data ? (
-                <div
-                  className="image-sheet"
-                  style={{
-                    width: `${fittedPageWidth * zoom / 100}px`,
-                    maxWidth: zoom <= 100 ? "100%" : undefined,
-                  }}
-                  onClick={(e) => {
-                    if (!addMode || !editable || !can("source.edit") || pageWrites || savePage.isPending) return;
-                    const r = e.currentTarget.getBoundingClientRect();
-                    setSourceInput({
-                      x: Math.min(
-                        1,
-                        Math.max(0, (e.clientX - r.left) / r.width),
-                      ),
-                      y: Math.min(
-                        1,
-                        Math.max(0, (e.clientY - r.top) / r.height),
-                      ),
-                      position_type: "inside",
-                    });
-                    setAddMode(false);
-                  }}
-                >
-                  <img
-                    className="original-image"
-                    src={image.data.url}
-                    alt={`${file.data.file.display_name} 原稿`}
-                    draggable={false}
-                    onLoad={(e) => {
-                      const img = e.currentTarget;
-                      if (img.naturalWidth && img.naturalHeight) setPageRatio(img.naturalWidth / img.naturalHeight);
+          <div className="original-surface">
+            <div ref={canvasElement} className={`canvas-scroll ${addMode ? "placing-marker" : ""}`}>
+              {kind === "image" ? (
+                image.isPending && version?.asset_id ? (
+                  <Loading label="正在展开原稿…" />
+                ) : image.data ? (
+                  <div
+                    className="image-sheet"
+                    style={{
+                      width: `${fittedPageWidth * zoom / 100}px`,
+                      maxWidth: zoom <= 100 ? "100%" : undefined,
                     }}
-                  />
-                  {displayedSources
-                    .filter((s) => !s.archived && s.x !== null && s.y !== null)
-                    .map((s) => (
-                      <Marker
-                        key={s.id}
-                        source={s}
-                        number={
-                          displayedSources.findIndex((item) => item.id === s.id) + 1
-                        }
-                        selected={selected === s.id}
-                        editable={
-                          editable && can("source.edit") && !pageWrites && !position.isPending && (!savePage.isPending || !!automation.length)
-                        }
-                        onMove={async (x, y) => {
-                          const row=automaticRows.find(row=>row.source.id===s.id);
-                          if (row?.appliesMarker) editAutomationItem(row, { x, y });
-                          else if (automation.length) {
-                            const state = useWorkspace.getState(), key = sourceDraftKey(s.id, userId), draft = state.drafts[key];
-                            state.setDraft(key, { content: draft?.content ?? s.content, baseVersion: draft?.baseVersion ?? s.version,
-                              sourceChanges: { ...draft?.sourceChanges, x, y }, sourceOrderInput: draft?.sourceOrderInput });
-                          } else await position.mutateAsync({ source: s, x, y, scope: editorScope, userId, fileId, projectId });
-                        }}
-                      />
-                    ))}
-                </div>
+                    onClick={(e) => {
+                      if (!addMode || !editable || !can("source.edit") || pageWrites || savePage.isPending) return;
+                      const r = e.currentTarget.getBoundingClientRect();
+                      setSourceInput({
+                        x: Math.min(
+                          1,
+                          Math.max(0, (e.clientX - r.left) / r.width),
+                        ),
+                        y: Math.min(
+                          1,
+                          Math.max(0, (e.clientY - r.top) / r.height),
+                        ),
+                        position_type: "inside",
+                      });
+                      setAddMode(false);
+                    }}
+                  >
+                    <img
+                      className="original-image"
+                      src={image.data.url}
+                      alt={`${file.data.file.display_name} 原稿`}
+                      draggable={false}
+                      onLoad={(e) => {
+                        const img = e.currentTarget;
+                        if (img.naturalWidth && img.naturalHeight) setPageRatio(img.naturalWidth / img.naturalHeight);
+                      }}
+                    />
+                    {displayedSources
+                      .filter((s) => !s.archived && s.x !== null && s.y !== null)
+                      .map((s) => (
+                        <Marker
+                          key={s.id}
+                          source={s}
+                          number={
+                            displayedSources.findIndex((item) => item.id === s.id) + 1
+                          }
+                          selected={selected === s.id}
+                          editable={
+                            editable && can("source.edit") && !pageWrites && !position.isPending && (!savePage.isPending || !!automation.length)
+                          }
+                          onMove={async (x, y) => {
+                            const row=automaticRows.find(row=>row.source.id===s.id);
+                            if (row?.appliesMarker) editAutomationItem(row, { x, y });
+                            else if (automation.length) {
+                              const state = useWorkspace.getState(), key = sourceDraftKey(s.id, userId), draft = state.drafts[key];
+                              state.setDraft(key, { content: draft?.content ?? s.content, baseVersion: draft?.baseVersion ?? s.version,
+                                sourceChanges: { ...draft?.sourceChanges, x, y }, sourceOrderInput: draft?.sourceOrderInput });
+                            } else await position.mutateAsync({ source: s, x, y, scope: editorScope, userId, fileId, projectId });
+                          }}
+                        />
+                      ))}
+                  </div>
+                ) : (
+                  <div className="image-unavailable">
+                    <ImageOff size={40} strokeWidth={1} />
+                    <h3>原稿暂时无法打开</h3>
+                    <p>
+                      {version?.asset_id
+                        ? "文件可能尚未核验、已被封禁，或访问暂时失败。"
+                        : "当前原稿没有关联图片，可在项目文件设置中更换图片。"}
+                    </p>
+                    <ErrorNotice error={image.error} />
+                    {version?.asset_id && (
+                      <Button
+                        variant="outline"
+                        onClick={() => void image.refetch()}
+                      >
+                        重试读取
+                      </Button>
+                    )}
+                  </div>
+                )
               ) : (
-                <div className="image-unavailable">
-                  <ImageOff size={40} strokeWidth={1} />
-                  <h3>原稿暂时无法打开</h3>
-                  <p>
-                    {version?.asset_id
-                      ? "文件可能尚未核验、已被封禁，或访问暂时失败。"
-                      : "当前原稿没有关联图片，可在项目文件设置中更换图片。"}
-                  </p>
-                  <ErrorNotice error={image.error} />
-                  {version?.asset_id && (
-                    <Button
-                      variant="outline"
-                      onClick={() => void image.refetch()}
-                    >
-                      重试读取
-                    </Button>
-                  )}
+                <div className="text-original">
+                  <FileText size={30} />
+                  <h3>{file.data.file.display_name}</h3>
+                  {displayedSources.map((s, i) => (
+                    <p key={s.id}>
+                      <span>{i + 1}</span>
+                      {s.content || "（空白行）"}
+                    </p>
+                  ))}
                 </div>
-              )
-            ) : (
-              <div className="text-original">
-                <FileText size={30} />
-                <h3>{file.data.file.display_name}</h3>
-                {displayedSources.map((s, i) => (
-                  <p key={s.id}>
-                    <span>{i + 1}</span>
-                    {s.content || "（空白行）"}
-                  </p>
-                ))}
-              </div>
-            )}
+              )}
+            </div>
+            {(kind === "image" || editable && version && (can("source.edit") || can("translation.edit"))) && <div className="canvas-tool-rail">
+              {editable && version && (can("source.edit") || can("translation.edit")) && <div className="canvas-controls canvas-edit-controls">
+                <div className="original-tools" role="toolbar" aria-label="原稿编辑工具" aria-orientation={window.matchMedia("(max-width: 540px), (max-height: 640px)").matches ? "horizontal" : "vertical"}>
+                  {can("source.edit") && <IconButton size="icon-lg" tooltip={addMode ? "取消添加" : "增加条目"}
+                    active={addMode} aria-pressed={addMode} disabled={savePage.isPending || !!pageWrites || !!individualSaves || position.isPending}
+                    onClick={() => { if (kind === "image") setAddMode(!addMode); else setSourceInput({}); }}>
+                    {addMode ? <X size={18}/> : <Plus size={18}/>}
+                  </IconButton>}
+                  <IconButton size="icon-lg" tooltip="保存修改" busy={savePage.isPending}
+                    className={pendingDraftCount ? "page-save-pending" : ""}
+                    disabled={!pendingDraftCount || !!individualSaves || !!pageWrites || sourceInput !== null || position.isPending}
+                    onClick={() => savePage.mutate({ scope: editorScope, userId, targetId: target?.id || "", fileId, projectId })}>
+                    <Save size={18}/>
+                  </IconButton>
+                  {can("source.edit") && <ClearPageSources projectId={projectId} fileId={fileId} version={version} sources={sources}
+                    editable={editable && can("source.edit")} disabled={savePage.isPending || !!individualSaves || sourceInput !== null || position.isPending}
+                    hasEntries={!!sources.length || !!automation.length} onRefresh={refresh} onCleared={() => setAddMode(false)}/>}
+                </div>
+              </div>}
+              {kind === "image" && <div className="canvas-controls canvas-view-controls">
+                <div className="original-tools" role="toolbar" aria-label="原稿查看工具" aria-orientation={window.matchMedia("(max-width: 540px), (max-height: 640px)").matches ? "horizontal" : "vertical"}>
+                  <IconButton size="icon-lg" aria-label="缩小原稿" tooltip={`缩小原稿 · 当前 ${zoom}%`} disabled={zoom <= 100} onClick={() => setZoom(zoom - 20)}>
+                    <ZoomOut size={18}/>
+                  </IconButton>
+                  <span className="sr-only" aria-label="原稿缩放比例" aria-live="polite">{zoom}%</span>
+                  <IconButton size="icon-lg" aria-label="放大原稿" tooltip={`放大原稿 · 当前 ${zoom}%`} disabled={zoom >= 200} onClick={() => setZoom(zoom + 20)}>
+                    <ZoomIn size={18}/>
+                  </IconButton>
+                  <IconButton size="icon-lg" tooltip="适应画布" onClick={() => setZoom(100)}><Maximize size={18}/></IconButton>
+                </div>
+              </div>}
+            </div>}
           </div>
-          {editable && version && (can("source.edit") || can("translation.edit")) && <div className="canvas-controls canvas-edit-controls">
-            <div className="original-tools" role="toolbar" aria-label="原稿编辑工具" aria-orientation={window.innerWidth <= 540 ? "horizontal" : "vertical"}>
-              {can("source.edit") && <IconButton size="icon-lg" tooltip={addMode ? "取消添加" : "增加条目"}
-                active={addMode} aria-pressed={addMode} disabled={savePage.isPending || !!pageWrites || !!individualSaves || position.isPending}
-                onClick={() => { if (kind === "image") setAddMode(!addMode); else setSourceInput({}); }}>
-                {addMode ? <X size={18}/> : <Plus size={18}/>}
-              </IconButton>}
-              <IconButton size="icon-lg" tooltip="保存修改" busy={savePage.isPending}
-                className={pendingDraftCount ? "page-save-pending" : ""}
-                disabled={!pendingDraftCount || !!individualSaves || !!pageWrites || sourceInput !== null || position.isPending}
-                onClick={() => savePage.mutate({ scope: editorScope, userId, targetId: target?.id || "", fileId, projectId })}>
-                <Save size={18}/>
-              </IconButton>
-              {can("source.edit") && <ClearPageSources projectId={projectId} fileId={fileId} version={version} sources={sources}
-                editable={editable && can("source.edit")} disabled={savePage.isPending || !!individualSaves || sourceInput !== null || position.isPending}
-                hasEntries={!!sources.length || !!automation.length} onRefresh={refresh} onCleared={() => setAddMode(false)}/>}
-            </div>
-          </div>}
-          {kind === "image" && <div className="canvas-controls canvas-view-controls">
-            <div className="original-tools" role="toolbar" aria-label="原稿查看工具" aria-orientation={window.innerWidth <= 540 ? "horizontal" : "vertical"}>
-              <IconButton size="icon-lg" aria-label="缩小原稿" tooltip={`缩小原稿 · 当前 ${zoom}%`} disabled={zoom <= 100} onClick={() => setZoom(zoom - 20)}>
-                <ZoomOut size={18}/>
-              </IconButton>
-              <span className="sr-only" aria-label="原稿缩放比例" aria-live="polite">{zoom}%</span>
-              <IconButton size="icon-lg" aria-label="放大原稿" tooltip={`放大原稿 · 当前 ${zoom}%`} disabled={zoom >= 200} onClick={() => setZoom(zoom + 20)}>
-                <ZoomIn size={18}/>
-              </IconButton>
-              <IconButton size="icon-lg" tooltip="适应画布" onClick={() => setZoom(100)}><Maximize size={18}/></IconButton>
-            </div>
-          </div>}
           {file.data.versions.length > 1 ? <Select size="sm" className="original-version" aria-label="查看原稿版本"
               value={viewVersion || file.data.file.active_version_id || ""} onValueChange={setViewVersion}
               options={file.data.versions.map(v => ({ value: v.id,
