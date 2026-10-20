@@ -110,7 +110,7 @@ services:
     entrypoint: [sh, -ec]
     command:
       - 'exec redis-server --save "" --appendonly no --maxmemory "$${REDIS_MAX_MEMORY}mb" --maxmemory-policy noeviction --protected-mode no --requirepass "$$REDIS_PASSWORD"'
-    tmpfs: [/data:rw,nosuid,nodev,noexec,size=1m]
+    tmpfs: ["/data:rw,nosuid,nodev,noexec,size=1m"]
     healthcheck:
       test: [CMD-SHELL, 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -qx PONG']
       interval: 5s
