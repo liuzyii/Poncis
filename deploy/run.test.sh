@@ -1,0 +1,160 @@
+#!/usr/bin/env bash
+# Run in WSL/Linux with Python 3 and systemd-journald. No database or Redis is used.
+set -euo pipefail
+umask 077
+run_script="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/run.sh"
+audit_root="$(mktemp -d /tmp/poncis-runtime-audit.XXXXXX)"
+export audit_root run_script
+cleanup(){
+ set +e
+ local file pid
+ for file in "$audit_root"/pids/*;do
+  [[ -f "$file" ]] || continue
+  read -r pid < "$file"
+  [[ "$pid" =~ ^[0-9]+$ ]] || continue
+  if [[ "$(readlink "/proc/$pid/exe")" == "$audit_root/state/poncis" ]];then
+   kill -TERM "$pid"
+  fi
+ done
+ rm -rf -- "$audit_root"
+}
+trap cleanup EXIT
+mkdir -p "$audit_root/state" "$audit_root/pids" "$audit_root/repo/backend" "$audit_root/repo/frontend" "$audit_root/bin"
+cp -L "$(command -v python3)" "$audit_root/state/poncis"
+cat > "$audit_root/repo/server" <<'PY'
+import os, time
+with open(os.environ['audit_root'] + '/pids/' + os.path.basename(__file__), 'w') as output:
+    output.write(str(os.getpid()) + '\n')
+time.sleep(300)
+PY
+cp "$audit_root/repo/server" "$audit_root/repo/worker"
+printf 'pass\n' > "$audit_root/storage"
+printf '#!/bin/sh\nexit 0\n' > "$audit_root/bin/go"
+chmod 700 "$audit_root/bin/go"
+cat > "$audit_root/fixture.sh" <<'BASH'
+source "$run_script"
+state_dir="$audit_root/state";repo_dir="$audit_root/repo"
+export PATH="$audit_root/bin:$PATH"
+server_env=(env);runtime_env=(env);frontend_env=(env)
+load_env(){ env_file=diagnostic; }
+dev_config(){ APP_PUBLIC_URL=http://diagnostic.invalid; }
+start_database(){ printf 'database-start\n' >> "$audit_root/dependencies"; }
+start_redis(){ printf 'redis-start\n' >> "$audit_root/dependencies"; }
+port_in_use(){ return 1; }
+wait_process(){ [[ "$1" != worker || "$scenario" != fail-worker ]] || return 37; }
+frontend_install(){ return 38; }
+cd "$audit_root"
+case "$scenario" in
+ fail-worker|fail-frontend) dev up;;
+ launch-server|launch-worker)
+  started_processes=();trap rollback_started_processes EXIT
+  exec 9>"$state_dir/dev.lock";flock -n 9
+  role="${scenario#launch-}"
+  start_process "$role" "$repo_dir" "$state_dir/poncis" "$role"
+  # A running child must not keep the management lock alive.
+  exec 9>&-
+  flock -n "$state_dir/dev.lock" true
+  ;;
+ pid-create-fail|pid-write-fail|pid-move-fail)
+  started_processes=();trap rollback_started_processes EXIT
+  case "$scenario" in
+   pid-create-fail) mktemp(){ return 41; };;
+   pid-write-fail)
+    printf(){
+     if [[ "$1" == '%s %s %s %s\n' ]];then builtin printf 'partial';return 42;fi
+     builtin printf "$@"
+    };;
+   pid-move-fail) mv(){ return 43; };;
+  esac
+  start_process server "$repo_dir" "$state_dir/poncis" server
+  ;;
+ delayed-exec)
+  started_processes=();trap rollback_started_processes EXIT
+  export AUDIT_SYSTEMD_CAT="$(command -v systemd-cat)"
+  mkdir -p "$audit_root/delayed-bin"
+  cat > "$audit_root/delayed-bin/systemd-cat" <<'SH'
+#!/bin/sh
+sleep 7
+exec "$AUDIT_SYSTEMD_CAT" "$@"
+SH
+  chmod 700 "$audit_root/delayed-bin/systemd-cat"
+  export PATH="$audit_root/delayed-bin:$PATH"
+  start_process server "$repo_dir" "$state_dir/poncis" server
+  ;;
+ mismatched-identity)
+  started_processes=();trap rollback_started_processes EXIT
+  read -r pid started boot role < "$state_dir/server.pid"
+  started_processes+=("server $pid 0 $boot")
+  exit 44
+  ;;
+ *) exit 99;;
+esac
+BASH
+run_case(){
+ local scenario="$1" expected="$2" status
+ # Do not call dev/start_process in an if condition: that disables errexit in Bash.
+ set +e
+ scenario="$scenario" bash "$audit_root/fixture.sh"
+ status=$?
+ set -e
+ [[ "$status" == "$expected" ]] || { echo "$scenario returned $status instead of $expected" >&2;exit 1; }
+}
+assert_stopped(){
+ local role="$1" pid
+ [[ ! -f "$audit_root/state/$role.pid" ]] || { echo "stale $role record" >&2;exit 1; }
+ if [[ -f "$audit_root/pids/$role" ]];then
+  read -r pid < "$audit_root/pids/$role"
+  [[ "$(readlink "/proc/$pid/exe" 2>/dev/null || true)" != "$audit_root/state/poncis" ]] || { echo "$role left running" >&2;exit 1; }
+ fi
+ [[ -z "$(find "$audit_root/state" -name '*.pid.*' -print -quit)" ]]
+}
+run_case fail-worker 37
+assert_stopped server;assert_stopped worker
+run_case fail-frontend 38
+assert_stopped server;assert_stopped worker
+run_case pid-create-fail 41
+assert_stopped server
+run_case pid-write-fail 42
+assert_stopped server
+run_case pid-move-fail 43
+assert_stopped server
+run_case delayed-exec 1
+assert_stopped server
+# Check again after the delayed wrapper would have execed the real service.
+sleep 3
+assert_stopped server
+run_case launch-server 0
+run_case launch-worker 0
+run_case fail-frontend 38
+source "$run_script"
+state_dir="$audit_root/state";repo_dir="$audit_root/repo"
+owned_process server;owned_process worker
+run_case mismatched-identity 44
+owned_process server
+stop_process worker;stop_process server
+[[ "$(wc -l < "$audit_root/dependencies")" == 6 ]]
+printf 'Startup rollback, existing processes, PID failures, identity and lock checks passed.\n'
+
+export COMMIT=diagnostic APP_IMAGE=backend-diagnostic FRONTEND_IMAGE=frontend-diagnostic
+release="$audit_root/active.env"
+previous=$'COMMIT=old\nAPP_IMAGE=old-backend\nFRONTEND_IMAGE=old-frontend'
+printf '%s\n' "$previous" > "$release"
+for fault in write move;do
+ set +e
+ (
+  source "$run_script"
+  if [[ "$fault" == write ]];then
+   printf(){ if [[ "$1" == COMMIT=* ]];then builtin printf 'partial';return 45;fi;builtin printf "$@"; }
+  else mv(){ return 46; }
+  fi
+  record_release "$release"
+ )
+ status=$?
+ set -e
+ [[ "$status" == 45 && "$fault" == write || "$status" == 46 && "$fault" == move ]]
+ [[ "$(cat "$release")" == "$previous" ]]
+ [[ -z "$(find "$audit_root" -maxdepth 1 -name 'active.env.*' -print -quit)" ]]
+done
+record_release "$release"
+[[ "$(wc -l < "$release")" == 3 ]]
+printf 'Atomic release manifest replacement and failure cleanup passed.\n'

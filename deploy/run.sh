@@ -11,7 +11,7 @@ redis_image=redis:8.2-alpine@sha256:b51665e66f00759be7c3152ad5ac3c66fb2f619c13ef
 # Only the HTTP startup receives initializer credentials; its runtime uses a separate pool.
 server_env=(env -u PG_ADMIN_PASSWORD -u PONCIS_USER_PASSWORD)
 runtime_env=("${server_env[@]}" -u DB_INIT_USER -u DB_INIT_PASSWORD)
-frontend_env=("${runtime_env[@]}" -u DB_PASSWORD -u REDIS_PASSWORD -u SESSION_SECRET -u LLM_API_KEY
+frontend_env=("${runtime_env[@]}" -u DEBUG -u DB_PASSWORD -u REDIS_PASSWORD -u SESSION_SECRET -u LLM_API_KEY
  -u OSS_ACCESS_KEY_ID -u OSS_ACCESS_KEY_SECRET -u OSS_SECURITY_TOKEN -u CDN_URL_KEY_A)
 
 load_env(){
@@ -107,10 +107,14 @@ process_start(){
  [[ ${#fields[@]} -ge 20 ]] || return 1
  printf '%s' "${fields[19]}"
 }
+process_identity_matches(){
+ local pid="$1" started="$2" boot="$3"
+ [[ "$pid" =~ ^[0-9]+$ && "$started" =~ ^[0-9]+$ ]] || return 1
+ [[ "$boot" == "$(cat /proc/sys/kernel/random/boot_id)" && "$started" == "$(process_start "$pid")" ]]
+}
 process_matches(){
  local name="$1" pid="$2" started="$3" boot="$4" executable
- [[ "$pid" =~ ^[0-9]+$ && "$started" =~ ^[0-9]+$ ]] || return 1
- [[ "$boot" == "$(cat /proc/sys/kernel/random/boot_id)" && "$started" == "$(process_start "$pid")" ]] || return 1
+ process_identity_matches "$pid" "$started" "$boot" || return 1
  local args=();mapfile -d '' -t args 2>/dev/null < "/proc/$pid/cmdline" || return 1
  if [[ "$name" == frontend ]];then
   [[ "$(readlink "/proc/$pid/cwd")" == "$repo_dir/frontend" && "${args[1]:-}" == "$repo_dir/frontend/node_modules/vite/bin/vite.js" ]]
@@ -127,31 +131,65 @@ owned_process(){
  process_matches "$name" "$pid" "$started" "$boot"
 }
 record_process(){
- local name="$1" pid="$2" started boot temp attempt
- boot="$(cat /proc/sys/kernel/random/boot_id)"
+ local name="$1" pid="$2" started="$3" boot="$4" temp attempt status
  for ((attempt=0;attempt<50;attempt++));do
-  started="$(process_start "$pid")" || break
   if process_matches "$name" "$pid" "$started" "$boot";then
    temp="$(mktemp "$state_dir/$name.pid.XXXXXX")"
-   printf '%s %s %s %s\n' "$pid" "$started" "$boot" "$name" > "$temp"
-   mv -f -- "$temp" "$state_dir/$name.pid";return
+   printf '%s %s %s %s\n' "$pid" "$started" "$boot" "$name" > "$temp" || { status=$?;rm -f -- "$temp";return "$status"; }
+   mv -f -- "$temp" "$state_dir/$name.pid" || { status=$?;rm -f -- "$temp";return "$status"; }
+   return
   fi
   sleep 0.1
  done
- echo "$name 未启动，请查看 $state_dir/$name.log。" >&2;return 1
+ echo "$name 未启动；日志：journalctl -t poncis-wsl-dev-$name -n 80 --no-pager。" >&2;return 1
+}
+start_process(){
+ local name="$1" directory="$2" pid started boot;shift 2
+ boot="$(cat /proc/sys/kernel/random/boot_id)"
+ # systemd-cat execs the command, so the recorded PID still belongs to Go/Node.
+ (cd "$directory";exec nohup systemd-cat --identifier="poncis-wsl-dev-$name" --level-prefix=false "$@") >/dev/null 2>&1 </dev/null 9>&- &
+ pid="$!";started="$(process_start "$pid")" || return 1
+ started_processes+=("$name $pid $started $boot")
+ record_process "$name" "$pid" "$started" "$boot"
+}
+stop_process_instance(){
+ local name="$1" pid="$2" started="$3" boot="$4" attempt
+ local matches=(process_matches "$name" "$pid" "$started" "$boot")
+ # Only rollback supplies this mode for a PID captured by this startup. The
+ # journal wrapper may still be preparing exec when registration times out.
+ if [[ "${5:-}" == starting ]];then matches=(process_identity_matches "$pid" "$started" "$boot");fi
+ "${matches[@]}" || return 0
+ kill -TERM "$pid" || { "${matches[@]}" && return 1;return 0; }
+ for ((attempt=0;attempt<120;attempt++));do
+  "${matches[@]}" || return 0
+  sleep 1
+ done
+ echo "$name 尚未退出，请稍后重试。" >&2;return 1
+}
+rollback_started_processes(){
+ local status="$?" index name pid started boot record
+ trap - EXIT
+ if ((status != 0));then
+  # Cleanup must preserve the startup failure, even when a process cannot drain.
+  set +e
+  for ((index=${#started_processes[@]}-1;index>=0;index--));do
+   read -r name pid started boot <<< "${started_processes[index]}"
+   stop_process_instance "$name" "$pid" "$started" "$boot" starting
+   record="$pid $started $boot $name"
+   if [[ -f "$state_dir/$name.pid" && "$(cat "$state_dir/$name.pid")" == "$record" ]] && ! process_identity_matches "$pid" "$started" "$boot";then
+    rm -f -- "$state_dir/$name.pid"
+   fi
+  done
+ fi
+ exit "$status"
 }
 stop_process(){
- local name="$1" pid started boot role record attempt
+ local name="$1" pid started boot role record
  if owned_process "$name";then
   record="$(cat "$state_dir/$name.pid")"
   read -r pid started boot role <<< "$record"
   process_matches "$name" "$pid" "$started" "$boot" || return 1
-  kill -TERM "$pid"
-  for ((attempt=0;attempt<120;attempt++));do
-   process_matches "$name" "$pid" "$started" "$boot" || break
-   sleep 1
-  done
-  if process_matches "$name" "$pid" "$started" "$boot";then echo "$name 尚未退出，请稍后重试。" >&2;return 1;fi
+  stop_process_instance "$name" "$pid" "$started" "$boot"
   [[ "$(cat "$state_dir/$name.pid")" == "$record" ]] || return 1
  fi
  rm -f -- "$state_dir/$name.pid"
@@ -162,6 +200,9 @@ check_container(){
   echo '同名容器不属于此开发环境，未修改。' >&2;return 1;
  }
 }
+journal_container_configured(){
+ [[ "$(docker inspect --format '{{.HostConfig.LogConfig.Type}}|{{index .HostConfig.LogConfig.Config "tag"}}' "$1")" == 'journald|{{.Name}}' ]]
+}
 start_database(){
  local attempt expected_command
  expected_command="[\"postgres\",\"-c\",\"max_connections=$PG_MAX_CONNECTIONS\"]"
@@ -171,7 +212,7 @@ start_database(){
    echo 'DB_PORT 与已有 WSL 数据库不符，请填写匹配的 dev.env；已有库未修改。' >&2;return 1
   fi
   if [[ "$(docker inspect --format '{{json .Config.Cmd}}' "$db_container")" != "$expected_command" ||
-        "$(docker inspect --format '{{.Config.Image}}' "$db_container")" != "${POSTGRES_IMAGE-pgvector/pgvector:pg16}" ]];then
+        "$(docker inspect --format '{{.Config.Image}}' "$db_container")" != "${POSTGRES_IMAGE-pgvector/pgvector:pg16}" ]] || ! journal_container_configured "$db_container";then
    if owned_process server || owned_process worker;then echo '数据库配置已变化，请使用 dev restart；当前实例未修改。' >&2;return 1;fi
    [[ "$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Name}}{{end}}{{end}}' "$db_container")" == "$db_volume" ]] || {
     echo '数据库数据卷不匹配，未重新配置容器。' >&2;return 1;
@@ -194,6 +235,7 @@ start_database(){
   printf 'POSTGRES_DB=%s\nPOSTGRES_USER=postgres\nPOSTGRES_PASSWORD=%s\nAPP_DB_USER=%s\nAPP_DB_PASSWORD=%s\nDB_INIT_USER=%s\nDB_INIT_PASSWORD=%s\n' \
    "$DB_NAME" "$PG_ADMIN_PASSWORD" "$DB_USER" "$DB_PASSWORD" "$DB_INIT_USER" "$DB_INIT_PASSWORD" > "$pg_env"
   docker run --detach --name "$db_container" --label poncis.mode=wsl-development --restart unless-stopped \
+   --log-driver journald --log-opt 'tag={{.Name}}' \
    --env-file "$pg_env" -v "$db_volume:/var/lib/postgresql/data" \
    -v "$deploy_dir/postgres-bootstrap.sh:/docker-entrypoint-initdb.d/001-bootstrap.sh:ro" \
    -p "127.0.0.1:$DB_PORT:5432" "${POSTGRES_IMAGE-pgvector/pgvector:pg16}" \
@@ -201,7 +243,7 @@ start_database(){
   rm -f -- "$pg_env";[[ "$result" == 0 ]] || return "$result"
  fi
  for ((attempt=0;attempt<60;attempt++));do
-  if docker exec "$db_container" sh -c 'test -f /var/lib/postgresql/data/.bootstrap-complete && pg_isready -q -U postgres -d "$POSTGRES_DB"';then return;fi
+  if docker exec "$db_container" sh -c 'test -f /var/lib/postgresql/data/.bootstrap-complete && pg_isready -q -h 127.0.0.1 -U postgres -d "$POSTGRES_DB"';then return;fi
   sleep 1
  done
  echo '数据库尚未就绪，请查看 docker logs poncis-wsl-dev-db。' >&2;return 1
@@ -216,7 +258,7 @@ start_redis(){
   if [[ "$(docker inspect --format '{{json .Config.Cmd}}' "$redis_container")" != "$expected_command" ||
         "$(docker inspect --format '{{.HostConfig.Memory}}' "$redis_container")" != "$limit" ||
         "$(docker inspect --format '{{.HostConfig.MemorySwap}}' "$redis_container")" != "$limit" ||
-        "$(docker inspect --format '{{.Config.Image}}' "$redis_container")" != "$redis_image" ]];then
+        "$(docker inspect --format '{{.Config.Image}}' "$redis_container")" != "$redis_image" ]] || ! journal_container_configured "$redis_container";then
    if owned_process server || owned_process worker;then echo 'Redis 配置已变化，请使用 dev restart；当前实例未修改。' >&2;return 1;fi
    docker stop --time 10 "$redis_container" >/dev/null
    docker rm "$redis_container" >/dev/null
@@ -227,6 +269,7 @@ start_redis(){
  else
   if port_in_use 56379;then echo '56379 已被其他服务占用。' >&2;return 1;fi
   docker run -d --name "$redis_container" --label poncis.mode=wsl-development --restart unless-stopped \
+   --log-driver journald --log-opt 'tag={{.Name}}' \
    --memory "$limit" --memory-swap "$limit" --pids-limit 32 --read-only --cap-drop ALL --security-opt no-new-privileges \
    --entrypoint redis-server --user redis --tmpfs /data:rw,nosuid,nodev,noexec,size=1m -p 127.0.0.1:56379:6379 \
    "$redis_image" --save '' --appendonly no --maxmemory "$maximum" --maxmemory-policy noeviction --protected-mode no >/dev/null
@@ -241,11 +284,11 @@ wait_process(){
  local name="$1" attempt options=()
  [[ "$name" != worker ]] || options=(--pid-file "$state_dir/worker.pid")
  for ((attempt=0;attempt<60;attempt++));do
-  owned_process "$name" || { echo "$name 已退出，请查看 $state_dir/$name.log。" >&2;return 1; }
+  owned_process "$name" || { echo "$name 已退出；日志：journalctl -t poncis-wsl-dev-$name -n 80 --no-pager。" >&2;return 1; }
   if "${runtime_env[@]}" "$state_dir/poncis" healthcheck "$name" "${options[@]}" >/dev/null 2>&1;then return;fi
   sleep 1
  done
- echo "$name 尚未就绪，请查看 $state_dir/$name.log。" >&2;return 1
+ echo "$name 尚未就绪；日志：journalctl -t poncis-wsl-dev-$name -n 80 --no-pager。" >&2;return 1
 }
 dev(){
  local action="${1:-up}" attempt
@@ -253,7 +296,12 @@ dev(){
  case "$action" in up|restart|down) exec 9>"$state_dir/dev.lock";flock -n 9 || { echo '已有开发启停正在运行。' >&2;return 1; };; esac
  case "$action" in
  up|restart)
-  for command in docker go node npm ss setsid flock;do command -v "$command" >/dev/null || { echo "缺少 $command" >&2;return 1; };done
+  (
+  local started_processes=()
+  trap rollback_started_processes EXIT
+  for command in docker go node npm ss setsid flock systemd-cat;do command -v "$command" >/dev/null || { echo "缺少 $command" >&2;return 1; };done
+  [[ -S /run/systemd/journal/stdout ]] || { echo '系统 journal 不可用，请先启动 systemd-journald。' >&2;return 1; }
+  systemd-cat --identifier=poncis-wsl-dev-startup --level-prefix=false true || return
   load_env "$deploy_dir/env/dev.env"
   dev_config
   if port_in_use 5173 && ! owned_process frontend;then echo '5173 已被其他服务占用。' >&2;return 1;fi
@@ -267,28 +315,24 @@ dev(){
    if port_in_use 8080;then echo '8080 已被其他服务占用。' >&2;return 1;fi
    (cd "$repo_dir/backend" && "${frontend_env[@]}" CGO_ENABLED=0 go build -tags=nomsgpack -trimpath -o "$state_dir/poncis" ./cmd)
    "${runtime_env[@]}" "$state_dir/poncis" storage check
-   nohup "${server_env[@]}" "$state_dir/poncis" server --listen 127.0.0.1:8080 > "$state_dir/server.log" 2>&1 </dev/null 9>&- &
-   record_process server "$!"
+   start_process server "$repo_dir" "${server_env[@]}" "$state_dir/poncis" server --listen 127.0.0.1:8080
    wait_process server
-   nohup "${runtime_env[@]}" "$state_dir/poncis" worker > "$state_dir/worker.log" 2>&1 </dev/null 9>&- &
-   record_process worker "$!"
+   start_process worker "$repo_dir" "${runtime_env[@]}" "$state_dir/poncis" worker
   fi
   wait_process worker
   if ! port_in_use 5173;then
-   (
-    cd "$repo_dir/frontend";frontend_install
-    nohup "${frontend_env[@]}" PONCIS_BACKEND_URL=http://127.0.0.1:8080 PONCIS_PUBLIC_URL="$APP_PUBLIC_URL" \
-     setsid node "$repo_dir/frontend/node_modules/vite/bin/vite.js" --host 127.0.0.1 > "$state_dir/frontend.log" 2>&1 </dev/null 9>&- &
-    record_process frontend "$!"
-   )
+   (cd "$repo_dir/frontend";frontend_install)
+   start_process frontend "$repo_dir/frontend" "${frontend_env[@]}" PONCIS_BACKEND_URL=http://127.0.0.1:8080 PONCIS_PUBLIC_URL="$APP_PUBLIC_URL" \
+    setsid node "$repo_dir/frontend/node_modules/vite/bin/vite.js" --host 127.0.0.1
    for ((attempt=0;attempt<30;attempt++));do
-    owned_process frontend || { echo '前端已退出，请查看 frontend.log。' >&2;return 1; }
+    owned_process frontend || { echo '前端已退出；日志：journalctl -t poncis-wsl-dev-frontend -n 80 --no-pager。' >&2;return 1; }
     if owned_process frontend && port_in_use 5173;then break;fi
     sleep 1
    done
-   if ! port_in_use 5173;then echo '前端尚未就绪，请查看 frontend.log。' >&2;return 1;fi
+   if ! port_in_use 5173;then echo '前端尚未就绪；日志：journalctl -t poncis-wsl-dev-frontend -n 80 --no-pager。' >&2;return 1;fi
   fi
   echo "开发入口：$APP_PUBLIC_URL；配置：$env_file"
+  )
   ;;
  down)
   stop_process frontend;stop_process worker;stop_process server
@@ -330,6 +374,13 @@ prod_manifest(){
   echo '发布清单需要本项目的 commit 和两个镜像 digest。' >&2;return 1;
  }
 }
+record_release()(
+ local target="$1" temp
+ temp="$(mktemp "$target.XXXXXX")"
+ trap 'rm -f -- "$temp"' EXIT
+ printf 'COMMIT=%s\nAPP_IMAGE=%s\nFRONTEND_IMAGE=%s\n' "$COMMIT" "$APP_IMAGE" "$FRONTEND_IMAGE" > "$temp"
+ mv -f -- "$temp" "$target"
+)
 production(){
  [[ "$EUID" == 0 && "$deploy_dir" == /opt/poncis/control ]] || {
   echo '生产操作仅从服务器 /opt/poncis/control/run.sh 运行。' >&2;return 1;
@@ -347,8 +398,7 @@ production(){
   prod_compose pull postgres redis server nginx
   prod_compose run --rm --no-deps server storage check --timeout=30s
   prod_compose up -d --remove-orphans --wait --wait-timeout 180
-  printf 'COMMIT=%s\nAPP_IMAGE=%s\nFRONTEND_IMAGE=%s\n' "$COMMIT" "$APP_IMAGE" "$FRONTEND_IMAGE" \
-   > /opt/poncis/active.env
+  record_release /opt/poncis/active.env
   echo "Poncis 已发布：$COMMIT"
   ;;
  status|check|compose)
