@@ -43,7 +43,7 @@ func verifyTaskExecutionLockScope(t *testing.T, ctx context.Context, pool *pgxpo
 				if err != nil {
 					return err
 				}
-				value, err := store.createTask(ctx, runID)
+				value, err := createWorkTaskFixture(ctx, tx, runID)
 				if err != nil {
 					return err
 				}

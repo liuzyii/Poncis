@@ -315,7 +315,7 @@ func (a *API) cancelExport(c *gin.Context) (any, error) {
 	return exportDTO(value), nil
 }
 
-// A retry always uses the failed task's frozen input; current edits belong to a new export.
+// A retry copies the operation and reads the current saved content when execution starts.
 func (a *API) retryExport(c *gin.Context) (any, error) {
 	value, err := a.DeliveryExports.Retry(c.Request.Context(), serverActor(c), requestID(c.Param("id")))
 	if err != nil {

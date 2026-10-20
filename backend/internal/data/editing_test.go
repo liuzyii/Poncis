@@ -679,7 +679,10 @@ func verifyTermTaskLifecycle(t *testing.T, ctx context.Context, pool *pgxpool.Po
 			t.Fatalf("claim %+v %v", claimed, err)
 		}
 		result := &automation.TermExtractionResult{BaseID: 1}
-		if err = w.FinishTermTask(ctx, claimed, result, ""); err != nil {
+		if changed, err := w.FinishTermTask(ctx, claimed, result, ""); err != nil || !changed {
+			if err == nil {
+				t.Fatal("running term task did not change")
+			}
 			return err
 		}
 		return nil

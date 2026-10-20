@@ -47,7 +47,7 @@ func verifyTermRedisReceipts(t *testing.T, ctx context.Context, pool *pgxpool.Po
 		if err != nil {
 			return err
 		}
-		if err = w.FinishTermTask(ctx, current, proposal, ""); err != nil {
+		if _, err = w.FinishTermTask(ctx, current, proposal, ""); err != nil {
 			return err
 		}
 		return rollback
@@ -72,7 +72,11 @@ func verifyTermRedisReceipts(t *testing.T, ctx context.Context, pool *pgxpool.Po
 		if err != nil {
 			return err
 		}
-		return w.FinishTermTask(ctx, current, proposal, "")
+		changed, err := w.FinishTermTask(ctx, current, proposal, "")
+		if err == nil && !changed {
+			t.Fatal("running term task did not change")
+		}
+		return err
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -80,6 +84,15 @@ func verifyTermRedisReceipts(t *testing.T, ctx context.Context, pool *pgxpool.Po
 	value, err = repo.Task(ctx, id)
 	if err != nil || value.Status != "succeeded" || value.Result == nil || value.Result.BaseID != 31 {
 		t.Fatal("successful private result unavailable", value, err)
+	}
+	if err = repo.Within(ctx, actorID, func(w automation.TermTaskWriter) error {
+		changed, err := w.FinishTermTask(ctx, value, nil, "late_failure")
+		if changed {
+			t.Fatal("successful term task reported a late failure transition")
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
 	}
 	detail, err = taskService.Detail(ctx, access, group, tasks.Filter{})
 	if err != nil || !detail.Items[0].Available {
@@ -135,7 +148,11 @@ func verifyTermRedisReceipts(t *testing.T, ctx context.Context, pool *pgxpool.Po
 		t.Fatal(err)
 	}
 	err = brokenRepo.Within(ctx, actorID, func(w automation.TermTaskWriter) error {
-		return w.FinishTermTask(ctx, pending[0], proposal, "")
+		changed, err := w.FinishTermTask(ctx, pending[0], proposal, "")
+		if changed {
+			t.Fatal("Redis write failure reported a changed receipt")
+		}
+		return err
 	})
 	if !errors.As(err, &problem) || problem.Code != biz.CodeUnavailable {
 		t.Fatal("Redis write failure committed success", err)
@@ -145,7 +162,11 @@ func verifyTermRedisReceipts(t *testing.T, ctx context.Context, pool *pgxpool.Po
 		t.Fatal("Redis write failure did not roll back receipt", value, err)
 	}
 	if err = repo.Within(ctx, actorID, func(w automation.TermTaskWriter) error {
-		return w.FinishTermTask(ctx, pending[0], nil, "synthetic_failure")
+		changed, err := w.FinishTermTask(ctx, pending[0], nil, "synthetic_failure")
+		if err == nil && !changed {
+			t.Fatal("running term failure did not change")
+		}
+		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +177,11 @@ func verifyTermRedisReceipts(t *testing.T, ctx context.Context, pool *pgxpool.Po
 		t.Fatal(children, err)
 	}
 	if err = repo.Within(ctx, actorID, func(w automation.TermTaskWriter) error {
-		return w.FinishTermTask(ctx, children[0], proposal, "")
+		changed, err := w.FinishTermTask(ctx, children[0], proposal, "")
+		if changed {
+			t.Fatal("cancelled term task reported a changed receipt")
+		}
+		return err
 	}); err != nil {
 		t.Fatal(err)
 	}

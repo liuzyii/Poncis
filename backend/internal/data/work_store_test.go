@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"poncis/backend/internal/biz/tasks"
+	enttaskitem "poncis/backend/internal/data/ent/taskitem"
 	"poncis/backend/internal/data/postgres"
 )
 
@@ -60,7 +61,7 @@ func TestWorkStoreLifecycle(t *testing.T) {
 	if run.ID <= 0 || run.ProjectSetID != setID || run.ProjectID != projectID || run.PageID != pageID {
 		t.Fatalf("unexpected run: %+v", run)
 	}
-	task, err := store.createTask(ctx, run.ID)
+	task, err := createWorkTaskFixture(ctx, pool, run.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,31 +85,53 @@ func TestWorkStoreLifecycle(t *testing.T) {
 	if err != nil || readTask.RunID != run.ID {
 		t.Fatalf("read task: %+v %v", readTask, err)
 	}
-	items, err := store.items(ctx, task.ID)
-	if err != nil || len(items) != 1 || items[0].PageID != pageID {
-		t.Fatalf("read items: %+v %v", items, err)
+	storedItem, err := postgres.ORM(pool).TaskItem.Query().Where(enttaskitem.TaskIDEQ(task.ID)).Only(ctx)
+	if err != nil || storedItem.PageID == nil || *storedItem.PageID != pageID || storedItem.RunID != run.ID {
+		t.Fatalf("read item: %+v %v", storedItem, err)
 	}
 
-	claimed, ok, err := store.claimTask(ctx, task.ID)
+	claimed, ok, err := claimTaskMetadata(ctx, store.db, task.ID)
 	if err != nil || !ok || claimed.Status != tasks.StatusRunning || claimed.StartedAt == nil {
 		t.Fatalf("claim task: %+v %v %v", claimed, ok, err)
 	}
-	if _, ok, err = store.claimTask(ctx, task.ID); err != nil || ok {
+	if _, ok, err = claimTaskMetadata(ctx, store.db, task.ID); err != nil || ok {
 		t.Fatalf("second claim must be rejected: %v %v", ok, err)
 	}
 	claimedRun, err := store.run(ctx, run.ID)
 	if err != nil || claimedRun.RetryCount != 2 {
 		t.Fatal("execution claim changed the work run's retry count", claimedRun, err)
 	}
-	if changed, err := store.finishTask(ctx, task.ID, tasks.StatusSucceeded); err != nil || !changed {
+	if changed, err := finishTaskMetadata(ctx, store.db, task.ID, tasks.StatusSucceeded, 8192); err != nil || !changed {
 		t.Fatalf("finish task: %v %v", changed, err)
 	}
-	if changed, err := store.finishTask(ctx, task.ID, tasks.StatusFailed); err != nil || changed {
+	if changed, err := finishTaskMetadata(ctx, store.db, task.ID, tasks.StatusFailed, 0); err != nil || changed {
 		t.Fatalf("terminal task must be immutable: %v %v", changed, err)
 	}
 	if readTask, err = store.task(ctx, task.ID); err != nil || readTask.FinishedAt == nil || readTask.Status != tasks.StatusSucceeded {
 		t.Fatalf("terminal read: %+v %v", readTask, err)
 	}
+	if finished := requireTaskClock(t, ctx, pool, tasks.KindPrefill, task.ID); finished.StorageBytes != 8192 {
+		t.Fatalf("terminal task lost its recorded storage: %+v", finished)
+	}
+}
+
+// Test setup uses the real execution admission and binding operations; no alternate lifecycle
+// implementation lives in the production work-store facade.
+func createWorkTaskFixture(ctx context.Context, db postgres.TxBeginner, runID int64) (tasks.ExecutionTask, error) {
+	var value tasks.ExecutionTask
+	err := postgres.InTx(ctx, db, func(tx postgres.Tx) error {
+		meta, err := createTaskMetadata(ctx, tx, tasks.Metadata{})
+		if err != nil {
+			return err
+		}
+		store := newWorkStore(tx)
+		if err = store.attachTask(ctx, meta.ID, runID); err != nil {
+			return err
+		}
+		value, err = store.task(ctx, meta.ID)
+		return err
+	})
+	return value, err
 }
 
 func insertWorkFixture(t *testing.T, ctx context.Context, pool *pgxpool.Pool) (actorID, setID, projectID, pageID int64) {

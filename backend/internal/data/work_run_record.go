@@ -20,10 +20,6 @@ func (w *automationWriter) RecordWorkRun(ctx context.Context, record tasks.Recor
 	return recordWorkRun(ctx, w.tx, record)
 }
 
-func (w *exportWriter) RecordWorkRun(ctx context.Context, record tasks.Record) (int64, error) {
-	return recordWorkRun(ctx, w.tx, record)
-}
-
 // admitTermGroup serializes the active terminology admission check for one work. The work row is
 // the mutex; the query itself reads current task receipts, never a cached active flag.
 func admitTermGroup(ctx context.Context, tx postgres.Tx, projectSetID int64) error {
@@ -85,8 +81,8 @@ func recordWorkRun(ctx context.Context, tx postgres.Tx, record tasks.Record) (in
 		}
 		ids[i], seen[target.TaskID] = target.TaskID, true
 	}
-	// One concrete task belongs to exactly one user action. The receipt tables no
-	// longer hold a group reference, so reject a target already frozen by another group.
+	// One concrete task belongs to exactly one user action. Reject an execution already
+	// frozen by another work run before binding the new targets.
 	reused, err := postgres.Eval[bool](ctx, tx, entsql.Exists(frozenReceiptQuery(ids)))
 	if err != nil {
 		return 0, err
@@ -140,8 +136,7 @@ func recordWorkRun(ctx context.Context, tx postgres.Tx, record tasks.Record) (in
 	projectsSeen := make(map[int64]bool, len(ordered))
 	for _, target := range ordered {
 		if target.ProjectID <= 0 || (record.Scope != "project_set" && target.ProjectID != record.ProjectID) ||
-			(record.Scope == "page" && target.PageID != record.PageID) || (record.Kind == tasks.KindTerms && target.PageID != 0) ||
-			(record.Kind == tasks.KindExport && target.PageID != record.PageID) {
+			(record.Scope == "page" && target.PageID != record.PageID) || (record.Kind == tasks.KindTerms && target.PageID != 0) {
 			return 0, postgres.ErrInvalid("Task targets do not match the group scope")
 		}
 		if !projectsSeen[target.ProjectID] {
@@ -189,8 +184,6 @@ func recordWorkRun(ctx context.Context, tx postgres.Tx, record tasks.Record) (in
 		for i := range ordered {
 			ordered[i].Name = projectByID[ordered[i].ProjectID].Name
 		}
-	}
-	if record.Kind == tasks.KindTerms {
 		if err = admitTermGroup(ctx, tx, record.ProjectSetID); err != nil {
 			return 0, err
 		}
@@ -202,8 +195,7 @@ func recordWorkRun(ctx context.Context, tx postgres.Tx, record tasks.Record) (in
 	if err != nil {
 		return 0, fmt.Errorf("create work run: %w", err)
 	}
-	switch record.Kind {
-	case tasks.KindAnalysis:
+	if record.Kind == tasks.KindAnalysis {
 		if err = runStore.createAnalysisDetail(ctx, run.ID, record.Mode); err != nil {
 			return 0, fmt.Errorf("create analysis detail: %w", err)
 		}
@@ -232,14 +224,4 @@ func frozenReceiptQuery(ids []int64) *entsql.Selector {
 	}
 	return entsql.Dialect(dialect.Postgres).Select(item.C("id")).From(item).
 		Where(entsql.In(item.C("task_id"), receipts...))
-}
-
-// exportTaskReceiptQuery reads the export receipt, its frozen page name and format.
-
-func anyIDs(ids []int64) []any {
-	values := make([]any, len(ids))
-	for i, id := range ids {
-		values[i] = id
-	}
-	return values
 }

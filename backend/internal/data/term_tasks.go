@@ -249,7 +249,7 @@ func (w *termTaskWriter) CreateTermTask(ctx context.Context, value automation.Te
 	// success, not an execution, so it closes the shared row before any worker runs.
 	switch status {
 	case tasks.StatusSucceeded, tasks.StatusFailed, tasks.StatusCancelled:
-		if _, err = finishTaskMetadata(ctx, w.tx, metadata.ID, tasks.KindTerms, status, value.StorageBytes); err != nil {
+		if _, err = finishTaskMetadata(ctx, w.tx, metadata.ID, status, value.StorageBytes); err != nil {
 			return err
 		}
 	}
@@ -290,7 +290,7 @@ func (w *termTaskWriter) LockTermTask(ctx context.Context, id int64) (automation
 // ClaimTermTask owns the one queued-to-running transition. A redelivery after the
 // first claim reports a conflict, so one receipt never starts a second paid call.
 func (w *termTaskWriter) ClaimTermTask(ctx context.Context, value automation.TermTask) (automation.TermTask, error) {
-	metadata, claimed, err := claimTaskMetadata(ctx, w.tx, value.ID, tasks.KindTerms)
+	metadata, claimed, err := claimTaskMetadata(ctx, w.tx, value.ID)
 	if err != nil {
 		return automation.TermTask{}, err
 	}
@@ -304,32 +304,32 @@ func (w *termTaskWriter) ClaimTermTask(ctx context.Context, value automation.Ter
 
 // FinishTermTask stages a disposable result before committing the successful receipt.
 // Readers require that receipt, so a rolled-back or cancelled write never exposes the body.
-func (w *termTaskWriter) FinishTermTask(ctx context.Context, value automation.TermTask, result *automation.TermExtractionResult, failure string) error {
+func (w *termTaskWriter) FinishTermTask(ctx context.Context, value automation.TermTask, result *automation.TermExtractionResult, failure string) (bool, error) {
 	parent, err := w.LockGroup(ctx, value.GroupID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if parent.Cancelled {
-		return nil
+		return false, nil
 	}
 	current, err := readTermTask(ctx, w.tx, value.ID, true)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if current.Status != tasks.StatusQueued && current.Status != tasks.StatusRunning {
-		return nil
+		return false, nil
 	}
 	status, skipReason := tasks.StatusFailed, ""
 	if result != nil {
 		status, skipReason = tasks.StatusSucceeded, failure
 		current.Status, current.Result = status, result
 		if err = w.results.Store(ctx, current); err != nil {
-			return termResultError(err)
+			return false, termResultError(err)
 		}
 	}
-	closed, err := finishTaskMetadata(ctx, w.tx, current.ID, tasks.KindTerms, status, current.StorageBytes)
+	closed, err := finishTaskMetadata(ctx, w.tx, current.ID, status, current.StorageBytes)
 	if err != nil || !closed {
-		return err
+		return false, err
 	}
 	var skip any
 	if skipReason != "" {
@@ -339,7 +339,7 @@ func (w *termTaskWriter) FinishTermTask(ctx context.Context, value automation.Te
 		Set("skip_reason", skip).
 		Where(entsql.EQ("task_id", value.ID))
 	_, err = postgres.EntExec(ctx, w.tx, update)
-	return err
+	return err == nil, err
 }
 
 func (w *termTaskWriter) QueueTermGroup(ctx context.Context, id int64) error {

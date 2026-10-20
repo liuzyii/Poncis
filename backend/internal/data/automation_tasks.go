@@ -13,7 +13,7 @@ import (
 
 // ClaimTask grants execution exactly once; retries are new task rows.
 func (r *AutomationRepository) ClaimTask(ctx context.Context, id int64) (automation.PrefillTask, bool, error) {
-	meta, claimed, err := claimTaskMetadata(ctx, r.db, id, tasks.KindPrefill)
+	meta, claimed, err := claimTaskMetadata(ctx, r.db, id)
 	if err != nil || !claimed {
 		return automation.PrefillTask{}, false, storageError(err)
 	}
@@ -29,7 +29,7 @@ func (r *AutomationRepository) ClaimTask(ctx context.Context, id int64) (automat
 // FailTask closes an unfinished receipt and reports whether this call made the transition.
 // Failure detail belongs to the process log, not the row.
 func (r *AutomationRepository) FailTask(ctx context.Context, id int64) (bool, error) {
-	changed, err := finishTaskMetadata(ctx, r.db, id, tasks.KindPrefill, tasks.StatusFailed, 0)
+	changed, err := finishTaskMetadata(ctx, r.db, id, tasks.StatusFailed, 0)
 	return changed, storageError(err)
 }
 
@@ -67,7 +67,7 @@ func (w *automationWriter) LockTask(ctx context.Context, id int64) (automation.P
 
 // CancelTask only changes an unfinished execution receipt.
 func (w *automationWriter) CancelTask(ctx context.Context, value automation.PrefillTask) (automation.PrefillTask, error) {
-	if _, err := finishTaskMetadata(ctx, w.tx, value.ID, tasks.KindPrefill, tasks.StatusCancelled, 0); err != nil {
+	if _, err := finishTaskMetadata(ctx, w.tx, value.ID, tasks.StatusCancelled, 0); err != nil {
 		return automation.PrefillTask{}, err
 	}
 	return readPrefillTask(ctx, w.tx, value.ID, false)
@@ -76,7 +76,7 @@ func (w *automationWriter) CancelTask(ctx context.Context, value automation.Pref
 // CompleteTask closes the receipt; the produced count stays in the execution log and the
 // transient result, never on the page detail row.
 func (w *automationWriter) CompleteTask(ctx context.Context, value automation.PrefillTask) (automation.PrefillTask, error) {
-	if _, err := finishTaskMetadata(ctx, w.tx, value.ID, tasks.KindPrefill, tasks.StatusSucceeded, 0); err != nil {
+	if _, err := finishTaskMetadata(ctx, w.tx, value.ID, tasks.StatusSucceeded, 0); err != nil {
 		return automation.PrefillTask{}, err
 	}
 	if err := postgres.Notify(ctx, w.tx, value.ProjectID, value.ID, tasks.KindPrefill); err != nil {

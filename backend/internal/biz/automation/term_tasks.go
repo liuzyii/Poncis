@@ -64,7 +64,9 @@ type TermTaskWriter interface {
 	LockGroup(context.Context, int64) (TermTaskGroup, error)
 	LockTermTask(context.Context, int64) (TermTask, error)
 	ClaimTermTask(context.Context, TermTask) (TermTask, error)
-	FinishTermTask(context.Context, TermTask, *TermExtractionResult, string) error
+	// FinishTermTask reports whether this transaction changed the receipt; callers
+	// may report that transition only after Within commits successfully.
+	FinishTermTask(context.Context, TermTask, *TermExtractionResult, string) (bool, error)
 	QueueTermGroup(context.Context, int64) error
 	CancelTermTask(context.Context, TermTask) (TermTask, error)
 	FailTermGroup(context.Context, int64) error
@@ -212,8 +214,7 @@ func (s *TermTaskService) Run(ctx context.Context, groupID int64) error {
 				if current.Status == tasks.StatusRunning {
 					// A queue redelivery after a lost process must preserve the interrupted attempt.
 					// Any new paid call has its own identity.
-					err = w.FinishTermTask(ctx, current, nil, "worker_interrupted")
-					interrupted = err == nil
+					interrupted, err = w.FinishTermTask(ctx, current, nil, "worker_interrupted")
 					return err
 				}
 				// The current chapter text, formal terms and languages are read in this short admission.
@@ -265,7 +266,8 @@ func (s *TermTaskService) Run(ctx context.Context, groupID int64) error {
 				empty := TermExtractionResult{BaseID: input.Existing.BaseID, Proposals: []ProposedTerm{}}
 				receipt, cancel := taskReceiptContext(ctx)
 				err = repository.Within(receipt, current.InitiatedBy, func(w TermTaskWriter) error {
-					return w.FinishTermTask(receipt, current, &empty, biz.ReasonNoSavedOriginalText)
+					_, err := w.FinishTermTask(receipt, current, &empty, biz.ReasonNoSavedOriginalText)
+					return err
 				})
 				cancel()
 				if termMissing(err) {
@@ -282,26 +284,27 @@ func (s *TermTaskService) Run(ctx context.Context, groupID int64) error {
 				}
 				continue
 			}
-			result, err := s.extractFrozen(ctx, input)
-			if ctx.Err() != nil && err != nil {
+			result, modelErr := s.extractFrozen(ctx, input)
+			if ctx.Err() != nil && modelErr != nil {
 				return ctx.Err()
 			}
 			failure := ""
 			var answer *TermExtractionResult
-			if err != nil {
+			if modelErr != nil {
 				failure = biz.ReasonTermExtractionFailed
 				var problem *biz.Error
-				if errors.As(err, &problem) && problem.Reason != "" {
+				if errors.As(modelErr, &problem) && problem.Reason != "" {
 					failure = problem.Reason
 				}
-				slog.ErrorContext(ctx, "term extraction failed", "task_id", current.ID, "group_id", groupID,
-					"project_id", current.ProjectID, "reason", failure, "error", err)
 			} else {
 				answer = &result
 			}
 			receipt, cancel := taskReceiptContext(ctx)
+			closed := false
 			err = repository.Within(receipt, current.InitiatedBy, func(w TermTaskWriter) error {
-				return w.FinishTermTask(receipt, current, answer, failure)
+				var err error
+				closed, err = w.FinishTermTask(receipt, current, answer, failure)
+				return err
 			})
 			cancel()
 			if termMissing(err) {
@@ -315,6 +318,10 @@ func (s *TermTaskService) Run(ctx context.Context, groupID int64) error {
 			}
 			if err != nil {
 				return err
+			}
+			if closed && modelErr != nil {
+				slog.ErrorContext(ctx, "term extraction failed", "task_id", current.ID, "group_id", groupID,
+					"project_id", current.ProjectID, "reason", failure, "error", modelErr)
 			}
 			if answer != nil {
 				// Only a receipt that actually committed as succeeded contributes dedup context, so a
@@ -456,8 +463,7 @@ func failTermChild(ctx context.Context, repository TermTaskRepository, group Ter
 				return err
 			}
 		}
-		err = w.FinishTermTask(receipt, current, nil, "input_unavailable")
-		closed = err == nil
+		closed, err = w.FinishTermTask(receipt, current, nil, "input_unavailable")
 		return err
 	})
 	if termMissing(err) {

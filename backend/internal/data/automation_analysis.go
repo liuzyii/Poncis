@@ -13,7 +13,7 @@ import (
 
 // ClaimAnalysis grants execution exactly once. A terminal task is never reset or recomputed.
 func (r *AutomationRepository) ClaimAnalysis(ctx context.Context, id int64) (automation.AnalysisTask, bool, error) {
-	meta, claimed, err := claimTaskMetadata(ctx, r.db, id, tasks.KindAnalysis)
+	meta, claimed, err := claimTaskMetadata(ctx, r.db, id)
 	if err != nil || !claimed {
 		return automation.AnalysisTask{}, false, storageError(err)
 	}
@@ -29,7 +29,7 @@ func (r *AutomationRepository) ClaimAnalysis(ctx context.Context, id int64) (aut
 // FailAnalysis closes an unfinished receipt and reports whether this call made the transition.
 // Failure detail belongs to the process log, not the row.
 func (r *AutomationRepository) FailAnalysis(ctx context.Context, id int64) (bool, error) {
-	changed, err := finishTaskMetadata(ctx, r.db, id, tasks.KindAnalysis, tasks.StatusFailed, 0)
+	changed, err := finishTaskMetadata(ctx, r.db, id, tasks.StatusFailed, 0)
 	return changed, storageError(err)
 }
 
@@ -67,7 +67,7 @@ func (w *automationWriter) LockAnalysis(ctx context.Context, id int64) (automati
 // ChangeAnalysis cancels one live task or creates a fresh retry receipt with the shared identity.
 func (w *automationWriter) ChangeAnalysis(ctx context.Context, value automation.AnalysisTask, retry bool) (automation.AnalysisTask, error) {
 	if !retry {
-		if _, err := finishTaskMetadata(ctx, w.tx, value.ID, tasks.KindAnalysis, tasks.StatusCancelled, 0); err != nil {
+		if _, err := finishTaskMetadata(ctx, w.tx, value.ID, tasks.StatusCancelled, 0); err != nil {
 			return automation.AnalysisTask{}, err
 		}
 		return readAnalysisTask(ctx, w.tx, value.ID, false)
@@ -82,7 +82,7 @@ func (w *automationWriter) ChangeAnalysis(ctx context.Context, value automation.
 
 // CompleteAnalysis closes the receipt; the page result stays in memory for direct delivery.
 func (w *automationWriter) CompleteAnalysis(ctx context.Context, value automation.AnalysisTask) (automation.AnalysisTask, error) {
-	if _, err := finishTaskMetadata(ctx, w.tx, value.ID, tasks.KindAnalysis, tasks.StatusSucceeded, 0); err != nil {
+	if _, err := finishTaskMetadata(ctx, w.tx, value.ID, tasks.StatusSucceeded, 0); err != nil {
 		return automation.AnalysisTask{}, err
 	}
 	if err := postgres.Notify(ctx, w.tx, value.ProjectID, value.ID, tasks.KindAnalysis); err != nil {

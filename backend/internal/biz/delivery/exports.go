@@ -99,7 +99,6 @@ type Artifact struct {
 	Location    ObjectRef
 }
 type ExportWriter interface {
-	tasks.Recorder
 	AssetReader
 	Freeze(context.Context, int64, ExportInput) (Snapshot, error)
 	CreateExport(context.Context, int64, int64, ExportInput, Snapshot) (ExportTask, error)

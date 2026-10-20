@@ -31,10 +31,9 @@ func taskMetadataValue(row taskMetadataRow) tasks.Metadata {
 		FinishedAt: postgres.TimePointer(row.FinishedAt)}
 }
 
-// createTaskMetadata admits the shared row. The caller inserts its matching detail in the same
-// transaction with the returned id, so both tables always agree on one identity. A zero ID is
-// omitted from the insert so the database default allocates it, and the database-default queued_at
-// is read back through the same RETURNING clause.
+// createTaskMetadata admits the shared execution row. Its caller binds the work run and frozen
+// items in the same transaction. A zero ID uses the database default, and the database-default
+// queued_at is read back through the same RETURNING clause.
 func createTaskMetadata(ctx context.Context, db postgres.DBTX, value tasks.Metadata) (tasks.Metadata, error) {
 	columns := []string{enttask.FieldStatus, enttask.FieldStorageBytes}
 	values := []any{tasks.StatusQueued, value.StorageBytes}
@@ -58,7 +57,7 @@ func createTaskMetadata(ctx context.Context, db postgres.DBTX, value tasks.Metad
 // claimTaskMetadata moves exactly one queued task to running. A redelivery after the first claim
 // reports false, so no second paid call starts from the same receipt. The guarded UPDATE and its
 // RETURNING row stay one statement, so the database clock and the claimed receipt cannot diverge.
-func claimTaskMetadata(ctx context.Context, db postgres.DBTX, id int64, _ string) (tasks.Metadata, bool, error) {
+func claimTaskMetadata(ctx context.Context, db postgres.DBTX, id int64) (tasks.Metadata, bool, error) {
 	update := entsql.Dialect(dialect.Postgres).Update(enttask.Table).
 		Set(enttask.FieldStatus, tasks.StatusRunning).
 		Where(entsql.And(
@@ -78,7 +77,7 @@ func claimTaskMetadata(ctx context.Context, db postgres.DBTX, id int64, _ string
 
 // finishTaskMetadata closes a live task once. Storage stays whatever was already recorded unless the
 // task succeeded, and a terminal receipt is never rewritten.
-func finishTaskMetadata(ctx context.Context, db postgres.DBTX, id int64, _ string, status string, storageBytes int64) (bool, error) {
+func finishTaskMetadata(ctx context.Context, db postgres.DBTX, id int64, status string, storageBytes int64) (bool, error) {
 	changed, err := postgres.ORM(db).Task.Update().
 		Where(enttask.IDEQ(id), enttask.StatusIn(tasks.StatusQueued, tasks.StatusRunning)).
 		SetStatus(status).

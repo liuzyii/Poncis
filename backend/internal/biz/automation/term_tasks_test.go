@@ -3,6 +3,7 @@ package automation
 import (
 	"context"
 	"errors"
+	"maps"
 	"reflect"
 	"slices"
 	"testing"
@@ -20,6 +21,7 @@ type termTasksFixture struct {
 	nextGroup   int64
 	input       map[int64]TermExtractionInput
 	inputErrors map[int64]error
+	commitError error
 	next        int64
 	queued      int
 	paid        []TermExtractionInput
@@ -52,7 +54,15 @@ func newTermTasksFixture(t *testing.T) (*termTasksFixture, *TermTaskService) {
 }
 
 func (f *termTasksFixture) Within(ctx context.Context, _ int64, run func(TermTaskWriter) error) error {
-	return run(f)
+	children, groups, queued := slices.Clone(f.children), maps.Clone(f.groups), f.queued
+	err := run(f)
+	if err == nil && f.commitError != nil {
+		err, f.commitError = f.commitError, nil
+	}
+	if err != nil {
+		f.children, f.groups, f.queued = children, groups, queued
+	}
+	return err
 }
 func (f *termTasksFixture) Execution(ctx context.Context, _ int64, run func(TermTaskRepository) error) error {
 	return run(f)
@@ -117,11 +127,11 @@ func (f *termTasksFixture) ClaimTermTask(_ context.Context, value TermTask) (Ter
 	f.put(value)
 	return value, nil
 }
-func (f *termTasksFixture) FinishTermTask(ctx context.Context, value TermTask, result *TermExtractionResult, failure string) error {
+func (f *termTasksFixture) FinishTermTask(ctx context.Context, value TermTask, result *TermExtractionResult, failure string) (bool, error) {
 	current, _ := f.Task(ctx, value.ID)
 	// The execution session lock and the running condition fence a late response; no attempt token.
 	if f.groups[value.GroupID].Cancelled || current.Status != "running" {
-		return nil
+		return false, nil
 	}
 	current.Result = result
 	current.Status = "succeeded"
@@ -134,7 +144,7 @@ func (f *termTasksFixture) FinishTermTask(ctx context.Context, value TermTask, r
 		}
 	}
 	f.put(current)
-	return nil
+	return true, nil
 }
 func (f *termTasksFixture) QueueTermGroup(context.Context, int64) error {
 	f.queued++
@@ -286,6 +296,102 @@ func TestTermTaskCancelledGroupDoesNotStartLaterModels(t *testing.T) {
 	}
 	if err = service.Run(context.Background(), groupID); err != nil || len(f.paid) != 1 || f.children[1].Status != "queued" {
 		t.Fatal("cancelled group kept calling models for later chapters", err, f.children, len(f.paid))
+	}
+}
+
+func TestTermTaskFailureLogFollowsCommittedReceipt(t *testing.T) {
+	logs := captureLogs(t)
+	f, service := newTermTasksFixture(t)
+	groupID, err := service.Start(context.Background(), biz.Actor{ID: 9}, 8, []TermTaskProject{{ID: 2}, {ID: 6}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.model = func(input TermExtractionInput) ([]ProposedTerm, error) {
+		if input.ProjectID == 2 {
+			return nil, errors.New("synthetic model failure")
+		}
+		return []ProposedTerm{{Source: input.Pairs[0].Source, Target: "大阪", Type: 2}}, nil
+	}
+	if err = service.Run(context.Background(), groupID); err != nil {
+		t.Fatal(err)
+	}
+	if f.children[0].Status != tasks.StatusFailed || f.children[1].Status != tasks.StatusSucceeded || len(f.paid) != 2 {
+		t.Fatal("failed chapter prevented later work", f.children, len(f.paid))
+	}
+	if err = service.Run(context.Background(), groupID); err != nil {
+		t.Fatal(err)
+	}
+	records := errorRecords(t, logs)
+	if len(records) != 1 || records[0]["msg"] != "term extraction failed" || records[0]["task_id"] != float64(f.children[0].ID) || len(f.paid) != 2 {
+		t.Fatal("committed failure was not logged exactly once", records, len(f.paid))
+	}
+}
+
+func TestTermTaskCancelledLateFailureDoesNotLog(t *testing.T) {
+	for _, wholeGroup := range []bool{false, true} {
+		t.Run(map[bool]string{false: "chapter", true: "group"}[wholeGroup], func(t *testing.T) {
+			logs := captureLogs(t)
+			f, service := newTermTasksFixture(t)
+			groupID, err := service.Start(context.Background(), biz.Actor{ID: 9}, 8, []TermTaskProject{{ID: 2}, {ID: 6}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.model = func(input TermExtractionInput) ([]ProposedTerm, error) {
+				if input.ProjectID != 2 {
+					return []ProposedTerm{{Source: input.Pairs[0].Source, Target: "大阪", Type: 2}}, nil
+				}
+				if wholeGroup {
+					group := f.groups[groupID]
+					group.Cancelled = true
+					f.groups[groupID] = group
+					for index := range f.children {
+						f.children[index].Status = tasks.StatusCancelled
+					}
+				} else if _, err := service.Change(context.Background(), biz.Actor{ID: 9}, f.children[0].ID, false); err != nil {
+					t.Fatal(err)
+				}
+				return nil, errors.New("model failed after cancellation")
+			}
+			if err = service.Run(context.Background(), groupID); err != nil {
+				t.Fatal(err)
+			}
+			wantStatus, wantCalls := tasks.StatusSucceeded, 2
+			if wholeGroup {
+				wantStatus, wantCalls = tasks.StatusCancelled, 1
+			}
+			if f.children[0].Status != tasks.StatusCancelled || f.children[1].Status != wantStatus || len(f.paid) != wantCalls {
+				t.Fatal("late model failure changed cancellation or later chapter execution", f.children, len(f.paid))
+			}
+			if records := errorRecords(t, logs); len(records) != 0 {
+				t.Fatal("cancelled model failure was logged as a committed failure", records)
+			}
+		})
+	}
+}
+
+func TestTermTaskRolledBackFailureDoesNotLog(t *testing.T) {
+	logs := captureLogs(t)
+	f, service := newTermTasksFixture(t)
+	groupID, err := service.Start(context.Background(), biz.Actor{ID: 9}, 8, []TermTaskProject{{ID: 2}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	commitErr := errors.New("synthetic receipt commit failure")
+	f.model = func(TermExtractionInput) ([]ProposedTerm, error) {
+		f.commitError = commitErr
+		return nil, errors.New("synthetic model failure")
+	}
+	if err = service.Run(context.Background(), groupID); !errors.Is(err, commitErr) || f.children[0].Status != tasks.StatusRunning {
+		t.Fatal("failed receipt commit did not preserve recoverable task", err, f.children)
+	}
+	if records := errorRecords(t, logs); len(records) != 0 {
+		t.Fatal("rolled-back failure was logged", records)
+	}
+	if err = service.Run(context.Background(), groupID); err != nil || f.children[0].Status != tasks.StatusFailed || len(f.paid) != 1 {
+		t.Fatal("interrupted receipt did not recover without another paid call", err, f.children, len(f.paid))
+	}
+	if records := errorRecords(t, logs); len(records) != 0 {
+		t.Fatal("recovery emitted a duplicate model failure", records)
 	}
 }
 

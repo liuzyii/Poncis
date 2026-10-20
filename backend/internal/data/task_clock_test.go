@@ -24,7 +24,7 @@ type taskClockReceipt struct {
 
 // Shared by the existing isolated lifecycle scenarios, rather than repeating
 // the same timestamp matrix for each concrete task implementation. Lifecycle
-// timestamps live only on the shared execution table, keyed by the task kind.
+// timestamps live only on the shared execution table, keyed by task identity.
 func requireTaskClock(t *testing.T, ctx context.Context, db postgres.DBTX, kind string, id int64) taskClockReceipt {
 	t.Helper()
 	switch kind {

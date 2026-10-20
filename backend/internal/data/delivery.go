@@ -339,7 +339,7 @@ func (r *DeliveryRepository) ClaimExport(ctx context.Context, id int64) (deliver
 		writer := &exportWriter{assetWriter: &assetWriter{tx: tx}, queue: r.queue}
 		if record.Task.Status == tasks.StatusRunning {
 			// An interrupted one-shot execution is failed, never silently rebuilt with newer content.
-			if _, err = finishTaskMetadata(ctx, tx, id, tasks.KindExport, tasks.StatusFailed, 0); err != nil {
+			if _, err = finishTaskMetadata(ctx, tx, id, tasks.StatusFailed, 0); err != nil {
 				return err
 			}
 			if record.Snapshot.Output != nil {
@@ -353,7 +353,7 @@ func (r *DeliveryRepository) ClaimExport(ctx context.Context, id int64) (deliver
 		if record.Task.Status != tasks.StatusQueued {
 			return nil
 		}
-		metadata, changed, err := claimTaskMetadata(ctx, tx, id, tasks.KindExport)
+		metadata, changed, err := claimTaskMetadata(ctx, tx, id)
 		if err != nil || !changed {
 			return err
 		}
@@ -391,7 +391,7 @@ func (r *DeliveryRepository) FailExport(ctx context.Context, id int64, code stri
 			if record.Task.Status == tasks.StatusSucceeded {
 				return nil
 			}
-			changed, err := finishTaskMetadata(ctx, tx, id, tasks.KindExport, tasks.StatusFailed, 0)
+			changed, err := finishTaskMetadata(ctx, tx, id, tasks.StatusFailed, 0)
 			if err != nil {
 				return err
 			}
@@ -687,7 +687,7 @@ func (w *exportWriter) LockProject(ctx context.Context, id int64) error {
 
 // CancelExport records one cancellation in the shared execution row.
 func (w *exportWriter) CancelExport(ctx context.Context, value delivery.ExportTask) (delivery.ExportTask, error) {
-	changed, err := finishTaskMetadata(ctx, w.tx, value.ID, tasks.KindExport, tasks.StatusCancelled, 0)
+	changed, err := finishTaskMetadata(ctx, w.tx, value.ID, tasks.StatusCancelled, 0)
 	if err != nil {
 		return delivery.ExportTask{}, err
 	}
@@ -730,7 +730,7 @@ func (w *exportWriter) CompleteExport(ctx context.Context, value delivery.Export
 		SetArtifactAssetID(artifactRow.ID).Save(ctx); err != nil {
 		return delivery.ExportTask{}, err
 	}
-	changed, err := finishTaskMetadata(ctx, w.tx, value.ID, tasks.KindExport, tasks.StatusSucceeded, artifact.Size)
+	changed, err := finishTaskMetadata(ctx, w.tx, value.ID, tasks.StatusSucceeded, artifact.Size)
 	if err != nil {
 		return delivery.ExportTask{}, err
 	}

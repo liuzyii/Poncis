@@ -30,7 +30,7 @@ func verifyWorkRunVisibility(t *testing.T, ctx context.Context, pool *pgxpool.Po
 		}
 		groupID = run.ID
 		for ordinal, projectID := range []int64{firstProject, secondProject} {
-			task, err := store.createTask(ctx, groupID)
+			task, err := createWorkTaskFixture(ctx, tx, groupID)
 			if err != nil {
 				return err
 			}
@@ -114,17 +114,17 @@ func verifyWorkTargetExistence(t *testing.T, ctx context.Context, pool *pgxpool.
 			if err != nil {
 				return err
 			}
-			task, err := store.createTask(ctx, run.ID)
+			task, err := createWorkTaskFixture(ctx, tx, run.ID)
 			if err != nil {
 				return err
 			}
 			if _, err = store.createItem(ctx, tasks.TaskItem{RunID: run.ID, TaskID: task.ID, ProjectID: projectID, PageID: scenario.pageID}); err != nil {
 				return err
 			}
-			if _, _, err = store.claimTask(ctx, task.ID); err != nil {
+			if _, _, err = claimTaskMetadata(ctx, store.db, task.ID); err != nil {
 				return err
 			}
-			_, err = store.finishTask(ctx, task.ID, tasks.StatusFailed)
+			_, err = finishTaskMetadata(ctx, store.db, task.ID, tasks.StatusFailed, 0)
 			return err
 		}); err != nil {
 			t.Fatal(err)
