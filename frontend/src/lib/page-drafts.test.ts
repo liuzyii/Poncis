@@ -315,18 +315,20 @@ it("keeps a collaborator's new page row when a delayed save receipt arrives", as
     content: "本次保存",
   });
   let finish!: (response: Response) => void;
-  vi.spyOn(globalThis, "fetch").mockImplementation(
-    () => new Promise((resolve) => { finish = resolve; }),
-  );
-  const saving = savePageSnapshot(query, capturePageSave(scope));
-  await vi.waitFor(() => expect(finish).toBeDefined());
-  query.setQueryData<PageDetail>(["page", "page"], {
+  const latest = {
     page: page("page"),
     sources: [
       { ...source("source"), raw: "协作者后来修改" },
       { ...source("collaborative-new"), order: 2, raw: "协作新增" },
     ],
-  });
+  };
+  vi.spyOn(globalThis, "fetch").mockImplementation(
+    path => path === "/api/pages/page" ? Promise.resolve(new Response(JSON.stringify(latest))) :
+      new Promise((resolve) => { finish = resolve; }),
+  );
+  const saving = savePageSnapshot(query, capturePageSave(scope));
+  await vi.waitFor(() => expect(finish).toBeDefined());
+  query.setQueryData<PageDetail>(["page", "page"], latest);
   finish(receipt([{ ...source("source"), raw: "本次保存" }]));
   await saving;
   const sources =
@@ -335,7 +337,97 @@ it("keeps a collaborator's new page row when a delayed save receipt arrives", as
     "source",
     "collaborative-new",
   ]);
+  expect(sources[0].raw).toBe("协作者后来修改");
   expect(sources[1].raw).toBe("协作新增");
+});
+
+it.each(["delete", "clear"])("does not restore removed rows from a delayed page save after %s", async (action) => {
+  const query = client(), originals = [source("source"), { ...source("removed"), order: 2 }, { ...source("last"), order: 3 }];
+  query.setQueryData<PageDetail>(["page", "page"], detail(originals));
+  const wholePage = { ...scope, sourceIds: originals.map(value => value.id) };
+  useWorkspace.getState().setDraft(originalKey, { content: "本次保存" });
+  let finish!: (response: Response) => void;
+  const surviving = action === "clear" ? [] : [{ ...originals[0], raw: "本次保存" }, { ...originals[2], order: 2 }];
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async path => {
+    if (path === "/api/pages/page") return new Response(JSON.stringify(detail(surviving)));
+    return new Promise(resolve => { finish = resolve; });
+  });
+  const saving = savePageSnapshot(query, capturePageSave(wholePage));
+  await vi.waitFor(() => expect(finish).toBeDefined());
+  query.setQueryData<PageDetail>(["page", "page"], detail(surviving));
+  useWorkspace.getState().setDraft(originalKey, { content: "提交后继续输入" });
+  finish(receipt([{ ...originals[0], raw: "本次保存" }, ...originals.slice(1)]));
+  await saving;
+  expect(query.getQueryData<PageDetail>(["page", "page"])?.sources).toEqual(surviving);
+  expect(useWorkspace.getState().drafts[originalKey]?.content).toBe("提交后继续输入");
+  expect(useWorkspace.getState().drafts[sourceDraftKey("last", "actor")]).toBeUndefined();
+  expect(fetch.mock.calls.filter(([path]) => path === "/api/pages/page")).toHaveLength(1);
+});
+
+it("does not rebuild removed rows if refreshing a changed saved baseline fails", async () => {
+  const query = client();
+  useWorkspace.getState().setDraft(originalKey, { content: "已提交" });
+  let finish!: (response: Response) => void;
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async path => {
+    if (path === "/api/pages/page") throw new TypeError("Failed to fetch");
+    return new Promise(resolve => { finish = resolve; });
+  });
+  const saving = savePageSnapshot(query, capturePageSave(scope));
+  const checked = expect(saving).rejects.toThrow("修改已保存，页面刷新失败");
+  await vi.waitFor(() => expect(finish).toBeDefined());
+  query.setQueryData<PageDetail>(["page", "page"], detail([]));
+  finish(receipt([{ ...source("source"), raw: "已提交" }]));
+  await checked;
+  expect(query.getQueryData<PageDetail>(["page", "page"])?.sources).toEqual([]);
+  expect(useWorkspace.getState().drafts[originalKey]).toBeUndefined();
+  expect(fetch.mock.calls.filter(([path]) => path === "/api/pages/page")).toHaveLength(1);
+  expect(fetch.mock.calls.filter(([path]) => path === "/api/projects/project/edits")).toHaveLength(1);
+});
+
+it("migrates a new entry once after a changed baseline refresh and keeps continued typing", async () => {
+  const query = client(), id = "new:pending", original = source("source"), removed = { ...source("removed"), order: 2 };
+  query.setQueryData<PageDetail>(["page", "page"], detail([original, removed]));
+  const newSource = { ...source(id), raw: "", order: 2 };
+  useWorkspace.getState().setDraft(sourceDraftKey(id, "actor"), { content: "新增原文", newSource });
+  const saved = { ...newSource, id: "created", raw: "新增原文" }, latest = detail([original, saved]);
+  let finish!: (response: Response) => void;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async path => {
+    if (path === "/api/pages/page") return new Response(JSON.stringify(latest));
+    return new Promise(resolve => { finish = resolve; });
+  });
+  const saving = savePageSnapshot(query, capturePageSave({ ...scope, sourceIds: [original.id, id, removed.id] }));
+  await vi.waitFor(() => expect(finish).toBeDefined());
+  query.setQueryData<PageDetail>(["page", "page"], detail([original]));
+  useWorkspace.getState().setDraft(sourceDraftKey(id, "actor"), { content: "新增后继续输入" });
+  finish(receipt([original, saved, { ...removed, order: 3 }], [], { [id]: saved.id }));
+  await saving;
+  expect(query.getQueryData<PageDetail>(["page", "page"])?.sources).toEqual(latest.sources);
+  expect(useWorkspace.getState().drafts[sourceDraftKey(id, "actor")]).toBeUndefined();
+  expect(useWorkspace.getState().drafts[sourceDraftKey(saved.id, "actor")]).toEqual({ content: "新增后继续输入" });
+  expect(projectPageSources(latest.sources, useWorkspace.getState().drafts, "actor", "page").map(value => [value.id, value.order]))
+    .toEqual([[original.id, 1], [saved.id, 2]]);
+});
+
+it("does not publish a changed baseline read or old receipt into a new login of the same account", async () => {
+  const query = client();
+  useWorkspace.getState().setDraft(originalKey, { content: "旧登录提交" });
+  let finishSave!: (response: Response) => void, finishRead!: (response: Response) => void;
+  vi.spyOn(globalThis, "fetch").mockImplementation(path => new Promise(resolve => {
+    if (path === "/api/pages/page") finishRead = resolve;
+    else finishSave = resolve;
+  }));
+  const saving = savePageSnapshot(query, capturePageSave(scope));
+  await vi.waitFor(() => expect(finishSave).toBeDefined());
+  query.setQueryData<PageDetail>(["page", "page"], detail([]));
+  finishSave(receipt([{ ...source("source"), raw: "旧登录提交" }]));
+  await vi.waitFor(() => expect(finishRead).toBeDefined());
+  useWorkspace.setState(state => ({ identityVersion: state.identityVersion + 1, drafts: { [originalKey]: { content: "新登录输入" } } }));
+  const current = detail([{ ...source("source"), raw: "新登录基线" }]);
+  query.setQueryData<PageDetail>(["page", "page"], current);
+  finishRead(new Response(JSON.stringify(detail([]))));
+  await saving;
+  expect(query.getQueryData<PageDetail>(["page", "page"])).toEqual(current);
+  expect(useWorkspace.getState().drafts[originalKey]?.content).toBe("新登录输入");
 });
 
 it("keeps a deleted original's draft and explains why it cannot be saved", async () => {  const query = client();

@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { roundSourceCoordinate } from "../lib/source-position";
@@ -75,6 +75,7 @@ export function NewSourceDialog({
     },
     onSettled: (_out, _error, sent) => sent.endSave(),
   });
+  useEffect(() => { save.reset(); }, [context.scope, context.identity, save.reset]);
   const saveError = save.variables && isCurrent(save.variables) ? save.error : null;
   return (
     <Dialog

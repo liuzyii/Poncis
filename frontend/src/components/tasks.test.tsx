@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vite
 import { NoticeProvider } from "./ui";
 import { ExportDialog, PrefillButton } from "./tasks";
 import { draftKey, useWorkspace } from "../lib/store";
+import { pageAutomationPending } from "../lib/task-queries";
 
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children, params, ...props }: {
@@ -126,4 +127,48 @@ it("keeps prefill busy for a running receipt and applies the eventual typed resu
   expect(screen.queryByText("没有需要补充的译文。")).toBeNull();
   await act(async () => vi.advanceTimersByTimeAsync(1000));
   expect(useWorkspace.getState().drafts[draftKey("source", "member")]?.content).toBe("已保存");
+});
+
+it("defers prefill recovery only for the current login and ignores its late reply after a new login", async () => {
+  let finish!: (response: Response) => void;
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+  const view = mount(<PrefillButton projectId="project" pageId="page" />);
+  fireEvent.click(screen.getByRole("button", { name: "预填缺项" }));
+  await waitFor(() => expect(finish).toBeDefined());
+  expect(pageAutomationPending(view.client, "prefill", "project", "page")).toBe(true);
+  act(() => useWorkspace.setState(state => ({ identityVersion: state.identityVersion + 1 })));
+  expect(pageAutomationPending(view.client, "prefill", "project", "page")).toBe(false);
+  await act(async () => finish(new Response(JSON.stringify({
+    id: "old-login-task", status: "succeeded", page_id: "page", project_id: "project",
+    queued_at: "2026-10-20T00:00:00Z", result: { items: [] },
+  }))));
+  await waitFor(() => expect(view.client.getMutationCache().getAll()[0].state.status).toBe("error"));
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(useWorkspace.getState().drafts).toEqual({});
+  expect(screen.queryByText("没有需要补充的译文。")).toBeNull();
+  expect(screen.queryByRole("status")).toBeNull();
+});
+
+it("credits an old export to its original team without closing or notifying the new team's dialog", async () => {
+  let finish!: (response: Response) => void;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (path, options) => {
+    if (String(path).startsWith("/api/tasks"))
+      return new Response(JSON.stringify({ items: [], total: 0, active_count: 0 }));
+    if (path === "/api/projects/project/exports" && options?.method === "POST")
+      return new Promise(resolve => { finish = resolve; });
+    throw new Error(`Unexpected request: ${String(path)}`);
+  });
+  const created = vi.fn(), changed = vi.fn();
+  const view = mount(<ExportDialog projectId="project" open onCreated={created} onOpenChange={changed} />);
+  view.client.setQueryData(["exports", "member", "team", "project"], []);
+  view.client.setQueryData(["exports", "member", "next-team", "project"], []);
+  fireEvent.click(screen.getByRole("button", { name: "创建导出" }));
+  await waitFor(() => expect(finish).toBeDefined());
+  act(() => useWorkspace.getState().setActiveTeam("next-team"));
+  await act(async () => finish(new Response(JSON.stringify({ task_id: "old-team-task" }))));
+  await waitFor(() => expect(view.client.getQueryState(["exports", "member", "team", "project"])?.isInvalidated).toBe(true));
+  expect(view.client.getQueryState(["exports", "member", "next-team", "project"])?.isInvalidated).toBe(false);
+  expect(created).not.toHaveBeenCalled();
+  expect(changed).not.toHaveBeenCalled();
+  expect(screen.queryByText("导出任务已提交")).toBeNull();
 });

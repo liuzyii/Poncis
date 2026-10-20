@@ -236,7 +236,7 @@ async function submit(
   pages: PageSaveSnapshot[],
 ): Promise<PageSaveResult> {
   const first = pages[0];
-  let posted = false;
+  let posted = false, confirmed = false;
   const actorCurrent = () => {
     const state = useWorkspace.getState();
     return (
@@ -255,7 +255,7 @@ async function submit(
       )
     )
       throw new Error("保存范围已变化，请重新操作。");
-    const payload = [];
+    const payload = [], baselines = new Map<string, PageDetail>();
     for (const snapshot of pages) {
       const { scope, manual } = snapshot,
         detail = await client.ensureQueryData({
@@ -269,6 +269,7 @@ async function submit(
         detail.page.id !== scope.pageId
       )
         throw new Error("原稿页面已变化，请核对后保存。");
+      baselines.set(scope.pageId, detail);
       const selected = new Set(scope.sourceIds);
       const projected = projectPageSources(detail.sources, manual, scope.userId, scope.pageId);
       const requestedOrders = new Map<number, string>();
@@ -374,20 +375,52 @@ async function submit(
       `/projects/${first.scope.projectId}/edits`,
       { method: "POST", body },
     );
+    confirmed = true;
     if (!actorCurrent())
       return {
         remaining: 0,
         savedPages: response.pages.length,
       };
+    let refreshError: unknown;
     for (const snapshot of pages) {
       const page = response.pages.find(
         (value) => value.page_id === snapshot.scope.pageId,
       );
       if (!page) throw new Error("保存响应缺少页面，请重新载入。");
       const { scope } = snapshot;
+      const pageKey = ["page", scope.pageId];
+      // A newer page read or delete owns the saved baseline. The older full-page
+      // receipt cannot tell which rows still exist or how they are now numbered.
+      const refresh = client.getQueryData<PageDetail>(pageKey) !== baselines.get(scope.pageId);
+      if (refresh) {
+        await client.cancelQueries({ queryKey: pageKey, exact: true });
+        if (!actorCurrent()) return { remaining: 0, savedPages: response.pages.length };
+        try {
+          await client.fetchQuery({
+            queryKey: pageKey,
+            staleTime: 0,
+            retry: false,
+            queryFn: async ({ signal }) => {
+              const latest = await api<PageDetail>(`/pages/${scope.pageId}`, { signal });
+              if (!actorCurrent()) throw new DOMException("登录状态已变化", "AbortError");
+              if (latest.page.id !== scope.pageId || latest.page.project_id !== scope.projectId)
+                throw new Error("原稿页面已变化，请重新载入。");
+              return latest;
+            },
+          });
+        } catch (error) {
+          refreshError ||= error;
+        }
+        if (!actorCurrent()) return { remaining: 0, savedPages: response.pages.length };
+      }
       const before = client.getQueryData<PageDetail>(["page", scope.pageId]);
-      const liveLayout = projectPageSources(before?.sources || [], useWorkspace.getState().drafts, scope.userId, scope.pageId);
-      client.setQueryData<PageDetail>(
+      const drafts = useWorkspace.getState().drafts;
+      const pendingIds = new Set(Object.entries(page.source_ids || {}).flatMap(([id, saved]) =>
+        drafts[sourceDraftKey(id, scope.userId)]?.newSource ? [saved] : []));
+      // A refreshed baseline may already contain newly saved IDs; their local
+      // counterparts still participate once until the receipt migrates them below.
+      const liveLayout = projectPageSources((before?.sources || []).filter(source => !pendingIds.has(source.id)), drafts, scope.userId, scope.pageId);
+      if (!refresh) client.setQueryData<PageDetail>(
         ["page", scope.pageId],
         (detail) => {
           if (!detail || detail.page.id !== page.page_id) return detail;
@@ -467,7 +500,7 @@ async function submit(
           state.selectSource(mapped);
       }
       const currentPage = client.getQueryData<PageDetail>(["page", scope.pageId]);
-      const currentSources = currentPage?.sources || page.sources;
+      const currentSources = currentPage?.sources || (refresh ? [] : page.sources);
       const next = { ...useWorkspace.getState().drafts };
       // The unsaved layout still includes unsubmitted new entries and in-flight human edits.
       for (const entry of liveLayout) {
@@ -492,6 +525,7 @@ async function submit(
         ["recent-projects"],
       ].map((queryKey) => client.invalidateQueries({ queryKey })),
     );
+    if (refreshError) throw new Error("修改已保存，页面刷新失败，请重新载入。", { cause: refreshError });
     return {
       savedPages: response.pages.length,
       remaining: pages.reduce(
@@ -508,7 +542,7 @@ async function submit(
   } catch (error) {
     // The request may have committed even when no response arrived. Refresh the
     // server state before asking the user to verify; never resubmit automatically.
-    if (posted && outcomeUnknown(error)) {
+    if (posted && !confirmed && outcomeUnknown(error)) {
       if (actorCurrent()) {
         await Promise.all([
           ...pages.map((page) =>

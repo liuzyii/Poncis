@@ -190,26 +190,55 @@ function TaskResultRow({item,run}:{item:TaskItem;run:TaskRun}){
     <TaskTiming task={item} label={`${item.name||taskKindNames[item.kind]}的任务时间`}/>
   </div>;
 }
+interface TaskItemCommand extends CommandContext {
+  command: "cancel" | "retry";
+  kind: TaskItem["kind"];
+  taskId: string;
+  drafts: Record<string, Draft>;
+  projectId: string;
+  pageId?: string;
+  deferRecovery: boolean;
+}
 function TaskResultActions({item,run}:{item:TaskItem;run:TaskRun}){
   const client=useQueryClient(),notice=useNotice(),{context,isCurrent,isSameActor}=useCommandContext(["task-item",run.id,item.kind,item.task_id]);
-  const action=useMutation({mutationKey: ["page-automation", item.kind], mutationFn:({command,kind,taskId}:{sent:CommandContext;command:"cancel"|"retry";kind:TaskItem["kind"];taskId:string;drafts:Record<string,Draft>;identityVersion:number;actorId?:string;teamId:string;projectId:string;pageId?:string;deferRecovery:boolean})=>api<Task>(`/${kind==="analysis"?"analysis-tasks":kind==="prefill"?"prefill-tasks":kind==="terms"?"term-tasks":"exports"}/${taskId}/${command}`,{method:"POST",body:{}}),
-    onSuccess:async(result,{sent,command,drafts,identityVersion})=>{
-      let changed=0;
-      const sameIdentity=()=>isSameActor(sent)&&useWorkspace.getState().identityVersion===identityVersion;
-      if(sameIdentity()){
-        if(item.kind!=="terms"&&item.kind!=="export") {
-          if (result.result) changed=await receiveAutomationResult(client,item.kind,result,{userId:sent.actorId||"",teamId:sent.teamId,projectId:item.project_id,identityVersion},{drafts});
-          if(!sameIdentity())return;
-        }
+  const action=useMutation({
+    mutationKey: ["page-automation", item.kind],
+    mutationFn: ({command,kind,taskId}: TaskItemCommand) =>
+      api<Task>(`/${kind==="analysis"?"analysis-tasks":kind==="prefill"?"prefill-tasks":kind==="terms"?"term-tasks":"exports"}/${taskId}/${command}`,{method:"POST",body:{}}),
+    onSuccess: async (result, sent) => {
+      if (!isSameActor(sent)) return;
+      let changed = 0;
+      if (sent.kind === "analysis" || sent.kind === "prefill") {
+        if (result.result) changed = await receiveAutomationResult(client, sent.kind, result, {
+          userId: sent.actorId || "",
+          teamId: sent.teamId,
+          projectId: sent.projectId,
+          identityVersion: sent.identity,
+        }, {drafts: sent.drafts});
       }
-      if(!sameIdentity()||!isCurrent(sent))return;
-      notice(command==="cancel"||result.status==="cancelled"?"任务已取消。":result.status==="failed"?"重试失败，请查看原因。":result.status==="succeeded"?
-        ((item.kind==="analysis"||item.kind==="prefill")&&!result.result?"任务已完成，结果未保留，请重新执行。":changed?`已补充 ${changed} 个条目。`:"处理完成。"):
+      if (!isCurrent(sent)) return;
+      notice(sent.command==="cancel"||result.status==="cancelled"?"任务已取消。":result.status==="failed"?"重试失败，请查看原因。":result.status==="succeeded"?
+        ((sent.kind==="analysis"||sent.kind==="prefill")&&!result.result?"任务已完成，结果未保留，请重新执行。":changed?`已补充 ${changed} 个条目。`:"处理完成。"):
         "已安排重试。");
-    },onSettled:(_data,_error,{sent,identityVersion})=>{if(isSameActor(sent)&&useWorkspace.getState().identityVersion===identityVersion)void invalidateTaskQueries(client,sent);},onError:(error,{sent,identityVersion})=>{if(isCurrent(sent)&&useWorkspace.getState().identityVersion===identityVersion)notice(errorMessage(error));}});
-  const send=(command:"cancel"|"retry")=>{
-    const workspace=useWorkspace.getState();
-    action.mutate({sent:context,command,kind:item.kind,taskId:item.task_id,drafts:structuredClone(workspace.drafts),identityVersion:workspace.identityVersion,actorId:context.actorId,teamId:context.teamId,projectId:item.project_id,pageId:item.page_id,deferRecovery:command==="retry"&&run.scope==="page"&&(item.kind==="analysis"||item.kind==="prefill")});
+    },
+    onSettled: (_data, _error, sent) => {
+      if (isSameActor(sent)) void invalidateTaskQueries(client, sent);
+    },
+    onError: (error, sent) => {
+      if (isCurrent(sent)) notice(errorMessage(error));
+    },
+  });
+  const send = (command: "cancel" | "retry") => {
+    action.mutate({
+      ...context,
+      command,
+      kind: item.kind,
+      taskId: item.task_id,
+      drafts: structuredClone(useWorkspace.getState().drafts),
+      projectId: item.project_id,
+      pageId: item.page_id,
+      deferRecovery: command === "retry" && run.scope === "page" && (item.kind === "analysis" || item.kind === "prefill"),
+    });
   };
   const download=useMutation({mutationFn:async(sent:CommandContext)=>{
     const signed=await api<SignedURL>(`/assets/${item.artifact_asset_id}/access?variant=download`);if(!isCurrent(sent))return;

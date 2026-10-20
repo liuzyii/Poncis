@@ -5,6 +5,7 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 import { api } from "./api";
+import type { CommandContext } from "./command-context";
 import { useWorkspace } from "./store";
 import {
   taskActive,
@@ -155,9 +156,19 @@ const resultCatalogs = new WeakMap<QueryClient, Map<string, ResultCatalog>>();
 const revision = (run: TaskRun) => JSON.stringify([run.queued_at, run.status, run.counts]);
 interface ResultReceipt {
   id: string;
+  queued_at: string;
   status: string;
   project_id: string;
+  page_id?: string;
   result?: unknown;
+}
+function validateResultReceipt(task: ResultReceipt, item: TaskItem) {
+  if (
+    !task.queued_at || !item.queued_at ||
+    task.id !== item.task_id || task.queued_at !== item.queued_at ||
+    task.project_id !== item.project_id || task.page_id !== item.page_id ||
+    ((item.kind === "analysis" || item.kind === "prefill") && !item.page_id)
+  ) throw new Error("任务记录已变化，请重新载入。");
 }
 interface RecoveryOptions<T extends ResultReceipt> {
   scope: TaskScope;
@@ -332,10 +343,13 @@ export function useTaskResultRecovery<T extends ResultReceipt>({
                     }
                     if (!current())
                       throw new DOMException("任务范围已变化", "AbortError");
+                    validateResultReceipt(task, item);
                     return task;
                   },
                 });
                 if (!current()) return;
+                // A cached receipt must satisfy the same identity check as a fresh read.
+                validateResultReceipt(task, item);
                 if (!task.result) {
                   // Both page automation kinds deliver their body in memory. A missing
                   // body is not final until the next metadata read stops advertising it.
@@ -400,20 +414,15 @@ export function pageAutomationPending(
     .findAll({ mutationKey: ["page-automation", kind] })
     .some(mutation => {
       if (mutation.state.status !== "pending") return false;
-      const input = mutation.state.variables as {
-        actorId?: string;
-        userId?: string;
-        teamId?: string;
-        identity?: number;
-        identityVersion?: number;
+      const input = mutation.state.variables as Partial<CommandContext> & {
         projectId?: string;
         pageId?: string;
         deferRecovery?: boolean;
       } | undefined;
       return input && input.deferRecovery !== false &&
-        (input.actorId ?? input.userId) === current.user?.id &&
+        input.actorId === current.user?.id &&
         input.teamId === current.activeTeamId &&
-        (input.identity ?? input.identityVersion) === current.identityVersion &&
+        input.identity === current.identityVersion &&
         input.projectId === projectId && input.pageId === pageId;
     });
 }

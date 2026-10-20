@@ -66,6 +66,7 @@ function serve(result = task, saved:unknown[] = []) {
               items: [
                 {
                   task_id: "term-task",
+                  project_id: task.project_id,
                   queued_at: "2026-10-19T00:00:00Z",
                   kind: "terms",
                   status: "succeeded",
@@ -164,7 +165,7 @@ it("shares one current table read among completed chapter results in a recovery 
  const fetch=vi.spyOn(globalThis,"fetch").mockImplementation(async(input)=>{
   const path=String(input);
   if(path.startsWith("/api/tasks?"))return json({items:[group]});
-  if(path.startsWith("/api/tasks/run?"))return json({group,items:[task,second].map(item=>({task_id:item.id,queued_at:item.queued_at,kind:"terms",status:"succeeded",available:true}))});
+  if(path.startsWith("/api/tasks/run?"))return json({group,items:[task,second].map(item=>({task_id:item.id,project_id:item.project_id,queued_at:item.queued_at,kind:"terms",status:"succeeded",available:true}))});
   if(path.startsWith("/api/term-bases/bank/terms"))return json([]);
   return json(path.endsWith("another-task")?second:task);
  });

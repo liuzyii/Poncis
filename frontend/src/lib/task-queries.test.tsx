@@ -9,6 +9,7 @@ import {
   taskResultKey,
   useServerAutomationTasks,
   useTaskDetail,
+  useTaskResultRecovery,
 } from "./task-queries";
 import { taskReceiptKey, taskSearch, type TaskRun } from "./task-types";
 import { useWorkspace } from "./store";
@@ -47,6 +48,7 @@ const item = (id: string, available = true) => ({
   status: "succeeded",
   available,
   project_id: "chapter",
+  page_id: `page-${id}`,
 });
 function mount(accept?: Parameters<typeof useServerAutomationTasks>[1]) {
   const client = new QueryClient({
@@ -433,4 +435,61 @@ it("recovers a rebuilt batch with the same ids and counts when its queued time c
   await act(async () => { await hook.result.current.refetch(); });
   expect(accept).toHaveBeenCalledTimes(2);
   hook.unmount(); hook.client.clear();
+});
+
+it.each([
+  ["task id", { id: "other-task" }],
+  ["queued time", { queued_at: "2026-10-20T00:00:00Z" }],
+  ["missing queued time", { queued_at: undefined }],
+  ["project", { project_id: "other-chapter" }],
+  ["page", { page_id: "other-page" }],
+  ["missing page", { page_id: undefined }],
+] as const)("rejects a recovered output with a different %s before caching or consuming it", async (_name, mismatch) => {
+  let invalid = true, reads = 0;
+  const completed = { ...run, status: "succeeded", counts: { ...counts, total: 1, running: 0, succeeded: 1 } };
+  vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+    const url = new URL(String(input), location.origin);
+    if (url.pathname === "/api/tasks") return json({ items: [completed], active_count: 0 });
+    if (url.pathname === "/api/tasks/run") return json({ group: completed, items: [item("ready")] });
+    reads++;
+    return json(invalid ? { ...receipt(), ...mismatch } : receipt());
+  });
+  const accept = vi.fn(async () => {}), hook = mount(accept);
+  await waitFor(() => expect(hook.result.current.isError).toBe(true));
+  expect(accept).not.toHaveBeenCalled();
+  expect(useWorkspace.getState().receivedResults).toEqual({});
+  expect(hook.client.getQueryData(taskResultKey({
+    actorId: "member", teamId: "team", identityVersion: useWorkspace.getState().identityVersion,
+  }, "analysis", "ready", item("ready").queued_at))).toBeUndefined();
+  invalid = false;
+  await act(async () => { await hook.result.current.refetch(); });
+  expect(accept).toHaveBeenCalledOnce();
+  expect(reads).toBe(2);
+  hook.unmount(); hook.client.clear();
+});
+
+it.each([false, true])("rechecks a cached term receipt identity before delivery (mismatch=%s)", async mismatch => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const { page_id: _page, ...termItem } = { ...item("ready"), kind: "terms" };
+  const { page_id: _receiptPage, ...termReceipt } = receipt();
+  const completed = { ...run, kind: "terms", status: "succeeded", counts: { ...counts, total: 1, running: 0, succeeded: 1 } };
+  const cached = { ...termReceipt, queued_at: mismatch ? "2026-10-20T00:00:00Z" : termItem.queued_at };
+  client.setQueryData(taskResultKey({
+    actorId: "member", teamId: "team", identityVersion: useWorkspace.getState().identityVersion,
+  }, "terms", "ready", termItem.queued_at), cached);
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+    const url = new URL(String(input), location.origin);
+    if (url.pathname === "/api/tasks") return json({ items: [completed], active_count: 0 });
+    if (url.pathname === "/api/tasks/run") return json({ group: completed, items: [termItem] });
+    throw new Error("A fresh term output should come from the query cache");
+  });
+  const accept = vi.fn(async () => {});
+  const hook = renderHook(() => useTaskResultRecovery({
+    scope: { projectSetId: "series" }, kinds: ["terms"], enabled: true, accept,
+  }), { wrapper: ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
+  await waitFor(() => expect(mismatch ? hook.result.current.isError : hook.result.current.isSuccess).toBe(true));
+  expect(accept).toHaveBeenCalledTimes(mismatch ? 0 : 1);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(useWorkspace.getState().receivedResults).toEqual({});
+  hook.unmount(); client.clear();
 });

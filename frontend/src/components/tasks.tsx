@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Download, Sparkles } from "lucide-react";
@@ -7,6 +7,7 @@ import { exportCreationError } from "../lib/export-errors";
 import { useRunningExportFormat } from "../lib/export-state";
 import { pendingPages, useWorkspace, type Draft } from "../lib/store";
 import { receiveAutomationResult } from "../lib/automation-drafts";
+import { useCommandContext, type CommandContext } from "../lib/command-context";
 import type { Task } from "../lib/types";
 import { invalidateTaskQueries } from "../lib/task-queries";
 import { usePageAutomationCommand } from "../lib/page-automation-command";
@@ -15,14 +16,10 @@ import { Select } from "./select";
 import { AutomationHelp } from "./automation-help";
 import "./tasks.css";
 
-interface PrefillCommand {
-  scope: string;
-  userId: string;
-  teamId: string;
+interface PrefillCommand extends CommandContext {
   projectId: string;
   pageId: string;
   drafts: Record<string, Draft>;
-  identityVersion: number;
 }
 
 export function PrefillButton({
@@ -43,48 +40,29 @@ export function PrefillButton({
   disabledReason?: string;
 }) {
   const client = useQueryClient(),
-    notice = useNotice(),
-    userId = useWorkspace((state) => state.user?.id || ""),
-    teamId = useWorkspace((state) => state.activeTeamId),
-    identityVersion = useWorkspace((state) => state.identityVersion);
-  const scope = [userId, teamId, identityVersion, projectId, pageId].join(":"),
-    currentScope = useRef(scope);
-  currentScope.current = scope;
-  const submit = usePageAutomationCommand(scope);
+    notice = useNotice();
+  const { context, isCurrent, isSameActor } = useCommandContext([projectId, pageId]);
+  const submit = usePageAutomationCommand(`${context.identity}:${context.scope}`);
   const command = useMutation({
- mutationKey: ["page-automation", "prefill"],
+    mutationKey: ["page-automation", "prefill"],
     mutationFn: async (input: PrefillCommand) => {
-      const task = await submit<Task>("prefill", input.pageId, {}, () => {
-        const state = useWorkspace.getState();
-        return currentScope.current === input.scope && state.user?.id === input.userId &&
-          state.activeTeamId === input.teamId && state.identityVersion === input.identityVersion;
-      });
+      const task = await submit<Task>("prefill", input.pageId, {}, () => isCurrent(input));
       const changed = await receiveAutomationResult(
         client,
         "prefill",
         task,
         {
-          userId: input.userId,
+          userId: input.actorId || "",
           teamId: input.teamId,
           projectId: input.projectId,
-          identityVersion: input.identityVersion,
+          identityVersion: input.identity,
         },
         { drafts: input.drafts },
       );
       return { task, changed };
     },
     onSuccess: (out, input) => {
-      const state = useWorkspace.getState();
-      if (
-        state.user?.id !== input.userId ||
-        state.identityVersion !== input.identityVersion
-      )
-        return;
-      if (
-        currentScope.current !== input.scope ||
-        state.activeTeamId !== input.teamId
-      )
-        return;
+      if (!isCurrent(input)) return;
       notice(
         out.task.status === "succeeded"
           ? out.changed
@@ -96,17 +74,10 @@ export function PrefillButton({
       );
     },
     onSettled: (_data, _error, sent) => {
-      const current = useWorkspace.getState();
-      if (current.user?.id === sent.userId && current.identityVersion === sent.identityVersion)
-        void invalidateTaskQueries(client, { actorId: sent.userId, teamId: sent.teamId });
+      if (isSameActor(sent)) void invalidateTaskQueries(client, sent);
     },
     onError: (error, input) => {
-      const state = useWorkspace.getState();
-      if (
-        currentScope.current === input.scope &&
-        state.user?.id === input.userId &&
-        state.activeTeamId === input.teamId
-      ) {
+      if (isCurrent(input)) {
         notice(
           error instanceof ApiError && error.status === 409
             ? "页面状态已变更，请重新载入后再试。"
@@ -116,13 +87,10 @@ export function PrefillButton({
     },
   });
   useEffect(() => {
-    currentScope.current = scope;
     command.reset();
-    return () => {
-      if (currentScope.current === scope) currentScope.current = "";
-    };
-  }, [scope, command.reset]);
-  const busy = command.isPending && command.variables?.scope === scope;
+  }, [context.scope, context.identity, command.reset]);
+  const busy = command.isPending && command.variables?.scope === context.scope &&
+    command.variables?.identity === context.identity;
   const control = (descriptionId: string) => (
     <Button
       variant={variant}
@@ -133,13 +101,10 @@ export function PrefillButton({
       aria-describedby={descriptionId}
       onClick={() => {
         command.mutate({
-          scope,
-          userId,
-          teamId,
+          ...context,
           projectId,
           pageId,
           drafts: structuredClone(useWorkspace.getState().drafts),
-          identityVersion: useWorkspace.getState().identityVersion,
         });
       }}
     >
@@ -175,32 +140,21 @@ export function ExportDialog({
   const [format, setFormat] = useState("zip"),
     [mode, setMode] = useState("draft"),
     notice = useNotice(),
-    client = useQueryClient(),
-    userId = useWorkspace((state) => state.user?.id || ""),
-    teamId = useWorkspace((state) => state.activeTeamId),
-    identityVersion = useWorkspace((state) => state.identityVersion);
+    client = useQueryClient();
+  const { context, isCurrent, isSameActor } = useCommandContext([projectId, format, mode]);
   const workspace = useWorkspace();
   const unsavedPages = pendingPages(
     workspace,
-    userId,
-    teamId,
+    context.actorId || "",
+    context.teamId,
     projectId,
   ).length;
-  const scope = [userId, teamId, identityVersion, projectId, format, mode].join(
-      ":",
-    ),
-    currentScope = useRef(scope);
   const running = useRunningExportFormat(projectId, format, open && canCreate);
-  currentScope.current = scope;
   const command = useMutation({
-    mutationFn: (input: {
-      scope: string;
-      userId: string;
-      teamId: string;
+    mutationFn: (input: CommandContext & {
       projectId: string;
       format: string;
       mode: string;
-      identityVersion: number;
     }) =>
       api<{ task_id: string }>(`/projects/${input.projectId}/exports`, {
         method: "POST",
@@ -210,35 +164,21 @@ export function ExportDialog({
         },
       }),
     onSuccess: (out, input) => {
-      const state = useWorkspace.getState();
-      if (
-        (state.user?.id || "") !== input.userId ||
-        state.identityVersion !== input.identityVersion
-      )
-        return;
-      void invalidateTaskQueries(client, {
-        actorId: input.userId,
-        teamId: input.teamId,
-      });
-      if (
-        currentScope.current !== input.scope ||
-        state.activeTeamId !== input.teamId
-      )
-        return;
+      if (!isSameActor(input)) return;
+      void invalidateTaskQueries(client, input);
+      if (!isCurrent(input)) return;
       notice("导出任务已提交");
       onCreated?.(out.task_id);
       onOpenChange(false);
     },
   });
   useEffect(() => {
-    currentScope.current = scope;
     command.reset();
-    return () => {
-      if (currentScope.current === scope) currentScope.current = "";
-    };
-  }, [scope, command.reset]);
-  const busy = command.isPending && command.variables?.scope === scope,
-    error = command.variables?.scope === scope ? command.error : null;
+  }, [context.scope, context.identity, command.reset]);
+  const sameCommand = command.variables?.scope === context.scope &&
+    command.variables?.identity === context.identity;
+  const busy = command.isPending && sameCommand,
+    error = sameCommand ? command.error : null;
   useEffect(() => {
     if (!open || command.isPending) return;
     setFormat("zip");
@@ -258,13 +198,10 @@ export function ExportDialog({
           e.preventDefault();
           if (!projectId || !canCreate || busy || running) return;
           command.mutate({
-            scope,
-            userId,
-            teamId,
+            ...context,
             projectId,
             format,
             mode,
-            identityVersion: useWorkspace.getState().identityVersion,
           });
         }}
       >
