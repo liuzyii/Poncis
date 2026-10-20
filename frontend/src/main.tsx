@@ -14,6 +14,7 @@ import { queryClient } from "./lib/queries";
 import { Loading, NoticeProvider } from "./components/ui";
 import { AuthLayout } from "./components/shell";
 import { BackLink } from "./components/back";
+import { taskSearch } from "./lib/task-types";
 import "./styles.css";
 
 // Load each screen on demand; the router also preloads it when a link shows intent.
@@ -26,11 +27,11 @@ const ProjectSetInfoPage = lazyRouteComponent(() => import("./pages/project-sets
 const ProjectInfoPage = lazyRouteComponent(() => import("./pages/project-info"), "ProjectInfoPage");
 const EditorPage = lazyRouteComponent(() => import("./pages/editor"), "EditorPage");
 const TermTablesPage = lazyRouteComponent(() => import("./pages/term-tables"), "TermTablesPage");
-const LegacyGlossariesPage = lazyRouteComponent(() => import("./pages/term-tables"), "LegacyGlossariesPage");
 const MembersPage = lazyRouteComponent(() => import("./pages/members"), "MembersPage");
 const SettingsPage = lazyRouteComponent(() => import("./pages/settings"), "SettingsPage");
 const ExportsPage = lazyRouteComponent(() => import("./pages/exports"), "ExportsPage");
 const SiteAdminPage = lazyRouteComponent(() => import("./pages/site-admin"), "SiteAdminPage");
+const TasksPage = lazyRouteComponent(() => import("./pages/tasks"), "TasksPage");
 
 const root = createRootRoute({
   component: () => (
@@ -54,6 +55,9 @@ const login = createRoute({
   getParentRoute: () => root,
   path: "/login",
   component: LoginPage,
+  validateSearch: (search: Record<string, unknown>): { returnTo?: string } => ({
+    returnTo: typeof search.returnTo === "string" ? search.returnTo : undefined,
+  }),
 });
 const auth = createRoute({
   getParentRoute: () => root,
@@ -69,7 +73,8 @@ const projects = createRoute({
 const projectSet=createRoute({getParentRoute:()=>auth,path:"/project-sets/$projectSetId",component:ProjectSetPage});
 const projectSetInfo=createRoute({getParentRoute:()=>auth,path:"/project-sets/$projectSetId/settings",component:ProjectSetInfoPage});
 // The work's own term page replaces the old global glossary screen.
-const terms=createRoute({getParentRoute:()=>auth,path:"/project-sets/$projectSetId/terms",component:TermTablesPage});
+const terms=createRoute({getParentRoute:()=>auth,path:"/project-sets/$projectSetId/terms",component:TermTablesPage,
+  validateSearch:(search:Record<string,unknown>):{projectId?:string;tab?:"pending"}=>({projectId:typeof search.projectId==="string"?search.projectId:undefined,tab:search.tab==="pending"?"pending":undefined})});
 const project = createRoute({
   getParentRoute: () => auth,
   path: "/projects/$projectId",
@@ -78,14 +83,8 @@ const project = createRoute({
 const projectInfo=createRoute({getParentRoute:()=>auth,path:"/projects/$projectId/settings",component:ProjectInfoPage});
 const editor = createRoute({
   getParentRoute: () => auth,
-  path: "/projects/$projectId/files/$fileId",
+  path: "/projects/$projectId/pages/$pageId",
   component: EditorPage,
-});
-const glossaries = createRoute({
-  getParentRoute: () => auth,
-  path: "/glossaries",
-  component: LegacyGlossariesPage,
-  validateSearch:(search:Record<string,unknown>):{projectSetId?:string;projectId?:string}=>({projectSetId:typeof search.projectSetId==="string"?search.projectSetId:undefined,projectId:typeof search.projectId==="string"?search.projectId:undefined}),
 });
 const members = createRoute({
   getParentRoute: () => auth,
@@ -102,11 +101,12 @@ const settings = createRoute({
 });
 const exportsRoute = createRoute({getParentRoute: () => auth, path: "/projects/$projectId/exports", component: ExportsPage});
 const siteAdmin = createRoute({getParentRoute: () => auth, path: "/site-admin", component: SiteAdminPage});
+const tasksRoute = createRoute({getParentRoute: () => auth, path: "/tasks", component: TasksPage, validateSearch: taskSearch});
 export const router = createRouter({
   routeTree: root.addChildren([
     index,
     login,
-    auth.addChildren([overview, projects, projectSet, projectSetInfo, terms, project, projectInfo, editor, glossaries, members, settings, exportsRoute, siteAdmin]),
+    auth.addChildren([overview, projects, projectSet, projectSetInfo, terms, project, projectInfo, editor, members, settings, exportsRoute, siteAdmin, tasksRoute]),
   ]),
   defaultPreload: "intent",
   defaultPendingComponent: Loading,

@@ -11,10 +11,10 @@ vi.mock("@tanstack/react-router", () => ({
     (url, [key, value]) => url.replace(`$${key}`, String(value)), to)} {...props}>{children}</a>,
 }));
 
-const team: Team = { id: "100", name: "来自远方的漫画与文学联合翻译团队", description: "一起整理新的故事。", version: 1 };
+const team: Team = { id: "100", name: "来自远方的漫画与文学联合翻译团队", description: "一起整理新的故事。", version: 1, join_policy: "approval" };
 const set: ProjectSet = { id: "200", team_id: team.id, name: "东京故事", description: "", source_language: "ja", target_language: "zh-TW", version: 1 };
 const project = (id: string, created_at: string, status = "active"): Project => ({
-  id, team_id: team.id, project_set_id: set.id, name: `第 ${id} 话`, description: "", source_language: "ja", tags: [], status, created_at, version: 1,
+  id, team_id: team.id, project_set_id: set.id, name: `第 ${id} 话`, description: "", source_language: "ja", status, created_at, version: 1,
 });
 const member = (id: string, active = true): Membership => ({ id, user_id: id, team_id: team.id, project_id: null, role_id: "reader", active, version: 1 });
 
@@ -41,15 +41,15 @@ it("shows active members and visible project totals with work ordered by creatio
   setup({ projects: [old, project("2", "2026-10-10T00:00:00Z", "completed"), project("3", "2026-10-09T00:00:00Z"),
     project("4", "2026-10-11T00:00:00Z", "archived"), { ...project("5", "2026-10-11T12:00:00Z"), team_id: "foreign" }],
     sets: [set, { ...set, id: "foreign-set", team_id: "foreign" }] });
-  expect(screen.getByRole("heading", { name: "概览", level: 1 })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: team.name, level: 1 })).toBeTruthy();
   expect(within(screen.getByRole("region", { name: "当前团队" })).getByRole("heading", { name: team.name })).toBeTruthy();
   const values = Array.from(screen.getByRole("region", { name: "团队概要" }).querySelectorAll("dd")).map(value => value.textContent);
   expect(values).toEqual(["1", "1", "4"]);
-  const recent = within(screen.getByRole("region", { name: "近期工作" }));
+  const recent = within(screen.getByRole("region", { name: "最新项目" }));
   expect(recent.getAllByRole("heading", { level: 3 }).map(heading => heading.textContent)).toEqual(["第 2 话", "第 3 话", "第 1 话"]);
   expect(recent.getAllByRole("link").filter(link => link.getAttribute("href")?.startsWith("/projects/")).map(link => link.getAttribute("href")))
     .toEqual(["/projects/2", "/projects/3", "/projects/1"]);
-  expect(recent.getByText("按项目创建时间排列")).toBeTruthy();
+  expect(recent.getByRole("link", { name: /全部项目集/ })).toBeTruthy();
   expect(recent.queryByText("第 4 话")).toBeNull();
   expect(screen.queryByText("第 5 话")).toBeNull();
 });
@@ -57,7 +57,7 @@ it("shows active members and visible project totals with work ordered by creatio
 it("limits recent work to the six newest nonarchived projects without mutating shared query data", () => {
   const projects = Array.from({ length: 8 }, (_, index) => project(String(index + 1), `2026-10-${String(index + 1).padStart(2, "0")}T00:00:00Z`));
   const client = setup({ projects });
-  expect(within(screen.getByRole("region", { name: "近期工作" })).getAllByRole("heading", { level: 3 }).map(heading => heading.textContent))
+  expect(within(screen.getByRole("region", { name: "最新项目" })).getAllByRole("heading", { level: 3 }).map(heading => heading.textContent))
     .toEqual(["第 8 话", "第 7 话", "第 6 话", "第 5 话", "第 4 话", "第 3 话"]);
   expect(client.getQueryData<Project[]>(["projects", team.id])?.map(p => p.id)).toEqual(["1", "2", "3", "4", "5", "6", "7", "8"]);
 });

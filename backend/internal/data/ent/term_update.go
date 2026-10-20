@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"poncis/backend/internal/data/ent/predicate"
 	"poncis/backend/internal/data/ent/term"
-	"time"
 
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
@@ -98,105 +97,92 @@ func (_u *TermUpdate) ClearTip() *TermUpdate {
 	return _u
 }
 
-// SetOrigin sets the "origin" field.
-func (_u *TermUpdate) SetOrigin(v int) *TermUpdate {
-	_u.mutation.ResetOrigin()
-	_u.mutation.SetOrigin(v)
+// SetType sets the "type" field.
+func (_u *TermUpdate) SetType(v int) *TermUpdate {
+	_u.mutation.ResetType()
+	_u.mutation.SetType(v)
 	return _u
 }
 
-// SetNillableOrigin sets the "origin" field if the given value is not nil.
-func (_u *TermUpdate) SetNillableOrigin(v *int) *TermUpdate {
+// SetNillableType sets the "type" field if the given value is not nil.
+func (_u *TermUpdate) SetNillableType(v *int) *TermUpdate {
 	if v != nil {
-		_u.SetOrigin(*v)
+		_u.SetType(*v)
 	}
 	return _u
 }
 
-// AddOrigin adds value to the "origin" field.
-func (_u *TermUpdate) AddOrigin(v int) *TermUpdate {
-	_u.mutation.AddOrigin(v)
+// AddType adds value to the "type" field.
+func (_u *TermUpdate) AddType(v int) *TermUpdate {
+	_u.mutation.AddType(v)
 	return _u
 }
 
-// ClearOrigin clears the value of the "origin" field.
-func (_u *TermUpdate) ClearOrigin() *TermUpdate {
-	_u.mutation.ClearOrigin()
+// SetCreatedBy sets the "created_by" field.
+func (_u *TermUpdate) SetCreatedBy(v int64) *TermUpdate {
+	_u.mutation.ResetCreatedBy()
+	_u.mutation.SetCreatedBy(v)
 	return _u
 }
 
-// SetLastEditorName sets the "last_editor_name" field.
-func (_u *TermUpdate) SetLastEditorName(v string) *TermUpdate {
-	_u.mutation.SetLastEditorName(v)
-	return _u
-}
-
-// SetNillableLastEditorName sets the "last_editor_name" field if the given value is not nil.
-func (_u *TermUpdate) SetNillableLastEditorName(v *string) *TermUpdate {
+// SetNillableCreatedBy sets the "created_by" field if the given value is not nil.
+func (_u *TermUpdate) SetNillableCreatedBy(v *int64) *TermUpdate {
 	if v != nil {
-		_u.SetLastEditorName(*v)
+		_u.SetCreatedBy(*v)
 	}
 	return _u
 }
 
-// SetEditTime sets the "edit_time" field.
-func (_u *TermUpdate) SetEditTime(v time.Time) *TermUpdate {
-	_u.mutation.SetEditTime(v)
+// AddCreatedBy adds value to the "created_by" field.
+func (_u *TermUpdate) AddCreatedBy(v int64) *TermUpdate {
+	_u.mutation.AddCreatedBy(v)
 	return _u
 }
 
-// SetNillableEditTime sets the "edit_time" field if the given value is not nil.
-func (_u *TermUpdate) SetNillableEditTime(v *time.Time) *TermUpdate {
+// ClearCreatedBy clears the value of the "created_by" field.
+func (_u *TermUpdate) ClearCreatedBy() *TermUpdate {
+	_u.mutation.ClearCreatedBy()
+	return _u
+}
+
+// SetCreatorName sets the "creator_name" field.
+func (_u *TermUpdate) SetCreatorName(v string) *TermUpdate {
+	_u.mutation.SetCreatorName(v)
+	return _u
+}
+
+// SetNillableCreatorName sets the "creator_name" field if the given value is not nil.
+func (_u *TermUpdate) SetNillableCreatorName(v *string) *TermUpdate {
 	if v != nil {
-		_u.SetEditTime(*v)
+		_u.SetCreatorName(*v)
 	}
 	return _u
 }
 
-// ClearEditTime clears the value of the "edit_time" field.
-func (_u *TermUpdate) ClearEditTime() *TermUpdate {
-	_u.mutation.ClearEditTime()
-	return _u
-}
-
-// SetVersion sets the "version" field.
-func (_u *TermUpdate) SetVersion(v int64) *TermUpdate {
-	_u.mutation.ResetVersion()
-	_u.mutation.SetVersion(v)
-	return _u
-}
-
-// SetNillableVersion sets the "version" field if the given value is not nil.
-func (_u *TermUpdate) SetNillableVersion(v *int64) *TermUpdate {
-	if v != nil {
-		_u.SetVersion(*v)
-	}
-	return _u
-}
-
-// AddVersion adds value to the "version" field.
-func (_u *TermUpdate) AddVersion(v int64) *TermUpdate {
-	_u.mutation.AddVersion(v)
-	return _u
-}
-
-// ClearVersion clears the value of the "version" field.
-func (_u *TermUpdate) ClearVersion() *TermUpdate {
-	_u.mutation.ClearVersion()
+// ClearCreatorName clears the value of the "creator_name" field.
+func (_u *TermUpdate) ClearCreatorName() *TermUpdate {
+	_u.mutation.ClearCreatorName()
 	return _u
 }
 
 // SetCreatedAt sets the "created_at" field.
-func (_u *TermUpdate) SetCreatedAt(v time.Time) *TermUpdate {
+func (_u *TermUpdate) SetCreatedAt(v int64) *TermUpdate {
+	_u.mutation.ResetCreatedAt()
 	_u.mutation.SetCreatedAt(v)
 	return _u
 }
 
 // SetNillableCreatedAt sets the "created_at" field if the given value is not nil.
-func (_u *TermUpdate) SetNillableCreatedAt(v *time.Time) *TermUpdate {
+func (_u *TermUpdate) SetNillableCreatedAt(v *int64) *TermUpdate {
 	if v != nil {
 		_u.SetCreatedAt(*v)
 	}
+	return _u
+}
+
+// AddCreatedAt adds value to the "created_at" field.
+func (_u *TermUpdate) AddCreatedAt(v int64) *TermUpdate {
+	_u.mutation.AddCreatedAt(v)
 	return _u
 }
 
@@ -271,38 +257,38 @@ func (_u *TermUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if _u.mutation.TipCleared() {
 		_spec.ClearField(term.FieldTip, field.TypeString)
 	}
-	if value, ok := _u.mutation.Origin(); ok {
-		_spec.SetField(term.FieldOrigin, field.TypeInt, value)
+	if value, ok := _u.mutation.GetType(); ok {
+		_spec.SetField(term.FieldType, field.TypeInt, value)
 	}
-	if value, ok := _u.mutation.AddedOrigin(); ok {
-		_spec.AddField(term.FieldOrigin, field.TypeInt, value)
+	if value, ok := _u.mutation.AddedType(); ok {
+		_spec.AddField(term.FieldType, field.TypeInt, value)
 	}
-	if _u.mutation.OriginCleared() {
-		_spec.ClearField(term.FieldOrigin, field.TypeInt)
+	if _u.mutation.SourceProjectNameCleared() {
+		_spec.ClearField(term.FieldSourceProjectName, field.TypeString)
 	}
-	if value, ok := _u.mutation.LastEditorName(); ok {
-		_spec.SetField(term.FieldLastEditorName, field.TypeString, value)
+	if value, ok := _u.mutation.CreatedBy(); ok {
+		_spec.SetField(term.FieldCreatedBy, field.TypeInt64, value)
 	}
-	if value, ok := _u.mutation.EditTime(); ok {
-		_spec.SetField(term.FieldEditTime, field.TypeTime, value)
+	if value, ok := _u.mutation.AddedCreatedBy(); ok {
+		_spec.AddField(term.FieldCreatedBy, field.TypeInt64, value)
 	}
-	if _u.mutation.EditTimeCleared() {
-		_spec.ClearField(term.FieldEditTime, field.TypeTime)
+	if _u.mutation.CreatedByCleared() {
+		_spec.ClearField(term.FieldCreatedBy, field.TypeInt64)
 	}
-	if value, ok := _u.mutation.Version(); ok {
-		_spec.SetField(term.FieldVersion, field.TypeInt64, value)
+	if value, ok := _u.mutation.CreatorName(); ok {
+		_spec.SetField(term.FieldCreatorName, field.TypeString, value)
 	}
-	if value, ok := _u.mutation.AddedVersion(); ok {
-		_spec.AddField(term.FieldVersion, field.TypeInt64, value)
-	}
-	if _u.mutation.VersionCleared() {
-		_spec.ClearField(term.FieldVersion, field.TypeInt64)
+	if _u.mutation.CreatorNameCleared() {
+		_spec.ClearField(term.FieldCreatorName, field.TypeString)
 	}
 	if value, ok := _u.mutation.CreatedAt(); ok {
-		_spec.SetField(term.FieldCreatedAt, field.TypeTime, value)
+		_spec.SetField(term.FieldCreatedAt, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedCreatedAt(); ok {
+		_spec.AddField(term.FieldCreatedAt, field.TypeInt64, value)
 	}
 	if _u.mutation.CreatedAtCleared() {
-		_spec.ClearField(term.FieldCreatedAt, field.TypeTime)
+		_spec.ClearField(term.FieldCreatedAt, field.TypeInt64)
 	}
 	_spec.AddModifiers(_u.modifiers...)
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
@@ -395,105 +381,92 @@ func (_u *TermUpdateOne) ClearTip() *TermUpdateOne {
 	return _u
 }
 
-// SetOrigin sets the "origin" field.
-func (_u *TermUpdateOne) SetOrigin(v int) *TermUpdateOne {
-	_u.mutation.ResetOrigin()
-	_u.mutation.SetOrigin(v)
+// SetType sets the "type" field.
+func (_u *TermUpdateOne) SetType(v int) *TermUpdateOne {
+	_u.mutation.ResetType()
+	_u.mutation.SetType(v)
 	return _u
 }
 
-// SetNillableOrigin sets the "origin" field if the given value is not nil.
-func (_u *TermUpdateOne) SetNillableOrigin(v *int) *TermUpdateOne {
+// SetNillableType sets the "type" field if the given value is not nil.
+func (_u *TermUpdateOne) SetNillableType(v *int) *TermUpdateOne {
 	if v != nil {
-		_u.SetOrigin(*v)
+		_u.SetType(*v)
 	}
 	return _u
 }
 
-// AddOrigin adds value to the "origin" field.
-func (_u *TermUpdateOne) AddOrigin(v int) *TermUpdateOne {
-	_u.mutation.AddOrigin(v)
+// AddType adds value to the "type" field.
+func (_u *TermUpdateOne) AddType(v int) *TermUpdateOne {
+	_u.mutation.AddType(v)
 	return _u
 }
 
-// ClearOrigin clears the value of the "origin" field.
-func (_u *TermUpdateOne) ClearOrigin() *TermUpdateOne {
-	_u.mutation.ClearOrigin()
+// SetCreatedBy sets the "created_by" field.
+func (_u *TermUpdateOne) SetCreatedBy(v int64) *TermUpdateOne {
+	_u.mutation.ResetCreatedBy()
+	_u.mutation.SetCreatedBy(v)
 	return _u
 }
 
-// SetLastEditorName sets the "last_editor_name" field.
-func (_u *TermUpdateOne) SetLastEditorName(v string) *TermUpdateOne {
-	_u.mutation.SetLastEditorName(v)
-	return _u
-}
-
-// SetNillableLastEditorName sets the "last_editor_name" field if the given value is not nil.
-func (_u *TermUpdateOne) SetNillableLastEditorName(v *string) *TermUpdateOne {
+// SetNillableCreatedBy sets the "created_by" field if the given value is not nil.
+func (_u *TermUpdateOne) SetNillableCreatedBy(v *int64) *TermUpdateOne {
 	if v != nil {
-		_u.SetLastEditorName(*v)
+		_u.SetCreatedBy(*v)
 	}
 	return _u
 }
 
-// SetEditTime sets the "edit_time" field.
-func (_u *TermUpdateOne) SetEditTime(v time.Time) *TermUpdateOne {
-	_u.mutation.SetEditTime(v)
+// AddCreatedBy adds value to the "created_by" field.
+func (_u *TermUpdateOne) AddCreatedBy(v int64) *TermUpdateOne {
+	_u.mutation.AddCreatedBy(v)
 	return _u
 }
 
-// SetNillableEditTime sets the "edit_time" field if the given value is not nil.
-func (_u *TermUpdateOne) SetNillableEditTime(v *time.Time) *TermUpdateOne {
+// ClearCreatedBy clears the value of the "created_by" field.
+func (_u *TermUpdateOne) ClearCreatedBy() *TermUpdateOne {
+	_u.mutation.ClearCreatedBy()
+	return _u
+}
+
+// SetCreatorName sets the "creator_name" field.
+func (_u *TermUpdateOne) SetCreatorName(v string) *TermUpdateOne {
+	_u.mutation.SetCreatorName(v)
+	return _u
+}
+
+// SetNillableCreatorName sets the "creator_name" field if the given value is not nil.
+func (_u *TermUpdateOne) SetNillableCreatorName(v *string) *TermUpdateOne {
 	if v != nil {
-		_u.SetEditTime(*v)
+		_u.SetCreatorName(*v)
 	}
 	return _u
 }
 
-// ClearEditTime clears the value of the "edit_time" field.
-func (_u *TermUpdateOne) ClearEditTime() *TermUpdateOne {
-	_u.mutation.ClearEditTime()
-	return _u
-}
-
-// SetVersion sets the "version" field.
-func (_u *TermUpdateOne) SetVersion(v int64) *TermUpdateOne {
-	_u.mutation.ResetVersion()
-	_u.mutation.SetVersion(v)
-	return _u
-}
-
-// SetNillableVersion sets the "version" field if the given value is not nil.
-func (_u *TermUpdateOne) SetNillableVersion(v *int64) *TermUpdateOne {
-	if v != nil {
-		_u.SetVersion(*v)
-	}
-	return _u
-}
-
-// AddVersion adds value to the "version" field.
-func (_u *TermUpdateOne) AddVersion(v int64) *TermUpdateOne {
-	_u.mutation.AddVersion(v)
-	return _u
-}
-
-// ClearVersion clears the value of the "version" field.
-func (_u *TermUpdateOne) ClearVersion() *TermUpdateOne {
-	_u.mutation.ClearVersion()
+// ClearCreatorName clears the value of the "creator_name" field.
+func (_u *TermUpdateOne) ClearCreatorName() *TermUpdateOne {
+	_u.mutation.ClearCreatorName()
 	return _u
 }
 
 // SetCreatedAt sets the "created_at" field.
-func (_u *TermUpdateOne) SetCreatedAt(v time.Time) *TermUpdateOne {
+func (_u *TermUpdateOne) SetCreatedAt(v int64) *TermUpdateOne {
+	_u.mutation.ResetCreatedAt()
 	_u.mutation.SetCreatedAt(v)
 	return _u
 }
 
 // SetNillableCreatedAt sets the "created_at" field if the given value is not nil.
-func (_u *TermUpdateOne) SetNillableCreatedAt(v *time.Time) *TermUpdateOne {
+func (_u *TermUpdateOne) SetNillableCreatedAt(v *int64) *TermUpdateOne {
 	if v != nil {
 		_u.SetCreatedAt(*v)
 	}
+	return _u
+}
+
+// AddCreatedAt adds value to the "created_at" field.
+func (_u *TermUpdateOne) AddCreatedAt(v int64) *TermUpdateOne {
+	_u.mutation.AddCreatedAt(v)
 	return _u
 }
 
@@ -598,38 +571,38 @@ func (_u *TermUpdateOne) sqlSave(ctx context.Context) (_node *Term, err error) {
 	if _u.mutation.TipCleared() {
 		_spec.ClearField(term.FieldTip, field.TypeString)
 	}
-	if value, ok := _u.mutation.Origin(); ok {
-		_spec.SetField(term.FieldOrigin, field.TypeInt, value)
+	if value, ok := _u.mutation.GetType(); ok {
+		_spec.SetField(term.FieldType, field.TypeInt, value)
 	}
-	if value, ok := _u.mutation.AddedOrigin(); ok {
-		_spec.AddField(term.FieldOrigin, field.TypeInt, value)
+	if value, ok := _u.mutation.AddedType(); ok {
+		_spec.AddField(term.FieldType, field.TypeInt, value)
 	}
-	if _u.mutation.OriginCleared() {
-		_spec.ClearField(term.FieldOrigin, field.TypeInt)
+	if _u.mutation.SourceProjectNameCleared() {
+		_spec.ClearField(term.FieldSourceProjectName, field.TypeString)
 	}
-	if value, ok := _u.mutation.LastEditorName(); ok {
-		_spec.SetField(term.FieldLastEditorName, field.TypeString, value)
+	if value, ok := _u.mutation.CreatedBy(); ok {
+		_spec.SetField(term.FieldCreatedBy, field.TypeInt64, value)
 	}
-	if value, ok := _u.mutation.EditTime(); ok {
-		_spec.SetField(term.FieldEditTime, field.TypeTime, value)
+	if value, ok := _u.mutation.AddedCreatedBy(); ok {
+		_spec.AddField(term.FieldCreatedBy, field.TypeInt64, value)
 	}
-	if _u.mutation.EditTimeCleared() {
-		_spec.ClearField(term.FieldEditTime, field.TypeTime)
+	if _u.mutation.CreatedByCleared() {
+		_spec.ClearField(term.FieldCreatedBy, field.TypeInt64)
 	}
-	if value, ok := _u.mutation.Version(); ok {
-		_spec.SetField(term.FieldVersion, field.TypeInt64, value)
+	if value, ok := _u.mutation.CreatorName(); ok {
+		_spec.SetField(term.FieldCreatorName, field.TypeString, value)
 	}
-	if value, ok := _u.mutation.AddedVersion(); ok {
-		_spec.AddField(term.FieldVersion, field.TypeInt64, value)
-	}
-	if _u.mutation.VersionCleared() {
-		_spec.ClearField(term.FieldVersion, field.TypeInt64)
+	if _u.mutation.CreatorNameCleared() {
+		_spec.ClearField(term.FieldCreatorName, field.TypeString)
 	}
 	if value, ok := _u.mutation.CreatedAt(); ok {
-		_spec.SetField(term.FieldCreatedAt, field.TypeTime, value)
+		_spec.SetField(term.FieldCreatedAt, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedCreatedAt(); ok {
+		_spec.AddField(term.FieldCreatedAt, field.TypeInt64, value)
 	}
 	if _u.mutation.CreatedAtCleared() {
-		_spec.ClearField(term.FieldCreatedAt, field.TypeTime)
+		_spec.ClearField(term.FieldCreatedAt, field.TypeInt64)
 	}
 	_spec.AddModifiers(_u.modifiers...)
 	_node = &Term{config: _u.config}

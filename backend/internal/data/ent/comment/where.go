@@ -4,7 +4,6 @@ package comment
 
 import (
 	"poncis/backend/internal/data/ent/predicate"
-	"time"
 
 	"entgo.io/ent/dialect/sql"
 )
@@ -59,16 +58,6 @@ func SourceID(v int64) predicate.Comment {
 	return predicate.Comment(sql.FieldEQ(FieldSourceID, v))
 }
 
-// ProjectID applies equality check predicate on the "project_id" field. It's identical to ProjectIDEQ.
-func ProjectID(v int64) predicate.Comment {
-	return predicate.Comment(sql.FieldEQ(FieldProjectID, v))
-}
-
-// TargetID applies equality check predicate on the "target_id" field. It's identical to TargetIDEQ.
-func TargetID(v int64) predicate.Comment {
-	return predicate.Comment(sql.FieldEQ(FieldTargetID, v))
-}
-
 // Content applies equality check predicate on the "content" field. It's identical to ContentEQ.
 func Content(v string) predicate.Comment {
 	return predicate.Comment(sql.FieldEQ(FieldContent, v))
@@ -80,13 +69,8 @@ func UserID(v int64) predicate.Comment {
 }
 
 // CreatedAt applies equality check predicate on the "created_at" field. It's identical to CreatedAtEQ.
-func CreatedAt(v time.Time) predicate.Comment {
+func CreatedAt(v int64) predicate.Comment {
 	return predicate.Comment(sql.FieldEQ(FieldCreatedAt, v))
-}
-
-// UpdatedAt applies equality check predicate on the "updated_at" field. It's identical to UpdatedAtEQ.
-func UpdatedAt(v time.Time) predicate.Comment {
-	return predicate.Comment(sql.FieldEQ(FieldUpdatedAt, v))
 }
 
 // Version applies equality check predicate on the "version" field. It's identical to VersionEQ.
@@ -132,96 +116,6 @@ func SourceIDLT(v int64) predicate.Comment {
 // SourceIDLTE applies the LTE predicate on the "source_id" field.
 func SourceIDLTE(v int64) predicate.Comment {
 	return predicate.Comment(sql.FieldLTE(FieldSourceID, v))
-}
-
-// ProjectIDEQ applies the EQ predicate on the "project_id" field.
-func ProjectIDEQ(v int64) predicate.Comment {
-	return predicate.Comment(sql.FieldEQ(FieldProjectID, v))
-}
-
-// ProjectIDNEQ applies the NEQ predicate on the "project_id" field.
-func ProjectIDNEQ(v int64) predicate.Comment {
-	return predicate.Comment(sql.FieldNEQ(FieldProjectID, v))
-}
-
-// ProjectIDIn applies the In predicate on the "project_id" field.
-func ProjectIDIn(vs ...int64) predicate.Comment {
-	return predicate.Comment(sql.FieldIn(FieldProjectID, vs...))
-}
-
-// ProjectIDNotIn applies the NotIn predicate on the "project_id" field.
-func ProjectIDNotIn(vs ...int64) predicate.Comment {
-	return predicate.Comment(sql.FieldNotIn(FieldProjectID, vs...))
-}
-
-// ProjectIDGT applies the GT predicate on the "project_id" field.
-func ProjectIDGT(v int64) predicate.Comment {
-	return predicate.Comment(sql.FieldGT(FieldProjectID, v))
-}
-
-// ProjectIDGTE applies the GTE predicate on the "project_id" field.
-func ProjectIDGTE(v int64) predicate.Comment {
-	return predicate.Comment(sql.FieldGTE(FieldProjectID, v))
-}
-
-// ProjectIDLT applies the LT predicate on the "project_id" field.
-func ProjectIDLT(v int64) predicate.Comment {
-	return predicate.Comment(sql.FieldLT(FieldProjectID, v))
-}
-
-// ProjectIDLTE applies the LTE predicate on the "project_id" field.
-func ProjectIDLTE(v int64) predicate.Comment {
-	return predicate.Comment(sql.FieldLTE(FieldProjectID, v))
-}
-
-// TargetIDEQ applies the EQ predicate on the "target_id" field.
-func TargetIDEQ(v int64) predicate.Comment {
-	return predicate.Comment(sql.FieldEQ(FieldTargetID, v))
-}
-
-// TargetIDNEQ applies the NEQ predicate on the "target_id" field.
-func TargetIDNEQ(v int64) predicate.Comment {
-	return predicate.Comment(sql.FieldNEQ(FieldTargetID, v))
-}
-
-// TargetIDIn applies the In predicate on the "target_id" field.
-func TargetIDIn(vs ...int64) predicate.Comment {
-	return predicate.Comment(sql.FieldIn(FieldTargetID, vs...))
-}
-
-// TargetIDNotIn applies the NotIn predicate on the "target_id" field.
-func TargetIDNotIn(vs ...int64) predicate.Comment {
-	return predicate.Comment(sql.FieldNotIn(FieldTargetID, vs...))
-}
-
-// TargetIDGT applies the GT predicate on the "target_id" field.
-func TargetIDGT(v int64) predicate.Comment {
-	return predicate.Comment(sql.FieldGT(FieldTargetID, v))
-}
-
-// TargetIDGTE applies the GTE predicate on the "target_id" field.
-func TargetIDGTE(v int64) predicate.Comment {
-	return predicate.Comment(sql.FieldGTE(FieldTargetID, v))
-}
-
-// TargetIDLT applies the LT predicate on the "target_id" field.
-func TargetIDLT(v int64) predicate.Comment {
-	return predicate.Comment(sql.FieldLT(FieldTargetID, v))
-}
-
-// TargetIDLTE applies the LTE predicate on the "target_id" field.
-func TargetIDLTE(v int64) predicate.Comment {
-	return predicate.Comment(sql.FieldLTE(FieldTargetID, v))
-}
-
-// TargetIDIsNil applies the IsNil predicate on the "target_id" field.
-func TargetIDIsNil() predicate.Comment {
-	return predicate.Comment(sql.FieldIsNull(FieldTargetID))
-}
-
-// TargetIDNotNil applies the NotNil predicate on the "target_id" field.
-func TargetIDNotNil() predicate.Comment {
-	return predicate.Comment(sql.FieldNotNull(FieldTargetID))
 }
 
 // ContentEQ applies the EQ predicate on the "content" field.
@@ -340,42 +234,42 @@ func UserIDNotNil() predicate.Comment {
 }
 
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.
-func CreatedAtEQ(v time.Time) predicate.Comment {
+func CreatedAtEQ(v int64) predicate.Comment {
 	return predicate.Comment(sql.FieldEQ(FieldCreatedAt, v))
 }
 
 // CreatedAtNEQ applies the NEQ predicate on the "created_at" field.
-func CreatedAtNEQ(v time.Time) predicate.Comment {
+func CreatedAtNEQ(v int64) predicate.Comment {
 	return predicate.Comment(sql.FieldNEQ(FieldCreatedAt, v))
 }
 
 // CreatedAtIn applies the In predicate on the "created_at" field.
-func CreatedAtIn(vs ...time.Time) predicate.Comment {
+func CreatedAtIn(vs ...int64) predicate.Comment {
 	return predicate.Comment(sql.FieldIn(FieldCreatedAt, vs...))
 }
 
 // CreatedAtNotIn applies the NotIn predicate on the "created_at" field.
-func CreatedAtNotIn(vs ...time.Time) predicate.Comment {
+func CreatedAtNotIn(vs ...int64) predicate.Comment {
 	return predicate.Comment(sql.FieldNotIn(FieldCreatedAt, vs...))
 }
 
 // CreatedAtGT applies the GT predicate on the "created_at" field.
-func CreatedAtGT(v time.Time) predicate.Comment {
+func CreatedAtGT(v int64) predicate.Comment {
 	return predicate.Comment(sql.FieldGT(FieldCreatedAt, v))
 }
 
 // CreatedAtGTE applies the GTE predicate on the "created_at" field.
-func CreatedAtGTE(v time.Time) predicate.Comment {
+func CreatedAtGTE(v int64) predicate.Comment {
 	return predicate.Comment(sql.FieldGTE(FieldCreatedAt, v))
 }
 
 // CreatedAtLT applies the LT predicate on the "created_at" field.
-func CreatedAtLT(v time.Time) predicate.Comment {
+func CreatedAtLT(v int64) predicate.Comment {
 	return predicate.Comment(sql.FieldLT(FieldCreatedAt, v))
 }
 
 // CreatedAtLTE applies the LTE predicate on the "created_at" field.
-func CreatedAtLTE(v time.Time) predicate.Comment {
+func CreatedAtLTE(v int64) predicate.Comment {
 	return predicate.Comment(sql.FieldLTE(FieldCreatedAt, v))
 }
 
@@ -387,56 +281,6 @@ func CreatedAtIsNil() predicate.Comment {
 // CreatedAtNotNil applies the NotNil predicate on the "created_at" field.
 func CreatedAtNotNil() predicate.Comment {
 	return predicate.Comment(sql.FieldNotNull(FieldCreatedAt))
-}
-
-// UpdatedAtEQ applies the EQ predicate on the "updated_at" field.
-func UpdatedAtEQ(v time.Time) predicate.Comment {
-	return predicate.Comment(sql.FieldEQ(FieldUpdatedAt, v))
-}
-
-// UpdatedAtNEQ applies the NEQ predicate on the "updated_at" field.
-func UpdatedAtNEQ(v time.Time) predicate.Comment {
-	return predicate.Comment(sql.FieldNEQ(FieldUpdatedAt, v))
-}
-
-// UpdatedAtIn applies the In predicate on the "updated_at" field.
-func UpdatedAtIn(vs ...time.Time) predicate.Comment {
-	return predicate.Comment(sql.FieldIn(FieldUpdatedAt, vs...))
-}
-
-// UpdatedAtNotIn applies the NotIn predicate on the "updated_at" field.
-func UpdatedAtNotIn(vs ...time.Time) predicate.Comment {
-	return predicate.Comment(sql.FieldNotIn(FieldUpdatedAt, vs...))
-}
-
-// UpdatedAtGT applies the GT predicate on the "updated_at" field.
-func UpdatedAtGT(v time.Time) predicate.Comment {
-	return predicate.Comment(sql.FieldGT(FieldUpdatedAt, v))
-}
-
-// UpdatedAtGTE applies the GTE predicate on the "updated_at" field.
-func UpdatedAtGTE(v time.Time) predicate.Comment {
-	return predicate.Comment(sql.FieldGTE(FieldUpdatedAt, v))
-}
-
-// UpdatedAtLT applies the LT predicate on the "updated_at" field.
-func UpdatedAtLT(v time.Time) predicate.Comment {
-	return predicate.Comment(sql.FieldLT(FieldUpdatedAt, v))
-}
-
-// UpdatedAtLTE applies the LTE predicate on the "updated_at" field.
-func UpdatedAtLTE(v time.Time) predicate.Comment {
-	return predicate.Comment(sql.FieldLTE(FieldUpdatedAt, v))
-}
-
-// UpdatedAtIsNil applies the IsNil predicate on the "updated_at" field.
-func UpdatedAtIsNil() predicate.Comment {
-	return predicate.Comment(sql.FieldIsNull(FieldUpdatedAt))
-}
-
-// UpdatedAtNotNil applies the NotNil predicate on the "updated_at" field.
-func UpdatedAtNotNil() predicate.Comment {
-	return predicate.Comment(sql.FieldNotNull(FieldUpdatedAt))
 }
 
 // VersionEQ applies the EQ predicate on the "version" field.

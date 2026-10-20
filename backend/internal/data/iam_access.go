@@ -10,15 +10,14 @@ import (
 	"poncis/backend/internal/biz"
 	"poncis/backend/internal/biz/iam"
 	entmodel "poncis/backend/internal/data/ent"
-	"poncis/backend/internal/data/ent/file"
-	"poncis/backend/internal/data/ent/fileversion"
+	"poncis/backend/internal/data/ent/commentdetail"
 	"poncis/backend/internal/data/ent/membership"
+	"poncis/backend/internal/data/ent/page"
 	"poncis/backend/internal/data/ent/projectdetail"
 	"poncis/backend/internal/data/ent/projectset"
 	"poncis/backend/internal/data/ent/role"
 	"poncis/backend/internal/data/ent/roledetail"
-	"poncis/backend/internal/data/ent/source"
-	"poncis/backend/internal/data/ent/target"
+	"poncis/backend/internal/data/ent/sourcedetail"
 	"poncis/backend/internal/data/ent/team"
 	"poncis/backend/internal/data/ent/term"
 	"poncis/backend/internal/data/ent/termbase"
@@ -51,31 +50,35 @@ func (r *AccessRepository) resolve(ctx context.Context, resource iam.Resource) (
 	client := postgres.ORM(r.db)
 	switch resource.Kind {
 	case iam.ResourceSource:
-		row, err := client.Source.Query().Where(source.IDEQ(resource.ID)).Select(source.FieldProjectID).Only(ctx)
+		// A line has no stored project column; its project is the page's project, which the
+		// detail view derives.
+		row, err := client.SourceDetail.Query().Where(sourcedetail.IDEQ(resource.ID)).Select(sourcedetail.FieldProjectID).Only(ctx)
+		if err != nil {
+			return iam.Scope{}, err
+		}
+		return iam.Scope{Kind: "project", ID: row.ProjectID}, nil
+	case iam.ResourceComment:
+		// A note belongs to the project of the page its source belongs to; the detail view
+		// derives that ownership through the source and its page.
+		row, err := client.CommentDetail.Query().Where(commentdetail.IDEQ(resource.ID)).Select(commentdetail.FieldProjectID).Only(ctx)
 		if err != nil {
 			return iam.Scope{}, err
 		}
 		return iam.Scope{Kind: "project", ID: row.ProjectID}, nil
 	case iam.ResourceTranslation:
-		row, err := client.Translation.Query().Where(translation.IDEQ(resource.ID)).Select(translation.FieldProjectID).Only(ctx)
+		// A saved translation is one append-only record; its project comes from the source it
+		// belongs to, never from a copied project column.
+		row, err := client.Translation.Query().Where(translation.IDEQ(resource.ID)).Select(translation.FieldSourceID).Only(ctx)
 		if err != nil {
 			return iam.Scope{}, err
 		}
-		return iam.Scope{Kind: "project", ID: row.ProjectID}, nil
-	case iam.ResourceFile:
-		row, err := client.File.Query().Where(file.IDEQ(resource.ID)).Select(file.FieldProjectID).Only(ctx)
+		original, err := client.SourceDetail.Query().Where(sourcedetail.IDEQ(row.SourceID)).Select(sourcedetail.FieldProjectID).Only(ctx)
 		if err != nil {
 			return iam.Scope{}, err
 		}
-		return iam.Scope{Kind: "project", ID: row.ProjectID}, nil
-	case iam.ResourceFileVersion:
-		row, err := client.FileVersion.Query().Where(fileversion.IDEQ(resource.ID)).Select(fileversion.FieldProjectID).Only(ctx)
-		if err != nil {
-			return iam.Scope{}, err
-		}
-		return iam.Scope{Kind: "project", ID: row.ProjectID}, nil
-	case iam.ResourceTarget:
-		row, err := client.Target.Query().Where(target.IDEQ(resource.ID)).Select(target.FieldProjectID).Only(ctx)
+		return iam.Scope{Kind: "project", ID: original.ProjectID}, nil
+	case iam.ResourcePage:
+		row, err := client.Page.Query().Where(page.IDEQ(resource.ID)).Select(page.FieldProjectID).Only(ctx)
 		if err != nil {
 			return iam.Scope{}, err
 		}

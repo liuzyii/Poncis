@@ -8,32 +8,48 @@ import {
   Menu,
   Settings,
   X,
+  ListChecks,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { api, ApiError } from "../lib/api";
+import { api, ApiError, sessionExpiredEvent } from "../lib/api";
 import { useMe, useRecentProjects, useMyTeam, useTeams, useProject, useProjectSet } from "../lib/queries";
 import { retryDraftPersistence, useWorkspace } from "../lib/store";
 import { Button, ErrorNotice, Loading, Logo, useNotice } from "./ui";
 import { TeamSwitcher } from "./team-switcher";
 import { RecentProjects } from "./recent-projects";
 import { BackLink } from "./back";
+import { loginReturn } from "../lib/login-return";
 
 export function AuthLayout() {
   const me = useMe(),
+    location = useLocation(),
     navigate = useNavigate(),
     client = useQueryClient(),
     user = useWorkspace((s) => s.user),
     draftHydrationReady = useWorkspace((s) => s.draftHydrationReady),
     setUser = useWorkspace((s) => s.setUser);
   const expired = useRef(false);
+  const expireSession = useCallback(() => {
+    if (expired.current) return;
+    expired.current = true;
+    useWorkspace.getState().reset();
+    client.clear();
+    const returnTo = loginReturn(location.href || location.pathname);
+    void navigate({ to: "/login", search: { returnTo }, replace: true });
+  }, [client, location.href, location.pathname, navigate]);
+  useEffect(() => {
+    const expire = (event: Event) => {
+      const state = useWorkspace.getState();
+      if (state.user && (event as CustomEvent<number>).detail === state.identityVersion)
+        expireSession();
+    };
+    window.addEventListener(sessionExpiredEvent, expire);
+    return () => window.removeEventListener(sessionExpiredEvent, expire);
+  }, [expireSession]);
   useEffect(() => {
     if (me.error instanceof ApiError && me.error.status === 401) {
-      if (expired.current) return;
-      expired.current = true;
-      useWorkspace.getState().reset();
-      client.clear();
-      void navigate({ to: "/login", replace: true });
+      expireSession();
       return;
     }
     if (expired.current || !me.data) return;
@@ -44,7 +60,7 @@ export function AuthLayout() {
       client.setQueryData(["me"], me.data);
     }
     setUser(me.data);
-  }, [me.data, me.error, user?.id, navigate, setUser, client]);
+  }, [me.data, me.error, user?.id, setUser, client, expireSession]);
   useEffect(() => {
     const prevent = (e: BeforeUnloadEvent) => {
       const state=useWorkspace.getState();
@@ -57,7 +73,7 @@ export function AuthLayout() {
     return () => window.removeEventListener("beforeunload", prevent);
   }, []);
   // An unauthenticated initial visit is a redirect, not a failed screen or expired login.
-  if (me.error instanceof ApiError && me.error.status === 401)
+  if (expired.current || (me.error instanceof ApiError && me.error.status === 401))
     return <Loading label="正在转到登录页…" />;
   if (me.isPending || (!me.error && me.data && user?.id !== me.data.id)) return <Loading />;
   if (!draftHydrationReady) return <Loading label="正在恢复本地草稿…" />;
@@ -138,7 +154,7 @@ function Shell() {
     }
   };
   useEffect(() => setMobile(false), [location.pathname]);
-  const editor = location.pathname.includes("/files/");
+  const editor = location.pathname.includes("/pages/");
   return (
     <div className={`app-shell ${editor ? "editor-shell" : ""}`}>
       {mobile && (
@@ -194,6 +210,7 @@ function Shell() {
             <FolderOpen size={18} />
             <span>项目集</span>
           </Link>
+          <Link to="/tasks" activeProps={{className:"active"}}><ListChecks size={18}/><span>任务</span></Link>
           <Link to="/members" activeProps={{ className: "active" }}>
             <Users size={18} />
             <span>成员与权限</span>

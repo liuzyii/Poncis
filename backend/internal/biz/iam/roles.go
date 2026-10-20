@@ -22,10 +22,10 @@ func RoleTemplates(kind string) []RoleTemplate {
 		return []RoleTemplate{}
 	}
 	return []RoleTemplate{
-		{Code: "reader", Name: "读者", Level: 100, Permissions: []string{ReadProject, ReadFile}},
-		{Code: "picture_editor", Name: "嵌字", Level: 200, Permissions: []string{ReadProject, ReadFile, EditSource, Export}},
-		{Code: "translator", Name: "翻译", Level: 200, Permissions: []string{ReadProject, ReadFile, EditSource, EditTranslation, EditCommentOwn, Prefill, Export}},
-		{Code: "proofreader", Name: "校对", Level: 200, Permissions: []string{ReadProject, ReadFile, EditSource, EditTranslation, Select, Prefill, Export, EditCommentOwn, EditCommentOthers}},
+		{Code: "reader", Name: "读者", Level: 100, Permissions: []string{ReadProject, ReadPage}},
+		{Code: "picture_editor", Name: "嵌字", Level: 200, Permissions: []string{ReadProject, ReadPage, EditSource, Export}},
+		{Code: "translator", Name: "翻译", Level: 200, Permissions: []string{ReadProject, ReadPage, EditSource, EditTranslation, EditCommentOwn, Prefill, Export}},
+		{Code: "proofreader", Name: "校对", Level: 200, Permissions: []string{ReadProject, ReadPage, EditSource, EditTranslation, Select, Prefill, Export, EditCommentOwn, EditCommentOthers}},
 		{Code: "admin", Name: "管理员", Level: adminLevel, Permissions: append([]string{}, permissions...)},
 		{Code: "creator", Name: "创建者", Level: 500, Permissions: append([]string{}, permissions...)},
 	}

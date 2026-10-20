@@ -23,6 +23,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
+	"github.com/riverqueue/river/rivertype"
 )
 
 type transactionProbeStore struct {
@@ -43,12 +44,13 @@ func (s *transactionProbeStore) probe(ctx context.Context, ref delivery.ObjectRe
 		s.t.Fatal("external storage cannot observe its execution connection", err)
 	}
 	var transactions int
-	// Resolve the accepted task through its frozen path; object paths do not encode database IDs.
+	// Resolve the accepted task through its allocated output path; object paths do not encode database IDs.
 	err = connection.QueryRow(bounded, `SELECT count(*) FROM pg_stat_activity s JOIN pg_locks l ON l.pid=s.pid
-JOIN export_tasks t ON l.classid::bigint=((hashtextextended('export-execution:'||t.project_id::text||':'||t.format,0)>>32)&4294967295)
- AND l.objid::bigint=(hashtextextended('export-execution:'||t.project_id::text||':'||t.format,0)&4294967295)
+JOIN (SELECT r.project_id,e.format,e.output_path FROM task t JOIN work_run r ON r.id=t.run_id JOIN export_run e ON e.run_id=r.id) d
+ ON l.classid::bigint=((hashtextextended('export-execution:'||d.project_id::text||':'||d.format,0)>>32)&4294967295)
+ AND l.objid::bigint=(hashtextextended('export-execution:'||d.project_id::text||':'||d.format,0)&4294967295)
 WHERE s.datname=current_database() AND s.state='idle in transaction' AND l.locktype='advisory' AND l.granted
- AND t.input_snapshot_json #>> '{output,path}'=$1`, ref.Path).Scan(&transactions)
+ AND d.output_path=$1`, ref.Path).Scan(&transactions)
 	connection.Release()
 	if err != nil || transactions != 0 {
 		s.t.Fatal("external storage is inside a SQL transaction", transactions, err)
@@ -71,39 +73,20 @@ func (s *transactionProbeStore) Put(ctx context.Context, ref delivery.ObjectRef,
 	return result, err
 }
 
-func verifyFileNames(t *testing.T, ctx context.Context, actor biz.Actor, repo *EditingRepository, docs *editing.DocumentService, assets *delivery.AssetService, upload delivery.UploadInput, original delivery.Asset, file editing.File, version editing.FileVersion) {
+func verifyFileNames(t *testing.T, ctx context.Context, actor biz.Actor, repo *EditingRepository, docs *editing.DocumentService, assets *delivery.AssetService, upload delivery.UploadInput, original delivery.Asset, page editing.Page, _ editing.Page) {
 	t.Helper()
-	current, err := repo.File(ctx, file.ID)
+	current, err := repo.Page(ctx, page.ID)
 	if err != nil || current.Name != original.Name || current.DisplayName != "page" {
-		t.Fatal("initial file name projection", current, err)
+		t.Fatal("initial page name projection", current, err)
 	}
 	title := "用户命名的页面"
-	current, err = docs.EditFile(ctx, actor, editing.FileEdit{ID: file.ID, ExpectedVersion: current.Version, DisplayName: &title})
+	current, err = docs.EditFile(ctx, actor, editing.PageEdit{ID: page.ID, DisplayName: &title})
 	if err != nil || current.Name != "page.png" || current.DisplayName != title {
 		t.Fatal("display rename changed the actual filename", current, err)
 	}
 	unchanged, err := assets.Get(ctx, original.ID)
-	if err != nil || unchanged.Name != original.Name || unchanged.DisplayName != original.DisplayName || unchanged.Location != original.Location {
-		t.Fatal("file title update rewrote the stored original", unchanged, err)
-	}
-	upload.Name, upload.RequestKey = "replacement.PNG", "replacement-image"
-	upload.ExcludeFileID = &file.ID
-	upload.Body = bytes.NewReader(imageBody(t))
-	replacement, err := assets.Upload(ctx, actor, upload)
-	if err != nil || replacement.Name != "replacement.PNG" || replacement.DisplayName != "replacement" {
-		t.Fatal("replacement asset filename", replacement, err)
-	}
-	fresh, err := docs.NewVersion(ctx, actor, editing.VersionDraft{FileID: file.ID, AssetID: &replacement.ID, ExpectedVersion: current.Version})
-	if err != nil {
-		t.Fatal(err)
-	}
-	current, err = repo.File(ctx, file.ID)
-	if err != nil || current.Name != replacement.Name || current.DisplayName != title || current.ActiveVersionID == nil || *current.ActiveVersionID != fresh.ID {
-		t.Fatal("new version changed the title or retained the wrong actual name", current, err)
-	}
-	current, err = docs.Activate(ctx, actor, editing.Activation{FileID: file.ID, VersionID: version.ID, ExpectedVersion: current.Version})
-	if err != nil || current.Name != original.Name || current.DisplayName != title {
-		t.Fatal("historical activation did not restore the real filename independently of the title", current, err)
+	if err != nil || unchanged.Name != original.Name || unchanged.Location != original.Location {
+		t.Fatal("page title update rewrote the stored original", unchanged, err)
 	}
 }
 
@@ -148,12 +131,9 @@ func verifyDelivery(t *testing.T, ctx context.Context, pool *pgxpool.Pool, actor
 		}
 	}
 	projectID := fixtureID()
-	exec(`INSERT INTO projects(id,project_set_id,name) VALUES($1,$2,'delivery acceptance')`, projectID, workID)
-	var targetID int64
-	if err := pool.QueryRow(ctx, `SELECT id FROM targets WHERE project_id=$1`, projectID).Scan(&targetID); err != nil {
-		t.Fatal(err)
-	}
+	exec(`INSERT INTO project(id,project_set_id,name) VALUES($1,$2,'delivery acceptance')`, projectID, workID)
 	workers := river.NewWorkers()
+	river.AddWorker(workers, &TaskWorker{})
 	river.AddWorker(workers, &ExportWorker{})
 	river.AddWorker(workers, &ExportCleanupWorker{})
 	queue, err := river.NewClient(riverpgxv5.New(pool), &river.Config{Schema: "app", Workers: workers})
@@ -187,14 +167,11 @@ func verifyDelivery(t *testing.T, ctx context.Context, pool *pgxpool.Pool, actor
 	sum := sha256.Sum256(body)
 	upload := delivery.UploadInput{ProjectID: projectID, Name: "page.png", Kind: "image", RequestKey: "upload", Checksum: hex.EncodeToString(sum[:]), ContentType: "image/png", Size: int64(len(body)), Body: bytes.NewReader(body)}
 	asset, err := assets.Upload(ctx, actor, upload)
-	if err != nil || asset.Status != "ready" || asset.Location.Path == "" || asset.ProjectID == nil || *asset.ProjectID != projectID {
+	if err != nil || asset.Status != "ready" || asset.Location.Path == "" || asset.ProjectID != projectID {
 		t.Fatal(asset, err)
 	}
-	if asset.Width == nil || *asset.Width != 2 || asset.Height == nil || *asset.Height != 3 {
-		t.Fatal("upload lost dimensions derived from the offered image", asset)
-	}
-	if asset.Name != "page.png" || asset.DisplayName != "page" {
-		t.Fatal("upload did not separate the original filename from its display title", asset)
+	if asset.Name != "page.png" {
+		t.Fatal("upload kept the original filename", asset)
 	}
 	if !strings.HasPrefix(asset.Location.Path, options.FilePrefix) || !strings.HasSuffix(asset.Location.Path, ".png") || asset.Location.Path == options.FilePrefix+strconv.FormatInt(asset.ID, 10)+".png" {
 		t.Fatal("upload path was not allocated independently of the database identifier", asset.Location)
@@ -213,13 +190,13 @@ func verifyDelivery(t *testing.T, ctx context.Context, pool *pgxpool.Pool, actor
 	archival.RequestKey = "archive-during-upload"
 	archival.Body = bytes.NewReader(body)
 	store.afterPut = func() {
-		exec(`UPDATE assets SET status='archived' WHERE project_id=$1 AND operation_key=$2`, projectID, strconv.FormatInt(actor.ID, 10)+":"+archival.RequestKey)
+		exec(`UPDATE asset SET status='archived' WHERE project_id=$1 AND operation_key=$2`, projectID, strconv.FormatInt(actor.ID, 10)+":"+archival.RequestKey)
 	}
 	_, err = assets.Upload(ctx, actor, archival)
 	store.afterPut = nil
 	reject(err, biz.CodeConflict)
 	var archivedID int64
-	if err = pool.QueryRow(ctx, `SELECT id FROM assets WHERE project_id=$1 AND operation_key=$2 AND status='archived'`, projectID, strconv.FormatInt(actor.ID, 10)+":"+archival.RequestKey).Scan(&archivedID); err != nil {
+	if err = pool.QueryRow(ctx, `SELECT id FROM asset WHERE project_id=$1 AND operation_key=$2 AND status='archived'`, projectID, strconv.FormatInt(actor.ID, 10)+":"+archival.RequestKey).Scan(&archivedID); err != nil {
 		t.Fatal("upload completion resurrected archived asset", err)
 	}
 	archivedPuts := store.putCount.Load()
@@ -228,7 +205,7 @@ func verifyDelivery(t *testing.T, ctx context.Context, pool *pgxpool.Pool, actor
 	if store.putCount.Load() != archivedPuts {
 		t.Fatal("retry wrote archived asset")
 	}
-	if err = repository.MarkUploadFailed(ctx, archivedID); err != nil || count(`SELECT count(*) FROM assets WHERE id=$1 AND status='archived'`, archivedID) != 1 {
+	if err = repository.MarkUploadFailed(ctx, archivedID); err != nil || count(`SELECT count(*) FROM asset WHERE id=$1 AND status='archived'`, archivedID) != 1 {
 		t.Fatal("upload failure downgraded archived asset", err)
 	}
 	edits, err := NewEditingRepository(pool)
@@ -243,55 +220,70 @@ func verifyDelivery(t *testing.T, ctx context.Context, pool *pgxpool.Pool, actor
 	if err != nil {
 		t.Fatal(err)
 	}
-	file, err := docs.CreateFile(ctx, actor, editing.FileDraft{ProjectID: projectID, Name: "page.png", Kind: "image"})
+	file, err := docs.CreateFile(ctx, actor, editing.PageDraft{ProjectID: projectID, Name: "page.png", Kind: "image"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	version, err := docs.NewVersion(ctx, actor, editing.VersionDraft{FileID: file.ID, AssetID: &asset.ID, ExpectedVersion: file.Version})
+	exec(`UPDATE page SET asset_id=$2,name=$3 WHERE id=$1`, file.ID, asset.ID, asset.Name)
+	file, err = docs.Page(ctx, file.ID)
+	version := file
 	if err != nil {
 		t.Fatal(err)
 	}
 	verifyFileNames(t, ctx, actor, edits, docs, assets, upload, asset, file, version)
 	x, y, position := 0.3, 0.4, "inside"
-	source, err := docs.AddSource(ctx, actor, editing.SourceDraft{VersionID: version.ID, Source: editing.Source{Content: "原文", X: &x, Y: &y, PositionType: &position, OrderKey: 1}})
+	source, err := docs.AddSource(ctx, actor, editing.SourceDraft{PageID: file.ID, Source: editing.Source{Raw: "原文", X: &x, Y: &y, PositionType: &position, Order: 1}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	translated, err := text.SaveTranslation(ctx, actor, editing.SaveTranslationCommand{SourceID: source.ID, TargetID: targetID, Content: "frozen translation"})
+	_, err = saveTestTranslation(t, ctx, text, actor, projectID, file.ID, source.ID, "frozen translation")
 	if err != nil {
 		t.Fatal(err)
 	}
-	exec(`UPDATE translations SET selected=true,selector_id=$2,selected_at=now() WHERE id=$1`, translated.ID, actorID)
-	input := delivery.ExportInput{Format: "zip", Mode: "selected_only"}
-	id, err := exports.Create(ctx, actor, projectID, "export", input)
+	if _, err = saveTestProof(t, ctx, text, actor, projectID, file.ID, source.ID, "frozen proof"); err != nil {
+		t.Fatal(err)
+	}
+
+	input := delivery.ExportInput{Format: "zip", Mode: "proofread_only"}
+	id, err := exports.Create(ctx, actor, projectID, input)
 	if err != nil || id == 0 {
 		t.Fatal(id, err)
 	}
-	replay, err := exports.Create(ctx, actor, projectID, "export", input)
-	if err != nil || replay != id || count(`SELECT count(*) FROM river_job WHERE kind='export' AND (args->>'task_id')::bigint=$1`, id) != 1 {
-		t.Fatal("export idempotency/atomic queue", replay, err)
+	replay, err := exports.Create(ctx, actor, projectID, input)
+	if err == nil || replay != 0 || count(`SELECT count(*) FROM river_job WHERE kind='task' AND (args->>'task_id')::bigint=$1`, id) != 1 {
+		t.Fatal("active export slot failed to reject a new request", replay, err)
 	}
-	verifyWaitingExportReplay(t, ctx, pool, actorID, projectID, input)
 	wrongExport := input
 	wrongExport.Format = "labelplus"
-	_, err = exports.Create(ctx, actor, projectID, "export", wrongExport)
-	reject(err, biz.CodeConflict)
-	snapshot, err := exports.Get(ctx, id)
-	if err != nil || len(snapshot.Snapshot.Files) != 1 || snapshot.Snapshot.Files[0].Sources[0].Content != "frozen translation" || snapshot.Snapshot.Files[0].Path != "page.png" || snapshot.Snapshot.Files[0].DisplayName != "用户命名的页面" || snapshot.Snapshot.CreatedAt.IsZero() {
-		t.Fatal(snapshot, err)
+	independent, err := exports.Create(ctx, actor, projectID, wrongExport)
+	if err != nil {
+		t.Fatal("independent format reused a client key", err)
 	}
-	_, err = text.SaveTranslation(ctx, biz.Actor{ID: otherActor}, editing.SaveTranslationCommand{SourceID: source.ID, TargetID: targetID, Content: "later manual text"})
+	if err = exports.Run(ctx, independent); err != nil {
+		t.Fatal(err)
+	}
+	queued, err := exports.Get(ctx, id)
+	if err != nil || queued.Task.Status != "queued" || queued.Snapshot.Output == nil || len(queued.Snapshot.Pages) != 0 || queued.Snapshot.Project.ID != 0 || !queued.Snapshot.CreatedAt.IsZero() {
+		t.Fatal("queued export persisted a business-content snapshot", queued, err)
+	}
+	_, err = saveTestTranslation(t, ctx, text, biz.Actor{ID: otherActor}, projectID, file.ID, source.ID, "later manual text")
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err = saveTestProof(t, ctx, text, biz.Actor{ID: otherActor}, projectID, file.ID, source.ID, "execution proof"); err != nil {
+		t.Fatal(err)
+	}
 	// Accepted jobs do not look up changing account roles while running.
-	exec(`UPDATE users SET disabled=true WHERE id=$1`, actorID)
+	exec(`UPDATE usr SET disabled=true WHERE id=$1`, actorID)
 	if err = exports.Run(ctx, id); err != nil {
 		t.Fatal(err)
 	}
 	done, err := exports.Get(ctx, id)
 	if err != nil || done.Task.Status != "succeeded" || done.Task.ArtifactAssetID == nil {
 		t.Fatal(done, err)
+	}
+	if len(done.Snapshot.Pages) != 0 || done.Snapshot.Project.ID != 0 || !done.Snapshot.CreatedAt.IsZero() {
+		t.Fatal("completed export retained business-content snapshot", done)
 	}
 	artifact, err := assets.Get(ctx, *done.Task.ArtifactAssetID)
 	if err != nil {
@@ -322,8 +314,8 @@ func verifyDelivery(t *testing.T, ctx context.Context, pool *pgxpool.Pool, actor
 			t.Fatal(err)
 		}
 	}
-	if !bytes.Equal(entries["images/page.png"], body) || !bytes.Contains(entries["translations.txt"], []byte("frozen translation")) || bytes.Contains(entries["translations.txt"], []byte("later manual text")) || len(entries["project.json"]) == 0 {
-		t.Fatal("frozen ZIP content differs")
+	if !bytes.Equal(entries["images/page.png"], body) || !bytes.Contains(entries["translations.txt"], []byte("execution proof")) || bytes.Contains(entries["translations.txt"], []byte("frozen proof")) || bytes.Contains(entries["translations.txt"], []byte("later manual text")) || len(entries["project.json"]) == 0 {
+		t.Fatal("ZIP did not use the content saved when execution started")
 	}
 	puts := store.putCount.Load()
 	if err = exports.Run(ctx, id); err != nil || store.putCount.Load() != puts {
@@ -331,8 +323,8 @@ func verifyDelivery(t *testing.T, ctx context.Context, pool *pgxpool.Pool, actor
 	}
 	_, err = exports.Cancel(ctx, actor, id)
 	reject(err, biz.CodeConflict)
-	exec(`UPDATE users SET disabled=false WHERE id=$1`, actorID)
-	cancelID, err := exports.Create(ctx, actor, projectID, "cancel-during-output", delivery.ExportInput{})
+	exec(`UPDATE usr SET disabled=false WHERE id=$1`, actorID)
+	cancelID, err := exports.Create(ctx, actor, projectID, delivery.ExportInput{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -350,21 +342,21 @@ func verifyDelivery(t *testing.T, ctx context.Context, pool *pgxpool.Pool, actor
 	if err != nil || cancelled.Task.Status != "cancelled" || cancelled.Task.ArtifactAssetID != nil {
 		t.Fatal("cancelled task overwritten", cancelled, err)
 	}
-	rollbackID, err := exports.Create(ctx, actor, projectID, "rollback-artifact", delivery.ExportInput{})
+	rollbackID, err := exports.Create(ctx, actor, projectID, delivery.ExportInput{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	before := count(`SELECT count(*) FROM assets WHERE project_id=$1 AND purpose='export'`, projectID)
-	exec(`CREATE FUNCTION app.test_reject_export_notify() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.object_id='` + strconv.FormatInt(rollbackID, 10) + `' THEN RAISE EXCEPTION 'synthetic final export failure' USING ERRCODE='23514'; END IF; RETURN NEW; END $$`)
-	exec(`CREATE TRIGGER test_reject_export_notify BEFORE INSERT ON outbox FOR EACH ROW EXECUTE FUNCTION app.test_reject_export_notify()`)
+	before := count(`SELECT count(*) FROM asset WHERE project_id=$1 AND purpose='export'`, projectID)
+	exec(`CREATE FUNCTION app.test_reject_export_notify() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.id='` + strconv.FormatInt(rollbackID, 10) + `' AND NEW.status='succeeded' THEN RAISE EXCEPTION 'synthetic final export failure' USING ERRCODE='23514'; END IF; RETURN NEW; END $$`)
+	exec(`CREATE TRIGGER test_reject_export_notify BEFORE UPDATE ON task FOR EACH ROW EXECUTE FUNCTION app.test_reject_export_notify()`)
 	if err = exports.Run(ctx, rollbackID); err == nil {
 		t.Fatal("failed export notification accepted")
 	}
 	failed, err := exports.Get(ctx, rollbackID)
-	if err != nil || failed.Task.Status != "failed" || failed.Task.ArtifactAssetID != nil || count(`SELECT count(*) FROM assets WHERE project_id=$1 AND purpose='export'`, projectID) != before {
+	if err != nil || failed.Task.Status != "failed" || failed.Task.ArtifactAssetID != nil || count(`SELECT count(*) FROM asset WHERE project_id=$1 AND purpose='export'`, projectID) != before {
 		t.Fatal("artifact/final status leaked", failed, err)
 	}
-	exec(`DROP TRIGGER test_reject_export_notify ON outbox`)
+	exec(`DROP TRIGGER test_reject_export_notify ON task`)
 	exec(`DROP FUNCTION app.test_reject_export_notify()`)
 	if err = exports.Run(ctx, rollbackID); err != nil {
 		t.Fatal("terminal task repeat", err)
@@ -372,6 +364,38 @@ func verifyDelivery(t *testing.T, ctx context.Context, pool *pgxpool.Pool, actor
 	failed, err = exports.Get(ctx, rollbackID)
 	if err != nil || failed.Task.Status != "failed" {
 		t.Fatal(failed, err)
+	}
+	workerRun := func(id int64) error {
+		return (&ExportWorker{Service: exports}).Work(ctx, &river.Job[ExportArgs]{Args: ExportArgs{TaskID: id}, JobRow: &rivertype.JobRow{Attempt: 1, MaxAttempts: 3}})
+	}
+	executed, err := exports.Create(ctx, actor, projectID, delivery.ExportInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = workerRun(executed); err != nil {
+		t.Fatal("worker did not execute the export service", err)
+	}
+	if done, err := exports.Get(ctx, executed); err != nil || done.Task.Status != "succeeded" || done.Task.ArtifactAssetID == nil {
+		t.Fatalf("worker execution left no completed artifact: %+v %v", done, err)
+	}
+	failing, err := exports.Create(ctx, actor, projectID, delivery.ExportInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(`CREATE FUNCTION app.test_worker_export_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.id='` + strconv.FormatInt(failing, 10) + `' AND NEW.status='succeeded' THEN RAISE EXCEPTION 'synthetic worker export failure' USING ERRCODE='23514'; END IF; RETURN NEW; END $$`)
+	exec(`CREATE TRIGGER test_worker_export_failure BEFORE UPDATE ON task FOR EACH ROW EXECUTE FUNCTION app.test_worker_export_failure()`)
+	if err = workerRun(failing); err == nil {
+		t.Fatal("worker swallowed a real export failure")
+	}
+	exec(`DROP TRIGGER test_worker_export_failure ON task`)
+	exec(`DROP FUNCTION app.test_worker_export_failure()`)
+	removed, err := exports.Create(ctx, actor, projectID, delivery.ExportInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(`DELETE FROM task WHERE id=$1`, removed)
+	if err = workerRun(removed); err != nil {
+		t.Fatalf("deleted export task must be a no-op, got %v", err)
 	}
 	verifyExportManagement(t, ctx, pool, repository, exports, store, options, actor, otherActor, projectID)
 }
@@ -433,7 +457,7 @@ func verifyExportAccessLock(t *testing.T, ctx context.Context, pool *pgxpool.Poo
 		}
 		defer conn.Release()
 		pid <- conn.Conn().PgConn().PID()
-		_, err = conn.Exec(bounded, `UPDATE assets SET access_state='blocked' WHERE id=$1`, assetID)
+		_, err = conn.Exec(bounded, `UPDATE asset SET access_state='blocked' WHERE id=$1`, assetID)
 		updateDone <- err
 	}()
 	var backendPID uint32
@@ -466,83 +490,7 @@ func verifyExportAccessLock(t *testing.T, ctx context.Context, pool *pgxpool.Poo
 	if err = <-updateDone; err != nil {
 		t.Fatal("asset block did not resume after export access commit", err)
 	}
-	if _, err = pool.Exec(ctx, `UPDATE assets SET access_state='open' WHERE id=$1`, assetID); err != nil {
+	if _, err = pool.Exec(ctx, `UPDATE asset SET access_state='open' WHERE id=$1`, assetID); err != nil {
 		t.Fatal(err)
-	}
-}
-
-// A request which has already begun must see the receipt committed while it waits for its key.
-func verifyWaitingExportReplay(t *testing.T, ctx context.Context, pool *pgxpool.Pool, actorID, projectID int64, input delivery.ExportInput) {
-	t.Helper()
-	cfg := pool.Config()
-	cfg.MaxConns = 2
-	parallel, err := pgxpool.NewWithConfig(ctx, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer parallel.Close()
-	repository := &DeliveryRepository{db: parallel}
-	held, release := make(chan struct{}), make(chan struct{})
-	defer func() {
-		select {
-		case <-release:
-		default:
-			close(release)
-		}
-	}()
-	finished := make(chan error, 2)
-	var first, second int64
-	key := "concurrent-export-receipt"
-	go func() {
-		finished <- repository.WithinExport(ctx, actorID, func(w delivery.ExportWriter) error {
-			var err error
-			first, err = w.Operation(ctx, projectID, actorID, key, input, func() (int64, error) {
-				close(held)
-				select {
-				case <-release:
-				case <-ctx.Done():
-					return 0, ctx.Err()
-				}
-				return 9007199254740993, nil
-			})
-			return err
-		})
-	}()
-	select {
-	case <-held:
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
-	go func() {
-		finished <- repository.WithinExport(ctx, actorID, func(w delivery.ExportWriter) error {
-			var err error
-			second, err = w.Operation(ctx, projectID, actorID, key, input, func() (int64, error) {
-				return 0, errors.New("waiting request reran committed operation")
-			})
-			return err
-		})
-	}()
-	deadline := time.Now().Add(time.Second)
-	for {
-		var waiting bool
-		if err := pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event='advisory')`).Scan(&waiting); err != nil {
-			t.Fatal(err)
-		}
-		if waiting {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("second request did not wait on the receipt key")
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	close(release)
-	for range 2 {
-		if err := <-finished; err != nil {
-			t.Fatal(err)
-		}
-	}
-	if first != second || first != 9007199254740993 {
-		t.Fatal("receipt lost identity", first, second)
 	}
 }

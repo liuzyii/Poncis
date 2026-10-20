@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"poncis/backend/internal/data/ent/predicate"
 	"poncis/backend/internal/data/ent/translation"
-	"time"
 
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
@@ -26,27 +25,6 @@ type TranslationUpdate struct {
 // Where appends a list predicates to the TranslationUpdate builder.
 func (_u *TranslationUpdate) Where(ps ...predicate.Translation) *TranslationUpdate {
 	_u.mutation.Where(ps...)
-	return _u
-}
-
-// SetProjectID sets the "project_id" field.
-func (_u *TranslationUpdate) SetProjectID(v int64) *TranslationUpdate {
-	_u.mutation.ResetProjectID()
-	_u.mutation.SetProjectID(v)
-	return _u
-}
-
-// SetNillableProjectID sets the "project_id" field if the given value is not nil.
-func (_u *TranslationUpdate) SetNillableProjectID(v *int64) *TranslationUpdate {
-	if v != nil {
-		_u.SetProjectID(*v)
-	}
-	return _u
-}
-
-// AddProjectID adds value to the "project_id" field.
-func (_u *TranslationUpdate) AddProjectID(v int64) *TranslationUpdate {
-	_u.mutation.AddProjectID(v)
 	return _u
 }
 
@@ -71,48 +49,6 @@ func (_u *TranslationUpdate) AddSourceID(v int64) *TranslationUpdate {
 	return _u
 }
 
-// SetTargetID sets the "target_id" field.
-func (_u *TranslationUpdate) SetTargetID(v int64) *TranslationUpdate {
-	_u.mutation.ResetTargetID()
-	_u.mutation.SetTargetID(v)
-	return _u
-}
-
-// SetNillableTargetID sets the "target_id" field if the given value is not nil.
-func (_u *TranslationUpdate) SetNillableTargetID(v *int64) *TranslationUpdate {
-	if v != nil {
-		_u.SetTargetID(*v)
-	}
-	return _u
-}
-
-// AddTargetID adds value to the "target_id" field.
-func (_u *TranslationUpdate) AddTargetID(v int64) *TranslationUpdate {
-	_u.mutation.AddTargetID(v)
-	return _u
-}
-
-// SetContributorID sets the "contributor_id" field.
-func (_u *TranslationUpdate) SetContributorID(v int64) *TranslationUpdate {
-	_u.mutation.ResetContributorID()
-	_u.mutation.SetContributorID(v)
-	return _u
-}
-
-// SetNillableContributorID sets the "contributor_id" field if the given value is not nil.
-func (_u *TranslationUpdate) SetNillableContributorID(v *int64) *TranslationUpdate {
-	if v != nil {
-		_u.SetContributorID(*v)
-	}
-	return _u
-}
-
-// AddContributorID adds value to the "contributor_id" field.
-func (_u *TranslationUpdate) AddContributorID(v int64) *TranslationUpdate {
-	_u.mutation.AddContributorID(v)
-	return _u
-}
-
 // SetContent sets the "content" field.
 func (_u *TranslationUpdate) SetContent(v string) *TranslationUpdate {
 	_u.mutation.SetContent(v)
@@ -133,185 +69,77 @@ func (_u *TranslationUpdate) ClearContent() *TranslationUpdate {
 	return _u
 }
 
-// SetSelected sets the "selected" field.
-func (_u *TranslationUpdate) SetSelected(v bool) *TranslationUpdate {
-	_u.mutation.SetSelected(v)
+// SetCreatedBy sets the "created_by" field.
+func (_u *TranslationUpdate) SetCreatedBy(v int64) *TranslationUpdate {
+	_u.mutation.ResetCreatedBy()
+	_u.mutation.SetCreatedBy(v)
 	return _u
 }
 
-// SetNillableSelected sets the "selected" field if the given value is not nil.
-func (_u *TranslationUpdate) SetNillableSelected(v *bool) *TranslationUpdate {
+// SetNillableCreatedBy sets the "created_by" field if the given value is not nil.
+func (_u *TranslationUpdate) SetNillableCreatedBy(v *int64) *TranslationUpdate {
 	if v != nil {
-		_u.SetSelected(*v)
+		_u.SetCreatedBy(*v)
 	}
 	return _u
 }
 
-// ClearSelected clears the value of the "selected" field.
-func (_u *TranslationUpdate) ClearSelected() *TranslationUpdate {
-	_u.mutation.ClearSelected()
+// AddCreatedBy adds value to the "created_by" field.
+func (_u *TranslationUpdate) AddCreatedBy(v int64) *TranslationUpdate {
+	_u.mutation.AddCreatedBy(v)
 	return _u
 }
 
-// SetSelectorID sets the "selector_id" field.
-func (_u *TranslationUpdate) SetSelectorID(v int64) *TranslationUpdate {
-	_u.mutation.ResetSelectorID()
-	_u.mutation.SetSelectorID(v)
+// ClearCreatedBy clears the value of the "created_by" field.
+func (_u *TranslationUpdate) ClearCreatedBy() *TranslationUpdate {
+	_u.mutation.ClearCreatedBy()
 	return _u
 }
 
-// SetNillableSelectorID sets the "selector_id" field if the given value is not nil.
-func (_u *TranslationUpdate) SetNillableSelectorID(v *int64) *TranslationUpdate {
+// SetCreatorName sets the "creator_name" field.
+func (_u *TranslationUpdate) SetCreatorName(v string) *TranslationUpdate {
+	_u.mutation.SetCreatorName(v)
+	return _u
+}
+
+// SetNillableCreatorName sets the "creator_name" field if the given value is not nil.
+func (_u *TranslationUpdate) SetNillableCreatorName(v *string) *TranslationUpdate {
 	if v != nil {
-		_u.SetSelectorID(*v)
+		_u.SetCreatorName(*v)
 	}
 	return _u
 }
 
-// AddSelectorID adds value to the "selector_id" field.
-func (_u *TranslationUpdate) AddSelectorID(v int64) *TranslationUpdate {
-	_u.mutation.AddSelectorID(v)
-	return _u
-}
-
-// ClearSelectorID clears the value of the "selector_id" field.
-func (_u *TranslationUpdate) ClearSelectorID() *TranslationUpdate {
-	_u.mutation.ClearSelectorID()
-	return _u
-}
-
-// SetSelectedAt sets the "selected_at" field.
-func (_u *TranslationUpdate) SetSelectedAt(v time.Time) *TranslationUpdate {
-	_u.mutation.SetSelectedAt(v)
-	return _u
-}
-
-// SetNillableSelectedAt sets the "selected_at" field if the given value is not nil.
-func (_u *TranslationUpdate) SetNillableSelectedAt(v *time.Time) *TranslationUpdate {
-	if v != nil {
-		_u.SetSelectedAt(*v)
-	}
-	return _u
-}
-
-// ClearSelectedAt clears the value of the "selected_at" field.
-func (_u *TranslationUpdate) ClearSelectedAt() *TranslationUpdate {
-	_u.mutation.ClearSelectedAt()
-	return _u
-}
-
-// SetSourceTextVersion sets the "source_text_version" field.
-func (_u *TranslationUpdate) SetSourceTextVersion(v int64) *TranslationUpdate {
-	_u.mutation.ResetSourceTextVersion()
-	_u.mutation.SetSourceTextVersion(v)
-	return _u
-}
-
-// SetNillableSourceTextVersion sets the "source_text_version" field if the given value is not nil.
-func (_u *TranslationUpdate) SetNillableSourceTextVersion(v *int64) *TranslationUpdate {
-	if v != nil {
-		_u.SetSourceTextVersion(*v)
-	}
-	return _u
-}
-
-// AddSourceTextVersion adds value to the "source_text_version" field.
-func (_u *TranslationUpdate) AddSourceTextVersion(v int64) *TranslationUpdate {
-	_u.mutation.AddSourceTextVersion(v)
-	return _u
-}
-
-// SetVersion sets the "version" field.
-func (_u *TranslationUpdate) SetVersion(v int64) *TranslationUpdate {
-	_u.mutation.ResetVersion()
-	_u.mutation.SetVersion(v)
-	return _u
-}
-
-// SetNillableVersion sets the "version" field if the given value is not nil.
-func (_u *TranslationUpdate) SetNillableVersion(v *int64) *TranslationUpdate {
-	if v != nil {
-		_u.SetVersion(*v)
-	}
-	return _u
-}
-
-// AddVersion adds value to the "version" field.
-func (_u *TranslationUpdate) AddVersion(v int64) *TranslationUpdate {
-	_u.mutation.AddVersion(v)
-	return _u
-}
-
-// ClearVersion clears the value of the "version" field.
-func (_u *TranslationUpdate) ClearVersion() *TranslationUpdate {
-	_u.mutation.ClearVersion()
-	return _u
-}
-
-// SetUpdatedBy sets the "updated_by" field.
-func (_u *TranslationUpdate) SetUpdatedBy(v int64) *TranslationUpdate {
-	_u.mutation.ResetUpdatedBy()
-	_u.mutation.SetUpdatedBy(v)
-	return _u
-}
-
-// SetNillableUpdatedBy sets the "updated_by" field if the given value is not nil.
-func (_u *TranslationUpdate) SetNillableUpdatedBy(v *int64) *TranslationUpdate {
-	if v != nil {
-		_u.SetUpdatedBy(*v)
-	}
-	return _u
-}
-
-// AddUpdatedBy adds value to the "updated_by" field.
-func (_u *TranslationUpdate) AddUpdatedBy(v int64) *TranslationUpdate {
-	_u.mutation.AddUpdatedBy(v)
-	return _u
-}
-
-// ClearUpdatedBy clears the value of the "updated_by" field.
-func (_u *TranslationUpdate) ClearUpdatedBy() *TranslationUpdate {
-	_u.mutation.ClearUpdatedBy()
+// ClearCreatorName clears the value of the "creator_name" field.
+func (_u *TranslationUpdate) ClearCreatorName() *TranslationUpdate {
+	_u.mutation.ClearCreatorName()
 	return _u
 }
 
 // SetCreatedAt sets the "created_at" field.
-func (_u *TranslationUpdate) SetCreatedAt(v time.Time) *TranslationUpdate {
+func (_u *TranslationUpdate) SetCreatedAt(v int64) *TranslationUpdate {
+	_u.mutation.ResetCreatedAt()
 	_u.mutation.SetCreatedAt(v)
 	return _u
 }
 
 // SetNillableCreatedAt sets the "created_at" field if the given value is not nil.
-func (_u *TranslationUpdate) SetNillableCreatedAt(v *time.Time) *TranslationUpdate {
+func (_u *TranslationUpdate) SetNillableCreatedAt(v *int64) *TranslationUpdate {
 	if v != nil {
 		_u.SetCreatedAt(*v)
 	}
 	return _u
 }
 
+// AddCreatedAt adds value to the "created_at" field.
+func (_u *TranslationUpdate) AddCreatedAt(v int64) *TranslationUpdate {
+	_u.mutation.AddCreatedAt(v)
+	return _u
+}
+
 // ClearCreatedAt clears the value of the "created_at" field.
 func (_u *TranslationUpdate) ClearCreatedAt() *TranslationUpdate {
 	_u.mutation.ClearCreatedAt()
-	return _u
-}
-
-// SetUpdatedAt sets the "updated_at" field.
-func (_u *TranslationUpdate) SetUpdatedAt(v time.Time) *TranslationUpdate {
-	_u.mutation.SetUpdatedAt(v)
-	return _u
-}
-
-// SetNillableUpdatedAt sets the "updated_at" field if the given value is not nil.
-func (_u *TranslationUpdate) SetNillableUpdatedAt(v *time.Time) *TranslationUpdate {
-	if v != nil {
-		_u.SetUpdatedAt(*v)
-	}
-	return _u
-}
-
-// ClearUpdatedAt clears the value of the "updated_at" field.
-func (_u *TranslationUpdate) ClearUpdatedAt() *TranslationUpdate {
-	_u.mutation.ClearUpdatedAt()
 	return _u
 }
 
@@ -362,29 +190,11 @@ func (_u *TranslationUpdate) sqlSave(ctx context.Context) (_node int, err error)
 			}
 		}
 	}
-	if value, ok := _u.mutation.ProjectID(); ok {
-		_spec.SetField(translation.FieldProjectID, field.TypeInt64, value)
-	}
-	if value, ok := _u.mutation.AddedProjectID(); ok {
-		_spec.AddField(translation.FieldProjectID, field.TypeInt64, value)
-	}
 	if value, ok := _u.mutation.SourceID(); ok {
 		_spec.SetField(translation.FieldSourceID, field.TypeInt64, value)
 	}
 	if value, ok := _u.mutation.AddedSourceID(); ok {
 		_spec.AddField(translation.FieldSourceID, field.TypeInt64, value)
-	}
-	if value, ok := _u.mutation.TargetID(); ok {
-		_spec.SetField(translation.FieldTargetID, field.TypeInt64, value)
-	}
-	if value, ok := _u.mutation.AddedTargetID(); ok {
-		_spec.AddField(translation.FieldTargetID, field.TypeInt64, value)
-	}
-	if value, ok := _u.mutation.ContributorID(); ok {
-		_spec.SetField(translation.FieldContributorID, field.TypeInt64, value)
-	}
-	if value, ok := _u.mutation.AddedContributorID(); ok {
-		_spec.AddField(translation.FieldContributorID, field.TypeInt64, value)
 	}
 	if value, ok := _u.mutation.Content(); ok {
 		_spec.SetField(translation.FieldContent, field.TypeString, value)
@@ -392,62 +202,29 @@ func (_u *TranslationUpdate) sqlSave(ctx context.Context) (_node int, err error)
 	if _u.mutation.ContentCleared() {
 		_spec.ClearField(translation.FieldContent, field.TypeString)
 	}
-	if value, ok := _u.mutation.Selected(); ok {
-		_spec.SetField(translation.FieldSelected, field.TypeBool, value)
+	if value, ok := _u.mutation.CreatedBy(); ok {
+		_spec.SetField(translation.FieldCreatedBy, field.TypeInt64, value)
 	}
-	if _u.mutation.SelectedCleared() {
-		_spec.ClearField(translation.FieldSelected, field.TypeBool)
+	if value, ok := _u.mutation.AddedCreatedBy(); ok {
+		_spec.AddField(translation.FieldCreatedBy, field.TypeInt64, value)
 	}
-	if value, ok := _u.mutation.SelectorID(); ok {
-		_spec.SetField(translation.FieldSelectorID, field.TypeInt64, value)
+	if _u.mutation.CreatedByCleared() {
+		_spec.ClearField(translation.FieldCreatedBy, field.TypeInt64)
 	}
-	if value, ok := _u.mutation.AddedSelectorID(); ok {
-		_spec.AddField(translation.FieldSelectorID, field.TypeInt64, value)
+	if value, ok := _u.mutation.CreatorName(); ok {
+		_spec.SetField(translation.FieldCreatorName, field.TypeString, value)
 	}
-	if _u.mutation.SelectorIDCleared() {
-		_spec.ClearField(translation.FieldSelectorID, field.TypeInt64)
-	}
-	if value, ok := _u.mutation.SelectedAt(); ok {
-		_spec.SetField(translation.FieldSelectedAt, field.TypeTime, value)
-	}
-	if _u.mutation.SelectedAtCleared() {
-		_spec.ClearField(translation.FieldSelectedAt, field.TypeTime)
-	}
-	if value, ok := _u.mutation.SourceTextVersion(); ok {
-		_spec.SetField(translation.FieldSourceTextVersion, field.TypeInt64, value)
-	}
-	if value, ok := _u.mutation.AddedSourceTextVersion(); ok {
-		_spec.AddField(translation.FieldSourceTextVersion, field.TypeInt64, value)
-	}
-	if value, ok := _u.mutation.Version(); ok {
-		_spec.SetField(translation.FieldVersion, field.TypeInt64, value)
-	}
-	if value, ok := _u.mutation.AddedVersion(); ok {
-		_spec.AddField(translation.FieldVersion, field.TypeInt64, value)
-	}
-	if _u.mutation.VersionCleared() {
-		_spec.ClearField(translation.FieldVersion, field.TypeInt64)
-	}
-	if value, ok := _u.mutation.UpdatedBy(); ok {
-		_spec.SetField(translation.FieldUpdatedBy, field.TypeInt64, value)
-	}
-	if value, ok := _u.mutation.AddedUpdatedBy(); ok {
-		_spec.AddField(translation.FieldUpdatedBy, field.TypeInt64, value)
-	}
-	if _u.mutation.UpdatedByCleared() {
-		_spec.ClearField(translation.FieldUpdatedBy, field.TypeInt64)
+	if _u.mutation.CreatorNameCleared() {
+		_spec.ClearField(translation.FieldCreatorName, field.TypeString)
 	}
 	if value, ok := _u.mutation.CreatedAt(); ok {
-		_spec.SetField(translation.FieldCreatedAt, field.TypeTime, value)
+		_spec.SetField(translation.FieldCreatedAt, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedCreatedAt(); ok {
+		_spec.AddField(translation.FieldCreatedAt, field.TypeInt64, value)
 	}
 	if _u.mutation.CreatedAtCleared() {
-		_spec.ClearField(translation.FieldCreatedAt, field.TypeTime)
-	}
-	if value, ok := _u.mutation.UpdatedAt(); ok {
-		_spec.SetField(translation.FieldUpdatedAt, field.TypeTime, value)
-	}
-	if _u.mutation.UpdatedAtCleared() {
-		_spec.ClearField(translation.FieldUpdatedAt, field.TypeTime)
+		_spec.ClearField(translation.FieldCreatedAt, field.TypeInt64)
 	}
 	_spec.AddModifiers(_u.modifiers...)
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
@@ -471,27 +248,6 @@ type TranslationUpdateOne struct {
 	modifiers []func(*sql.UpdateBuilder)
 }
 
-// SetProjectID sets the "project_id" field.
-func (_u *TranslationUpdateOne) SetProjectID(v int64) *TranslationUpdateOne {
-	_u.mutation.ResetProjectID()
-	_u.mutation.SetProjectID(v)
-	return _u
-}
-
-// SetNillableProjectID sets the "project_id" field if the given value is not nil.
-func (_u *TranslationUpdateOne) SetNillableProjectID(v *int64) *TranslationUpdateOne {
-	if v != nil {
-		_u.SetProjectID(*v)
-	}
-	return _u
-}
-
-// AddProjectID adds value to the "project_id" field.
-func (_u *TranslationUpdateOne) AddProjectID(v int64) *TranslationUpdateOne {
-	_u.mutation.AddProjectID(v)
-	return _u
-}
-
 // SetSourceID sets the "source_id" field.
 func (_u *TranslationUpdateOne) SetSourceID(v int64) *TranslationUpdateOne {
 	_u.mutation.ResetSourceID()
@@ -510,48 +266,6 @@ func (_u *TranslationUpdateOne) SetNillableSourceID(v *int64) *TranslationUpdate
 // AddSourceID adds value to the "source_id" field.
 func (_u *TranslationUpdateOne) AddSourceID(v int64) *TranslationUpdateOne {
 	_u.mutation.AddSourceID(v)
-	return _u
-}
-
-// SetTargetID sets the "target_id" field.
-func (_u *TranslationUpdateOne) SetTargetID(v int64) *TranslationUpdateOne {
-	_u.mutation.ResetTargetID()
-	_u.mutation.SetTargetID(v)
-	return _u
-}
-
-// SetNillableTargetID sets the "target_id" field if the given value is not nil.
-func (_u *TranslationUpdateOne) SetNillableTargetID(v *int64) *TranslationUpdateOne {
-	if v != nil {
-		_u.SetTargetID(*v)
-	}
-	return _u
-}
-
-// AddTargetID adds value to the "target_id" field.
-func (_u *TranslationUpdateOne) AddTargetID(v int64) *TranslationUpdateOne {
-	_u.mutation.AddTargetID(v)
-	return _u
-}
-
-// SetContributorID sets the "contributor_id" field.
-func (_u *TranslationUpdateOne) SetContributorID(v int64) *TranslationUpdateOne {
-	_u.mutation.ResetContributorID()
-	_u.mutation.SetContributorID(v)
-	return _u
-}
-
-// SetNillableContributorID sets the "contributor_id" field if the given value is not nil.
-func (_u *TranslationUpdateOne) SetNillableContributorID(v *int64) *TranslationUpdateOne {
-	if v != nil {
-		_u.SetContributorID(*v)
-	}
-	return _u
-}
-
-// AddContributorID adds value to the "contributor_id" field.
-func (_u *TranslationUpdateOne) AddContributorID(v int64) *TranslationUpdateOne {
-	_u.mutation.AddContributorID(v)
 	return _u
 }
 
@@ -575,185 +289,77 @@ func (_u *TranslationUpdateOne) ClearContent() *TranslationUpdateOne {
 	return _u
 }
 
-// SetSelected sets the "selected" field.
-func (_u *TranslationUpdateOne) SetSelected(v bool) *TranslationUpdateOne {
-	_u.mutation.SetSelected(v)
+// SetCreatedBy sets the "created_by" field.
+func (_u *TranslationUpdateOne) SetCreatedBy(v int64) *TranslationUpdateOne {
+	_u.mutation.ResetCreatedBy()
+	_u.mutation.SetCreatedBy(v)
 	return _u
 }
 
-// SetNillableSelected sets the "selected" field if the given value is not nil.
-func (_u *TranslationUpdateOne) SetNillableSelected(v *bool) *TranslationUpdateOne {
+// SetNillableCreatedBy sets the "created_by" field if the given value is not nil.
+func (_u *TranslationUpdateOne) SetNillableCreatedBy(v *int64) *TranslationUpdateOne {
 	if v != nil {
-		_u.SetSelected(*v)
+		_u.SetCreatedBy(*v)
 	}
 	return _u
 }
 
-// ClearSelected clears the value of the "selected" field.
-func (_u *TranslationUpdateOne) ClearSelected() *TranslationUpdateOne {
-	_u.mutation.ClearSelected()
+// AddCreatedBy adds value to the "created_by" field.
+func (_u *TranslationUpdateOne) AddCreatedBy(v int64) *TranslationUpdateOne {
+	_u.mutation.AddCreatedBy(v)
 	return _u
 }
 
-// SetSelectorID sets the "selector_id" field.
-func (_u *TranslationUpdateOne) SetSelectorID(v int64) *TranslationUpdateOne {
-	_u.mutation.ResetSelectorID()
-	_u.mutation.SetSelectorID(v)
+// ClearCreatedBy clears the value of the "created_by" field.
+func (_u *TranslationUpdateOne) ClearCreatedBy() *TranslationUpdateOne {
+	_u.mutation.ClearCreatedBy()
 	return _u
 }
 
-// SetNillableSelectorID sets the "selector_id" field if the given value is not nil.
-func (_u *TranslationUpdateOne) SetNillableSelectorID(v *int64) *TranslationUpdateOne {
+// SetCreatorName sets the "creator_name" field.
+func (_u *TranslationUpdateOne) SetCreatorName(v string) *TranslationUpdateOne {
+	_u.mutation.SetCreatorName(v)
+	return _u
+}
+
+// SetNillableCreatorName sets the "creator_name" field if the given value is not nil.
+func (_u *TranslationUpdateOne) SetNillableCreatorName(v *string) *TranslationUpdateOne {
 	if v != nil {
-		_u.SetSelectorID(*v)
+		_u.SetCreatorName(*v)
 	}
 	return _u
 }
 
-// AddSelectorID adds value to the "selector_id" field.
-func (_u *TranslationUpdateOne) AddSelectorID(v int64) *TranslationUpdateOne {
-	_u.mutation.AddSelectorID(v)
-	return _u
-}
-
-// ClearSelectorID clears the value of the "selector_id" field.
-func (_u *TranslationUpdateOne) ClearSelectorID() *TranslationUpdateOne {
-	_u.mutation.ClearSelectorID()
-	return _u
-}
-
-// SetSelectedAt sets the "selected_at" field.
-func (_u *TranslationUpdateOne) SetSelectedAt(v time.Time) *TranslationUpdateOne {
-	_u.mutation.SetSelectedAt(v)
-	return _u
-}
-
-// SetNillableSelectedAt sets the "selected_at" field if the given value is not nil.
-func (_u *TranslationUpdateOne) SetNillableSelectedAt(v *time.Time) *TranslationUpdateOne {
-	if v != nil {
-		_u.SetSelectedAt(*v)
-	}
-	return _u
-}
-
-// ClearSelectedAt clears the value of the "selected_at" field.
-func (_u *TranslationUpdateOne) ClearSelectedAt() *TranslationUpdateOne {
-	_u.mutation.ClearSelectedAt()
-	return _u
-}
-
-// SetSourceTextVersion sets the "source_text_version" field.
-func (_u *TranslationUpdateOne) SetSourceTextVersion(v int64) *TranslationUpdateOne {
-	_u.mutation.ResetSourceTextVersion()
-	_u.mutation.SetSourceTextVersion(v)
-	return _u
-}
-
-// SetNillableSourceTextVersion sets the "source_text_version" field if the given value is not nil.
-func (_u *TranslationUpdateOne) SetNillableSourceTextVersion(v *int64) *TranslationUpdateOne {
-	if v != nil {
-		_u.SetSourceTextVersion(*v)
-	}
-	return _u
-}
-
-// AddSourceTextVersion adds value to the "source_text_version" field.
-func (_u *TranslationUpdateOne) AddSourceTextVersion(v int64) *TranslationUpdateOne {
-	_u.mutation.AddSourceTextVersion(v)
-	return _u
-}
-
-// SetVersion sets the "version" field.
-func (_u *TranslationUpdateOne) SetVersion(v int64) *TranslationUpdateOne {
-	_u.mutation.ResetVersion()
-	_u.mutation.SetVersion(v)
-	return _u
-}
-
-// SetNillableVersion sets the "version" field if the given value is not nil.
-func (_u *TranslationUpdateOne) SetNillableVersion(v *int64) *TranslationUpdateOne {
-	if v != nil {
-		_u.SetVersion(*v)
-	}
-	return _u
-}
-
-// AddVersion adds value to the "version" field.
-func (_u *TranslationUpdateOne) AddVersion(v int64) *TranslationUpdateOne {
-	_u.mutation.AddVersion(v)
-	return _u
-}
-
-// ClearVersion clears the value of the "version" field.
-func (_u *TranslationUpdateOne) ClearVersion() *TranslationUpdateOne {
-	_u.mutation.ClearVersion()
-	return _u
-}
-
-// SetUpdatedBy sets the "updated_by" field.
-func (_u *TranslationUpdateOne) SetUpdatedBy(v int64) *TranslationUpdateOne {
-	_u.mutation.ResetUpdatedBy()
-	_u.mutation.SetUpdatedBy(v)
-	return _u
-}
-
-// SetNillableUpdatedBy sets the "updated_by" field if the given value is not nil.
-func (_u *TranslationUpdateOne) SetNillableUpdatedBy(v *int64) *TranslationUpdateOne {
-	if v != nil {
-		_u.SetUpdatedBy(*v)
-	}
-	return _u
-}
-
-// AddUpdatedBy adds value to the "updated_by" field.
-func (_u *TranslationUpdateOne) AddUpdatedBy(v int64) *TranslationUpdateOne {
-	_u.mutation.AddUpdatedBy(v)
-	return _u
-}
-
-// ClearUpdatedBy clears the value of the "updated_by" field.
-func (_u *TranslationUpdateOne) ClearUpdatedBy() *TranslationUpdateOne {
-	_u.mutation.ClearUpdatedBy()
+// ClearCreatorName clears the value of the "creator_name" field.
+func (_u *TranslationUpdateOne) ClearCreatorName() *TranslationUpdateOne {
+	_u.mutation.ClearCreatorName()
 	return _u
 }
 
 // SetCreatedAt sets the "created_at" field.
-func (_u *TranslationUpdateOne) SetCreatedAt(v time.Time) *TranslationUpdateOne {
+func (_u *TranslationUpdateOne) SetCreatedAt(v int64) *TranslationUpdateOne {
+	_u.mutation.ResetCreatedAt()
 	_u.mutation.SetCreatedAt(v)
 	return _u
 }
 
 // SetNillableCreatedAt sets the "created_at" field if the given value is not nil.
-func (_u *TranslationUpdateOne) SetNillableCreatedAt(v *time.Time) *TranslationUpdateOne {
+func (_u *TranslationUpdateOne) SetNillableCreatedAt(v *int64) *TranslationUpdateOne {
 	if v != nil {
 		_u.SetCreatedAt(*v)
 	}
 	return _u
 }
 
+// AddCreatedAt adds value to the "created_at" field.
+func (_u *TranslationUpdateOne) AddCreatedAt(v int64) *TranslationUpdateOne {
+	_u.mutation.AddCreatedAt(v)
+	return _u
+}
+
 // ClearCreatedAt clears the value of the "created_at" field.
 func (_u *TranslationUpdateOne) ClearCreatedAt() *TranslationUpdateOne {
 	_u.mutation.ClearCreatedAt()
-	return _u
-}
-
-// SetUpdatedAt sets the "updated_at" field.
-func (_u *TranslationUpdateOne) SetUpdatedAt(v time.Time) *TranslationUpdateOne {
-	_u.mutation.SetUpdatedAt(v)
-	return _u
-}
-
-// SetNillableUpdatedAt sets the "updated_at" field if the given value is not nil.
-func (_u *TranslationUpdateOne) SetNillableUpdatedAt(v *time.Time) *TranslationUpdateOne {
-	if v != nil {
-		_u.SetUpdatedAt(*v)
-	}
-	return _u
-}
-
-// ClearUpdatedAt clears the value of the "updated_at" field.
-func (_u *TranslationUpdateOne) ClearUpdatedAt() *TranslationUpdateOne {
-	_u.mutation.ClearUpdatedAt()
 	return _u
 }
 
@@ -834,29 +440,11 @@ func (_u *TranslationUpdateOne) sqlSave(ctx context.Context) (_node *Translation
 			}
 		}
 	}
-	if value, ok := _u.mutation.ProjectID(); ok {
-		_spec.SetField(translation.FieldProjectID, field.TypeInt64, value)
-	}
-	if value, ok := _u.mutation.AddedProjectID(); ok {
-		_spec.AddField(translation.FieldProjectID, field.TypeInt64, value)
-	}
 	if value, ok := _u.mutation.SourceID(); ok {
 		_spec.SetField(translation.FieldSourceID, field.TypeInt64, value)
 	}
 	if value, ok := _u.mutation.AddedSourceID(); ok {
 		_spec.AddField(translation.FieldSourceID, field.TypeInt64, value)
-	}
-	if value, ok := _u.mutation.TargetID(); ok {
-		_spec.SetField(translation.FieldTargetID, field.TypeInt64, value)
-	}
-	if value, ok := _u.mutation.AddedTargetID(); ok {
-		_spec.AddField(translation.FieldTargetID, field.TypeInt64, value)
-	}
-	if value, ok := _u.mutation.ContributorID(); ok {
-		_spec.SetField(translation.FieldContributorID, field.TypeInt64, value)
-	}
-	if value, ok := _u.mutation.AddedContributorID(); ok {
-		_spec.AddField(translation.FieldContributorID, field.TypeInt64, value)
 	}
 	if value, ok := _u.mutation.Content(); ok {
 		_spec.SetField(translation.FieldContent, field.TypeString, value)
@@ -864,62 +452,29 @@ func (_u *TranslationUpdateOne) sqlSave(ctx context.Context) (_node *Translation
 	if _u.mutation.ContentCleared() {
 		_spec.ClearField(translation.FieldContent, field.TypeString)
 	}
-	if value, ok := _u.mutation.Selected(); ok {
-		_spec.SetField(translation.FieldSelected, field.TypeBool, value)
+	if value, ok := _u.mutation.CreatedBy(); ok {
+		_spec.SetField(translation.FieldCreatedBy, field.TypeInt64, value)
 	}
-	if _u.mutation.SelectedCleared() {
-		_spec.ClearField(translation.FieldSelected, field.TypeBool)
+	if value, ok := _u.mutation.AddedCreatedBy(); ok {
+		_spec.AddField(translation.FieldCreatedBy, field.TypeInt64, value)
 	}
-	if value, ok := _u.mutation.SelectorID(); ok {
-		_spec.SetField(translation.FieldSelectorID, field.TypeInt64, value)
+	if _u.mutation.CreatedByCleared() {
+		_spec.ClearField(translation.FieldCreatedBy, field.TypeInt64)
 	}
-	if value, ok := _u.mutation.AddedSelectorID(); ok {
-		_spec.AddField(translation.FieldSelectorID, field.TypeInt64, value)
+	if value, ok := _u.mutation.CreatorName(); ok {
+		_spec.SetField(translation.FieldCreatorName, field.TypeString, value)
 	}
-	if _u.mutation.SelectorIDCleared() {
-		_spec.ClearField(translation.FieldSelectorID, field.TypeInt64)
-	}
-	if value, ok := _u.mutation.SelectedAt(); ok {
-		_spec.SetField(translation.FieldSelectedAt, field.TypeTime, value)
-	}
-	if _u.mutation.SelectedAtCleared() {
-		_spec.ClearField(translation.FieldSelectedAt, field.TypeTime)
-	}
-	if value, ok := _u.mutation.SourceTextVersion(); ok {
-		_spec.SetField(translation.FieldSourceTextVersion, field.TypeInt64, value)
-	}
-	if value, ok := _u.mutation.AddedSourceTextVersion(); ok {
-		_spec.AddField(translation.FieldSourceTextVersion, field.TypeInt64, value)
-	}
-	if value, ok := _u.mutation.Version(); ok {
-		_spec.SetField(translation.FieldVersion, field.TypeInt64, value)
-	}
-	if value, ok := _u.mutation.AddedVersion(); ok {
-		_spec.AddField(translation.FieldVersion, field.TypeInt64, value)
-	}
-	if _u.mutation.VersionCleared() {
-		_spec.ClearField(translation.FieldVersion, field.TypeInt64)
-	}
-	if value, ok := _u.mutation.UpdatedBy(); ok {
-		_spec.SetField(translation.FieldUpdatedBy, field.TypeInt64, value)
-	}
-	if value, ok := _u.mutation.AddedUpdatedBy(); ok {
-		_spec.AddField(translation.FieldUpdatedBy, field.TypeInt64, value)
-	}
-	if _u.mutation.UpdatedByCleared() {
-		_spec.ClearField(translation.FieldUpdatedBy, field.TypeInt64)
+	if _u.mutation.CreatorNameCleared() {
+		_spec.ClearField(translation.FieldCreatorName, field.TypeString)
 	}
 	if value, ok := _u.mutation.CreatedAt(); ok {
-		_spec.SetField(translation.FieldCreatedAt, field.TypeTime, value)
+		_spec.SetField(translation.FieldCreatedAt, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedCreatedAt(); ok {
+		_spec.AddField(translation.FieldCreatedAt, field.TypeInt64, value)
 	}
 	if _u.mutation.CreatedAtCleared() {
-		_spec.ClearField(translation.FieldCreatedAt, field.TypeTime)
-	}
-	if value, ok := _u.mutation.UpdatedAt(); ok {
-		_spec.SetField(translation.FieldUpdatedAt, field.TypeTime, value)
-	}
-	if _u.mutation.UpdatedAtCleared() {
-		_spec.ClearField(translation.FieldUpdatedAt, field.TypeTime)
+		_spec.ClearField(translation.FieldCreatedAt, field.TypeInt64)
 	}
 	_spec.AddModifiers(_u.modifiers...)
 	_node = &Translation{config: _u.config}

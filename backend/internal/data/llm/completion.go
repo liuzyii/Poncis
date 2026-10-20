@@ -13,41 +13,39 @@ import (
 	"poncis/backend/internal/biz/automation"
 )
 
-const maxResponseBytes = 2 * 1024 * 1024
-
 // completionSpec keeps protocol settings with one inference capability. Content and the typed
 // output remain separate, so provider transport never needs application commands or business rules.
 type completionSpec struct {
 	prompt       string
 	version      string
-	maxTokens    int
 	outputSchema outputSchema
 }
 
 // completeJSON owns the shared response boundary: transport metadata survives both provider
 // failures and strict output-decoding failures. Capabilities validate their required fields after it.
 func (c *OpenAIClient) completeJSON(ctx context.Context, spec completionSpec, content any, output any) (automation.ModelMetadata, error) {
-	answer, meta, err := c.completion(ctx, spec.prompt, content, spec.maxTokens, spec.outputSchema)
+	answer, meta, err := c.completion(ctx, spec, content)
 	meta.PromptVersion = spec.version
 	if err != nil {
 		return meta, err
 	}
-	return meta, decodeOutput(answer, output)
+	if err := decodeOutput(answer, output); err != nil {
+		return meta, fmt.Errorf("%w: %w", automation.ErrInvalidModelOutput, err)
+	}
+	return meta, nil
 }
 
 // completion owns the provider protocol shared by inference capabilities.
-func (c *OpenAIClient) completion(ctx context.Context, prompt string, content any, maxTokens int, schema outputSchema) (string, automation.ModelMetadata, error) {
+func (c *OpenAIClient) completion(ctx context.Context, spec completionSpec, content any) (string, automation.ModelMetadata, error) {
 	meta := automation.ModelMetadata{Model: c.Model}
 	payload := map[string]any{
 		"model":        c.Model,
-		"instructions": prompt,
+		"instructions": spec.prompt,
 		"input": []any{
 			map[string]any{"role": "user", "content": content},
 		},
-		"text":              map[string]any{"format": schema},
-		"reasoning":         map[string]string{"effort": "none"},
-		"temperature":       0.2,
-		"max_output_tokens": maxTokens,
+		"text":      map[string]any{"format": spec.outputSchema},
+		"reasoning": map[string]string{"effort": c.ReasoningEffort},
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil {
@@ -71,22 +69,16 @@ func (c *OpenAIClient) completion(ctx context.Context, prompt string, content an
 	var envelope struct {
 		Status string `json:"status"`
 		Output []struct {
-			Type    string `json:"type"`
-			Status  string `json:"status"`
-			Role    string `json:"role"`
-			Content []struct {
-				Type string `json:"type"`
-				Text string `json:"text"`
-			} `json:"content"`
+			Type    string          `json:"type"`
+			Status  string          `json:"status"`
+			Role    string          `json:"role"`
+			Content json.RawMessage `json:"content"`
 		} `json:"output"`
 		Usage json.RawMessage `json:"usage"`
 	}
-	responseBody, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))
+	responseBody, err := io.ReadAll(response.Body)
 	if err != nil {
 		return "", meta, fmt.Errorf("read model response: %w", err)
-	}
-	if len(responseBody) > maxResponseBytes {
-		return "", meta, fmt.Errorf("model response exceeds %d bytes", maxResponseBytes)
 	}
 	if err := json.Unmarshal(responseBody, &envelope); err != nil {
 		return "", meta, fmt.Errorf("invalid model response: %w", err)
@@ -100,10 +92,17 @@ func (c *OpenAIClient) completion(ctx context.Context, prompt string, content an
 		if item.Type == "reasoning" {
 			continue
 		}
-		if item.Type != "message" || item.Status != "completed" || item.Role != "assistant" || len(item.Content) != 1 || item.Content[0].Type != "output_text" || item.Content[0].Text == "" || answer != "" {
+		if item.Type != "message" || item.Status != "completed" || item.Role != "assistant" || answer != "" {
 			return "", meta, errors.New("model returned unexpected output")
 		}
-		answer = item.Content[0].Text
+		var final []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		}
+		if err := json.Unmarshal(item.Content, &final); err != nil || len(final) != 1 || final[0].Type != "output_text" || final[0].Text == "" {
+			return "", meta, errors.New("model returned unexpected output")
+		}
+		answer = final[0].Text
 	}
 	if answer == "" {
 		return "", meta, errors.New("model returned no text")

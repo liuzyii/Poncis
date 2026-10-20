@@ -6,40 +6,37 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"poncis/backend/internal/data/ent/analysistask"
+	"poncis/backend/internal/data/ent/analysisrun"
 	"poncis/backend/internal/data/ent/asset"
 	"poncis/backend/internal/data/ent/comment"
-	"poncis/backend/internal/data/ent/exporttask"
-	"poncis/backend/internal/data/ent/file"
-	"poncis/backend/internal/data/ent/fileversion"
-	"poncis/backend/internal/data/ent/joinsetting"
+	"poncis/backend/internal/data/ent/commentdetail"
+	"poncis/backend/internal/data/ent/currentproof"
+	"poncis/backend/internal/data/ent/currentterm"
+	"poncis/backend/internal/data/ent/currenttranslation"
+	"poncis/backend/internal/data/ent/exportrun"
 	"poncis/backend/internal/data/ent/membership"
 	"poncis/backend/internal/data/ent/membershiprequest"
 	"poncis/backend/internal/data/ent/membershiprequestdetail"
-	"poncis/backend/internal/data/ent/operationrequest"
-	"poncis/backend/internal/data/ent/outbox"
-	"poncis/backend/internal/data/ent/prefilltask"
+	"poncis/backend/internal/data/ent/page"
 	"poncis/backend/internal/data/ent/project"
 	"poncis/backend/internal/data/ent/projectdetail"
 	"poncis/backend/internal/data/ent/projectset"
-	"poncis/backend/internal/data/ent/projecttag"
 	"poncis/backend/internal/data/ent/projectuseredit"
+	"poncis/backend/internal/data/ent/proof"
 	"poncis/backend/internal/data/ent/role"
 	"poncis/backend/internal/data/ent/roledetail"
 	"poncis/backend/internal/data/ent/rolepermission"
-	"poncis/backend/internal/data/ent/session"
 	"poncis/backend/internal/data/ent/source"
-	"poncis/backend/internal/data/ent/sourcehistory"
-	"poncis/backend/internal/data/ent/target"
-	"poncis/backend/internal/data/ent/targetdetail"
+	"poncis/backend/internal/data/ent/sourcedetail"
+	"poncis/backend/internal/data/ent/task"
+	"poncis/backend/internal/data/ent/taskitem"
 	"poncis/backend/internal/data/ent/team"
 	"poncis/backend/internal/data/ent/term"
 	"poncis/backend/internal/data/ent/termbase"
 	"poncis/backend/internal/data/ent/termbasedetail"
-	"poncis/backend/internal/data/ent/termhistory"
 	"poncis/backend/internal/data/ent/translation"
-	"poncis/backend/internal/data/ent/translationhistory"
 	"poncis/backend/internal/data/ent/user"
+	"poncis/backend/internal/data/ent/workrun"
 	"reflect"
 	"sync"
 
@@ -106,40 +103,37 @@ var (
 func checkColumn(t, c string) error {
 	initCheck.Do(func() {
 		columnCheck = sql.NewColumnCheck(map[string]func(string) bool{
-			analysistask.Table:            analysistask.ValidColumn,
+			analysisrun.Table:             analysisrun.ValidColumn,
 			asset.Table:                   asset.ValidColumn,
 			comment.Table:                 comment.ValidColumn,
-			exporttask.Table:              exporttask.ValidColumn,
-			file.Table:                    file.ValidColumn,
-			fileversion.Table:             fileversion.ValidColumn,
-			joinsetting.Table:             joinsetting.ValidColumn,
+			commentdetail.Table:           commentdetail.ValidColumn,
+			currentproof.Table:            currentproof.ValidColumn,
+			currentterm.Table:             currentterm.ValidColumn,
+			currenttranslation.Table:      currenttranslation.ValidColumn,
+			exportrun.Table:               exportrun.ValidColumn,
 			membership.Table:              membership.ValidColumn,
 			membershiprequest.Table:       membershiprequest.ValidColumn,
 			membershiprequestdetail.Table: membershiprequestdetail.ValidColumn,
-			operationrequest.Table:        operationrequest.ValidColumn,
-			outbox.Table:                  outbox.ValidColumn,
-			prefilltask.Table:             prefilltask.ValidColumn,
+			page.Table:                    page.ValidColumn,
 			project.Table:                 project.ValidColumn,
 			projectdetail.Table:           projectdetail.ValidColumn,
 			projectset.Table:              projectset.ValidColumn,
-			projecttag.Table:              projecttag.ValidColumn,
 			projectuseredit.Table:         projectuseredit.ValidColumn,
+			proof.Table:                   proof.ValidColumn,
 			role.Table:                    role.ValidColumn,
 			roledetail.Table:              roledetail.ValidColumn,
 			rolepermission.Table:          rolepermission.ValidColumn,
-			session.Table:                 session.ValidColumn,
 			source.Table:                  source.ValidColumn,
-			sourcehistory.Table:           sourcehistory.ValidColumn,
-			target.Table:                  target.ValidColumn,
-			targetdetail.Table:            targetdetail.ValidColumn,
+			sourcedetail.Table:            sourcedetail.ValidColumn,
+			task.Table:                    task.ValidColumn,
+			taskitem.Table:                taskitem.ValidColumn,
 			team.Table:                    team.ValidColumn,
 			term.Table:                    term.ValidColumn,
 			termbase.Table:                termbase.ValidColumn,
 			termbasedetail.Table:          termbasedetail.ValidColumn,
-			termhistory.Table:             termhistory.ValidColumn,
 			translation.Table:             translation.ValidColumn,
-			translationhistory.Table:      translationhistory.ValidColumn,
 			user.Table:                    user.ValidColumn,
+			workrun.Table:                 workrun.ValidColumn,
 		})
 	})
 	return columnCheck(t, c)

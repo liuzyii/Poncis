@@ -31,7 +31,7 @@ RUN printf '%s\n' \
     '  scgi_temp_path /tmp/scgi_temp;' \
     '  include /etc/nginx/conf.d/*.conf;' \
     '}' > /etc/nginx/nginx.conf
-COPY deploy/nginx/production.conf /etc/nginx/conf.d/default.conf
+COPY deploy/nginx/nginx.conf /etc/nginx/conf.d/default.conf
 RUN printf '%s' "$PONCIS_REVISION" | grep -Eq '^[0-9a-f]{40}$' \
     && printf '%s\n' "$PONCIS_REVISION" > /usr/share/poncis-revision.txt
 USER nginx

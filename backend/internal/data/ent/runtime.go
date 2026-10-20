@@ -3,49 +3,52 @@
 package ent
 
 import (
-	"poncis/backend/internal/data/ent/analysistask"
+	"poncis/backend/internal/data/ent/analysisrun"
 	"poncis/backend/internal/data/ent/asset"
 	"poncis/backend/internal/data/ent/comment"
-	"poncis/backend/internal/data/ent/exporttask"
-	"poncis/backend/internal/data/ent/file"
-	"poncis/backend/internal/data/ent/fileversion"
-	"poncis/backend/internal/data/ent/joinsetting"
+	"poncis/backend/internal/data/ent/commentdetail"
+	"poncis/backend/internal/data/ent/currentproof"
+	"poncis/backend/internal/data/ent/currentterm"
+	"poncis/backend/internal/data/ent/currenttranslation"
+	"poncis/backend/internal/data/ent/exportrun"
 	"poncis/backend/internal/data/ent/membership"
 	"poncis/backend/internal/data/ent/membershiprequest"
 	"poncis/backend/internal/data/ent/membershiprequestdetail"
-	"poncis/backend/internal/data/ent/outbox"
-	"poncis/backend/internal/data/ent/prefilltask"
+	"poncis/backend/internal/data/ent/page"
 	"poncis/backend/internal/data/ent/project"
 	"poncis/backend/internal/data/ent/projectdetail"
 	"poncis/backend/internal/data/ent/projectset"
+	"poncis/backend/internal/data/ent/proof"
 	"poncis/backend/internal/data/ent/role"
 	"poncis/backend/internal/data/ent/roledetail"
 	"poncis/backend/internal/data/ent/schema"
-	"poncis/backend/internal/data/ent/session"
 	"poncis/backend/internal/data/ent/source"
-	"poncis/backend/internal/data/ent/sourcehistory"
-	"poncis/backend/internal/data/ent/target"
-	"poncis/backend/internal/data/ent/targetdetail"
+	"poncis/backend/internal/data/ent/sourcedetail"
+	"poncis/backend/internal/data/ent/task"
+	"poncis/backend/internal/data/ent/taskitem"
 	"poncis/backend/internal/data/ent/team"
 	"poncis/backend/internal/data/ent/term"
 	"poncis/backend/internal/data/ent/termbase"
 	"poncis/backend/internal/data/ent/termbasedetail"
-	"poncis/backend/internal/data/ent/termhistory"
 	"poncis/backend/internal/data/ent/translation"
-	"poncis/backend/internal/data/ent/translationhistory"
 	"poncis/backend/internal/data/ent/user"
+	"poncis/backend/internal/data/ent/workrun"
 )
 
 // The init function reads all schema descriptors with runtime code
 // (default values, validators, hooks and policies) and stitches it
 // to their package variables.
 func init() {
-	analysistaskFields := schema.AnalysisTask{}.Fields()
-	_ = analysistaskFields
-	// analysistaskDescID is the schema descriptor for id field.
-	analysistaskDescID := analysistaskFields[0].Descriptor()
-	// analysistask.IDValidator is a validator for the "id" field. It is called by the builders before save.
-	analysistask.IDValidator = analysistaskDescID.Validators[0].(func(int64) error)
+	analysisrunFields := schema.AnalysisRun{}.Fields()
+	_ = analysisrunFields
+	// analysisrunDescMode is the schema descriptor for mode field.
+	analysisrunDescMode := analysisrunFields[1].Descriptor()
+	// analysisrun.DefaultMode holds the default value on creation for the mode field.
+	analysisrun.DefaultMode = analysisrunDescMode.Default.(string)
+	// analysisrunDescID is the schema descriptor for id field.
+	analysisrunDescID := analysisrunFields[0].Descriptor()
+	// analysisrun.IDValidator is a validator for the "id" field. It is called by the builders before save.
+	analysisrun.IDValidator = analysisrunDescID.Validators[0].(func(int64) error)
 	assetFields := schema.Asset{}.Fields()
 	_ = assetFields
 	// assetDescID is the schema descriptor for id field.
@@ -58,34 +61,44 @@ func init() {
 	commentDescID := commentFields[0].Descriptor()
 	// comment.IDValidator is a validator for the "id" field. It is called by the builders before save.
 	comment.IDValidator = commentDescID.Validators[0].(func(int64) error)
-	exporttaskFields := schema.ExportTask{}.Fields()
-	_ = exporttaskFields
-	// exporttaskDescID is the schema descriptor for id field.
-	exporttaskDescID := exporttaskFields[0].Descriptor()
-	// exporttask.IDValidator is a validator for the "id" field. It is called by the builders before save.
-	exporttask.IDValidator = exporttaskDescID.Validators[0].(func(int64) error)
-	fileFields := schema.File{}.Fields()
-	_ = fileFields
-	// fileDescID is the schema descriptor for id field.
-	fileDescID := fileFields[0].Descriptor()
-	// file.IDValidator is a validator for the "id" field. It is called by the builders before save.
-	file.IDValidator = fileDescID.Validators[0].(func(int64) error)
-	fileversionFields := schema.FileVersion{}.Fields()
-	_ = fileversionFields
-	// fileversionDescID is the schema descriptor for id field.
-	fileversionDescID := fileversionFields[0].Descriptor()
-	// fileversion.IDValidator is a validator for the "id" field. It is called by the builders before save.
-	fileversion.IDValidator = fileversionDescID.Validators[0].(func(int64) error)
-	joinsettingFields := schema.JoinSetting{}.Fields()
-	_ = joinsettingFields
-	// joinsettingDescTeamID is the schema descriptor for team_id field.
-	joinsettingDescTeamID := joinsettingFields[1].Descriptor()
-	// joinsetting.TeamIDValidator is a validator for the "team_id" field. It is called by the builders before save.
-	joinsetting.TeamIDValidator = joinsettingDescTeamID.Validators[0].(func(int64) error)
-	// joinsettingDescID is the schema descriptor for id field.
-	joinsettingDescID := joinsettingFields[0].Descriptor()
-	// joinsetting.IDValidator is a validator for the "id" field. It is called by the builders before save.
-	joinsetting.IDValidator = joinsettingDescID.Validators[0].(func(int64) error)
+	commentdetailFields := schema.CommentDetail{}.Fields()
+	_ = commentdetailFields
+	// commentdetailDescID is the schema descriptor for id field.
+	commentdetailDescID := commentdetailFields[0].Descriptor()
+	// commentdetail.IDValidator is a validator for the "id" field. It is called by the builders before save.
+	commentdetail.IDValidator = commentdetailDescID.Validators[0].(func(int64) error)
+	currentproofFields := schema.CurrentProof{}.Fields()
+	_ = currentproofFields
+	// currentproofDescID is the schema descriptor for id field.
+	currentproofDescID := currentproofFields[0].Descriptor()
+	// currentproof.IDValidator is a validator for the "id" field. It is called by the builders before save.
+	currentproof.IDValidator = currentproofDescID.Validators[0].(func(int64) error)
+	currenttermFields := schema.CurrentTerm{}.Fields()
+	_ = currenttermFields
+	// currenttermDescID is the schema descriptor for id field.
+	currenttermDescID := currenttermFields[0].Descriptor()
+	// currentterm.IDValidator is a validator for the "id" field. It is called by the builders before save.
+	currentterm.IDValidator = currenttermDescID.Validators[0].(func(int64) error)
+	// currenttermDescType is the schema descriptor for type field.
+	currenttermDescType := currenttermFields[5].Descriptor()
+	// currentterm.DefaultType holds the default value on creation for the type field.
+	currentterm.DefaultType = currenttermDescType.Default.(int)
+	currenttranslationFields := schema.CurrentTranslation{}.Fields()
+	_ = currenttranslationFields
+	// currenttranslationDescID is the schema descriptor for id field.
+	currenttranslationDescID := currenttranslationFields[0].Descriptor()
+	// currenttranslation.IDValidator is a validator for the "id" field. It is called by the builders before save.
+	currenttranslation.IDValidator = currenttranslationDescID.Validators[0].(func(int64) error)
+	exportrunFields := schema.ExportRun{}.Fields()
+	_ = exportrunFields
+	// exportrunDescOutputPath is the schema descriptor for output_path field.
+	exportrunDescOutputPath := exportrunFields[3].Descriptor()
+	// exportrun.OutputPathValidator is a validator for the "output_path" field. It is called by the builders before save.
+	exportrun.OutputPathValidator = exportrunDescOutputPath.Validators[0].(func(string) error)
+	// exportrunDescID is the schema descriptor for id field.
+	exportrunDescID := exportrunFields[0].Descriptor()
+	// exportrun.IDValidator is a validator for the "id" field. It is called by the builders before save.
+	exportrun.IDValidator = exportrunDescID.Validators[0].(func(int64) error)
 	membershipFields := schema.Membership{}.Fields()
 	_ = membershipFields
 	// membershipDescID is the schema descriptor for id field.
@@ -98,10 +111,6 @@ func init() {
 	membershiprequestDescTeamID := membershiprequestFields[2].Descriptor()
 	// membershiprequest.TeamIDValidator is a validator for the "team_id" field. It is called by the builders before save.
 	membershiprequest.TeamIDValidator = membershiprequestDescTeamID.Validators[0].(func(int64) error)
-	// membershiprequestDescCreatorNameSnapshot is the schema descriptor for creator_name_snapshot field.
-	membershiprequestDescCreatorNameSnapshot := membershiprequestFields[5].Descriptor()
-	// membershiprequest.DefaultCreatorNameSnapshot holds the default value on creation for the creator_name_snapshot field.
-	membershiprequest.DefaultCreatorNameSnapshot = membershiprequestDescCreatorNameSnapshot.Default.(string)
 	// membershiprequestDescID is the schema descriptor for id field.
 	membershiprequestDescID := membershiprequestFields[0].Descriptor()
 	// membershiprequest.IDValidator is a validator for the "id" field. It is called by the builders before save.
@@ -116,18 +125,12 @@ func init() {
 	membershiprequestdetailDescTeamID := membershiprequestdetailFields[2].Descriptor()
 	// membershiprequestdetail.TeamIDValidator is a validator for the "team_id" field. It is called by the builders before save.
 	membershiprequestdetail.TeamIDValidator = membershiprequestdetailDescTeamID.Validators[0].(func(int64) error)
-	outboxFields := schema.Outbox{}.Fields()
-	_ = outboxFields
-	// outboxDescID is the schema descriptor for id field.
-	outboxDescID := outboxFields[0].Descriptor()
-	// outbox.IDValidator is a validator for the "id" field. It is called by the builders before save.
-	outbox.IDValidator = outboxDescID.Validators[0].(func(int64) error)
-	prefilltaskFields := schema.PrefillTask{}.Fields()
-	_ = prefilltaskFields
-	// prefilltaskDescID is the schema descriptor for id field.
-	prefilltaskDescID := prefilltaskFields[0].Descriptor()
-	// prefilltask.IDValidator is a validator for the "id" field. It is called by the builders before save.
-	prefilltask.IDValidator = prefilltaskDescID.Validators[0].(func(int64) error)
+	pageFields := schema.Page{}.Fields()
+	_ = pageFields
+	// pageDescID is the schema descriptor for id field.
+	pageDescID := pageFields[0].Descriptor()
+	// page.IDValidator is a validator for the "id" field. It is called by the builders before save.
+	page.IDValidator = pageDescID.Validators[0].(func(int64) error)
 	projectFields := schema.Project{}.Fields()
 	_ = projectFields
 	// projectDescID is the schema descriptor for id field.
@@ -146,6 +149,12 @@ func init() {
 	projectsetDescID := projectsetFields[0].Descriptor()
 	// projectset.IDValidator is a validator for the "id" field. It is called by the builders before save.
 	projectset.IDValidator = projectsetDescID.Validators[0].(func(int64) error)
+	proofFields := schema.Proof{}.Fields()
+	_ = proofFields
+	// proofDescID is the schema descriptor for id field.
+	proofDescID := proofFields[0].Descriptor()
+	// proof.IDValidator is a validator for the "id" field. It is called by the builders before save.
+	proof.IDValidator = proofDescID.Validators[0].(func(int64) error)
 	roleFields := schema.Role{}.Fields()
 	_ = roleFields
 	// roleDescID is the schema descriptor for id field.
@@ -158,44 +167,84 @@ func init() {
 	roledetailDescID := roledetailFields[0].Descriptor()
 	// roledetail.IDValidator is a validator for the "id" field. It is called by the builders before save.
 	roledetail.IDValidator = roledetailDescID.Validators[0].(func(int64) error)
-	sessionFields := schema.Session{}.Fields()
-	_ = sessionFields
-	// sessionDescID is the schema descriptor for id field.
-	sessionDescID := sessionFields[0].Descriptor()
-	// session.IDValidator is a validator for the "id" field. It is called by the builders before save.
-	session.IDValidator = sessionDescID.Validators[0].(func(int64) error)
 	sourceFields := schema.Source{}.Fields()
 	_ = sourceFields
+	// sourceDescOrder is the schema descriptor for order field.
+	sourceDescOrder := sourceFields[2].Descriptor()
+	// source.OrderValidator is a validator for the "order" field. It is called by the builders before save.
+	source.OrderValidator = sourceDescOrder.Validators[0].(func(int64) error)
 	// sourceDescID is the schema descriptor for id field.
 	sourceDescID := sourceFields[0].Descriptor()
 	// source.IDValidator is a validator for the "id" field. It is called by the builders before save.
 	source.IDValidator = sourceDescID.Validators[0].(func(int64) error)
-	sourcehistoryFields := schema.SourceHistory{}.Fields()
-	_ = sourcehistoryFields
-	// sourcehistoryDescID is the schema descriptor for id field.
-	sourcehistoryDescID := sourcehistoryFields[0].Descriptor()
-	// sourcehistory.IDValidator is a validator for the "id" field. It is called by the builders before save.
-	sourcehistory.IDValidator = sourcehistoryDescID.Validators[0].(func(int64) error)
-	targetFields := schema.Target{}.Fields()
-	_ = targetFields
-	// targetDescID is the schema descriptor for id field.
-	targetDescID := targetFields[0].Descriptor()
-	// target.IDValidator is a validator for the "id" field. It is called by the builders before save.
-	target.IDValidator = targetDescID.Validators[0].(func(int64) error)
-	targetdetailFields := schema.TargetDetail{}.Fields()
-	_ = targetdetailFields
-	// targetdetailDescID is the schema descriptor for id field.
-	targetdetailDescID := targetdetailFields[0].Descriptor()
-	// targetdetail.IDValidator is a validator for the "id" field. It is called by the builders before save.
-	targetdetail.IDValidator = targetdetailDescID.Validators[0].(func(int64) error)
+	sourcedetailFields := schema.SourceDetail{}.Fields()
+	_ = sourcedetailFields
+	// sourcedetailDescID is the schema descriptor for id field.
+	sourcedetailDescID := sourcedetailFields[0].Descriptor()
+	// sourcedetail.IDValidator is a validator for the "id" field. It is called by the builders before save.
+	sourcedetail.IDValidator = sourcedetailDescID.Validators[0].(func(int64) error)
+	// sourcedetailDescOrder is the schema descriptor for order field.
+	sourcedetailDescOrder := sourcedetailFields[3].Descriptor()
+	// sourcedetail.OrderValidator is a validator for the "order" field. It is called by the builders before save.
+	sourcedetail.OrderValidator = sourcedetailDescOrder.Validators[0].(func(int64) error)
+	taskFields := schema.Task{}.Fields()
+	_ = taskFields
+	// taskDescStatus is the schema descriptor for status field.
+	taskDescStatus := taskFields[1].Descriptor()
+	// task.DefaultStatus holds the default value on creation for the status field.
+	task.DefaultStatus = taskDescStatus.Default.(string)
+	// taskDescStorageBytes is the schema descriptor for storage_bytes field.
+	taskDescStorageBytes := taskFields[2].Descriptor()
+	// task.DefaultStorageBytes holds the default value on creation for the storage_bytes field.
+	task.DefaultStorageBytes = taskDescStorageBytes.Default.(int64)
+	// task.StorageBytesValidator is a validator for the "storage_bytes" field. It is called by the builders before save.
+	task.StorageBytesValidator = taskDescStorageBytes.Validators[0].(func(int64) error)
+	// taskDescID is the schema descriptor for id field.
+	taskDescID := taskFields[0].Descriptor()
+	// task.IDValidator is a validator for the "id" field. It is called by the builders before save.
+	task.IDValidator = taskDescID.Validators[0].(func(int64) error)
+	taskitemFields := schema.TaskItem{}.Fields()
+	_ = taskitemFields
+	// taskitemDescRunID is the schema descriptor for run_id field.
+	taskitemDescRunID := taskitemFields[1].Descriptor()
+	// taskitem.RunIDValidator is a validator for the "run_id" field. It is called by the builders before save.
+	taskitem.RunIDValidator = taskitemDescRunID.Validators[0].(func(int64) error)
+	// taskitemDescTaskID is the schema descriptor for task_id field.
+	taskitemDescTaskID := taskitemFields[2].Descriptor()
+	// taskitem.TaskIDValidator is a validator for the "task_id" field. It is called by the builders before save.
+	taskitem.TaskIDValidator = taskitemDescTaskID.Validators[0].(func(int64) error)
+	// taskitemDescOrdinal is the schema descriptor for ordinal field.
+	taskitemDescOrdinal := taskitemFields[3].Descriptor()
+	// taskitem.OrdinalValidator is a validator for the "ordinal" field. It is called by the builders before save.
+	taskitem.OrdinalValidator = taskitemDescOrdinal.Validators[0].(func(int) error)
+	// taskitemDescProjectID is the schema descriptor for project_id field.
+	taskitemDescProjectID := taskitemFields[4].Descriptor()
+	// taskitem.ProjectIDValidator is a validator for the "project_id" field. It is called by the builders before save.
+	taskitem.ProjectIDValidator = taskitemDescProjectID.Validators[0].(func(int64) error)
+	// taskitemDescDisplayName is the schema descriptor for display_name field.
+	taskitemDescDisplayName := taskitemFields[6].Descriptor()
+	// taskitem.DefaultDisplayName holds the default value on creation for the display_name field.
+	taskitem.DefaultDisplayName = taskitemDescDisplayName.Default.(string)
+	// taskitemDescID is the schema descriptor for id field.
+	taskitemDescID := taskitemFields[0].Descriptor()
+	// taskitem.IDValidator is a validator for the "id" field. It is called by the builders before save.
+	taskitem.IDValidator = taskitemDescID.Validators[0].(func(int64) error)
 	teamFields := schema.Team{}.Fields()
 	_ = teamFields
+	// teamDescJoinPolicy is the schema descriptor for join_policy field.
+	teamDescJoinPolicy := teamFields[3].Descriptor()
+	// team.DefaultJoinPolicy holds the default value on creation for the join_policy field.
+	team.DefaultJoinPolicy = teamDescJoinPolicy.Default.(string)
 	// teamDescID is the schema descriptor for id field.
 	teamDescID := teamFields[0].Descriptor()
 	// team.IDValidator is a validator for the "id" field. It is called by the builders before save.
 	team.IDValidator = teamDescID.Validators[0].(func(int64) error)
 	termFields := schema.Term{}.Fields()
 	_ = termFields
+	// termDescType is the schema descriptor for type field.
+	termDescType := termFields[5].Descriptor()
+	// term.DefaultType holds the default value on creation for the type field.
+	term.DefaultType = termDescType.Default.(int)
 	// termDescID is the schema descriptor for id field.
 	termDescID := termFields[0].Descriptor()
 	// term.IDValidator is a validator for the "id" field. It is called by the builders before save.
@@ -212,28 +261,32 @@ func init() {
 	termbasedetailDescID := termbasedetailFields[0].Descriptor()
 	// termbasedetail.IDValidator is a validator for the "id" field. It is called by the builders before save.
 	termbasedetail.IDValidator = termbasedetailDescID.Validators[0].(func(int64) error)
-	termhistoryFields := schema.TermHistory{}.Fields()
-	_ = termhistoryFields
-	// termhistoryDescID is the schema descriptor for id field.
-	termhistoryDescID := termhistoryFields[0].Descriptor()
-	// termhistory.IDValidator is a validator for the "id" field. It is called by the builders before save.
-	termhistory.IDValidator = termhistoryDescID.Validators[0].(func(int64) error)
 	translationFields := schema.Translation{}.Fields()
 	_ = translationFields
 	// translationDescID is the schema descriptor for id field.
 	translationDescID := translationFields[0].Descriptor()
 	// translation.IDValidator is a validator for the "id" field. It is called by the builders before save.
 	translation.IDValidator = translationDescID.Validators[0].(func(int64) error)
-	translationhistoryFields := schema.TranslationHistory{}.Fields()
-	_ = translationhistoryFields
-	// translationhistoryDescID is the schema descriptor for id field.
-	translationhistoryDescID := translationhistoryFields[0].Descriptor()
-	// translationhistory.IDValidator is a validator for the "id" field. It is called by the builders before save.
-	translationhistory.IDValidator = translationhistoryDescID.Validators[0].(func(int64) error)
 	userFields := schema.User{}.Fields()
 	_ = userFields
 	// userDescID is the schema descriptor for id field.
 	userDescID := userFields[0].Descriptor()
 	// user.IDValidator is a validator for the "id" field. It is called by the builders before save.
 	user.IDValidator = userDescID.Validators[0].(func(int64) error)
+	workrunFields := schema.WorkRun{}.Fields()
+	_ = workrunFields
+	// workrunDescRetryCount is the schema descriptor for retry_count field.
+	workrunDescRetryCount := workrunFields[7].Descriptor()
+	// workrun.DefaultRetryCount holds the default value on creation for the retry_count field.
+	workrun.DefaultRetryCount = workrunDescRetryCount.Default.(int)
+	// workrun.RetryCountValidator is a validator for the "retry_count" field. It is called by the builders before save.
+	workrun.RetryCountValidator = workrunDescRetryCount.Validators[0].(func(int) error)
+	// workrunDescCancelled is the schema descriptor for cancelled field.
+	workrunDescCancelled := workrunFields[8].Descriptor()
+	// workrun.DefaultCancelled holds the default value on creation for the cancelled field.
+	workrun.DefaultCancelled = workrunDescCancelled.Default.(bool)
+	// workrunDescID is the schema descriptor for id field.
+	workrunDescID := workrunFields[0].Descriptor()
+	// workrun.IDValidator is a validator for the "id" field. It is called by the builders before save.
+	workrun.IDValidator = workrunDescID.Validators[0].(func(int64) error)
 }

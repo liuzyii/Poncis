@@ -4,7 +4,6 @@ package translation
 
 import (
 	"poncis/backend/internal/data/ent/predicate"
-	"time"
 
 	"entgo.io/ent/dialect/sql"
 )
@@ -54,24 +53,9 @@ func IDLTE(id int64) predicate.Translation {
 	return predicate.Translation(sql.FieldLTE(FieldID, id))
 }
 
-// ProjectID applies equality check predicate on the "project_id" field. It's identical to ProjectIDEQ.
-func ProjectID(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldEQ(FieldProjectID, v))
-}
-
 // SourceID applies equality check predicate on the "source_id" field. It's identical to SourceIDEQ.
 func SourceID(v int64) predicate.Translation {
 	return predicate.Translation(sql.FieldEQ(FieldSourceID, v))
-}
-
-// TargetID applies equality check predicate on the "target_id" field. It's identical to TargetIDEQ.
-func TargetID(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldEQ(FieldTargetID, v))
-}
-
-// ContributorID applies equality check predicate on the "contributor_id" field. It's identical to ContributorIDEQ.
-func ContributorID(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldEQ(FieldContributorID, v))
 }
 
 // Content applies equality check predicate on the "content" field. It's identical to ContentEQ.
@@ -79,84 +63,19 @@ func Content(v string) predicate.Translation {
 	return predicate.Translation(sql.FieldEQ(FieldContent, v))
 }
 
-// Selected applies equality check predicate on the "selected" field. It's identical to SelectedEQ.
-func Selected(v bool) predicate.Translation {
-	return predicate.Translation(sql.FieldEQ(FieldSelected, v))
+// CreatedBy applies equality check predicate on the "created_by" field. It's identical to CreatedByEQ.
+func CreatedBy(v int64) predicate.Translation {
+	return predicate.Translation(sql.FieldEQ(FieldCreatedBy, v))
 }
 
-// SelectorID applies equality check predicate on the "selector_id" field. It's identical to SelectorIDEQ.
-func SelectorID(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldEQ(FieldSelectorID, v))
-}
-
-// SelectedAt applies equality check predicate on the "selected_at" field. It's identical to SelectedAtEQ.
-func SelectedAt(v time.Time) predicate.Translation {
-	return predicate.Translation(sql.FieldEQ(FieldSelectedAt, v))
-}
-
-// SourceTextVersion applies equality check predicate on the "source_text_version" field. It's identical to SourceTextVersionEQ.
-func SourceTextVersion(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldEQ(FieldSourceTextVersion, v))
-}
-
-// Version applies equality check predicate on the "version" field. It's identical to VersionEQ.
-func Version(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldEQ(FieldVersion, v))
-}
-
-// UpdatedBy applies equality check predicate on the "updated_by" field. It's identical to UpdatedByEQ.
-func UpdatedBy(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldEQ(FieldUpdatedBy, v))
+// CreatorName applies equality check predicate on the "creator_name" field. It's identical to CreatorNameEQ.
+func CreatorName(v string) predicate.Translation {
+	return predicate.Translation(sql.FieldEQ(FieldCreatorName, v))
 }
 
 // CreatedAt applies equality check predicate on the "created_at" field. It's identical to CreatedAtEQ.
-func CreatedAt(v time.Time) predicate.Translation {
+func CreatedAt(v int64) predicate.Translation {
 	return predicate.Translation(sql.FieldEQ(FieldCreatedAt, v))
-}
-
-// UpdatedAt applies equality check predicate on the "updated_at" field. It's identical to UpdatedAtEQ.
-func UpdatedAt(v time.Time) predicate.Translation {
-	return predicate.Translation(sql.FieldEQ(FieldUpdatedAt, v))
-}
-
-// ProjectIDEQ applies the EQ predicate on the "project_id" field.
-func ProjectIDEQ(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldEQ(FieldProjectID, v))
-}
-
-// ProjectIDNEQ applies the NEQ predicate on the "project_id" field.
-func ProjectIDNEQ(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldNEQ(FieldProjectID, v))
-}
-
-// ProjectIDIn applies the In predicate on the "project_id" field.
-func ProjectIDIn(vs ...int64) predicate.Translation {
-	return predicate.Translation(sql.FieldIn(FieldProjectID, vs...))
-}
-
-// ProjectIDNotIn applies the NotIn predicate on the "project_id" field.
-func ProjectIDNotIn(vs ...int64) predicate.Translation {
-	return predicate.Translation(sql.FieldNotIn(FieldProjectID, vs...))
-}
-
-// ProjectIDGT applies the GT predicate on the "project_id" field.
-func ProjectIDGT(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldGT(FieldProjectID, v))
-}
-
-// ProjectIDGTE applies the GTE predicate on the "project_id" field.
-func ProjectIDGTE(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldGTE(FieldProjectID, v))
-}
-
-// ProjectIDLT applies the LT predicate on the "project_id" field.
-func ProjectIDLT(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldLT(FieldProjectID, v))
-}
-
-// ProjectIDLTE applies the LTE predicate on the "project_id" field.
-func ProjectIDLTE(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldLTE(FieldProjectID, v))
 }
 
 // SourceIDEQ applies the EQ predicate on the "source_id" field.
@@ -197,86 +116,6 @@ func SourceIDLT(v int64) predicate.Translation {
 // SourceIDLTE applies the LTE predicate on the "source_id" field.
 func SourceIDLTE(v int64) predicate.Translation {
 	return predicate.Translation(sql.FieldLTE(FieldSourceID, v))
-}
-
-// TargetIDEQ applies the EQ predicate on the "target_id" field.
-func TargetIDEQ(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldEQ(FieldTargetID, v))
-}
-
-// TargetIDNEQ applies the NEQ predicate on the "target_id" field.
-func TargetIDNEQ(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldNEQ(FieldTargetID, v))
-}
-
-// TargetIDIn applies the In predicate on the "target_id" field.
-func TargetIDIn(vs ...int64) predicate.Translation {
-	return predicate.Translation(sql.FieldIn(FieldTargetID, vs...))
-}
-
-// TargetIDNotIn applies the NotIn predicate on the "target_id" field.
-func TargetIDNotIn(vs ...int64) predicate.Translation {
-	return predicate.Translation(sql.FieldNotIn(FieldTargetID, vs...))
-}
-
-// TargetIDGT applies the GT predicate on the "target_id" field.
-func TargetIDGT(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldGT(FieldTargetID, v))
-}
-
-// TargetIDGTE applies the GTE predicate on the "target_id" field.
-func TargetIDGTE(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldGTE(FieldTargetID, v))
-}
-
-// TargetIDLT applies the LT predicate on the "target_id" field.
-func TargetIDLT(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldLT(FieldTargetID, v))
-}
-
-// TargetIDLTE applies the LTE predicate on the "target_id" field.
-func TargetIDLTE(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldLTE(FieldTargetID, v))
-}
-
-// ContributorIDEQ applies the EQ predicate on the "contributor_id" field.
-func ContributorIDEQ(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldEQ(FieldContributorID, v))
-}
-
-// ContributorIDNEQ applies the NEQ predicate on the "contributor_id" field.
-func ContributorIDNEQ(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldNEQ(FieldContributorID, v))
-}
-
-// ContributorIDIn applies the In predicate on the "contributor_id" field.
-func ContributorIDIn(vs ...int64) predicate.Translation {
-	return predicate.Translation(sql.FieldIn(FieldContributorID, vs...))
-}
-
-// ContributorIDNotIn applies the NotIn predicate on the "contributor_id" field.
-func ContributorIDNotIn(vs ...int64) predicate.Translation {
-	return predicate.Translation(sql.FieldNotIn(FieldContributorID, vs...))
-}
-
-// ContributorIDGT applies the GT predicate on the "contributor_id" field.
-func ContributorIDGT(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldGT(FieldContributorID, v))
-}
-
-// ContributorIDGTE applies the GTE predicate on the "contributor_id" field.
-func ContributorIDGTE(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldGTE(FieldContributorID, v))
-}
-
-// ContributorIDLT applies the LT predicate on the "contributor_id" field.
-func ContributorIDLT(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldLT(FieldContributorID, v))
-}
-
-// ContributorIDLTE applies the LTE predicate on the "contributor_id" field.
-func ContributorIDLTE(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldLTE(FieldContributorID, v))
 }
 
 // ContentEQ applies the EQ predicate on the "content" field.
@@ -354,303 +193,168 @@ func ContentContainsFold(v string) predicate.Translation {
 	return predicate.Translation(sql.FieldContainsFold(FieldContent, v))
 }
 
-// SelectedEQ applies the EQ predicate on the "selected" field.
-func SelectedEQ(v bool) predicate.Translation {
-	return predicate.Translation(sql.FieldEQ(FieldSelected, v))
+// CreatedByEQ applies the EQ predicate on the "created_by" field.
+func CreatedByEQ(v int64) predicate.Translation {
+	return predicate.Translation(sql.FieldEQ(FieldCreatedBy, v))
 }
 
-// SelectedNEQ applies the NEQ predicate on the "selected" field.
-func SelectedNEQ(v bool) predicate.Translation {
-	return predicate.Translation(sql.FieldNEQ(FieldSelected, v))
+// CreatedByNEQ applies the NEQ predicate on the "created_by" field.
+func CreatedByNEQ(v int64) predicate.Translation {
+	return predicate.Translation(sql.FieldNEQ(FieldCreatedBy, v))
 }
 
-// SelectedIsNil applies the IsNil predicate on the "selected" field.
-func SelectedIsNil() predicate.Translation {
-	return predicate.Translation(sql.FieldIsNull(FieldSelected))
+// CreatedByIn applies the In predicate on the "created_by" field.
+func CreatedByIn(vs ...int64) predicate.Translation {
+	return predicate.Translation(sql.FieldIn(FieldCreatedBy, vs...))
 }
 
-// SelectedNotNil applies the NotNil predicate on the "selected" field.
-func SelectedNotNil() predicate.Translation {
-	return predicate.Translation(sql.FieldNotNull(FieldSelected))
+// CreatedByNotIn applies the NotIn predicate on the "created_by" field.
+func CreatedByNotIn(vs ...int64) predicate.Translation {
+	return predicate.Translation(sql.FieldNotIn(FieldCreatedBy, vs...))
 }
 
-// SelectorIDEQ applies the EQ predicate on the "selector_id" field.
-func SelectorIDEQ(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldEQ(FieldSelectorID, v))
+// CreatedByGT applies the GT predicate on the "created_by" field.
+func CreatedByGT(v int64) predicate.Translation {
+	return predicate.Translation(sql.FieldGT(FieldCreatedBy, v))
 }
 
-// SelectorIDNEQ applies the NEQ predicate on the "selector_id" field.
-func SelectorIDNEQ(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldNEQ(FieldSelectorID, v))
+// CreatedByGTE applies the GTE predicate on the "created_by" field.
+func CreatedByGTE(v int64) predicate.Translation {
+	return predicate.Translation(sql.FieldGTE(FieldCreatedBy, v))
 }
 
-// SelectorIDIn applies the In predicate on the "selector_id" field.
-func SelectorIDIn(vs ...int64) predicate.Translation {
-	return predicate.Translation(sql.FieldIn(FieldSelectorID, vs...))
+// CreatedByLT applies the LT predicate on the "created_by" field.
+func CreatedByLT(v int64) predicate.Translation {
+	return predicate.Translation(sql.FieldLT(FieldCreatedBy, v))
 }
 
-// SelectorIDNotIn applies the NotIn predicate on the "selector_id" field.
-func SelectorIDNotIn(vs ...int64) predicate.Translation {
-	return predicate.Translation(sql.FieldNotIn(FieldSelectorID, vs...))
+// CreatedByLTE applies the LTE predicate on the "created_by" field.
+func CreatedByLTE(v int64) predicate.Translation {
+	return predicate.Translation(sql.FieldLTE(FieldCreatedBy, v))
 }
 
-// SelectorIDGT applies the GT predicate on the "selector_id" field.
-func SelectorIDGT(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldGT(FieldSelectorID, v))
+// CreatedByIsNil applies the IsNil predicate on the "created_by" field.
+func CreatedByIsNil() predicate.Translation {
+	return predicate.Translation(sql.FieldIsNull(FieldCreatedBy))
 }
 
-// SelectorIDGTE applies the GTE predicate on the "selector_id" field.
-func SelectorIDGTE(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldGTE(FieldSelectorID, v))
+// CreatedByNotNil applies the NotNil predicate on the "created_by" field.
+func CreatedByNotNil() predicate.Translation {
+	return predicate.Translation(sql.FieldNotNull(FieldCreatedBy))
 }
 
-// SelectorIDLT applies the LT predicate on the "selector_id" field.
-func SelectorIDLT(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldLT(FieldSelectorID, v))
+// CreatorNameEQ applies the EQ predicate on the "creator_name" field.
+func CreatorNameEQ(v string) predicate.Translation {
+	return predicate.Translation(sql.FieldEQ(FieldCreatorName, v))
 }
 
-// SelectorIDLTE applies the LTE predicate on the "selector_id" field.
-func SelectorIDLTE(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldLTE(FieldSelectorID, v))
+// CreatorNameNEQ applies the NEQ predicate on the "creator_name" field.
+func CreatorNameNEQ(v string) predicate.Translation {
+	return predicate.Translation(sql.FieldNEQ(FieldCreatorName, v))
 }
 
-// SelectorIDIsNil applies the IsNil predicate on the "selector_id" field.
-func SelectorIDIsNil() predicate.Translation {
-	return predicate.Translation(sql.FieldIsNull(FieldSelectorID))
+// CreatorNameIn applies the In predicate on the "creator_name" field.
+func CreatorNameIn(vs ...string) predicate.Translation {
+	return predicate.Translation(sql.FieldIn(FieldCreatorName, vs...))
 }
 
-// SelectorIDNotNil applies the NotNil predicate on the "selector_id" field.
-func SelectorIDNotNil() predicate.Translation {
-	return predicate.Translation(sql.FieldNotNull(FieldSelectorID))
+// CreatorNameNotIn applies the NotIn predicate on the "creator_name" field.
+func CreatorNameNotIn(vs ...string) predicate.Translation {
+	return predicate.Translation(sql.FieldNotIn(FieldCreatorName, vs...))
 }
 
-// SelectedAtEQ applies the EQ predicate on the "selected_at" field.
-func SelectedAtEQ(v time.Time) predicate.Translation {
-	return predicate.Translation(sql.FieldEQ(FieldSelectedAt, v))
+// CreatorNameGT applies the GT predicate on the "creator_name" field.
+func CreatorNameGT(v string) predicate.Translation {
+	return predicate.Translation(sql.FieldGT(FieldCreatorName, v))
 }
 
-// SelectedAtNEQ applies the NEQ predicate on the "selected_at" field.
-func SelectedAtNEQ(v time.Time) predicate.Translation {
-	return predicate.Translation(sql.FieldNEQ(FieldSelectedAt, v))
+// CreatorNameGTE applies the GTE predicate on the "creator_name" field.
+func CreatorNameGTE(v string) predicate.Translation {
+	return predicate.Translation(sql.FieldGTE(FieldCreatorName, v))
 }
 
-// SelectedAtIn applies the In predicate on the "selected_at" field.
-func SelectedAtIn(vs ...time.Time) predicate.Translation {
-	return predicate.Translation(sql.FieldIn(FieldSelectedAt, vs...))
+// CreatorNameLT applies the LT predicate on the "creator_name" field.
+func CreatorNameLT(v string) predicate.Translation {
+	return predicate.Translation(sql.FieldLT(FieldCreatorName, v))
 }
 
-// SelectedAtNotIn applies the NotIn predicate on the "selected_at" field.
-func SelectedAtNotIn(vs ...time.Time) predicate.Translation {
-	return predicate.Translation(sql.FieldNotIn(FieldSelectedAt, vs...))
+// CreatorNameLTE applies the LTE predicate on the "creator_name" field.
+func CreatorNameLTE(v string) predicate.Translation {
+	return predicate.Translation(sql.FieldLTE(FieldCreatorName, v))
 }
 
-// SelectedAtGT applies the GT predicate on the "selected_at" field.
-func SelectedAtGT(v time.Time) predicate.Translation {
-	return predicate.Translation(sql.FieldGT(FieldSelectedAt, v))
+// CreatorNameContains applies the Contains predicate on the "creator_name" field.
+func CreatorNameContains(v string) predicate.Translation {
+	return predicate.Translation(sql.FieldContains(FieldCreatorName, v))
 }
 
-// SelectedAtGTE applies the GTE predicate on the "selected_at" field.
-func SelectedAtGTE(v time.Time) predicate.Translation {
-	return predicate.Translation(sql.FieldGTE(FieldSelectedAt, v))
+// CreatorNameHasPrefix applies the HasPrefix predicate on the "creator_name" field.
+func CreatorNameHasPrefix(v string) predicate.Translation {
+	return predicate.Translation(sql.FieldHasPrefix(FieldCreatorName, v))
 }
 
-// SelectedAtLT applies the LT predicate on the "selected_at" field.
-func SelectedAtLT(v time.Time) predicate.Translation {
-	return predicate.Translation(sql.FieldLT(FieldSelectedAt, v))
+// CreatorNameHasSuffix applies the HasSuffix predicate on the "creator_name" field.
+func CreatorNameHasSuffix(v string) predicate.Translation {
+	return predicate.Translation(sql.FieldHasSuffix(FieldCreatorName, v))
 }
 
-// SelectedAtLTE applies the LTE predicate on the "selected_at" field.
-func SelectedAtLTE(v time.Time) predicate.Translation {
-	return predicate.Translation(sql.FieldLTE(FieldSelectedAt, v))
+// CreatorNameIsNil applies the IsNil predicate on the "creator_name" field.
+func CreatorNameIsNil() predicate.Translation {
+	return predicate.Translation(sql.FieldIsNull(FieldCreatorName))
 }
 
-// SelectedAtIsNil applies the IsNil predicate on the "selected_at" field.
-func SelectedAtIsNil() predicate.Translation {
-	return predicate.Translation(sql.FieldIsNull(FieldSelectedAt))
+// CreatorNameNotNil applies the NotNil predicate on the "creator_name" field.
+func CreatorNameNotNil() predicate.Translation {
+	return predicate.Translation(sql.FieldNotNull(FieldCreatorName))
 }
 
-// SelectedAtNotNil applies the NotNil predicate on the "selected_at" field.
-func SelectedAtNotNil() predicate.Translation {
-	return predicate.Translation(sql.FieldNotNull(FieldSelectedAt))
+// CreatorNameEqualFold applies the EqualFold predicate on the "creator_name" field.
+func CreatorNameEqualFold(v string) predicate.Translation {
+	return predicate.Translation(sql.FieldEqualFold(FieldCreatorName, v))
 }
 
-// SourceTextVersionEQ applies the EQ predicate on the "source_text_version" field.
-func SourceTextVersionEQ(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldEQ(FieldSourceTextVersion, v))
-}
-
-// SourceTextVersionNEQ applies the NEQ predicate on the "source_text_version" field.
-func SourceTextVersionNEQ(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldNEQ(FieldSourceTextVersion, v))
-}
-
-// SourceTextVersionIn applies the In predicate on the "source_text_version" field.
-func SourceTextVersionIn(vs ...int64) predicate.Translation {
-	return predicate.Translation(sql.FieldIn(FieldSourceTextVersion, vs...))
-}
-
-// SourceTextVersionNotIn applies the NotIn predicate on the "source_text_version" field.
-func SourceTextVersionNotIn(vs ...int64) predicate.Translation {
-	return predicate.Translation(sql.FieldNotIn(FieldSourceTextVersion, vs...))
-}
-
-// SourceTextVersionGT applies the GT predicate on the "source_text_version" field.
-func SourceTextVersionGT(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldGT(FieldSourceTextVersion, v))
-}
-
-// SourceTextVersionGTE applies the GTE predicate on the "source_text_version" field.
-func SourceTextVersionGTE(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldGTE(FieldSourceTextVersion, v))
-}
-
-// SourceTextVersionLT applies the LT predicate on the "source_text_version" field.
-func SourceTextVersionLT(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldLT(FieldSourceTextVersion, v))
-}
-
-// SourceTextVersionLTE applies the LTE predicate on the "source_text_version" field.
-func SourceTextVersionLTE(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldLTE(FieldSourceTextVersion, v))
-}
-
-// VersionEQ applies the EQ predicate on the "version" field.
-func VersionEQ(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldEQ(FieldVersion, v))
-}
-
-// VersionNEQ applies the NEQ predicate on the "version" field.
-func VersionNEQ(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldNEQ(FieldVersion, v))
-}
-
-// VersionIn applies the In predicate on the "version" field.
-func VersionIn(vs ...int64) predicate.Translation {
-	return predicate.Translation(sql.FieldIn(FieldVersion, vs...))
-}
-
-// VersionNotIn applies the NotIn predicate on the "version" field.
-func VersionNotIn(vs ...int64) predicate.Translation {
-	return predicate.Translation(sql.FieldNotIn(FieldVersion, vs...))
-}
-
-// VersionGT applies the GT predicate on the "version" field.
-func VersionGT(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldGT(FieldVersion, v))
-}
-
-// VersionGTE applies the GTE predicate on the "version" field.
-func VersionGTE(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldGTE(FieldVersion, v))
-}
-
-// VersionLT applies the LT predicate on the "version" field.
-func VersionLT(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldLT(FieldVersion, v))
-}
-
-// VersionLTE applies the LTE predicate on the "version" field.
-func VersionLTE(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldLTE(FieldVersion, v))
-}
-
-// VersionIsNil applies the IsNil predicate on the "version" field.
-func VersionIsNil() predicate.Translation {
-	return predicate.Translation(sql.FieldIsNull(FieldVersion))
-}
-
-// VersionNotNil applies the NotNil predicate on the "version" field.
-func VersionNotNil() predicate.Translation {
-	return predicate.Translation(sql.FieldNotNull(FieldVersion))
-}
-
-// UpdatedByEQ applies the EQ predicate on the "updated_by" field.
-func UpdatedByEQ(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldEQ(FieldUpdatedBy, v))
-}
-
-// UpdatedByNEQ applies the NEQ predicate on the "updated_by" field.
-func UpdatedByNEQ(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldNEQ(FieldUpdatedBy, v))
-}
-
-// UpdatedByIn applies the In predicate on the "updated_by" field.
-func UpdatedByIn(vs ...int64) predicate.Translation {
-	return predicate.Translation(sql.FieldIn(FieldUpdatedBy, vs...))
-}
-
-// UpdatedByNotIn applies the NotIn predicate on the "updated_by" field.
-func UpdatedByNotIn(vs ...int64) predicate.Translation {
-	return predicate.Translation(sql.FieldNotIn(FieldUpdatedBy, vs...))
-}
-
-// UpdatedByGT applies the GT predicate on the "updated_by" field.
-func UpdatedByGT(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldGT(FieldUpdatedBy, v))
-}
-
-// UpdatedByGTE applies the GTE predicate on the "updated_by" field.
-func UpdatedByGTE(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldGTE(FieldUpdatedBy, v))
-}
-
-// UpdatedByLT applies the LT predicate on the "updated_by" field.
-func UpdatedByLT(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldLT(FieldUpdatedBy, v))
-}
-
-// UpdatedByLTE applies the LTE predicate on the "updated_by" field.
-func UpdatedByLTE(v int64) predicate.Translation {
-	return predicate.Translation(sql.FieldLTE(FieldUpdatedBy, v))
-}
-
-// UpdatedByIsNil applies the IsNil predicate on the "updated_by" field.
-func UpdatedByIsNil() predicate.Translation {
-	return predicate.Translation(sql.FieldIsNull(FieldUpdatedBy))
-}
-
-// UpdatedByNotNil applies the NotNil predicate on the "updated_by" field.
-func UpdatedByNotNil() predicate.Translation {
-	return predicate.Translation(sql.FieldNotNull(FieldUpdatedBy))
+// CreatorNameContainsFold applies the ContainsFold predicate on the "creator_name" field.
+func CreatorNameContainsFold(v string) predicate.Translation {
+	return predicate.Translation(sql.FieldContainsFold(FieldCreatorName, v))
 }
 
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.
-func CreatedAtEQ(v time.Time) predicate.Translation {
+func CreatedAtEQ(v int64) predicate.Translation {
 	return predicate.Translation(sql.FieldEQ(FieldCreatedAt, v))
 }
 
 // CreatedAtNEQ applies the NEQ predicate on the "created_at" field.
-func CreatedAtNEQ(v time.Time) predicate.Translation {
+func CreatedAtNEQ(v int64) predicate.Translation {
 	return predicate.Translation(sql.FieldNEQ(FieldCreatedAt, v))
 }
 
 // CreatedAtIn applies the In predicate on the "created_at" field.
-func CreatedAtIn(vs ...time.Time) predicate.Translation {
+func CreatedAtIn(vs ...int64) predicate.Translation {
 	return predicate.Translation(sql.FieldIn(FieldCreatedAt, vs...))
 }
 
 // CreatedAtNotIn applies the NotIn predicate on the "created_at" field.
-func CreatedAtNotIn(vs ...time.Time) predicate.Translation {
+func CreatedAtNotIn(vs ...int64) predicate.Translation {
 	return predicate.Translation(sql.FieldNotIn(FieldCreatedAt, vs...))
 }
 
 // CreatedAtGT applies the GT predicate on the "created_at" field.
-func CreatedAtGT(v time.Time) predicate.Translation {
+func CreatedAtGT(v int64) predicate.Translation {
 	return predicate.Translation(sql.FieldGT(FieldCreatedAt, v))
 }
 
 // CreatedAtGTE applies the GTE predicate on the "created_at" field.
-func CreatedAtGTE(v time.Time) predicate.Translation {
+func CreatedAtGTE(v int64) predicate.Translation {
 	return predicate.Translation(sql.FieldGTE(FieldCreatedAt, v))
 }
 
 // CreatedAtLT applies the LT predicate on the "created_at" field.
-func CreatedAtLT(v time.Time) predicate.Translation {
+func CreatedAtLT(v int64) predicate.Translation {
 	return predicate.Translation(sql.FieldLT(FieldCreatedAt, v))
 }
 
 // CreatedAtLTE applies the LTE predicate on the "created_at" field.
-func CreatedAtLTE(v time.Time) predicate.Translation {
+func CreatedAtLTE(v int64) predicate.Translation {
 	return predicate.Translation(sql.FieldLTE(FieldCreatedAt, v))
 }
 
@@ -662,56 +366,6 @@ func CreatedAtIsNil() predicate.Translation {
 // CreatedAtNotNil applies the NotNil predicate on the "created_at" field.
 func CreatedAtNotNil() predicate.Translation {
 	return predicate.Translation(sql.FieldNotNull(FieldCreatedAt))
-}
-
-// UpdatedAtEQ applies the EQ predicate on the "updated_at" field.
-func UpdatedAtEQ(v time.Time) predicate.Translation {
-	return predicate.Translation(sql.FieldEQ(FieldUpdatedAt, v))
-}
-
-// UpdatedAtNEQ applies the NEQ predicate on the "updated_at" field.
-func UpdatedAtNEQ(v time.Time) predicate.Translation {
-	return predicate.Translation(sql.FieldNEQ(FieldUpdatedAt, v))
-}
-
-// UpdatedAtIn applies the In predicate on the "updated_at" field.
-func UpdatedAtIn(vs ...time.Time) predicate.Translation {
-	return predicate.Translation(sql.FieldIn(FieldUpdatedAt, vs...))
-}
-
-// UpdatedAtNotIn applies the NotIn predicate on the "updated_at" field.
-func UpdatedAtNotIn(vs ...time.Time) predicate.Translation {
-	return predicate.Translation(sql.FieldNotIn(FieldUpdatedAt, vs...))
-}
-
-// UpdatedAtGT applies the GT predicate on the "updated_at" field.
-func UpdatedAtGT(v time.Time) predicate.Translation {
-	return predicate.Translation(sql.FieldGT(FieldUpdatedAt, v))
-}
-
-// UpdatedAtGTE applies the GTE predicate on the "updated_at" field.
-func UpdatedAtGTE(v time.Time) predicate.Translation {
-	return predicate.Translation(sql.FieldGTE(FieldUpdatedAt, v))
-}
-
-// UpdatedAtLT applies the LT predicate on the "updated_at" field.
-func UpdatedAtLT(v time.Time) predicate.Translation {
-	return predicate.Translation(sql.FieldLT(FieldUpdatedAt, v))
-}
-
-// UpdatedAtLTE applies the LTE predicate on the "updated_at" field.
-func UpdatedAtLTE(v time.Time) predicate.Translation {
-	return predicate.Translation(sql.FieldLTE(FieldUpdatedAt, v))
-}
-
-// UpdatedAtIsNil applies the IsNil predicate on the "updated_at" field.
-func UpdatedAtIsNil() predicate.Translation {
-	return predicate.Translation(sql.FieldIsNull(FieldUpdatedAt))
-}
-
-// UpdatedAtNotNil applies the NotNil predicate on the "updated_at" field.
-func UpdatedAtNotNil() predicate.Translation {
-	return predicate.Translation(sql.FieldNotNull(FieldUpdatedAt))
 }
 
 // And groups predicates with the AND operator between them.

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"poncis/backend/internal/data/ent/membershiprequest"
 	"poncis/backend/internal/data/ent/predicate"
-	"time"
 
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
@@ -181,16 +180,23 @@ func (_u *MembershipRequestUpdate) ClearVersion() *MembershipRequestUpdate {
 }
 
 // SetCreatedAt sets the "created_at" field.
-func (_u *MembershipRequestUpdate) SetCreatedAt(v time.Time) *MembershipRequestUpdate {
+func (_u *MembershipRequestUpdate) SetCreatedAt(v int64) *MembershipRequestUpdate {
+	_u.mutation.ResetCreatedAt()
 	_u.mutation.SetCreatedAt(v)
 	return _u
 }
 
 // SetNillableCreatedAt sets the "created_at" field if the given value is not nil.
-func (_u *MembershipRequestUpdate) SetNillableCreatedAt(v *time.Time) *MembershipRequestUpdate {
+func (_u *MembershipRequestUpdate) SetNillableCreatedAt(v *int64) *MembershipRequestUpdate {
 	if v != nil {
 		_u.SetCreatedAt(*v)
 	}
+	return _u
+}
+
+// AddCreatedAt adds value to the "created_at" field.
+func (_u *MembershipRequestUpdate) AddCreatedAt(v int64) *MembershipRequestUpdate {
+	_u.mutation.AddCreatedAt(v)
 	return _u
 }
 
@@ -201,57 +207,44 @@ func (_u *MembershipRequestUpdate) ClearCreatedAt() *MembershipRequestUpdate {
 }
 
 // SetExpiresAt sets the "expires_at" field.
-func (_u *MembershipRequestUpdate) SetExpiresAt(v time.Time) *MembershipRequestUpdate {
+func (_u *MembershipRequestUpdate) SetExpiresAt(v int64) *MembershipRequestUpdate {
+	_u.mutation.ResetExpiresAt()
 	_u.mutation.SetExpiresAt(v)
 	return _u
 }
 
 // SetNillableExpiresAt sets the "expires_at" field if the given value is not nil.
-func (_u *MembershipRequestUpdate) SetNillableExpiresAt(v *time.Time) *MembershipRequestUpdate {
+func (_u *MembershipRequestUpdate) SetNillableExpiresAt(v *int64) *MembershipRequestUpdate {
 	if v != nil {
 		_u.SetExpiresAt(*v)
 	}
 	return _u
 }
 
-// SetDecidedBy sets the "decided_by" field.
-func (_u *MembershipRequestUpdate) SetDecidedBy(v int64) *MembershipRequestUpdate {
-	_u.mutation.ResetDecidedBy()
-	_u.mutation.SetDecidedBy(v)
-	return _u
-}
-
-// SetNillableDecidedBy sets the "decided_by" field if the given value is not nil.
-func (_u *MembershipRequestUpdate) SetNillableDecidedBy(v *int64) *MembershipRequestUpdate {
-	if v != nil {
-		_u.SetDecidedBy(*v)
-	}
-	return _u
-}
-
-// AddDecidedBy adds value to the "decided_by" field.
-func (_u *MembershipRequestUpdate) AddDecidedBy(v int64) *MembershipRequestUpdate {
-	_u.mutation.AddDecidedBy(v)
-	return _u
-}
-
-// ClearDecidedBy clears the value of the "decided_by" field.
-func (_u *MembershipRequestUpdate) ClearDecidedBy() *MembershipRequestUpdate {
-	_u.mutation.ClearDecidedBy()
+// AddExpiresAt adds value to the "expires_at" field.
+func (_u *MembershipRequestUpdate) AddExpiresAt(v int64) *MembershipRequestUpdate {
+	_u.mutation.AddExpiresAt(v)
 	return _u
 }
 
 // SetDecidedAt sets the "decided_at" field.
-func (_u *MembershipRequestUpdate) SetDecidedAt(v time.Time) *MembershipRequestUpdate {
+func (_u *MembershipRequestUpdate) SetDecidedAt(v int64) *MembershipRequestUpdate {
+	_u.mutation.ResetDecidedAt()
 	_u.mutation.SetDecidedAt(v)
 	return _u
 }
 
 // SetNillableDecidedAt sets the "decided_at" field if the given value is not nil.
-func (_u *MembershipRequestUpdate) SetNillableDecidedAt(v *time.Time) *MembershipRequestUpdate {
+func (_u *MembershipRequestUpdate) SetNillableDecidedAt(v *int64) *MembershipRequestUpdate {
 	if v != nil {
 		_u.SetDecidedAt(*v)
 	}
+	return _u
+}
+
+// AddDecidedAt adds value to the "decided_at" field.
+func (_u *MembershipRequestUpdate) AddDecidedAt(v int64) *MembershipRequestUpdate {
+	_u.mutation.AddDecidedAt(v)
 	return _u
 }
 
@@ -367,28 +360,28 @@ func (_u *MembershipRequestUpdate) sqlSave(ctx context.Context) (_node int, err 
 		_spec.ClearField(membershiprequest.FieldVersion, field.TypeInt64)
 	}
 	if value, ok := _u.mutation.CreatedAt(); ok {
-		_spec.SetField(membershiprequest.FieldCreatedAt, field.TypeTime, value)
+		_spec.SetField(membershiprequest.FieldCreatedAt, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedCreatedAt(); ok {
+		_spec.AddField(membershiprequest.FieldCreatedAt, field.TypeInt64, value)
 	}
 	if _u.mutation.CreatedAtCleared() {
-		_spec.ClearField(membershiprequest.FieldCreatedAt, field.TypeTime)
+		_spec.ClearField(membershiprequest.FieldCreatedAt, field.TypeInt64)
 	}
 	if value, ok := _u.mutation.ExpiresAt(); ok {
-		_spec.SetField(membershiprequest.FieldExpiresAt, field.TypeTime, value)
+		_spec.SetField(membershiprequest.FieldExpiresAt, field.TypeInt64, value)
 	}
-	if value, ok := _u.mutation.DecidedBy(); ok {
-		_spec.SetField(membershiprequest.FieldDecidedBy, field.TypeInt64, value)
-	}
-	if value, ok := _u.mutation.AddedDecidedBy(); ok {
-		_spec.AddField(membershiprequest.FieldDecidedBy, field.TypeInt64, value)
-	}
-	if _u.mutation.DecidedByCleared() {
-		_spec.ClearField(membershiprequest.FieldDecidedBy, field.TypeInt64)
+	if value, ok := _u.mutation.AddedExpiresAt(); ok {
+		_spec.AddField(membershiprequest.FieldExpiresAt, field.TypeInt64, value)
 	}
 	if value, ok := _u.mutation.DecidedAt(); ok {
-		_spec.SetField(membershiprequest.FieldDecidedAt, field.TypeTime, value)
+		_spec.SetField(membershiprequest.FieldDecidedAt, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedDecidedAt(); ok {
+		_spec.AddField(membershiprequest.FieldDecidedAt, field.TypeInt64, value)
 	}
 	if _u.mutation.DecidedAtCleared() {
-		_spec.ClearField(membershiprequest.FieldDecidedAt, field.TypeTime)
+		_spec.ClearField(membershiprequest.FieldDecidedAt, field.TypeInt64)
 	}
 	_spec.AddModifiers(_u.modifiers...)
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
@@ -564,16 +557,23 @@ func (_u *MembershipRequestUpdateOne) ClearVersion() *MembershipRequestUpdateOne
 }
 
 // SetCreatedAt sets the "created_at" field.
-func (_u *MembershipRequestUpdateOne) SetCreatedAt(v time.Time) *MembershipRequestUpdateOne {
+func (_u *MembershipRequestUpdateOne) SetCreatedAt(v int64) *MembershipRequestUpdateOne {
+	_u.mutation.ResetCreatedAt()
 	_u.mutation.SetCreatedAt(v)
 	return _u
 }
 
 // SetNillableCreatedAt sets the "created_at" field if the given value is not nil.
-func (_u *MembershipRequestUpdateOne) SetNillableCreatedAt(v *time.Time) *MembershipRequestUpdateOne {
+func (_u *MembershipRequestUpdateOne) SetNillableCreatedAt(v *int64) *MembershipRequestUpdateOne {
 	if v != nil {
 		_u.SetCreatedAt(*v)
 	}
+	return _u
+}
+
+// AddCreatedAt adds value to the "created_at" field.
+func (_u *MembershipRequestUpdateOne) AddCreatedAt(v int64) *MembershipRequestUpdateOne {
+	_u.mutation.AddCreatedAt(v)
 	return _u
 }
 
@@ -584,57 +584,44 @@ func (_u *MembershipRequestUpdateOne) ClearCreatedAt() *MembershipRequestUpdateO
 }
 
 // SetExpiresAt sets the "expires_at" field.
-func (_u *MembershipRequestUpdateOne) SetExpiresAt(v time.Time) *MembershipRequestUpdateOne {
+func (_u *MembershipRequestUpdateOne) SetExpiresAt(v int64) *MembershipRequestUpdateOne {
+	_u.mutation.ResetExpiresAt()
 	_u.mutation.SetExpiresAt(v)
 	return _u
 }
 
 // SetNillableExpiresAt sets the "expires_at" field if the given value is not nil.
-func (_u *MembershipRequestUpdateOne) SetNillableExpiresAt(v *time.Time) *MembershipRequestUpdateOne {
+func (_u *MembershipRequestUpdateOne) SetNillableExpiresAt(v *int64) *MembershipRequestUpdateOne {
 	if v != nil {
 		_u.SetExpiresAt(*v)
 	}
 	return _u
 }
 
-// SetDecidedBy sets the "decided_by" field.
-func (_u *MembershipRequestUpdateOne) SetDecidedBy(v int64) *MembershipRequestUpdateOne {
-	_u.mutation.ResetDecidedBy()
-	_u.mutation.SetDecidedBy(v)
-	return _u
-}
-
-// SetNillableDecidedBy sets the "decided_by" field if the given value is not nil.
-func (_u *MembershipRequestUpdateOne) SetNillableDecidedBy(v *int64) *MembershipRequestUpdateOne {
-	if v != nil {
-		_u.SetDecidedBy(*v)
-	}
-	return _u
-}
-
-// AddDecidedBy adds value to the "decided_by" field.
-func (_u *MembershipRequestUpdateOne) AddDecidedBy(v int64) *MembershipRequestUpdateOne {
-	_u.mutation.AddDecidedBy(v)
-	return _u
-}
-
-// ClearDecidedBy clears the value of the "decided_by" field.
-func (_u *MembershipRequestUpdateOne) ClearDecidedBy() *MembershipRequestUpdateOne {
-	_u.mutation.ClearDecidedBy()
+// AddExpiresAt adds value to the "expires_at" field.
+func (_u *MembershipRequestUpdateOne) AddExpiresAt(v int64) *MembershipRequestUpdateOne {
+	_u.mutation.AddExpiresAt(v)
 	return _u
 }
 
 // SetDecidedAt sets the "decided_at" field.
-func (_u *MembershipRequestUpdateOne) SetDecidedAt(v time.Time) *MembershipRequestUpdateOne {
+func (_u *MembershipRequestUpdateOne) SetDecidedAt(v int64) *MembershipRequestUpdateOne {
+	_u.mutation.ResetDecidedAt()
 	_u.mutation.SetDecidedAt(v)
 	return _u
 }
 
 // SetNillableDecidedAt sets the "decided_at" field if the given value is not nil.
-func (_u *MembershipRequestUpdateOne) SetNillableDecidedAt(v *time.Time) *MembershipRequestUpdateOne {
+func (_u *MembershipRequestUpdateOne) SetNillableDecidedAt(v *int64) *MembershipRequestUpdateOne {
 	if v != nil {
 		_u.SetDecidedAt(*v)
 	}
+	return _u
+}
+
+// AddDecidedAt adds value to the "decided_at" field.
+func (_u *MembershipRequestUpdateOne) AddDecidedAt(v int64) *MembershipRequestUpdateOne {
+	_u.mutation.AddDecidedAt(v)
 	return _u
 }
 
@@ -780,28 +767,28 @@ func (_u *MembershipRequestUpdateOne) sqlSave(ctx context.Context) (_node *Membe
 		_spec.ClearField(membershiprequest.FieldVersion, field.TypeInt64)
 	}
 	if value, ok := _u.mutation.CreatedAt(); ok {
-		_spec.SetField(membershiprequest.FieldCreatedAt, field.TypeTime, value)
+		_spec.SetField(membershiprequest.FieldCreatedAt, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedCreatedAt(); ok {
+		_spec.AddField(membershiprequest.FieldCreatedAt, field.TypeInt64, value)
 	}
 	if _u.mutation.CreatedAtCleared() {
-		_spec.ClearField(membershiprequest.FieldCreatedAt, field.TypeTime)
+		_spec.ClearField(membershiprequest.FieldCreatedAt, field.TypeInt64)
 	}
 	if value, ok := _u.mutation.ExpiresAt(); ok {
-		_spec.SetField(membershiprequest.FieldExpiresAt, field.TypeTime, value)
+		_spec.SetField(membershiprequest.FieldExpiresAt, field.TypeInt64, value)
 	}
-	if value, ok := _u.mutation.DecidedBy(); ok {
-		_spec.SetField(membershiprequest.FieldDecidedBy, field.TypeInt64, value)
-	}
-	if value, ok := _u.mutation.AddedDecidedBy(); ok {
-		_spec.AddField(membershiprequest.FieldDecidedBy, field.TypeInt64, value)
-	}
-	if _u.mutation.DecidedByCleared() {
-		_spec.ClearField(membershiprequest.FieldDecidedBy, field.TypeInt64)
+	if value, ok := _u.mutation.AddedExpiresAt(); ok {
+		_spec.AddField(membershiprequest.FieldExpiresAt, field.TypeInt64, value)
 	}
 	if value, ok := _u.mutation.DecidedAt(); ok {
-		_spec.SetField(membershiprequest.FieldDecidedAt, field.TypeTime, value)
+		_spec.SetField(membershiprequest.FieldDecidedAt, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedDecidedAt(); ok {
+		_spec.AddField(membershiprequest.FieldDecidedAt, field.TypeInt64, value)
 	}
 	if _u.mutation.DecidedAtCleared() {
-		_spec.ClearField(membershiprequest.FieldDecidedAt, field.TypeTime)
+		_spec.ClearField(membershiprequest.FieldDecidedAt, field.TypeInt64)
 	}
 	_spec.AddModifiers(_u.modifiers...)
 	_node = &MembershipRequest{config: _u.config}

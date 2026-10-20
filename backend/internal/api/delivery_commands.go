@@ -14,89 +14,72 @@ import (
 	"poncis/backend/internal/biz"
 	"poncis/backend/internal/biz/delivery"
 	"poncis/backend/internal/biz/iam"
+	"poncis/backend/internal/biz/tasks"
 )
 
 type assetResponse struct {
-	ID                int64     `json:"id,string"`
-	ProjectID         *int64    `json:"project_id,string"`
-	TeamID            *int64    `json:"team_id,string"`
-	UserID            *int64    `json:"user_id,string"`
-	Purpose           string    `json:"purpose"`
-	Name              string    `json:"name"`
-	DisplayName       string    `json:"display_name"`
-	SizeBytes         *int64    `json:"size_bytes"`
-	ContentType       *string   `json:"content_type"`
-	Width             *int      `json:"width"`
-	Height            *int      `json:"height"`
-	Checksum          *string   `json:"checksum"`
-	Status            string    `json:"status"`
-	AccessState       string    `json:"access_state"`
-	UnavailableReason *string   `json:"unavailable_reason"`
-	Retention         string    `json:"retention"`
-	CreatedAt         time.Time `json:"created_at"`
+	ID          int64   `json:"id,string"`
+	ProjectID   int64   `json:"project_id,string"`
+	Purpose     string  `json:"purpose"`
+	Name        string  `json:"name"`
+	SizeBytes   *int64  `json:"size_bytes"`
+	ContentType *string `json:"content_type"`
+	Checksum    *string `json:"checksum"`
+	Status      string  `json:"status"`
+	AccessState string  `json:"access_state"`
 }
 type exportResponse struct {
-	ID              int64     `json:"id,string"`
-	ProjectID       int64     `json:"project_id,string"`
-	TargetID        int64     `json:"target_id,string"`
-	ScopeFileID     *int64    `json:"scope_file_id,string"`
-	Mode            string    `json:"mode"`
-	Format          string    `json:"format"`
-	Status          string    `json:"status"`
-	ArtifactAssetID *int64    `json:"artifact_asset_id,string"`
-	CreatedBy       int64     `json:"created_by,string"`
-	Error           *string   `json:"error"`
-	CreatedAt       time.Time `json:"created_at"`
+	taskResponseMeta
+	ScopePageID     *int64 `json:"scope_page_id,string"`
+	Mode            string `json:"mode"`
+	Format          string `json:"format"`
+	ArtifactAssetID *int64 `json:"artifact_asset_id,string"`
+	CreatedBy       int64  `json:"created_by,string"`
 }
 
 type exportListResponse struct {
-	ID              int64     `json:"id,string"`
-	ProjectID       int64     `json:"project_id,string"`
-	ProjectName     string    `json:"project_name"`
-	ProjectSetName  string    `json:"project_set_name"`
-	CreatedBy       int64     `json:"created_by,string"`
-	CreatedByName   string    `json:"created_by_name"`
-	CreatedAt       time.Time `json:"created_at"`
-	Mode            string    `json:"mode"`
-	Format          string    `json:"format"`
-	Status          string    `json:"status"`
-	Error           *string   `json:"error"`
-	ArtifactAssetID *int64    `json:"artifact_asset_id,string"`
-	ArtifactName    *string   `json:"artifact_name"`
-	SizeBytes       *int64    `json:"size_bytes"`
-	Available       bool      `json:"available"`
+	ID              int64      `json:"id,string"`
+	ProjectID       int64      `json:"project_id,string"`
+	ProjectName     string     `json:"project_name"`
+	ProjectSetName  string     `json:"project_set_name"`
+	CreatedBy       int64      `json:"created_by,string"`
+	CreatedByName   string     `json:"created_by_name"`
+	QueuedAt        time.Time  `json:"queued_at"`
+	StartedAt       *time.Time `json:"started_at"`
+	FinishedAt      *time.Time `json:"finished_at"`
+	Mode            string     `json:"mode"`
+	Format          string     `json:"format"`
+	Status          string     `json:"status"`
+	ArtifactAssetID *int64     `json:"artifact_asset_id,string"`
+	ArtifactName    *string    `json:"artifact_name"`
+	SizeBytes       *int64     `json:"size_bytes"`
+	Available       bool       `json:"available"`
+	RetryCount      int        `json:"retry_count"`
+	StorageBytes    int64      `json:"storage_bytes"`
 }
 
 func exportListDTO(value delivery.ExportListItem) exportListResponse {
 	return exportListResponse{ID: value.Task.ID, ProjectID: value.Task.ProjectID,
 		ProjectName: value.ProjectName, ProjectSetName: value.ProjectSetName,
-		CreatedBy: value.Task.CreatedBy, CreatedByName: value.CreatedByName, CreatedAt: value.Task.CreatedAt,
-		Mode: value.Task.Mode, Format: value.Task.Format, Status: value.Task.Status, Error: value.Task.Error,
+		CreatedBy: value.Task.InitiatedBy, CreatedByName: value.CreatedByName, QueuedAt: value.Task.QueuedAt, StartedAt: value.Task.StartedAt, FinishedAt: value.Task.FinishedAt,
+		Mode: value.Task.Mode, Format: value.Task.Format, Status: value.Task.Status,
 		ArtifactAssetID: value.Task.ArtifactAssetID, ArtifactName: value.ArtifactName,
-		SizeBytes: value.SizeBytes, Available: value.Available}
+		SizeBytes: value.SizeBytes, Available: value.Available, RetryCount: value.Task.RetryCount, StorageBytes: value.Task.StorageBytes}
 }
 
 // assetDTO publishes the public asset fields only: the storage path and the operation key stay
 // inside the domain.
 func assetDTO(value delivery.Asset) assetResponse {
 	return assetResponse{
-		ID:                value.ID,
-		ProjectID:         value.ProjectID,
-		TeamID:            value.TeamID,
-		UserID:            value.UserID,
-		Purpose:           value.Purpose,
-		Name:              value.Name,
-		DisplayName:       value.DisplayName,
-		SizeBytes:         value.SizeBytes,
-		ContentType:       value.ContentType,
-		Width:             value.Width,
-		Height:            value.Height,
-		Checksum:          value.Checksum,
-		Status:            value.Status,
-		AccessState:       value.AccessState,
-		UnavailableReason: value.UnavailableReason,
-		Retention:         value.Retention,
-		CreatedAt:         value.CreatedAt,
+		ID:          value.ID,
+		ProjectID:   value.ProjectID,
+		Purpose:     value.Purpose,
+		Name:        value.Name,
+		SizeBytes:   value.SizeBytes,
+		ContentType: value.ContentType,
+		Checksum:    value.Checksum,
+		Status:      value.Status,
+		AccessState: value.AccessState,
 	}
 }
 
@@ -104,38 +87,29 @@ func assetDTO(value delivery.Asset) assetResponse {
 // of this answer.
 func exportDTO(value delivery.ExportTask) exportResponse {
 	return exportResponse{
-		ID:              value.ID,
-		ProjectID:       value.ProjectID,
-		TargetID:        value.TargetID,
-		ScopeFileID:     value.ScopeFileID,
-		Mode:            value.Mode,
-		Format:          value.Format,
-		Status:          value.Status,
-		ArtifactAssetID: value.ArtifactAssetID,
-		CreatedBy:       value.CreatedBy,
-		Error:           value.Error,
-		CreatedAt:       value.CreatedAt,
+		taskResponseMeta: publicTaskMeta(value.Metadata()),
+		ScopePageID:      value.ScopePageID,
+		Mode:             value.Mode,
+		Format:           value.Format,
+		ArtifactAssetID:  value.ArtifactAssetID,
+		CreatedBy:        value.InitiatedBy,
 	}
 }
 
 func (a *API) registerDeliveryDomain(g *gin.RouterGroup) {
 	g.POST("/projects/:id/assets", a.respond(201, a.uploadAsset))
-	g.GET("/assets/:id", a.respond(200, a.assetDetails))
 	g.GET("/assets/:id/access", a.respond(200, a.assetSignedAccess))
-	g.POST("/assets/:id/verify", a.respond(200, a.verifyAsset))
 	g.PATCH("/assets/:id/access", a.respond(200, a.editAssetAccess))
 	g.POST("/projects/:id/exports", a.respond(202, a.createExport))
 	g.GET("/projects/:id/exports", a.respond(200, a.listExports))
-	g.GET("/exports/:id", a.respond(200, a.exportDetails))
-	g.GET("/exports/:id/snapshot", a.respond(200, a.exportSnapshot))
 	g.POST("/exports/:id/cancel", a.respond(200, a.cancelExport))
+	g.POST("/exports/:id/retry", a.respond(202, a.retryExport))
 	g.DELETE("/exports/:id", a.respond(204, a.removeExport))
 }
 
 // authorizeDeliveryDomain declares the entry policy of the delivery routes. Every route names
-// its real resource: an asset is read first because its project, its team or its uploader decides,
-// an export is read first because the task names its own chapter. A purely personal asset never
-// invents a scope, and only its uploader or an administrator may reach it.
+// its real resource: an asset belongs to exactly one project, and an export names its own
+// chapter, so the project is resolved before the shared capability check runs.
 func (a *API) authorizeDeliveryDomain(c *gin.Context) (bool, error) {
 	route := c.Request.Method + " " + c.FullPath()
 	ctx := c.Request.Context()
@@ -146,20 +120,16 @@ func (a *API) authorizeDeliveryDomain(c *gin.Context) (bool, error) {
 	export := false
 	switch route {
 	case "POST /api/projects/:id/assets":
-		resource, permission = iam.Resource{Kind: iam.ResourceProject, ID: requestID(c.Param("id"))}, iam.EditFile
+		resource, permission = iam.Resource{Kind: iam.ResourceProject, ID: requestID(c.Param("id"))}, iam.EditPage
 	case "POST /api/projects/:id/exports":
 		resource, permission = iam.Resource{Kind: iam.ResourceProject, ID: requestID(c.Param("id"))}, iam.Export
 	case "GET /api/projects/:id/exports":
-		resource, permission = iam.Resource{Kind: iam.ResourceProject, ID: requestID(c.Param("id"))}, iam.ReadFile
-	case "GET /api/assets/:id", "GET /api/assets/:id/access":
-		asset, permission = true, iam.ReadFile
-	case "POST /api/assets/:id/verify":
-		asset, permission = true, iam.EditFile
+		resource, permission = iam.Resource{Kind: iam.ResourceProject, ID: requestID(c.Param("id"))}, iam.ReadPage
+	case "GET /api/assets/:id/access":
+		asset, permission = true, iam.ReadPage
 	case "PATCH /api/assets/:id/access":
 		asset, permission = true, iam.ManageProject
-	case "GET /api/exports/:id", "GET /api/exports/:id/snapshot":
-		export, permission = true, iam.ReadFile
-	case "POST /api/exports/:id/cancel", "DELETE /api/exports/:id":
+	case "POST /api/exports/:id/cancel", "POST /api/exports/:id/retry", "DELETE /api/exports/:id":
 		export, permission = true, iam.Export
 	default:
 		return false, nil
@@ -184,33 +154,7 @@ func (a *API) authorizeDeliveryDomain(c *gin.Context) (bool, error) {
 		if err != nil {
 			return true, err
 		}
-		switch {
-		case value.ProjectID != nil:
-			switch {
-			case route == "POST /api/assets/:id/verify":
-				permission = iam.EditFile
-			case route == "PATCH /api/assets/:id/access":
-				permission = iam.ManageProject
-			default:
-				permission = iam.ReadFile
-			}
-			resource = iam.Resource{Kind: iam.ResourceProject, ID: *value.ProjectID}
-		case value.TeamID != nil:
-			if route == "POST /api/assets/:id/verify" || route == "PATCH /api/assets/:id/access" {
-				permission = iam.ManageProject
-			} else {
-				permission = iam.ReadProject
-			}
-			resource = iam.Resource{Kind: iam.ResourceTeam, ID: *value.TeamID}
-		default:
-			// A personal asset has no scope to resolve; only its uploader or an administrator may use it.
-			if value.UserID == nil || (*value.UserID != actor.ID && !actor.Admin) {
-				return true, &biz.Error{Code: biz.CodeForbidden, Message: "Permission denied"}
-			}
-			c.Set("deliveryAsset", value)
-			return true, nil
-		}
-		c.Set("deliveryAsset", value)
+		resource = iam.Resource{Kind: iam.ResourceProject, ID: value.ProjectID}
 	}
 	scope, err := a.Access.Resolve(ctx, resource)
 	if err != nil {
@@ -255,22 +199,22 @@ func (a *API) uploadAsset(c *gin.Context) (any, error) {
 			_ = part.Close()
 			continue
 		}
-		if part.FormName() == "exclude_file_id" {
+		if part.FormName() == "exclude_page_id" {
 			b, err := io.ReadAll(io.LimitReader(part, 32))
 			_ = part.Close()
 			if err != nil {
 				return nil, err
 			}
 			if !validID(string(b)) {
-				return nil, &biz.Error{Code: biz.CodeInvalid, Message: "exclude_file_id 必须是有效的文件 ID"}
+				return nil, &biz.Error{Code: biz.CodeInvalid, Message: "exclude_page_id 必须是有效的页面 ID"}
 			}
 			id := requestID(string(b))
-			input.ExcludeFileID = &id
+			input.ExcludePageID = &id
 			continue
 		}
 		if part.FormName() != "file" || found || part.FileName() == "" {
 			_ = part.Close()
-			return nil, &biz.Error{Code: biz.CodeInvalid, Message: "Exactly one file with optional kind and exclude_file_id is supported"}
+			return nil, &biz.Error{Code: biz.CodeInvalid, Message: "Exactly one file with optional kind and exclude_page_id is supported"}
 		}
 		found = true
 		input.Name = part.FileName()
@@ -302,12 +246,9 @@ func (a *API) uploadAsset(c *gin.Context) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return assetDTO(value), nil
-}
-
-// assetDetails publishes one asset the entry already read.
-func (a *API) assetDetails(c *gin.Context) (any, error) {
-	return assetDTO(c.MustGet("deliveryAsset").(delivery.Asset)), nil
+	// The browser only needs the new identity to bind it to a page; the asset record is read through
+	// its signed access route.
+	return gin.H{"id": strconv.FormatInt(value.ID, 10)}, nil
 }
 
 // assetSignedAccess converts the signed URL into an explicit response object.
@@ -317,14 +258,6 @@ func (a *API) assetSignedAccess(c *gin.Context) (any, error) {
 		return nil, err
 	}
 	return gin.H{"url": signed.URL, "expires_at": signed.ExpiresAt}, nil
-}
-
-func (a *API) verifyAsset(c *gin.Context) (any, error) {
-	value, err := a.DeliveryAssets.Verify(c.Request.Context(), serverActor(c), requestID(c.Param("id")))
-	if err != nil {
-		return nil, err
-	}
-	return assetDTO(value), nil
 }
 
 // editAssetAccess opens or blocks one asset.
@@ -348,38 +281,16 @@ func (a *API) createExport(c *gin.Context) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if in.ScopeFileID != nil {
-		if err = requireID(*in.ScopeFileID); err != nil {
+	if in.ScopePageID != nil {
+		if err = requireID(*in.ScopePageID); err != nil {
 			return nil, err
 		}
 	}
-	taskID, err := a.DeliveryExports.Create(c.Request.Context(), serverActor(c), requestID(c.Param("id")), c.GetHeader("Idempotency-Key"), in)
+	taskID, err := a.DeliveryExports.Create(c.Request.Context(), serverActor(c), requestID(c.Param("id")), in)
 	if err != nil {
 		return nil, err
 	}
 	return gin.H{"task_id": strconv.FormatInt(taskID, 10)}, nil
-}
-
-// exportDetails publishes the task the entry already read, with its warning list and file count.
-func (a *API) exportDetails(c *gin.Context) (any, error) {
-	record := c.MustGet("deliveryExport").(delivery.ExportRecord)
-	return gin.H{"task": exportDTO(record.Task), "warnings": record.Snapshot.Warnings, "file_count": len(record.Snapshot.Files)}, nil
-}
-
-// exportSnapshot publishes the frozen snapshot with every storage reference removed, so private
-// paths never leave the domain. The file list is copied first: clearing a reference must
-// never reach the snapshot the repository returned, whose lines are shared but never modified.
-func (a *API) exportSnapshot(c *gin.Context) (any, error) {
-	record := c.MustGet("deliveryExport").(delivery.ExportRecord)
-	snapshot := record.Snapshot
-	files := make([]delivery.ExportFile, len(snapshot.Files))
-	copy(files, snapshot.Files)
-	for i := range files {
-		files[i].ObjectRef = nil
-	}
-	snapshot.Files = files
-	snapshot.Output = nil
-	return snapshot, nil
 }
 
 func (a *API) listExports(c *gin.Context) (any, error) {
@@ -391,12 +302,22 @@ func (a *API) listExports(c *gin.Context) (any, error) {
 }
 
 func (a *API) removeExport(c *gin.Context) (any, error) {
-	return nil, a.DeliveryExports.Remove(c.Request.Context(), serverActor(c), requestID(c.Param("id")))
+	value := c.MustGet("deliveryExport").(delivery.ExportRecord)
+	return nil, a.Tasks.DeleteTyped(c.Request.Context(), tasks.Access{Actor: serverActor(c), Projects: map[int64]tasks.Permissions{value.Task.ProjectID: {Read: true}}}, tasks.KindExport, value.Task.ID)
 }
 
 // cancelExport stops one task; its creator, or an administrator, is decided by the domain.
 func (a *API) cancelExport(c *gin.Context) (any, error) {
 	value, err := a.DeliveryExports.Cancel(c.Request.Context(), serverActor(c), requestID(c.Param("id")))
+	if err != nil {
+		return nil, err
+	}
+	return exportDTO(value), nil
+}
+
+// A retry always uses the failed task's frozen input; current edits belong to a new export.
+func (a *API) retryExport(c *gin.Context) (any, error) {
+	value, err := a.DeliveryExports.Retry(c.Request.Context(), serverActor(c), requestID(c.Param("id")))
 	if err != nil {
 		return nil, err
 	}

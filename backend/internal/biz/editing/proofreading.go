@@ -2,89 +2,54 @@ package editing
 
 import (
 	"context"
-	"strings"
 
 	"poncis/backend/internal/biz"
 )
 
-type ProofreadCommand struct {
-	ID              int64
-	Selected        bool
-	ExpectedVersion int64
-}
-type RestoreTranslationCommand struct {
-	ID        int64
-	HistoryID int64
+// RestoreProofCommand names the saved proofreading record and the source it must belong to.
+type RestoreProofCommand struct {
+	SourceID int64
+	RecordID int64
 }
 
-// Proofread validates the current text; persistence supplies the confirmation timestamp.
-func (p Pair) Proofread(actor biz.Actor, selected bool, expected int64) (Translation, error) {
-	if !p.Exists {
-		return Translation{}, &biz.Error{Code: biz.CodeNotFound, Message: "Translation not found"}
+func (s *Service) Proofs(ctx context.Context, sourceID int64) ([]Proof, error) {
+	if sourceID <= 0 {
+		return nil, &biz.Error{Code: biz.CodeInvalid, Message: "source_id is required"}
 	}
-	if err := p.Source.Writable(); err != nil {
-		return Translation{}, err
-	}
-	if expected < 1 {
-		return Translation{}, &biz.Error{Code: biz.CodeInvalid, Message: "expected_version required"}
-	}
-	if expected != p.Current.Version {
-		return Translation{}, &biz.Error{Code: biz.CodeConflict, Message: "Translation version changed"}
-	}
-	next := p.Current
-	if !selected {
-		// Withdrawing a confirmation clears the byline and its time; the text itself stays.
-		return next.WithoutProofreading(), nil
-	}
-	if strings.TrimSpace(next.Content) == "" || next.SourceTextVersion != p.Source.TextVersion {
-		return Translation{}, &biz.Error{Code: biz.CodeConflict, Message: "Translation is empty or refers to older source text"}
-	}
-	next.Selected = true
-	next.SelectorID = new(actor.ID)
-	// The database stamps the confirmation time; the stored value is reported back.
-	next.SelectedAt = nil
-	return next, nil
+	return s.repository.Proofs(ctx, sourceID)
 }
 
-// Proofread confirms or withdraws the proofreading mark of one shared translation.
-func (s *Service) Proofread(ctx context.Context, actor biz.Actor, in ProofreadCommand) (Translation, error) {
-	var stored Translation
+// RestoreProof appends one saved proofreading record as the newest text of the same source. The
+// record must belong to that source; the appended record carries the author and time of this
+// operation, and it never writes back to the translation.
+func (s *Service) RestoreProof(ctx context.Context, actor biz.Actor, in RestoreProofCommand) (Proof, error) {
+	if in.SourceID <= 0 || in.RecordID <= 0 {
+		return Proof{}, &biz.Error{Code: biz.CodeInvalid, Message: "source id and record id are required"}
+	}
+	var stored Proof
+	byline := actor.ID
 	err := s.repository.Within(ctx, actor.ID, func(w Writer) error {
-		pair, err := w.LoadForTranslation(ctx, in.ID)
+		record, err := w.ProofRecord(ctx, in.SourceID, in.RecordID)
 		if err != nil {
 			return err
 		}
-		next, err := pair.Proofread(actor, in.Selected, in.ExpectedVersion)
+		pair, err := w.LoadProofForSource(ctx, in.SourceID)
 		if err != nil {
 			return err
 		}
-		stored, err = w.StoreProofreading(ctx, next)
+		if err = pair.Source.Writable(); err != nil {
+			return err
+		}
+		stored, err = w.StoreProof(ctx, Proof{
+			ProjectID: pair.Source.ProjectID,
+			SourceID:  pair.Source.ID,
+			Content:   record.Content,
+			CreatedBy: &byline,
+		})
 		return err
 	})
 	if err != nil {
-		return Translation{}, err
-	}
-	return stored, nil
-}
-
-// RestoreTranslation brings one historical revision back as the shared current text. It is a
-// human last-write-wins save, so the row keeps its identity and first contributor.
-func (s *Service) RestoreTranslation(ctx context.Context, actor biz.Actor, in RestoreTranslationCommand) (Translation, error) {
-	var stored Translation
-	err := s.repository.Within(ctx, actor.ID, func(w Writer) error {
-		pair, err := w.LoadForTranslation(ctx, in.ID)
-		if err != nil {
-			return err
-		}
-		content, err := w.HistoryContent(ctx, in.ID, in.HistoryID)
-		if err != nil {
-			return err
-		}
-		stored, err = SaveCurrent(ctx, w, actor, pair, content)
-		return err
-	})
-	if err != nil {
-		return Translation{}, err
+		return Proof{}, err
 	}
 	return stored, nil
 }

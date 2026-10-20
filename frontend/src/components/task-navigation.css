@@ -1,0 +1,5 @@
+.task-scope-link { display:inline-flex; align-items:center; gap:var(--space-2); min-height:var(--control-touch); font-family:var(--font-ui); font-size:var(--text-list-meta); color:var(--secondary-text-color); }
+.task-scope-link:hover, .task-scope-link:focus-visible { color:var(--accent-ink); text-decoration:underline; }
+.agent-heading-with-task { display:flex; align-items:center; justify-content:space-between; gap:var(--space-3); }
+.agent-heading-with-task .agent-heading { margin:0; }
+.text-page-task-entry { display:flex; justify-content:flex-end; padding-inline:var(--space-4); }

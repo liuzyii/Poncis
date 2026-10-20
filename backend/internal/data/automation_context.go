@@ -2,36 +2,30 @@ package data
 
 import (
 	"context"
-	"encoding/json"
+
+	"entgo.io/ent/dialect"
+	entsql "entgo.io/ent/dialect/sql"
 
 	"poncis/backend/internal/biz"
 	"poncis/backend/internal/biz/automation"
 	"poncis/backend/internal/biz/editing"
-	entmodel "poncis/backend/internal/data/ent"
+	"poncis/backend/internal/data/ent/currentterm"
+	"poncis/backend/internal/data/ent/currenttranslation"
+	"poncis/backend/internal/data/ent/page"
 	"poncis/backend/internal/data/ent/projectdetail"
-	"poncis/backend/internal/data/ent/targetdetail"
-	"poncis/backend/internal/data/ent/term"
+	"poncis/backend/internal/data/ent/sourcedetail"
 	"poncis/backend/internal/data/ent/termbasedetail"
 	"poncis/backend/internal/data/postgres"
 )
 
-// LanguagePair locks the real chapter and target and reports the language pair they define.
-func (w *automationWriter) LanguagePair(ctx context.Context, projectID int64, targetID int64) (automation.LanguagePair, error) {
+// LanguagePair locks the real chapter and reports the language pair its project set defines.
+func (w *automationWriter) LanguagePair(ctx context.Context, projectID int64) (automation.LanguagePair, error) {
 	if err := w.requireWritableProject(ctx, projectID); err != nil {
 		return automation.LanguagePair{}, err
 	}
-	client := postgres.ORM(w.tx)
-	chapter, err := client.ProjectDetail.Query().
+	chapter, err := postgres.ORM(w.tx).ProjectDetail.Query().
 		Where(projectdetail.IDEQ(projectID)).
-		Select(projectdetail.FieldID, projectdetail.FieldProjectSetID, projectdetail.FieldSourceLanguage).
-		ForShare().
-		Only(ctx)
-	if err != nil {
-		return automation.LanguagePair{}, err
-	}
-	targetRow, err := client.TargetDetail.Query().
-		Where(targetdetail.IDEQ(targetID), targetdetail.ProjectIDEQ(projectID)).
-		Select(targetdetail.FieldLanguageCode).
+		Select(projectdetail.FieldProjectSetID, projectdetail.FieldSourceLanguage, projectdetail.FieldTargetLanguage).
 		ForShare().
 		Only(ctx)
 	if err != nil {
@@ -41,62 +35,50 @@ func (w *automationWriter) LanguagePair(ctx context.Context, projectID int64, ta
 		ProjectID:    projectID,
 		ProjectSetID: chapter.ProjectSetID,
 		Source:       chapter.SourceLanguage,
-		Target:       targetRow.LanguageCode,
+		Target:       chapter.TargetLanguage,
 	}, nil
 }
 
-// Pages retains visible-ancestor filtering, then orders readable pages globally like the overview.
-// One extra row detects an oversized batch instead of silently discarding its tail.
-func (w *automationWriter) Pages(ctx context.Context, projectID int64, scope *int64) ([]editing.File, error) {
-	rows, err := w.tx.Query(ctx, `WITH RECURSIVE visible AS (
- SELECT f.* FROM files f WHERE f.project_id=$1 AND NOT f.archived AND f.parent_id IS NULL
- UNION ALL
- SELECT f.* FROM files f JOIN visible parent ON f.parent_id=parent.id
- WHERE f.project_id=$1 AND NOT f.archived
-)
-SELECT id,project_id,name,display_name,kind,parent_id,active_version_id,order_key,version,archived
-FROM visible
-WHERE kind IN('image','text') AND active_version_id IS NOT NULL
- AND ($2::bigint IS NULL OR id=$2::bigint)
-ORDER BY order_key,id LIMIT 5001`, projectID, scope)
+// Pages orders readable pages globally like the overview. One extra row detects an oversized
+// batch instead of silently discarding its tail.
+func (w *automationWriter) Pages(ctx context.Context, projectID int64, scope *int64) ([]editing.Page, error) {
+	query := postgres.ORM(w.tx).Page.Query().
+		Where(page.ProjectIDEQ(projectID), page.KindIn("image", "text")).
+		Order(page.ByOrderKey(), page.ByID()).
+		Limit(5001)
+	if scope != nil {
+		query = query.Where(page.IDEQ(*scope))
+	}
+	rows, err := query.All(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	values := []editing.File{}
-	for rows.Next() {
-		var row entmodel.File
-		if err := rows.Scan(&row.ID, &row.ProjectID, &row.Name, &row.DisplayName, &row.Kind, &row.ParentID, &row.ActiveVersionID, &row.OrderKey, &row.Version, &row.Archived); err != nil {
-			return nil, err
-		}
-		values = append(values, fileValue(&row))
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	if len(values) > 5000 {
+	if len(rows) > 5000 {
 		return nil, &biz.Error{Code: biz.CodeInvalid, Message: "Project has more than 5000 pages"}
+	}
+	values := make([]editing.Page, 0, len(rows))
+	for _, row := range rows {
+		values = append(values, pageValue(row))
 	}
 	return values, nil
 }
 
-// LiveSources lists every readable line of one page. The callers filter the ignored requirement
+// LiveSources lists every live line of one page; callers filter the derived requirement
 // themselves, because the same list decides whether a page is an initial page before any filtering.
-func (w *automationWriter) LiveSources(ctx context.Context, versionID int64) ([]editing.Source, error) {
-	return readVersionSources(ctx, w.tx, versionID, false)
+func (w *automationWriter) LiveSources(ctx context.Context, pageID int64) ([]editing.Source, error) {
+	return readPageSources(ctx, w.tx, pageID)
 }
 
-// CaptureContext freezes the chapter prose, the target description, the current and adjacent pages,
-// and the thin terminology snapshot. Every statement reads at the transaction's own isolation, which
-// the caller keeps open around them; the budgets stay in the business layer.
-func (w *automationWriter) CaptureContext(ctx context.Context, projectID int64, targetID int64, fileID int64) (automation.TranslationContext, []automation.TermReference, error) {
+// CaptureContext freezes the chapter prose, the current and adjacent pages, and the thin
+// terminology snapshot. Every statement reads at the transaction's own isolation, which the
+// caller keeps open around them; the budgets stay in the business layer.
+func (w *automationWriter) CaptureContext(ctx context.Context, projectID int64, fileID int64) (automation.TranslationContext, []automation.TermReference, error) {
 	value := automation.TranslationContext{Version: 1, AdjacentPages: []automation.PageContext{}}
 	client := postgres.ORM(w.tx)
 	chapter, err := client.ProjectDetail.Query().
 		Where(projectdetail.IDEQ(projectID)).
 		Select(
-			projectdetail.FieldName, projectdetail.FieldDescription, projectdetail.FieldSourceTitle,
-			projectdetail.FieldTargetTitle, projectdetail.FieldTags, projectdetail.FieldProjectSetID,
+			projectdetail.FieldName, projectdetail.FieldDescription, projectdetail.FieldProjectSetID,
 		).
 		ForShare().
 		Only(ctx)
@@ -105,70 +87,157 @@ func (w *automationWriter) CaptureContext(ctx context.Context, projectID int64, 
 	}
 	value.Project.Name = chapter.Name
 	value.Project.Description = chapter.Description
-	// The view leaves both titles nullable; a frozen context keeps them as empty strings.
-	if chapter.SourceTitle != nil {
-		value.Project.SourceTitle = *chapter.SourceTitle
-	}
-	if chapter.TargetTitle != nil {
-		value.Project.TargetTitle = *chapter.TargetTitle
-	}
-	value.Project.Tags = chapter.Tags
-	if value.Project.Tags == nil {
-		value.Project.Tags = []string{}
-	}
-	targetRow, err := client.TargetDetail.Query().
-		Where(targetdetail.IDEQ(targetID), targetdetail.ProjectIDEQ(projectID)).
-		Select(targetdetail.FieldDescription).
-		ForShare().
-		Only(ctx)
+	// Narrative order follows the overview's pages, read together at one snapshot. The window
+	// numbers the whole chapter, the current page fixes the window, and a per-page line window
+	// caps each slice before any row leaves the database.
+	pageTable := entsql.Table(page.Table)
+	pageTable.SetDialect(dialect.Postgres)
+	detailTable := entsql.Table(sourcedetail.Table)
+	detailTable.SetDialect(dialect.Postgres)
+	translationTable := entsql.Table(currenttranslation.Table).As("ct")
+	translationTable.SetDialect(dialect.Postgres)
+	rankedPages := postgres.EntSelect(page.Table)
+	rankedPages.Where(entsql.EQ(pageTable.C(page.FieldProjectID), projectID))
+	rankedPages.Where(entsql.In(pageTable.C(page.FieldKind), "image", "text"))
+	rankedPages.AppendSelectExprAs(
+		entsql.RowNumber().OrderBy(pageTable.C(page.FieldOrderKey), pageTable.C(page.FieldID)),
+		"seq",
+	)
+	rankedTable := entsql.Table("ranked_pages")
+	rankedTable.SetDialect(dialect.Postgres)
+	currentSeq := postgres.EntSelect("ranked_pages", rankedTable.C("seq"))
+	currentSeq.Where(entsql.EQ(rankedTable.C(page.FieldID), fileID))
+	currentPageTable := entsql.Table("current_page")
+	currentPageTable.SetDialect(dialect.Postgres)
+	currentValue := postgres.EntSelect("current_page", currentPageTable.C("seq"))
+	nearby := postgres.EntSelect("ranked_pages")
+	nearby.AppendSelectExprAs(postgres.Case(
+		postgres.Compare(postgres.Column(rankedTable.C(page.FieldID)), entsql.OpEQ, fileID),
+		"current",
+		postgres.Case(
+			postgres.Compare(postgres.Column(rankedTable.C("seq")), entsql.OpLT, postgres.Scalar(currentValue)),
+			"previous",
+			"next",
+		),
+	), "relation")
+	nearby.Where(postgres.Compare(
+		postgres.Call(postgres.Absolute, postgres.Arithmetic(
+			postgres.Column(rankedTable.C("seq")), entsql.OpSub, postgres.Scalar(currentValue))),
+		entsql.OpLTE, 1,
+	))
+	nearbyIDs := postgres.EntSelect("nearby", entsql.Table("nearby").C(page.FieldID))
+	lines := postgres.EntSelect(sourcedetail.Table,
+		detailTable.C(sourcedetail.FieldPageID),
+		detailTable.C(sourcedetail.FieldID),
+		detailTable.C(sourcedetail.FieldOrder),
+		detailTable.C(sourcedetail.FieldRaw),
+		detailTable.C(sourcedetail.FieldX),
+		detailTable.C(sourcedetail.FieldY),
+		detailTable.C(sourcedetail.FieldPositionType),
+		detailTable.C(sourcedetail.FieldRequirement),
+	)
+	lines.LeftJoin(translationTable).OnP(entsql.ColumnsEQ(
+		translationTable.C(currenttranslation.FieldSourceID), detailTable.C(sourcedetail.FieldID)))
+	lines.Where(entsql.In(detailTable.C(sourcedetail.FieldPageID), nearbyIDs))
+	lines.AppendSelectAs(translationTable.C(currenttranslation.FieldContent), "translation")
+	lines.AppendSelectExprAs(entsql.RowNumber().
+		PartitionBy(detailTable.C(sourcedetail.FieldPageID)).
+		OrderBy(detailTable.C(sourcedetail.FieldOrder), detailTable.C(sourcedetail.FieldID)),
+		"line_no")
+	nearbyTable := entsql.Table("nearby").As("n")
+	nearbyTable.SetDialect(dialect.Postgres)
+	lineTable := entsql.Table("l")
+	lineTable.SetDialect(dialect.Postgres)
+	query := entsql.Dialect(dialect.Postgres).Select()
+	query.From(nearbyTable)
+	// The per-page cap is compared directly with the bigint line number so the
+	// parameter types are fixed by the column, not guessed from a CASE result.
+	query.LeftJoin(lines.As("l")).OnP(entsql.And(
+		entsql.ColumnsEQ(lineTable.C(sourcedetail.FieldPageID), nearbyTable.C(page.FieldID)),
+		entsql.Or(
+			entsql.And(
+				entsql.EQ(nearbyTable.C(page.FieldID), fileID),
+				postgres.Compare(postgres.Column(lineTable.C("line_no")), entsql.OpLTE, int64(3001)),
+			),
+			entsql.And(
+				entsql.NEQ(nearbyTable.C(page.FieldID), fileID),
+				postgres.Compare(postgres.Column(lineTable.C("line_no")), entsql.OpLTE, int64(201)),
+			),
+		),
+	))
+	query.AppendSelectAs(nearbyTable.C(page.FieldID), "page_id")
+	query.AppendSelectAs(nearbyTable.C(page.FieldName), "path")
+	query.AppendSelectAs(nearbyTable.C("relation"), "relation")
+	query.AppendSelectAs(lineTable.C(sourcedetail.FieldID), "source_id")
+	query.AppendSelectAs(lineTable.C(sourcedetail.FieldRaw), "content")
+	query.AppendSelectAs(lineTable.C("translation"), "translation")
+	query.AppendSelectAs(lineTable.C(sourcedetail.FieldX), "x")
+	query.AppendSelectAs(lineTable.C(sourcedetail.FieldY), "y")
+	query.AppendSelectAs(lineTable.C(sourcedetail.FieldPositionType), "position_type")
+	query.AppendSelectAs(lineTable.C(sourcedetail.FieldRequirement), "requirement")
+	query.OrderBy(
+		nearbyTable.C("seq"),
+		lineTable.C(sourcedetail.FieldOrder),
+		lineTable.C(sourcedetail.FieldID),
+	)
+	with := entsql.With("ranked_pages")
+	with.As(rankedPages)
+	with.With("current_page").As(currentSeq)
+	with.With("nearby").As(nearby)
+	query.Prefix(with)
+	rows, err := postgres.EntMany[struct {
+		PageID      int64    `db:"page_id"`
+		Path        string   `db:"path"`
+		Relation    string   `db:"relation"`
+		SourceID    *int64   `db:"source_id"`
+		Content     *string  `db:"content"`
+		Translation *string  `db:"translation"`
+		X           *float64 `db:"x"`
+		Y           *float64 `db:"y"`
+		Position    *string  `db:"position_type"`
+		Requirement *string  `db:"requirement"`
+	}](ctx, w.tx, query)
 	if err != nil {
 		return automation.TranslationContext{}, nil, err
 	}
-	value.TargetDescription = targetRow.Description
-	// Narrative order follows the overview's visible pages, read together at one snapshot.
-	var raw json.RawMessage
-	err = w.tx.QueryRow(ctx, `
-WITH RECURSIVE tree AS (
- SELECT f.*,f.name AS path FROM files f WHERE f.project_id=$1 AND NOT f.archived AND f.parent_id IS NULL
- UNION ALL
- SELECT f.*,p.path||'/'||f.name FROM files f JOIN tree p ON f.parent_id=p.id
- WHERE f.project_id=$1 AND NOT f.archived
-), pages AS (
- SELECT *,row_number() OVER(ORDER BY order_key,id) AS seq FROM tree
- WHERE kind IN('image','text') AND active_version_id IS NOT NULL
-), current AS (
- SELECT seq FROM pages WHERE id=$2
-), nearby AS (
- SELECT p.*,CASE WHEN p.id=$2 THEN 'current' WHEN p.seq<c.seq THEN 'previous' ELSE 'next' END AS relation
- FROM pages p CROSS JOIN current c WHERE abs(p.seq-c.seq)<=1
-)
-SELECT COALESCE(jsonb_agg(jsonb_build_object(
- 'file_id',p.id::text,'file_version_id',p.active_version_id::text,'path',p.path,'relation',p.relation,
- 'sources',(
-  SELECT COALESCE(jsonb_agg(line ORDER BY order_key,id),'[]'::jsonb) FROM (
-   SELECT s.order_key,s.id,jsonb_build_object(
-    'source_id',s.id::text,
-    'content',left(s.content,2048),
-    'translation',left(COALESCE(t.content,''),4096),
-    'translation_stale',COALESCE(t.source_text_version<>s.text_version,false),
-    'selected',COALESCE(t.selected AND t.source_text_version=s.text_version,false),
-    'x',s.x,'y',s.y,'position_type',s.position_type,'requirement',s.requirement,
-    'truncated',length(s.content)>2048 OR length(COALESCE(t.content,''))>4096
-   ) AS line
-   FROM sources s
-   LEFT JOIN translations t ON t.source_id=s.id AND t.target_id=$3 AND t.content<>''
-   WHERE s.file_version_id=p.active_version_id AND NOT s.archived AND s.requirement<>'ignored'
-   ORDER BY s.order_key,s.id LIMIT CASE WHEN p.id=$2 THEN 3001 ELSE 201 END
-  ) lines
- )
-) ORDER BY p.seq),'[]'::jsonb)
-FROM nearby p`, projectID, fileID, targetID).Scan(&raw)
-	if err != nil {
-		return automation.TranslationContext{}, nil, err
+	truncate := func(text string, limit int) (string, bool) {
+		runes := []rune(text)
+		if len(runes) <= limit {
+			return text, false
+		}
+		return string(runes[:limit]), true
 	}
 	pages := []automation.PageContext{}
-	if err = json.Unmarshal(raw, &pages); err != nil {
-		return automation.TranslationContext{}, nil, err
+	for _, row := range rows {
+		if len(pages) == 0 || pages[len(pages)-1].PageID != row.PageID {
+			pages = append(pages, automation.PageContext{
+				PageID: row.PageID, Path: row.Path, Relation: row.Relation,
+				Sources: []automation.ContextLine{},
+			})
+		}
+		if row.SourceID == nil {
+			continue
+		}
+		page := &pages[len(pages)-1]
+		line := automation.ContextLine{
+			SourceID:     *row.SourceID,
+			Content:      *row.Content,
+			Translation:  "",
+			X:            row.X,
+			Y:            row.Y,
+			PositionType: row.Position,
+		}
+		if row.Requirement != nil {
+			line.Requirement = *row.Requirement
+		}
+		if row.Translation != nil {
+			line.Translation = *row.Translation
+		}
+		content, contentCut := truncate(line.Content, 2048)
+		translation, translationCut := truncate(line.Translation, 4096)
+		line.Content, line.Translation = content, translation
+		line.Truncated = contentCut || translationCut
+		page.Sources = append(page.Sources, line)
 	}
 	for _, page := range pages {
 		if page.Relation == "current" {
@@ -185,16 +254,16 @@ FROM nearby p`, projectID, fileID, targetID).Scan(&raw)
 	if err != nil {
 		return automation.TranslationContext{}, nil, err
 	}
-	terms, err := client.Term.Query().
-		Where(term.TermBaseIDEQ(base.ID)).
-		Order(term.BySource()).
+	terms, err := client.CurrentTerm.Query().
+		Where(currentterm.TermBaseIDEQ(base.ID)).
+		Order(currentterm.BySource()).
 		All(ctx)
 	if err != nil {
 		return automation.TranslationContext{}, nil, err
 	}
 	references := make([]automation.TermReference, 0, len(terms))
 	for _, row := range terms {
-		references = append(references, automation.TermReference{ID: row.ID, Source: row.Source, Target: row.Target, Tip: row.Tip, Version: row.Version})
+		references = append(references, automation.TermReference{Source: row.Source, Target: row.Target, Tip: row.Tip, Type: row.Type})
 	}
 	return value, references, nil
 }

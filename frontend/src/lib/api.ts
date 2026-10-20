@@ -1,3 +1,7 @@
+import { useWorkspace } from "./store";
+
+export const sessionExpiredEvent = "poncis:session-expired";
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -17,6 +21,7 @@ export interface RequestOptions {
 }
 
 async function fetchResponse(path: string, options: RequestOptions = {}) {
+  const identityVersion = useWorkspace.getState().identityVersion;
   const headers = new Headers();
   const multipart = options.body instanceof FormData;
   if (options.body !== undefined && !multipart)
@@ -35,6 +40,15 @@ async function fetchResponse(path: string, options: RequestOptions = {}) {
           : JSON.stringify(options.body),
   });
   if (!response.ok) {
+    const state = useWorkspace.getState();
+    if (
+      response.status === 401 &&
+      path.split("?")[0] !== "/auth/login" &&
+      state.user &&
+      state.identityVersion === identityVersion
+    ) {
+      window.dispatchEvent(new CustomEvent(sessionExpiredEvent, { detail: identityVersion }));
+    }
     const payload = await response.json().catch(() => null);
     throw new ApiError(
       response.status,
@@ -85,8 +99,11 @@ export async function listAll<T>(
 }
 const publicReasons: Record<string, string> = {
   no_saved_original_text: "本话没有可提取的已保存原文，请先提取或填写原文并保存。",
+  term_extraction_not_configured: "术语提取服务尚未配置，请联系管理员。",
+  term_extraction_timed_out: "术语提取超时，请稍后重试。",
+  term_extraction_failed: "术语提取失败，请稍后重试。",
+  term_extraction_invalid_result: "术语提取结果异常，请重试。",
   project_page_limit_exceeded: "项目页数超过批量处理上限，请按页面分别执行自动化。",
-  request_key_reused: "操作内容已变更，请刷新页面后重试。",
   current_password_incorrect: "当前密码不正确，请重新输入。",
 };
 

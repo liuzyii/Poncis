@@ -19,8 +19,6 @@ const (
 	FieldUserID = "user_id"
 	// FieldCreatedBy holds the string denoting the created_by field in the database.
 	FieldCreatedBy = "created_by"
-	// FieldCreatorNameSnapshot holds the string denoting the creator_name_snapshot field in the database.
-	FieldCreatorNameSnapshot = "creator_name_snapshot"
 	// FieldRoleID holds the string denoting the role_id field in the database.
 	FieldRoleID = "role_id"
 	// FieldStatus holds the string denoting the status field in the database.
@@ -31,12 +29,10 @@ const (
 	FieldCreatedAt = "created_at"
 	// FieldExpiresAt holds the string denoting the expires_at field in the database.
 	FieldExpiresAt = "expires_at"
-	// FieldDecidedBy holds the string denoting the decided_by field in the database.
-	FieldDecidedBy = "decided_by"
 	// FieldDecidedAt holds the string denoting the decided_at field in the database.
 	FieldDecidedAt = "decided_at"
 	// Table holds the table name of the membershiprequest in the database.
-	Table = "membership_requests"
+	Table = "membership_request"
 )
 
 // Columns holds all SQL columns for membershiprequest fields.
@@ -46,13 +42,11 @@ var Columns = []string{
 	FieldTeamID,
 	FieldUserID,
 	FieldCreatedBy,
-	FieldCreatorNameSnapshot,
 	FieldRoleID,
 	FieldStatus,
 	FieldVersion,
 	FieldCreatedAt,
 	FieldExpiresAt,
-	FieldDecidedBy,
 	FieldDecidedAt,
 }
 
@@ -69,8 +63,6 @@ func ValidColumn(column string) bool {
 var (
 	// TeamIDValidator is a validator for the "team_id" field. It is called by the builders before save.
 	TeamIDValidator func(int64) error
-	// DefaultCreatorNameSnapshot holds the default value on creation for the "creator_name_snapshot" field.
-	DefaultCreatorNameSnapshot string
 	// IDValidator is a validator for the "id" field. It is called by the builders before save.
 	IDValidator func(int64) error
 )
@@ -103,11 +95,6 @@ func ByCreatedBy(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldCreatedBy, opts...).ToFunc()
 }
 
-// ByCreatorNameSnapshot orders the results by the creator_name_snapshot field.
-func ByCreatorNameSnapshot(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldCreatorNameSnapshot, opts...).ToFunc()
-}
-
 // ByRoleID orders the results by the role_id field.
 func ByRoleID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldRoleID, opts...).ToFunc()
@@ -131,11 +118,6 @@ func ByCreatedAt(opts ...sql.OrderTermOption) OrderOption {
 // ByExpiresAt orders the results by the expires_at field.
 func ByExpiresAt(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldExpiresAt, opts...).ToFunc()
-}
-
-// ByDecidedBy orders the results by the decided_by field.
-func ByDecidedBy(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldDecidedBy, opts...).ToFunc()
 }
 
 // ByDecidedAt orders the results by the decided_at field.

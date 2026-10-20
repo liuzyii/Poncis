@@ -16,7 +16,7 @@ const (
 	// FieldLastEditedAt holds the string denoting the last_edited_at field in the database.
 	FieldLastEditedAt = "last_edited_at"
 	// Table holds the table name of the projectuseredit in the database.
-	Table = "project_user_edits"
+	Table = "project_user_edit"
 )
 
 // Columns holds all SQL columns for projectuseredit fields.

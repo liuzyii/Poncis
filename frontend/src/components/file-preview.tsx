@@ -3,31 +3,26 @@ import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   FileImage,
   FileText,
-  Folder,
   ImageOff,
   MoreHorizontal,
 } from "lucide-react";
 import { api, ApiError } from "../lib/api";
 import { assetCacheTime, useAssetURL } from "../lib/asset-url";
-import type { FileDetail, ProjectFile } from "../lib/types";
+import type { PageDetail, Page } from "../lib/types";
 import { Button } from "./ui";
 import { DraftIndicator } from "./draft-indicator";
 
 export function FilePreview({
   file,
-  coverFileId,
   index,
   onOpen,
   onManage,
-  count,
   unsaved = false,
 }: {
-  file: ProjectFile;
-  coverFileId?: string;
+  file: Page;
   index: number;
   onOpen: () => void;
   onManage?: () => void;
-  count?: number;
   unsaved?: boolean;
 }) {
   const name = file.display_name,
@@ -43,21 +38,17 @@ export function FilePreview({
     if (ref.current) observer.observe(ref.current);
     return () => observer.disconnect();
   }, []);
-  const id = file.kind === "image" ? file.id : coverFileId;
   const detail = useQuery({
-    queryKey: ["file", id],
-    queryFn: ({ signal }) => api<FileDetail>(`/files/${id}`, { signal }),
-    enabled: visible && !!id,
+    queryKey: ["page", file.id],
+    queryFn: ({ signal }) => api<PageDetail>(`/pages/${file.id}`, { signal }),
+    enabled: visible,
     gcTime: assetCacheTime,
   });
-  const version = detail.data?.versions.find(
-    (v) => v.id === detail.data?.file.active_version_id,
-  );
   const detailDenied = detail.error instanceof ApiError && [401, 403, 404].includes(detail.error.status);
-  const image = useAssetURL(version?.asset_id || undefined, "cover", visible && !detailDenied);
+  const image = useAssetURL(file.kind === "image" ? file.asset_id || undefined : undefined, "cover", visible);
   // Dimensions are page metadata, not server state. Keeping them alongside the
   // cached URL prevents the card from changing shape when the route remounts.
-  const ratioKey = ["asset-ratio", version?.asset_id];
+  const ratioKey = ["asset-ratio", file.asset_id];
   const ratio = useQuery<number>({
     queryKey: ratioKey,
     queryFn: skipToken,
@@ -66,6 +57,7 @@ export function FilePreview({
   });
   const denied = detailDenied || (image.error instanceof ApiError && [401, 403, 404].includes(image.error.status));
   useEffect(() => setFailed(false), [image.data?.url]);
+  const sourceCount = detail.data && !detailDenied ? detail.data.sources.length : null;
   return (
     <div ref={ref} className="file-preview-card">
       <button
@@ -89,9 +81,7 @@ export function FilePreview({
           />
         ) : (
           <span className="file-preview-placeholder">
-            {file.kind === "folder" ? (
-              <Folder size={52} strokeWidth={1} />
-            ) : file.kind === "text" ? (
+            {file.kind === "text" ? (
               <FileText size={45} strokeWidth={1} />
             ) : failed || detailDenied || image.isError ? (
               <ImageOff size={42} strokeWidth={1} />
@@ -101,19 +91,12 @@ export function FilePreview({
             <small>
               {failed || detailDenied || image.isError
                 ? "预览不可用"
-                : file.kind === "folder"
-                  ? "文件夹"
-                  : file.kind === "text"
-                    ? "文本原稿"
-                    : image.isPending && visible && version?.asset_id
-                      ? "加载预览…"
-                      : "暂无预览"}
+                : file.kind === "text"
+                  ? "文本原稿"
+                  : image.isPending && visible && file.asset_id
+                    ? "加载预览…"
+                    : "暂无预览"}
             </small>
-          </span>
-        )}
-        {file.kind === "folder" && (
-          <span className="preview-folder-mark">
-            <Folder size={16} />
           </span>
         )}
       </button>
@@ -123,13 +106,7 @@ export function FilePreview({
           <small>
             <span className="preview-page-number">{String(index + 1).padStart(2, "0")}</span>
             <span aria-hidden="true">·</span>
-            <span>{file.kind === "folder"
-              ? `${count || 0} 个文件`
-              : detail.data && !detailDenied
-                ? `${detail.data.sources.length} 个条目`
-                : { image: "图片", text: "文本", attachment: "附件" }[
-                    file.kind
-                  ]}</span>
+            <span>{sourceCount !== null ? `${sourceCount} 个条目` : file.kind === "text" ? "文本" : "图片"}</span>
           </small>
         </button>
         {unsaved && <DraftIndicator name={name} />}

@@ -13,19 +13,16 @@ const (
 	FieldID = "id"
 	// FieldProjectSetID holds the string denoting the project_set_id field in the database.
 	FieldProjectSetID = "project_set_id"
-	// FieldEditTime holds the string denoting the edit_time field in the database.
-	FieldEditTime = "edit_time"
 	// FieldVersion holds the string denoting the version field in the database.
 	FieldVersion = "version"
 	// Table holds the table name of the termbase in the database.
-	Table = "term_bases"
+	Table = "term_base"
 )
 
 // Columns holds all SQL columns for termbase fields.
 var Columns = []string{
 	FieldID,
 	FieldProjectSetID,
-	FieldEditTime,
 	FieldVersion,
 }
 
@@ -55,11 +52,6 @@ func ByID(opts ...sql.OrderTermOption) OrderOption {
 // ByProjectSetID orders the results by the project_set_id field.
 func ByProjectSetID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldProjectSetID, opts...).ToFunc()
-}
-
-// ByEditTime orders the results by the edit_time field.
-func ByEditTime(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldEditTime, opts...).ToFunc()
 }
 
 // ByVersion orders the results by the version field.

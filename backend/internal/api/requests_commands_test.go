@@ -26,12 +26,15 @@ func (r *decisionEntryReader) Request(context.Context, int64) (iam.MembershipReq
 }
 
 type requestCommandRepository struct {
-	value     iam.MembershipRequest
-	scope     iam.Scope
-	calls     int
-	members   int
-	recipient int64
-	role      int64
+	value           iam.MembershipRequest
+	scope           iam.Scope
+	policy          string
+	settingsVersion int64
+	calls           int
+	members         int
+	recipient       int64
+	role            int64
+	closedPending   int
 }
 
 func (r *requestCommandRepository) WithinRequest(ctx context.Context, scope iam.Scope, run func(iam.RequestWriter) error) error {
@@ -47,7 +50,23 @@ type requestCommandWriter struct {
 
 func (w *requestCommandWriter) Now() time.Time { return time.Date(2026, 10, 10, 0, 0, 0, 0, time.UTC) }
 func (w *requestCommandWriter) Settings(context.Context) (iam.JoinSettings, error) {
-	return iam.JoinSettings{Scope: w.repo.scope, Policy: "closed"}, nil
+	policy := w.repo.policy
+	if policy == "" {
+		policy = "closed"
+	}
+	return iam.JoinSettings{Scope: w.repo.scope, Policy: policy, Version: w.repo.settingsVersion}, nil
+}
+func (w *requestCommandWriter) StoreSettings(_ context.Context, value iam.JoinSettings) (iam.JoinSettings, error) {
+	value.Version++
+	w.repo.policy, w.repo.settingsVersion = value.Policy, value.Version
+	return value, nil
+}
+func (w *requestCommandWriter) Create(_ context.Context, kind string, userID, createdBy int64, roleID *int64) (iam.MembershipRequest, error) {
+	return iam.MembershipRequest{ID: 88, Kind: kind, Scope: w.repo.scope, UserID: userID, CreatedBy: createdBy, RoleID: roleID, Status: "pending", Version: 1, ExpiresAt: time.Date(2026, 10, 24, 0, 0, 0, 0, time.UTC)}, nil
+}
+func (w *requestCommandWriter) ClosePendingForMember(context.Context, int64) error {
+	w.repo.closedPending++
+	return nil
 }
 func (w *requestCommandWriter) Request(context.Context, int64) (iam.MembershipRequest, error) {
 	return w.repo.value, nil
@@ -63,7 +82,7 @@ func (w *requestCommandWriter) Role(_ context.Context, id int64) (iam.Role, erro
 }
 func (w *requestCommandWriter) DefaultReaderRole(context.Context) (iam.Role, error) {
 	code := "reader"
-	return iam.Role{ID: 33, Scope: w.repo.scope, TemplateCode: &code, ManagementLevel: 100, Permissions: []string{iam.ReadProject, iam.ReadFile}}, nil
+	return iam.Role{ID: 33, Scope: w.repo.scope, TemplateCode: &code, ManagementLevel: 100, Permissions: []string{iam.ReadProject, iam.ReadPage}}, nil
 }
 func (w *requestCommandWriter) Grantor(_ context.Context, id int64) (iam.RequestGrantor, error) {
 	return iam.RequestGrantor{Subject: iam.MembershipSubject{ID: id}, Admin: true}, nil
@@ -74,10 +93,9 @@ func (w *requestCommandWriter) StoreMember(_ context.Context, userID int64, role
 	w.repo.role = roleID
 	return iam.Membership{UserID: userID, RoleID: roleID, Scope: w.repo.scope}, nil
 }
-func (w *requestCommandWriter) Decide(_ context.Context, value iam.MembershipRequest, actor int64, status string, role *int64) (iam.MembershipRequest, error) {
+func (w *requestCommandWriter) Decide(_ context.Context, value iam.MembershipRequest, status string, role *int64) (iam.MembershipRequest, error) {
 	value.Status = status
 	value.Version++
-	value.DecidedBy = &actor
 	value.RoleID = role
 	w.repo.value = value
 	return value, nil
@@ -119,9 +137,9 @@ func TestRequestWritesHTTPUsesDecisionOwnershipAndPreservesReasonCodes(t *testin
 		router.ServeHTTP(out, req)
 		return out
 	}
-	accepted := request("POST", "/api/membership-requests/"+strconv.FormatInt(reqID, 10)+"/decision", `{"decision":"accept","expected_version":1,"role_id":"`+strconv.FormatInt(sender, 10)+`"}`)
+	accepted := request("POST", "/api/membership-requests/"+strconv.FormatInt(reqID, 10)+"/decision", `{"decision":"accept","expected_version":1}`)
 	var payload map[string]any
-	if accepted.Code != 200 || json.Unmarshal(accepted.Body.Bytes(), &payload) != nil || len(payload) != 16 || grants.grants != 0 || r.requests != 1 || repo.scope.ID != host || repo.recipient != viewer || repo.role != role {
+	if accepted.Code != 200 || json.Unmarshal(accepted.Body.Bytes(), &payload) != nil || len(payload) != 15 || grants.grants != 0 || r.requests != 1 || repo.scope.ID != host || repo.recipient != viewer || repo.role != role {
 		t.Fatal("invite ownership, stored role or entry binding changed", accepted.Code, accepted.Body.String())
 	}
 	r.value.Kind = "application"
@@ -130,7 +148,7 @@ func TestRequestWritesHTTPUsesDecisionOwnershipAndPreservesReasonCodes(t *testin
 	r.value.RoleID = nil
 	repo.value = r.value
 	before := repo.calls
-	self := request("POST", "/api/membership-requests/"+strconv.FormatInt(reqID, 10)+"/decision", `{"decision":"accept","expected_version":1,"role_id":"`+strconv.FormatInt(role, 10)+`"}`)
+	self := request("POST", "/api/membership-requests/"+strconv.FormatInt(reqID, 10)+"/decision", `{"decision":"accept","expected_version":1}`)
 	var failure struct {
 		Error struct {
 			Code string `json:"code"`
@@ -193,7 +211,7 @@ func TestRequestDecisionHTTPDistinguishesManagementAndRecipientActions(t *testin
 		{"creator equals recipient still cannot withdraw as individual", "invitation", "withdraw", "", 2, 2, 2, false, 403, 1, 0, 0},
 		{"creator equals recipient can decline", "invitation", "reject", "", 2, 2, 2, false, 200, 0, 0, 0},
 		{"application approval assigns reader", "application", "accept", "", 1, 2, 2, true, 200, 1, 1, 33},
-		{"application approval rejects supplied role", "application", "accept", `,"role_id":"77"`, 1, 2, 2, true, 400, 1, 0, 0},
+		{"application approval rejects supplied role", "application", "accept", `,"role_id":"77"`, 1, 2, 2, true, 400, 0, 0, 0},
 		{"manager rejects application", "application", "reject", "", 1, 2, 2, true, 200, 1, 0, 0},
 		{"applicant withdraws without roles", "application", "withdraw", "", 2, 2, 2, false, 200, 0, 0, 0},
 	} {
@@ -222,9 +240,84 @@ func TestRequestDecisionHTTPDistinguishesManagementAndRecipientActions(t *testin
 			req := httptest.NewRequest("POST", "/api/membership-requests/12/decision", strings.NewReader(`{"decision":"`+test.decision+`","expected_version":1`+test.extra+`}`))
 			req.Header.Set("Content-Type", "application/json")
 			router.ServeHTTP(out, req)
-			if out.Code != test.status || grants.grants != test.grants || r.requests != 1 || repo.members != test.writes || repo.role != test.role {
+			// A body rejected by strict decoding performs no business action, so it never reads
+			// the stored request; every accepted or business-rejected decision reads it once.
+			wantRequests := 1
+			if strings.Contains(test.extra, "role_id") {
+				wantRequests = 0
+			}
+			if out.Code != test.status || grants.grants != test.grants || r.requests != wantRequests || repo.members != test.writes || repo.role != test.role {
 				t.Fatal("request action or authorization contract changed", out.Code, out.Body.String(), grants.grants, r.requests, repo.members, repo.role)
 			}
 		})
+	}
+}
+
+func TestJoinResultAndOpenPolicyHTTP(t *testing.T) {
+	gin.SetMode(gin.ReleaseMode)
+	const host int64 = 2491169177
+	const viewer int64 = 2474391558
+	setup := func(policy string) (*gin.Engine, *requestCommandRepository) {
+		t.Helper()
+		repo := &requestCommandRepository{policy: policy}
+		commands, err := iam.NewRequestCommandService(repo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		grants := &requestEntryAccess{active: true, manage: true}
+		access, err := iam.NewAccessService(grants)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a := &API{Dependencies: Dependencies{RequestCommands: commands, Access: access}}
+		router := gin.New()
+		group := router.Group("/api", func(c *gin.Context) { c.Set("actor", iam.Account{ID: viewer}); c.Next() }, a.authorize())
+		a.registerRequestWrites(group)
+		return router, repo
+	}
+	request := func(router *gin.Engine, method, path, body string) *httptest.ResponseRecorder {
+		t.Helper()
+		recorder := httptest.NewRecorder()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		router.ServeHTTP(recorder, req)
+		return recorder
+	}
+	applications := "/api/teams/" + strconv.FormatInt(host, 10) + "/applications"
+
+	router, repo := setup("approval")
+	out := request(router, "POST", applications, `{}`)
+	var pending map[string]any
+	if out.Code != 201 || json.Unmarshal(out.Body.Bytes(), &pending) != nil || pending["joined"] != false || repo.members != 0 {
+		t.Fatalf("approval join did not stay pending: %d %s", out.Code, out.Body.String())
+	}
+	if created, ok := pending["request"].(map[string]any); !ok || created["kind"] != "application" || created["user_id"] != strconv.FormatInt(viewer, 10) || created["status"] != "pending" {
+		t.Fatalf("approval join lost its request receipt: %s", out.Body.String())
+	}
+
+	router, repo = setup("open")
+	out = request(router, "POST", applications, `{}`)
+	var joined map[string]any
+	if out.Code != 201 || json.Unmarshal(out.Body.Bytes(), &joined) != nil || joined["joined"] != true {
+		t.Fatalf("open join was not reported as joined: %d %s", out.Code, out.Body.String())
+	}
+	if _, exists := joined["request"]; exists {
+		t.Fatalf("open join invented a request receipt: %s", out.Body.String())
+	}
+	if repo.members != 1 || repo.role != 33 || repo.closedPending != 1 {
+		t.Fatalf("open join did not grant the reader role and close pending requests: %+v", repo)
+	}
+
+	router, repo = setup("approval")
+	out = request(router, "PUT", "/api/teams/"+strconv.FormatInt(host, 10)+"/join-settings", `{"policy":"open","expected_version":0}`)
+	var settings map[string]any
+	if out.Code != 200 || json.Unmarshal(out.Body.Bytes(), &settings) != nil || settings["policy"] != "open" || settings["version"] != float64(1) || settings["team_id"] != strconv.FormatInt(host, 10) {
+		t.Fatalf("open policy write failed: %d %s", out.Code, out.Body.String())
+	}
+	if _, exists := settings["id"]; exists {
+		t.Fatalf("join settings retained an independent id: %s", out.Body.String())
+	}
+	if repo.policy != "open" || repo.settingsVersion != 1 {
+		t.Fatalf("open policy was not stored on the team: %+v", repo)
 	}
 }

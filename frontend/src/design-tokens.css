@@ -2,12 +2,14 @@
 :root {
   --font-latin: "Source Serif 4", "Poncis Latin Fallback";
   --font-ui: var(--font-latin), "Poncis Han Sans UI", "Noto Sans SC", "Source Han Sans SC", "Microsoft YaHei", sans-serif;
-  --font-reading: var(--font-latin), "Noto Serif SC", "Source Han Serif SC", "Songti SC", "SimSun", serif;
+  --font-reading-sc: var(--font-latin), "Poncis Han Serif SC", "Source Han Serif SC", "Noto Serif SC", "Songti SC", "SimSun", serif;
+  --font-reading-tc: var(--font-latin), "Poncis Han Serif TC", "Source Han Serif TC", "Noto Serif TC", "Songti TC", "PMingLiU", serif;
+  --font-reading-ja: var(--font-latin), "Poncis Han Serif JP", "Source Han Serif", "Noto Serif JP", "Yu Mincho", "Hiragino Mincho ProN", serif;
+  --font-reading: var(--font-reading-sc);
   --font-heading: var(--font-reading);
   --font-number: var(--font-latin), serif;
   --font-body: var(--font-ui);
-  --serif: var(--font-reading);
-  --text-xs: 0.75rem;
+  --text-xs: 0.8125rem;
   --text-sm: 0.875rem;
   --text-md: 1rem;
   --text-lg: 1.25rem;
@@ -15,6 +17,9 @@
   --text-2xl: 2rem;
   --text-3xl: 2.5rem;
   --text-4xl: 3rem;
+  --text-page-title: 2.25rem;
+  --text-page-title-mobile: 2rem;
+  --text-section-title: var(--text-xl);
   --text-list-title: 1.125rem;
   --text-list-body: var(--text-md);
   --text-list-meta: var(--text-sm);
@@ -25,17 +30,20 @@
   --text-status: var(--text-sm);
   --weight-light: 300;
   --weight-regular: 400;
+  --weight-reading: 450;
   --weight-medium: 500;
   --weight-semibold: 600;
   --weight-bold: 700;
   --weight-heading: var(--weight-regular);
+  --weight-page-title: var(--weight-medium);
+  --weight-section-title: var(--weight-medium);
   --weight-title: var(--weight-medium);
   --weight-control: var(--weight-medium);
   --weight-emphasis: var(--weight-semibold);
   --leading-heading: 1.2;
   --leading-tight: 1.4;
   --leading-body: 1.6;
-  --leading-editor: 1.5;
+  --leading-editor: 1.7;
   --leading-prose: 1.7;
   --leading-relaxed: 1.8;
   --leading-loose: 2;
@@ -48,9 +56,9 @@
   --surface-raised: #fffdf8;
   --surface-hover: #eeeae1;
   /* Names and content use primary; emails and supporting labels use secondary. */
-  --primary-text-color: #35332f;
-  --secondary-text-color: #6c675e;
-  --subtle: #999286;
+  --primary-text-color: #282621;
+  --secondary-text-color: #5f5b53;
+  --subtle: #6e685e;
   --line: #35332f0f;
   --input-line: #d5cec1;
   --scrollbar: #35332f24;
@@ -66,7 +74,7 @@
   --success-hover: #566651;
   --success-ink: #45533f;
   --green: var(--success);
-  --warning: #92713d;
+  --warning: #7e6032;
   --warning-soft: #f8f1e3;
   --warning-line: #e2cfaa;
   --warning-hover: #7e6032;

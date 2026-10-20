@@ -1,25 +1,26 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
-import { useWorkspace } from "../lib/store";
+import { roundSourceCoordinate } from "../lib/source-position";
 import type { Source } from "../lib/types";
 
-export function Marker({ source, number, selected, editable, onMove }: {
+export function Marker({ source, number, selected, editable, onMove, onSelect }: {
   source: Source;
   number: number;
   selected: boolean;
   editable: boolean;
   onMove: (x: number, y: number) => Promise<void>;
+  onSelect: () => void;
 }) {
   const [position, setPosition] = useState({ x: source.x!, y: source.y! });
   const drag = useRef<{
     x: number; y: number; startX: number; startY: number;
     width: number; height: number; pointerId: number;
   } | null>(null);
-  useEffect(() => setPosition({ x: source.x!, y: source.y! }), [source.x, source.y, source.version]);
+  useEffect(() => setPosition({ x: source.x!, y: source.y! }), [source.x, source.y]);
   const movedPoint = (e: PointerEvent<HTMLButtonElement>) => {
     const start = drag.current!;
     return {
-      x: Math.min(1, Math.max(0, start.x + (e.clientX - start.startX) / start.width)),
-      y: Math.min(1, Math.max(0, start.y + (e.clientY - start.startY) / start.height)),
+      x: roundSourceCoordinate(Math.min(1, Math.max(0, start.x + (e.clientX - start.startX) / start.width))),
+      y: roundSourceCoordinate(Math.min(1, Math.max(0, start.y + (e.clientY - start.startY) / start.height))),
     };
   };
   const reset = () => {
@@ -29,13 +30,12 @@ export function Marker({ source, number, selected, editable, onMove }: {
   return (
     <button
       className={`marker ${selected ? "marker-selected" : ""}`}
+      id={`marker-${source.id}`}
       style={{ left: `${position.x * 100}%`, top: `${position.y * 100}%` }}
       aria-label={`定位第 ${number} 条原文`}
-      title={source.content}
       onClick={(e) => {
         e.stopPropagation();
-        useWorkspace.getState().selectSource(source.id);
-        setTimeout(() => document.getElementById(`source-${source.id}`)?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 0);
+        onSelect();
       }}
       onPointerDown={(e) => {
         e.stopPropagation();

@@ -1,11 +1,15 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, MessageSquare, Pencil, RotateCcw, Save } from "lucide-react";
-import { api, ApiError } from "../lib/api";
-import { draftKey, sourceDraftKey, useWorkspace } from "../lib/store";
-import { saveTranslationDraft } from "../lib/editing-drafts";
-import { contentLengthError } from "../lib/text";
-import type { Source, Translation } from "../lib/types";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { MessageSquare, Pencil, RotateCcw, Save } from "lucide-react";
+import { ApiError } from "../lib/api";
+import { draftKey, proofDraftKey, sourceDraftKey, useWorkspace } from "../lib/store";
+import { captureEntrySave, saveEntrySnapshot, type PageSaveSnapshot } from "../lib/page-drafts";
+import { parseSourceOrder } from "../lib/source-order";
+import { contentLengthError, sourceRequirement } from "../lib/text";
+import type { PageDetail, Proof, Source, Term, Translation } from "../lib/types";
+import { HoverTooltip } from "./hover-tooltip";
+import { literalTermRanges } from "../lib/term-matches";
+import type { PageDraftScope } from "../lib/store";
 import { Button, ErrorNotice, IconButton } from "./ui";
 import { SourceInput } from "./source-input";
 import { DeleteSource } from "./delete-source";
@@ -14,51 +18,106 @@ import { TextCheckInline, useTextCheckHighlights } from "./text-check";
 
 export type EditorStage = "translation" | "proofread";
 
+export function TermHighlightedText({ text, terms, targetLanguage }: {
+  text: string; terms: readonly Pick<Term, "source" | "target">[]; targetLanguage?: string;
+}) {
+  const ranges = literalTermRanges(text, terms);
+  return <>{ranges.map((range, index) => {
+    const translation = terms.find(term => term.source === range.source)?.target;
+    return <Fragment key={`${range.start}:${range.end}`}>
+      {text.slice(index ? ranges[index - 1].end : 0, range.start)}
+      <HoverTooltip className="source-term-tooltip" tooltipClassName="source-term-translation"
+        content={translation?.trim() ? <span className="reading-content" lang={targetLanguage}>{translation}</span> : "未填写译文"}>
+        {id => <mark className="source-term-highlight" tabIndex={0} aria-describedby={id}>{text.slice(range.start, range.end)}</mark>}
+      </HoverTooltip>
+    </Fragment>;
+  })}{text.slice(ranges.length ? ranges[ranges.length - 1].end : 0)}</>;
+}
+
 export function TranslationCard({
   source,
   number,
-  targetId,
   editable,
   permissions,
   stage,
   fileKind,
-  onSourceSaved,
   onRefresh,
-  onEditorFocus,
-  onSourceWord,
   pageSaving = false,
+  scope,
+  onDiscard,
+  persisted = true,
+  onLocateOriginal,
+  sourceLanguage,
+  targetLanguage,
+  matchedTerms = [],
 }: {
   source: Source;
   number: number;
-  targetId: string;
   editable: boolean;
   permissions: string[];
   stage: EditorStage;
   fileKind: string;
-  onSourceSaved: (source: Source) => void | Promise<unknown>;
   onRefresh: () => void | Promise<unknown>;
-  onEditorFocus?: (insert: (text: string) => boolean) => void;
-  onSourceWord?: (text: string) => void;
   pageSaving?: boolean;
+  scope: PageDraftScope;
+  onDiscard?: () => void | Promise<void>;
+  persisted?: boolean;
+  onLocateOriginal?: () => void;
+  sourceLanguage?: string;
+  targetLanguage?: string;
+  matchedTerms?: readonly Pick<Term, "source" | "target">[];
 }) {
   const selected = useWorkspace((s) => s.selectedSource),
     user = useWorkspace((s) => s.user),
     [notes, setNotes] = useState(false),
     [editingSource, setEditingSource] = useState(false);
-  const query = useQuery({
-    queryKey: ["translations", source.id, targetId],
-    queryFn: ({ signal }) =>
-      api<Translation[]>(
-        `/sources/${source.id}/translations?target_id=${targetId}`,
-        { signal },
-      ),
-    enabled: !!targetId,
-  });
-  // One shared current translation per source and target; no member candidates exist.
-  const record = query.data?.[0];
-  const required = source.requirement === "required";
+  // The page detail embeds the shared current translation and the independent proof text.
+  const record = source.translation;
+  const required = sourceRequirement(source.raw, fileKind) === "required";
   const proofreading = stage === "proofread";
   const originalDraft = useWorkspace(s => s.drafts[sourceDraftKey(source.id, user?.id || "")]);
+  const original = originalDraft?.content ?? source.raw;
+  const translationDraft = useWorkspace(s => s.drafts[draftKey(source.id, user?.id || "")]);
+  const proofDraft = useWorkspace(s => s.drafts[proofDraftKey(source.id, user?.id || "")]);
+  const client = useQueryClient();
+  const canEditTranslation = permissions.includes("translation.edit"),
+    canEditProof = permissions.includes("translation.select");
+  const dirty = !!originalDraft || !!translationDraft || !!proofDraft;
+  const originalError = originalDraft ? contentLengthError(originalDraft.content, "原文") : undefined;
+  const invalid = !!originalError ||
+    !!translationDraft && !!contentLengthError(translationDraft.content, "译文") ||
+    !!proofDraft && !!contentLengthError(proofDraft.content, "校对正文") ||
+    !!originalDraft && (originalDraft.sourceOrderInput !== undefined && parseSourceOrder(originalDraft.sourceOrderInput) === null);
+  const permitted = (!originalDraft || permissions.includes("source.edit")) &&
+    (!translationDraft || canEditTranslation) && (!proofDraft || canEditProof);
+  const save = useMutation({
+    mutationKey: ["save-entry", source.id, user?.id],
+    mutationFn: (snapshot: PageSaveSnapshot) => saveEntrySnapshot(client, snapshot),
+    onError: async (error, snapshot) => {
+      const cause = error.cause;
+      if (useWorkspace.getState().user?.id === snapshot.scope.userId && cause instanceof ApiError && cause.status === 409) await onRefresh();
+    },
+  });
+  const revert = useMutation({
+    mutationKey: ["revert-entry", source.id, user?.id],
+    mutationFn: async (_sent: { scope: PageDraftScope; identityVersion: number }) => {
+      if (onDiscard) await onDiscard();
+      else {
+        const state = useWorkspace.getState();
+        state.clearDraft(sourceDraftKey(source.id, user?.id || ""));
+        state.clearDraft(draftKey(source.id, user?.id || ""));
+        state.clearDraft(proofDraftKey(source.id, user?.id || ""));
+      }
+      save.reset();
+    },
+  });
+  useEffect(() => { save.reset(); revert.reset(); }, [user?.id, source.id, save.reset, revert.reset]);
+  const saving = pageSaving || save.isPending || revert.isPending;
+  const canEditFields = permissions.includes("source.edit") || permissions.includes("translation.edit") || canEditProof;
+  const saveEntry = () => {
+    if (editable && dirty && permitted && !invalid && !saving)
+      save.mutate(captureEntrySave(scope, source.id));
+  };
   return (
     <article
       id={`source-${source.id}`}
@@ -66,21 +125,20 @@ export function TranslationCard({
       onFocus={() => useWorkspace.getState().selectSource(source.id)}
     >
       <div className="source-card-heading">
-        <span className="source-number">{String(number).padStart(2, "0")}</span>
-        {!required && <span className="source-position">
-          {source.requirement === "separator" ? "空白行" : "无需翻译"}
-        </span>}
+        {onLocateOriginal?<button type="button" className="source-number source-number-link" aria-label={`定位第 ${number} 条原稿`} onClick={onLocateOriginal}>{String(number).padStart(2,"0")}</button>
+          :<span className="source-number">{String(number).padStart(2, "0")}</span>}
+        {!required && <span className="source-position">空白行</span>}
         <div className="source-header-actions">
-          <IconButton
+          {persisted && <IconButton
             size="icon-sm"
             onClick={() => setNotes(!notes)}
-            aria-label={`第 ${number} 条备注与原文记录`}
+            aria-label={`第 ${number} 条备注与修改记录`}
             aria-expanded={notes}
             active={notes}
             tooltip={notes ? "收起备注与修改记录" : "备注与修改记录"}
           >
             <MessageSquare size={13} />
-          </IconButton>
+          </IconButton>}
           {editable && permissions.includes("source.edit") && (
             <IconButton
               size="icon-sm"
@@ -94,93 +152,98 @@ export function TranslationCard({
             </IconButton>
           )}
           {editable && permissions.includes("source.edit") && <DeleteSource source={source} number={number}
-            onDeleted={onSourceSaved} onRefresh={onRefresh}/>}
+            sourceLanguage={sourceLanguage}
+            disabled={saving} onDiscard={!persisted && onDiscard ? () => revert.mutateAsync({ scope,
+              identityVersion: useWorkspace.getState().identityVersion }) : undefined}
+            onRefresh={onRefresh}/>}
         </div>
       </div>
       {editingSource ? <SourceInput source={source} number={number} fileKind={fileKind}
-        editable={editable && permissions.includes("source.edit")} onSaved={onSourceSaved} onRefresh={onRefresh} pageSaving={pageSaving}/>
-        : (originalDraft?.content || source.content) && <div className="source-content" onMouseUp={e => {
-          if (!editable || originalDraft || !onSourceWord) return;
-          const selection = window.getSelection(), text = selection?.toString().trim() || "";
-          if (text && [...text].length <= 40 && source.content.includes(text) && e.currentTarget.contains(selection?.anchorNode || null) && e.currentTarget.contains(selection?.focusNode || null)) onSourceWord(text);
-        }}>{originalDraft?.content ?? source.content}
-          {originalDraft && <span className="stale-note">原文草稿未保存</span>}</div>}
+        editable={editable && permissions.includes("source.edit")} onSaveEntry={saveEntry} pageSaving={saving} language={sourceLanguage} pageSources={client.getQueryData<PageDetail>(["page", source.page_id])?.sources}/>
+        : original && <div className="source-content" lang={sourceLanguage}>
+          <TermHighlightedText text={original} terms={matchedTerms} targetLanguage={targetLanguage}/>
+        </div>}
+      {!editingSource && <ErrorNotice error={originalError ? new Error(originalError) : null}/>}
       {required && (
         <TranslationInput
+          language={targetLanguage}
           source={source}
-          targetId={targetId}
           record={record}
-          editable={editable && permissions.includes("translation.edit")}
-          canSelect={proofreading && !originalDraft && editable && permissions.includes("translation.select")}
-          loading={query.isPending}
+          editable={editable && (proofreading ? canEditProof : permissions.includes("translation.edit"))}
+          mode={proofreading ? "proof" : "translation"}
+          proof={source.proof}
           number={number}
-          onEditorFocus={onEditorFocus}
-          pageSaving={pageSaving}
+          pageSaving={saving}
+          onSaveEntry={saveEntry}
         />
       )}
       {!required && (
-        <p className="muted small">
-          {source.requirement === "separator"
-            ? "保留原空白与换行，不计入翻译进度。"
-            : "不计入翻译进度，不出现在导出译文里。"}
-        </p>
+        <p className="muted small">保留原空白与换行，不计入翻译进度。</p>
       )}
-      <ErrorNotice error={query.error} retry={() => void query.refetch()} />
-      {notes && (
+      {notes && persisted && (
         <SourceNotes
+          targetLanguage={targetLanguage}
           source={source}
-          targetId={targetId}
           editable={editable && permissions.includes("comment.edit_own")}
           translation={record}
           translationEditable={editable && !originalDraft && permissions.includes("translation.edit")}
+          proofEditable={editable && !originalDraft && !proofDraft && canEditProof}
         />
       )}
+      {editable && canEditFields && dirty && <div className="translation-input-actions entry-save-actions">
+        <span className="draft-status">未保存</span>
+        <div>
+          {(originalDraft || translationDraft || proofDraft) && <IconButton size="icon-sm" tooltip="撤销本条修改" disabled={saving} aria-label={`撤销第 ${number} 条草稿`}
+            onClick={() => revert.mutate({ scope, identityVersion: useWorkspace.getState().identityVersion })}><RotateCcw size={13}/></IconButton>}
+          <Button size="dense" variant="outline" busy={save.isPending} disabled={!permitted || invalid || saving}
+            onClick={saveEntry}><Save size={13}/>保存</Button>
+        </div>
+      </div>}
+      <ErrorNotice error={save.error || revert.error}/>
     </article>
   );
 }
+
 export function TranslationInput({
   source,
-  targetId,
   record,
   editable,
-  canSelect,
-  loading = false,
+  mode = "translation",
+  proof = null,
   number,
-  onEditorFocus,
   pageSaving = false,
+  onSaveEntry,
+  language,
 }: {
   source: Source;
-  targetId: string;
   record?: Translation;
   editable: boolean;
-  canSelect: boolean;
-  loading?: boolean;
+  mode?: "translation" | "proof";
+  proof?: Proof | null;
   number: number;
-  onEditorFocus?: (insert: (text: string) => boolean) => void;
   pageSaving?: boolean;
+  onSaveEntry?: () => void;
+  language?: string;
 }) {
   const user = useWorkspace((s) => s.user),
     // The draft belongs to the signed-in account, but the record is shared by everyone.
-    key = draftKey(source.id, targetId, user?.id || ""),
+    key = (mode === "proof" ? proofDraftKey : draftKey)(source.id, user?.id || ""),
     draft = useWorkspace((s) => s.drafts[key]),
     setDraft = useWorkspace((s) => s.setDraft),
-    clearDraft = useWorkspace((s) => s.clearDraft),
-    client = useQueryClient();
-  const content = draft?.content ?? record?.content ?? "",
-    contentError = contentLengthError(content, "译文"),
-    dirty = !!draft,
-    stale = !!record && record.source_text_version !== source.text_version,
-    // Human saves are last-write-wins: a newer server copy never blocks this draft.
-    canSave = editable && !!targetId && !loading && !pageSaving && (dirty || stale);
+    clearDraft = useWorkspace((s) => s.clearDraft);
+  const storedContent = mode === "proof" ? proof?.content ?? "" : record?.content ?? "",
+    content = draft?.content ?? storedContent,
+    contentError = contentLengthError(content, mode === "proof" ? "校对正文" : "译文");
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const highlights = useTextCheckHighlights(source.id, content),
+  const [expanded,setExpanded]=useState(false);
+  const highlights = useTextCheckHighlights(source.id, mode === "proof" ? "" : content),
     [inputScroll, setInputScroll] = useState(0);
   useLayoutEffect(() => {
     const input = inputRef.current;
     if (!input) return;
     const fit = () => {
       input.style.height = "auto";
-      input.style.height = `${Math.min(120, Math.max(34, input.scrollHeight + 2))}px`;
+      input.style.height = `${expanded?Math.max(34,input.scrollHeight+2):Math.min(120, Math.max(34, input.scrollHeight + 2))}px`;
       setInputScroll(input.scrollTop);
     };
     fit();
@@ -195,44 +258,10 @@ export function TranslationInput({
     });
     observer.observe(container);
     return () => observer.disconnect();
-  }, [content]);
-  const save = useMutation({
-    mutationKey: ["save-translation", source.id, targetId, user?.id],
-    mutationFn: (actorId: string) => {
-      if (!canSave) throw new Error("当前无法保存这份译文。");
-      return saveTranslationDraft(client, source, targetId, actorId, record);
-    },
-    onError: async (e, actorId) => {
-      if (useWorkspace.getState().user?.id !== actorId) return;
-      // A human save has no conflict panel; a genuine 409 such as an archived object stays an error.
-      if (e instanceof ApiError && e.status === 409) {
-        await client.invalidateQueries({
-          queryKey: ["translations", source.id, targetId],
-        });
-      }
-    },
-  });
-  const select = useMutation({
-    mutationFn: (_actorId: string | undefined) =>
-      api<Translation>(`/translations/${record?.id}/selection`, {
-        method: record?.selected ? "DELETE" : "PUT",
-        body: { expected_version: record?.version },
-      }),
-    onSuccess: (_out, actorId) => {
-      if (useWorkspace.getState().user?.id !== actorId) return;
-      void client.invalidateQueries({
-        queryKey: ["translations", source.id, targetId],
-      });
-      void client.invalidateQueries({ queryKey: ["progress"] });
-    },
-  });
-  useEffect(() => { save.reset(); select.reset(); }, [user?.id, save.reset, select.reset]);
+  }, [content,expanded]);
   return (
     <div className="translation-input-wrap">
-      {stale && (
-        <p className="stale-note">原文已变化。请核对译文并保存，再完成校对。</p>
-      )}
-      <div className="translation-input-shell">
+      <div className="translation-input-shell" lang={language}>
       {!!highlights.length && <div className="translation-input-highlight" aria-hidden="true">
         <div className="translation-input-highlight-content" style={{ transform: `translateY(-${inputScroll}px)` }}>
           {highlights.map((range, index) => <span key={`${range.start}:${range.end}`}>
@@ -241,97 +270,39 @@ export function TranslationInput({
         </div>
       </div>}
       <textarea
+        lang={language}
         ref={inputRef}
-        aria-label={`译文 · 第 ${number} 条`}
+        aria-label={mode === "proof" ? `校对正文 · 第 ${number} 条` : `译文 · 第 ${number} 条`}
         className={`translation-input ${highlights.length ? "translation-input-is-highlighted" : ""}`}
         rows={1}
-        placeholder={loading ? "正在读取译文…" : "输入译文…"}
+        placeholder={mode === "proof" ? "输入校对正文…" : "输入译文…"}
         value={content}
         aria-invalid={contentError ? "true" : undefined}
-        disabled={!editable || loading || !targetId}
+        disabled={!editable}
         onScroll={event => setInputScroll(event.currentTarget.scrollTop)}
-        onFocus={() => onEditorFocus?.(text => {
-          const input = inputRef.current;
-          if (!input?.isConnected || input.disabled || !editable) return false;
-          const start = input.selectionStart, end = input.selectionEnd;
-          const currentDraft = useWorkspace.getState().drafts[key];
-          setDraft(key, { content: input.value.slice(0, start) + text + input.value.slice(end), baseVersion: currentDraft?.baseVersion ?? record?.version ?? 0 });
-          requestAnimationFrame(() => { if (input.isConnected) { input.focus(); input.setSelectionRange(start + text.length, start + text.length); } });
-          return true;
-        })}
         onChange={(e) => {
           // While a request is in flight every keystroke stays a draft, even typed back to the stored text.
-          if (!save.isPending && !pageSaving && e.target.value === (record?.content || "")) clearDraft(key);
+          if (!pageSaving && e.target.value === storedContent) clearDraft(key);
           else
             setDraft(key, {
               content: e.target.value,
-              baseVersion: draft?.baseVersion ?? record?.version ?? 0,
             });
         }}
         onKeyDown={(e) => {
           if (
             (e.ctrlKey || e.metaKey) &&
             e.key === "Enter" &&
-            canSave &&
-            !contentError &&
-            !save.isPending
+            !!onSaveEntry && editable && !pageSaving
           ) {
             e.preventDefault();
-            save.mutate(useWorkspace.getState().user?.id || "");
+            onSaveEntry?.();
           }
         }}
       />
       </div>
-      <TextCheckInline sourceId={source.id} number={number} />
-      {(dirty || canSave || save.isPending || (canSelect && record?.content)) && (
-        <div className="translation-input-actions">
-          {canSelect && record?.content ? (
-            <button
-              type="button"
-              className="proofreading-toggle"
-              role="checkbox"
-              aria-label={`第 ${number} 条校对完成`}
-              aria-checked={record.selected}
-              aria-busy={select.isPending}
-              disabled={dirty || stale || save.isPending || pageSaving || select.isPending}
-              title={dirty || stale ? "保存译文后才能校对" : record.selected ? "取消校对" : "标记为已校对"}
-              onClick={() => select.mutate(useWorkspace.getState().user?.id)}
-            >
-              <span className="proofreading-check"><Check size={12} /></span>
-              {record.selected ? "已校对" : "完成校对"}
-            </button>
-          ) : <span className="draft-status">{dirty && !save.isPending ? "未保存" : ""}</span>}
-          <div>
-            {dirty && (
-              <Button
-                size="dense"
-                variant="ghost"
-                disabled={save.isPending || pageSaving}
-                onClick={() => {
-                  clearDraft(key);
-                  save.reset();
-                }}
-                aria-label={`撤销第 ${number} 条草稿`}
-              >
-                <RotateCcw size={13} />
-              </Button>
-            )}
-            {(canSave || save.isPending) && (
-              <Button
-                size="dense"
-                variant={dirty ? "default" : "ghost"}
-                disabled={!canSave || !!contentError}
-                busy={save.isPending}
-                onClick={() => save.mutate(useWorkspace.getState().user?.id || "")}
-              >
-                <Save size={13} />
-                保存
-              </Button>
-            )}
-          </div>
-        </div>
-      )}
-      <ErrorNotice error={contentError ? new Error(contentError) : save.error || select.error} />
+      {(content.length>180||content.split("\n").length>4)&&<Button variant="ghost" size="dense" className="translation-expand" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>{expanded?"收起全文":"展开全文"}</Button>}
+      {mode === "translation" && <TextCheckInline sourceId={source.id} number={number} language={language} />}
+      <ErrorNotice error={contentError ? new Error(contentError) : null} />
     </div>
   );
 }

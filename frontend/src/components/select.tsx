@@ -16,7 +16,7 @@ export type SelectProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "value" 
   placeholder?: string;
   name?: string;
   required?: boolean;
-  size?: "xs" | "sm" | "default" | "lg" | "xl";
+  size?: "sm" | "default";
 };
 
 export function Select({ value, onValueChange, options, placeholder = "请选择", name, required, form,

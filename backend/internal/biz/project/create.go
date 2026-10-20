@@ -21,7 +21,6 @@ type ChapterDraft struct {
 	Name           string
 	Description    string
 	SourceLanguage string
-	Tags           []string
 }
 type CreationWriter interface {
 	Work() Work
@@ -62,10 +61,6 @@ func (s *CreationService) CreateWork(ctx context.Context, in WorkDraft) (Work, e
 // inherited source language, and the creating account becomes the chapter's creator in the same
 // transaction. No target is created or changed here.
 func (s *CreationService) CreateChapter(ctx context.Context, actor biz.Actor, in ChapterDraft) (Chapter, error) {
-	tags, err := normalizedTags(in.Tags)
-	if err != nil {
-		return Chapter{}, err
-	}
 	chapter := Chapter{
 		TeamID:         in.TeamID,
 		ProjectSetID:   in.ProjectSetID,
@@ -73,15 +68,12 @@ func (s *CreationService) CreateChapter(ctx context.Context, actor biz.Actor, in
 		Description:    in.Description,
 		SourceLanguage: in.SourceLanguage,
 		Status:         "active",
-		Tags:           tags,
 	}
 	if err := chapter.Validate(); err != nil {
 		return Chapter{}, err
 	}
-	draft := in
-	draft.Tags = chapter.Tags
 	var created Chapter
-	err = s.repository.WithinCreation(ctx, in.ProjectSetID, actor.ID, func(w CreationWriter) error {
+	err := s.repository.WithinCreation(ctx, in.ProjectSetID, actor.ID, func(w CreationWriter) error {
 		work := w.Work()
 		if work.TeamID != in.TeamID {
 			return &biz.Error{Code: biz.CodeInvalid, Message: "The work belongs to another team"}
@@ -89,7 +81,7 @@ func (s *CreationService) CreateChapter(ctx context.Context, actor biz.Actor, in
 		if !strings.EqualFold(work.SourceLanguage, in.SourceLanguage) {
 			return &biz.Error{Code: biz.CodeInvalid, Message: "Chapter source language must match its project set"}
 		}
-		value, err := w.Create(ctx, draft)
+		value, err := w.Create(ctx, in)
 		if err != nil {
 			return err
 		}

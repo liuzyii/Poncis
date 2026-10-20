@@ -52,7 +52,7 @@ func TestTeamHTTPUsesTrustedCreatorAndKeepsEmptyCurrentTeam(t *testing.T) {
 	gin.SetMode(gin.ReleaseMode)
 	const own int64 = 2440836320
 	const actorID int64 = 2491169177
-	repo := &teamEntryRepository{value: iam.Team{ID: own, Name: "old", Version: 1}}
+	repo := &teamEntryRepository{value: iam.Team{ID: own, Name: "old", JoinPolicy: "closed", Version: 1}}
 	service, err := iam.NewTeamService(repo)
 	if err != nil {
 		t.Fatal(err)
@@ -83,7 +83,7 @@ func TestTeamHTTPUsesTrustedCreatorAndKeepsEmptyCurrentTeam(t *testing.T) {
 	}
 	created := request("POST", "/api/teams", `{"name":"new","description":"desc"}`)
 	var payload map[string]any
-	if created.Code != 201 || json.Unmarshal(created.Body.Bytes(), &payload) != nil || len(payload) != 4 || repo.creator != actorID || grants.grants != 0 {
+	if created.Code != 201 || json.Unmarshal(created.Body.Bytes(), &payload) != nil || len(payload) != 5 || payload["join_policy"] != "closed" || repo.creator != actorID || grants.grants != 0 {
 		t.Fatal("create used client actor or changed public shape")
 	}
 	if out := request("POST", "/api/teams", `{"name":"injected","user_id":"foreign"}`); out.Code != 400 {

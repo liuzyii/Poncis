@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"poncis/backend/internal/data/ent/comment"
-	"time"
 
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
@@ -23,26 +22,6 @@ type CommentCreate struct {
 // SetSourceID sets the "source_id" field.
 func (_c *CommentCreate) SetSourceID(v int64) *CommentCreate {
 	_c.mutation.SetSourceID(v)
-	return _c
-}
-
-// SetProjectID sets the "project_id" field.
-func (_c *CommentCreate) SetProjectID(v int64) *CommentCreate {
-	_c.mutation.SetProjectID(v)
-	return _c
-}
-
-// SetTargetID sets the "target_id" field.
-func (_c *CommentCreate) SetTargetID(v int64) *CommentCreate {
-	_c.mutation.SetTargetID(v)
-	return _c
-}
-
-// SetNillableTargetID sets the "target_id" field if the given value is not nil.
-func (_c *CommentCreate) SetNillableTargetID(v *int64) *CommentCreate {
-	if v != nil {
-		_c.SetTargetID(*v)
-	}
 	return _c
 }
 
@@ -67,29 +46,15 @@ func (_c *CommentCreate) SetNillableUserID(v *int64) *CommentCreate {
 }
 
 // SetCreatedAt sets the "created_at" field.
-func (_c *CommentCreate) SetCreatedAt(v time.Time) *CommentCreate {
+func (_c *CommentCreate) SetCreatedAt(v int64) *CommentCreate {
 	_c.mutation.SetCreatedAt(v)
 	return _c
 }
 
 // SetNillableCreatedAt sets the "created_at" field if the given value is not nil.
-func (_c *CommentCreate) SetNillableCreatedAt(v *time.Time) *CommentCreate {
+func (_c *CommentCreate) SetNillableCreatedAt(v *int64) *CommentCreate {
 	if v != nil {
 		_c.SetCreatedAt(*v)
-	}
-	return _c
-}
-
-// SetUpdatedAt sets the "updated_at" field.
-func (_c *CommentCreate) SetUpdatedAt(v time.Time) *CommentCreate {
-	_c.mutation.SetUpdatedAt(v)
-	return _c
-}
-
-// SetNillableUpdatedAt sets the "updated_at" field if the given value is not nil.
-func (_c *CommentCreate) SetNillableUpdatedAt(v *time.Time) *CommentCreate {
-	if v != nil {
-		_c.SetUpdatedAt(*v)
 	}
 	return _c
 }
@@ -151,9 +116,6 @@ func (_c *CommentCreate) check() error {
 	if _, ok := _c.mutation.SourceID(); !ok {
 		return &ValidationError{Name: "source_id", err: errors.New(`ent: missing required field "Comment.source_id"`)}
 	}
-	if _, ok := _c.mutation.ProjectID(); !ok {
-		return &ValidationError{Name: "project_id", err: errors.New(`ent: missing required field "Comment.project_id"`)}
-	}
 	if _, ok := _c.mutation.Content(); !ok {
 		return &ValidationError{Name: "content", err: errors.New(`ent: missing required field "Comment.content"`)}
 	}
@@ -198,14 +160,6 @@ func (_c *CommentCreate) createSpec() (*Comment, *sqlgraph.CreateSpec) {
 		_spec.SetField(comment.FieldSourceID, field.TypeInt64, value)
 		_node.SourceID = value
 	}
-	if value, ok := _c.mutation.ProjectID(); ok {
-		_spec.SetField(comment.FieldProjectID, field.TypeInt64, value)
-		_node.ProjectID = value
-	}
-	if value, ok := _c.mutation.TargetID(); ok {
-		_spec.SetField(comment.FieldTargetID, field.TypeInt64, value)
-		_node.TargetID = &value
-	}
 	if value, ok := _c.mutation.Content(); ok {
 		_spec.SetField(comment.FieldContent, field.TypeString, value)
 		_node.Content = value
@@ -215,12 +169,8 @@ func (_c *CommentCreate) createSpec() (*Comment, *sqlgraph.CreateSpec) {
 		_node.UserID = &value
 	}
 	if value, ok := _c.mutation.CreatedAt(); ok {
-		_spec.SetField(comment.FieldCreatedAt, field.TypeTime, value)
+		_spec.SetField(comment.FieldCreatedAt, field.TypeInt64, value)
 		_node.CreatedAt = value
-	}
-	if value, ok := _c.mutation.UpdatedAt(); ok {
-		_spec.SetField(comment.FieldUpdatedAt, field.TypeTime, value)
-		_node.UpdatedAt = value
 	}
 	if value, ok := _c.mutation.Version(); ok {
 		_spec.SetField(comment.FieldVersion, field.TypeInt64, value)

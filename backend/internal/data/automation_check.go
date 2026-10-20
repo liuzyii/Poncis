@@ -9,14 +9,12 @@ import (
 
 	"poncis/backend/internal/biz/automation"
 	"poncis/backend/internal/biz/editing"
-	"poncis/backend/internal/data/ent/file"
-	"poncis/backend/internal/data/ent/fileversion"
+	"poncis/backend/internal/data/ent/currentterm"
+	"poncis/backend/internal/data/ent/currenttranslation"
+	"poncis/backend/internal/data/ent/page"
 	"poncis/backend/internal/data/ent/projectdetail"
-	"poncis/backend/internal/data/ent/source"
-	"poncis/backend/internal/data/ent/targetdetail"
-	"poncis/backend/internal/data/ent/term"
+	"poncis/backend/internal/data/ent/sourcedetail"
 	"poncis/backend/internal/data/ent/termbase"
-	"poncis/backend/internal/data/ent/translation"
 	"poncis/backend/internal/data/postgres"
 )
 
@@ -33,16 +31,9 @@ func NewCheckRepository(db *pgxpool.Pool) (*CheckRepository, error) {
 // inference, and the workflow has no writer through which it could change the text it inspects.
 func (r *CheckRepository) CheckSnapshot(ctx context.Context, in automation.CheckRequest) (automation.CheckSnapshot, error) {
 	var out automation.CheckSnapshot
-	err := postgres.InTx(ctx, r.db, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"); err != nil {
-			return err
-		}
+	err := pgx.BeginTxFunc(ctx, r.db, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 		client := postgres.ORM(tx)
-		page, err := client.File.Query().Where(file.IDEQ(in.FileID)).Only(ctx)
-		if err != nil {
-			return err
-		}
-		version, err := client.FileVersion.Query().Where(fileversion.IDEQ(in.FileVersionID), fileversion.FileIDEQ(page.ID)).Only(ctx)
+		page, err := client.Page.Query().Where(page.IDEQ(in.PageID)).Only(ctx)
 		if err != nil {
 			return err
 		}
@@ -50,17 +41,9 @@ func (r *CheckRepository) CheckSnapshot(ctx context.Context, in automation.Check
 		if err != nil {
 			return err
 		}
-		target, err := client.TargetDetail.Query().Where(targetdetail.IDEQ(in.TargetID), targetdetail.ProjectIDEQ(page.ProjectID)).Only(ctx)
-		if err != nil {
-			return err
-		}
-		hidden, err := ancestorsArchived(ctx, tx, page.ID)
-		if err != nil {
-			return err
-		}
-		out.Page = editing.PageState{FileState: editing.FileState{File: fileValue(page), AncestorsArchived: hidden || chapter.Status == "archived"}, Version: versionValue(version)}
-		out.LanguagePair = automation.LanguagePair{ProjectID: page.ProjectID, ProjectSetID: chapter.ProjectSetID, Source: chapter.SourceLanguage, Target: target.LanguageCode}
-		originals, err := client.Source.Query().Where(source.FileVersionIDEQ(version.ID), source.ArchivedEQ(false), source.RequirementEQ("required")).Order(source.ByOrderKey(), source.ByID()).All(ctx)
+		out.Page = editing.PageState{Page: pageValue(page), ProjectArchived: chapter.Status == "archived"}
+		out.LanguagePair = automation.LanguagePair{ProjectID: page.ProjectID, ProjectSetID: chapter.ProjectSetID, Source: chapter.SourceLanguage, Target: chapter.TargetLanguage}
+		originals, err := client.SourceDetail.Query().Where(sourcedetail.PageIDEQ(page.ID), sourcedetail.RequirementEQ("required")).Order(sourcedetail.ByOrder(), sourcedetail.ByID()).All(ctx)
 		if err != nil {
 			return err
 		}
@@ -69,17 +52,20 @@ func (r *CheckRepository) CheckSnapshot(ctx context.Context, in automation.Check
 		out.Lines = make([]automation.CheckLine, len(originals))
 		for i, row := range originals {
 			ids[i], bySource[row.ID] = row.ID, i
-			out.Lines[i] = automation.CheckLine{SourceID: row.ID, SourceTextVersion: row.TextVersion, Source: row.Content}
+			out.Lines[i] = automation.CheckLine{SourceID: row.ID, Source: row.Raw}
 		}
 		if len(ids) > 0 {
-			current, err := client.Translation.Query().Where(translation.SourceIDIn(ids...), translation.TargetIDEQ(target.ID)).All(ctx)
+			// One current row per source: the view takes the newest saved text first, so an empty
+			// latest record is reported as empty rather than replaced by an older nonempty one.
+			current, err := client.CurrentTranslation.Query().
+				Where(currenttranslation.ProjectIDEQ(page.ProjectID), currenttranslation.SourceIDIn(ids...)).
+				All(ctx)
 			if err != nil {
 				return err
 			}
 			for _, row := range current {
 				line := &out.Lines[bySource[row.SourceID]]
-				line.TranslationID, line.TranslationVersion = row.ID, row.Version
-				line.TranslationSourceTextVersion, line.Target = row.SourceTextVersion, row.Content
+				line.TranslationID, line.Target = row.ID, row.Content
 			}
 		}
 		base, err := client.TermBase.Query().Where(termbase.ProjectSetIDEQ(chapter.ProjectSetID)).Only(ctx)
@@ -87,13 +73,13 @@ func (r *CheckRepository) CheckSnapshot(ctx context.Context, in automation.Check
 			return err
 		}
 		out.TermBaseID, out.TermBaseVersion = base.ID, base.Version
-		terms, err := client.Term.Query().Where(term.TermBaseIDEQ(base.ID)).Order(term.BySource(), term.ByID()).All(ctx)
+		terms, err := client.CurrentTerm.Query().Where(currentterm.TermBaseIDEQ(base.ID)).Order(currentterm.BySource(), currentterm.ByID()).All(ctx)
 		if err != nil {
 			return err
 		}
 		out.Terms = make([]automation.TermReference, len(terms))
 		for i, row := range terms {
-			out.Terms[i] = automation.TermReference{ID: row.ID, Source: row.Source, Target: row.Target, Tip: row.Tip, Version: row.Version}
+			out.Terms[i] = automation.TermReference{Source: row.Source, Target: row.Target, Tip: row.Tip, Type: row.Type}
 		}
 		return nil
 	})

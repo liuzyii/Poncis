@@ -11,7 +11,7 @@ import (
 type ProjectSet struct{ ent.Schema }
 
 func (ProjectSet) Annotations() []schema.Annotation {
-	return []schema.Annotation{entsql.Annotation{Table: "project_sets"}}
+	return []schema.Annotation{entsql.Annotation{Table: "project_set"}}
 }
 
 func (ProjectSet) Fields() []ent.Field {

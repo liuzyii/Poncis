@@ -18,13 +18,13 @@ import {
 import { errorMessage } from "../lib/api";
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
-  variant?: "default" | "outline" | "ghost" | "danger";
-  size?: "xs" | "dense" | "sm" | "default" | "md" | "lg" | "icon-xs" | "icon-sm" | "icon" | "icon-lg" | "icon-xl";
+  variant?: "primary" | "outline" | "ghost" | "danger";
+  size?: "dense" | "sm" | "default" | "md" | "icon-sm" | "icon" | "icon-lg";
   busy?: boolean;
 };
 
 export function Button({
-  variant = "default",
+  variant = "outline",
   size = "default",
   busy,
   className = "",
@@ -55,7 +55,7 @@ export function Tooltip({ text, children, className = "" }: {
   </span>;
 }
 export function IconButton({ tooltip, active = false, size = "icon", className = "", busy, children, ...props }:
-  Omit<ButtonProps, "variant" | "size" | "title"> & { tooltip: string; active?: boolean; size?: "icon-xs" | "icon-sm" | "icon" | "icon-lg" | "icon-xl" }) {
+  Omit<ButtonProps, "variant" | "size" | "title"> & { tooltip: string; active?: boolean; size?: "icon-sm" | "icon" | "icon-lg" }) {
   return <Tooltip text={tooltip} className="icon-button-wrap">
     <Button type="button" {...props} variant="ghost" size={size} busy={busy}
       aria-label={props["aria-label"] || tooltip}
@@ -134,7 +134,7 @@ export function Badge({
   tone = "neutral",
 }: {
   children: ReactNode;
-  tone?: "neutral" | "green" | "accent";
+  tone?: "neutral" | "green";
 }) {
   return <span className={`badge badge-${tone}`}>{children}</span>;
 }
@@ -215,23 +215,17 @@ export function ProgressBar({
   );
 }
 export function SectionTitle({
-  eyebrow,
   title,
   description,
-  actions,
 }: {
-  eyebrow?: string;
   title: string;
   description?: string;
-  actions?: ReactNode;
 }) {
   return (
     <header className="section-title">
       <div>
-        {eyebrow && <span className="eyebrow">{eyebrow}</span>}
         <h1>{title}</h1>
       </div>
-      {actions && <div className="section-actions">{actions}</div>}
       {description && <p className="section-description">{description}</p>}
     </header>
   );

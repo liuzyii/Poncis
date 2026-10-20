@@ -17,12 +17,13 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 
 const account = (id = "601", admin = false): User => ({ id, name: "测试成员", email: `${id}@example.invalid`, admin, disabled: false, is_placeholder: false });
-const chapter: Project = { id: "101", team_id: "301", project_set_id: "201", name: "第十话", description: "", source_language: "ja", tags: [], status: "active", created_at: "2026-10-11T08:00:00Z", version: 1 };
+const chapter: Project = { id: "101", team_id: "301", project_set_id: "201", name: "第十话", description: "", source_language: "ja", status: "active", created_at: "2026-10-11T08:00:00Z", version: 1 };
 const secondChapter: Project = { ...chapter, id: "102", name: "第十一话" };
-const detail = (project: Project, permissions: string[]): ProjectDetail => ({ project, permissions, targets: [{ id: "701", project_id: project.id, language_code: "zh-TW", description: "", version: 1 }] });
+const detail = (project: Project, permissions: string[]): ProjectDetail => ({ project, permissions });
 const exportItem = (changes: Partial<ExportListItem> = {}): ExportListItem => ({
+  queued_at: "2026-10-11T09:00:00Z",
   id: "801", project_id: "101", project_name: "第十话", project_set_name: "合成作品", created_by: "601", created_by_name: "创建成员",
-  created_at: "2026-10-11T09:00:00Z", mode: "draft", format: "zip", status: "succeeded", error: null,
+  mode: "draft", format: "zip", status: "succeeded",
   artifact_asset_id: "901", artifact_name: "第十话.zip", size_bytes: 2048, available: true, ...changes,
 });
 const json = (value: unknown, status = 200, nextCursor?: string) => new Response(JSON.stringify(value), {
@@ -86,17 +87,16 @@ it("finishes a teamless account's direct project export visit with its authoriza
 });
 
 it("reads the project's shared export history from the server even with an empty local task history", async () => {
-  const { fetch } = mount({ records: [exportItem({ created_by: "602", created_by_name: "另一成员", format: "labelplus", artifact_name: "第十话.txt", mode: "selected_only" })] });
+  const { fetch } = mount({ records: [exportItem({ created_by: "602", created_by_name: "另一成员", format: "labelplus", artifact_name: "第十话.txt", mode: "proofread_only" })] });
   await screen.findByText("第十话.txt");
-  expect(useWorkspace.getState().tasks).toEqual([]);
-  const row = exportRow("第十话.txt");
+    const row = exportRow("第十话.txt");
   expect(row.textContent).toContain("另一成员");
   expect(within(row).getByText("txt")).toBeTruthy();
   expect(row.textContent).not.toContain("LabelPlus");
-  expect(row.textContent).not.toContain("已校对");
+  expect(row.textContent).toContain("已校对译文");
   expect(within(screen.getByRole("table", { name: "导出记录" })).getAllByRole("columnheader").map(header => header.textContent))
     .toEqual(["文件", "创建人", "格式", "大小", "状态", "操作"]);
-  expect(row.textContent).toContain("2.0 KB");
+  expect(row.textContent).toContain("2 KiB");
   expect(row.textContent).toContain("已完成");
   expect(within(row).getByText(/2026/).getAttribute("datetime")).toBe("2026-10-11T09:00:00Z");
   const history = requests(fetch, "/api/projects/101/exports");
@@ -239,7 +239,7 @@ it("shows an inaccessible project as an error without reading its export history
   expect(screen.queryByText("暂无导出记录")).toBeNull();
 });
 
-it("hides cancellation after export permission is revoked and never offers deletion of an expired own artifact", async () => {
+it("hides cancellation after export permission is revoked while retaining deletion of own non-running tasks", async () => {
   const { fetch } = mount({ permissions: ["project.read", "file.read"], records: [
     exportItem({ status: "running", artifact_name: "待生成.zip", available: false, artifact_asset_id: null }),
     exportItem({ id: "802", artifact_name: "已失效.zip", available: false }),
@@ -247,15 +247,20 @@ it("hides cancellation after export permission is revoked and never offers delet
   await screen.findByText("已失效.zip");
   await waitFor(() => expect(requests(fetch, "/api/projects/101")).toHaveLength(1));
   expect(screen.queryByRole("button", { name: "取消导出" })).toBeNull();
-  expect(screen.queryByRole("button", { name: "删除导出" })).toBeNull();
-  expect(within(exportRow("已失效.zip")).getByText("文件已移除")).toBeTruthy();
+  const expired = exportRow("已失效.zip");
+  expect(within(expired).getByRole("button", { name: "删除任务" })).toBeTruthy();
+  expect(within(expired).getByText("文件已移除")).toBeTruthy();
+  fireEvent.click(within(expired).getByRole("button", { name: "删除任务" }));
+  expect(await screen.findByRole("dialog", { name: "删除任务？" })).toBeTruthy();
+  expect(requests(fetch, "/api/exports/802").filter(([, options]) => options?.method === "DELETE")).toHaveLength(0);
+  fireEvent.click(screen.getByRole("button", { name: "取消" }));
   expect(fetch.mock.calls.every(([, options]) => options?.method === "GET")).toBe(true);
 });
 
 it("allows a site administrator with project export permission to manage another creator's export", async () => {
   useWorkspace.getState().setUser(account("601", true));
-  mount({ records: [exportItem({ created_by: "602", created_by_name: "另一成员" }), exportItem({ id: "802", created_by: "602", status: "queued", available: false, artifact_asset_id: null, artifact_name: "待生成.zip" })] });
-  await screen.findByRole("button", { name: "删除导出" });
+  mount({ records: [exportItem({ created_by: "602", created_by_name: "另一成员" }), exportItem({ id: "802", created_by: "602", status: "running", available: false, artifact_asset_id: null, artifact_name: "待生成.zip" })] });
+  await screen.findAllByRole("button", { name: "删除任务" });
   expect(screen.getByRole("button", { name: "取消导出" })).toBeTruthy();
 });
 
@@ -271,8 +276,8 @@ it.each(["success", "failure"] as const)("requires deletion confirmation, refres
     return undefined;
   } });
   await screen.findByText("第十话.zip");
-  fireEvent.click(await screen.findByRole("button", { name: "删除导出" }));
-  const dialog = await screen.findByRole("dialog", { name: "删除导出文件？" });
+  fireEvent.click(await screen.findByRole("button", { name: "删除任务" }));
+  const dialog = await screen.findByRole("dialog", { name: "删除任务？" });
   expect(deletes).toBe(0);
   fireEvent.click(within(dialog).getByRole("button", { name: "确认删除" }));
   if (outcome === "failure") {
@@ -328,7 +333,7 @@ it("creates a server export in StrictMode using only format and mode and then re
   await screen.findByText("新导出.zip");
   const commands = requests(fetch, "/api/projects/101/exports").filter(([, options]) => options?.method === "POST");
   expect(commands).toHaveLength(1);
-  expect(JSON.parse(commands[0][1]?.body as string)).toEqual({ format: "labelplus", mode: "selected_only" });
-  expect(new Headers(commands[0][1]?.headers).get("Idempotency-Key")).toBeTruthy();
+  expect(JSON.parse(commands[0][1]?.body as string)).toEqual({ format: "labelplus", mode: "proofread_only" });
+  expect(new Headers(commands[0][1]?.headers).get("Idempotency-Key")).toBeNull();
   expect(requests(fetch, "/api/projects/101/exports").length).toBeGreaterThan(1);
 });

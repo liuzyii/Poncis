@@ -146,10 +146,10 @@ func TestReplacementImageUsesContentInsteadOfFileSuffixAndOfferedMIME(t *testing
 	for _, format := range []string{"bmp", "webp"} {
 		t.Run(format, func(t *testing.T) {
 			body := rasterUpload(t, format)
-			repository := &uploadAdmissionRepository{admission: UploadAdmission{FileKind: "image", PageCount: 256}}
+			repository := &uploadAdmissionRepository{admission: UploadAdmission{PageKind: "image", PageCount: 256}}
 			service, _ := NewAssetService(repository, interruptedUploadStore{}, AssetOptions{UploadLimit: 32 * 1024 * 1024})
 			_, err := service.Upload(context.Background(), biz.Actor{ID: 3}, UploadInput{
-				ProjectID: 5, ExcludeFileID: new(int64(9)), Name: "original.jpeg", Kind: "image", ContentType: "image/jpeg",
+				ProjectID: 5, ExcludePageID: new(int64(9)), Name: "original.jpeg", Kind: "image", ContentType: "image/jpeg",
 				RequestKey: "key", Size: int64(len(body)), Body: bytes.NewReader(body),
 			})
 			if !errors.Is(err, admittedUpload) || repository.accepted.Name != "original.jpeg" || repository.accepted.ContentType != "image/"+format || !bytes.Equal(repository.content, body) {
@@ -224,50 +224,23 @@ func TestImageUploadLimitAllowsExactly16MBAndRejectsLargerBeforeDecoding(t *test
 			}
 		}
 	}
-	for _, kind := range []string{"text", "attachment"} {
+	for _, kind := range []string{"text"} {
 		if _, err := validateUpload(UploadInput{Name: "content.txt", Kind: kind, RequestKey: "key", Size: MaxImageUploadBytes + 1}, 32*1024*1024); err != nil {
 			t.Fatal("image-specific limit changed other asset kinds", kind, err)
 		}
 	}
 }
 
-func TestActualImagesKeepTheirUploadLimitWhenSubmittedAsAttachments(t *testing.T) {
-	for _, format := range []string{"png", "jpeg", "gif", "bmp", "webp"} {
-		t.Run(format, func(t *testing.T) {
-			for _, size := range []int64{MaxImageUploadBytes, MaxImageUploadBytes + 1} {
-				body := make([]byte, size)
-				copy(body, rasterUpload(t, format))
-				repository := &uploadAdmissionRepository{}
-				service, _ := NewAssetService(repository, interruptedUploadStore{}, AssetOptions{UploadLimit: 32 * 1024 * 1024})
-				_, err := service.Upload(context.Background(), biz.Actor{ID: 3}, UploadInput{
-					ProjectID: 5, Name: "page." + format, Kind: "attachment", ContentType: "image/" + format,
-					RequestKey: "key", Size: int64(len(body)), Body: bytes.NewReader(body),
-				})
-				if size == MaxImageUploadBytes {
-					if !errors.Is(err, admittedUpload) || repository.accepted.Kind != "attachment" {
-						t.Fatal("image attachment at the boundary was rejected or changed kind", err)
-					}
-					continue
-				}
-				var failure *biz.Error
-				if !errors.As(err, &failure) || failure.Code != biz.CodeInvalid || failure.Message != "单张图片不能大于 16 MB" || repository.transactions != 0 {
-					t.Fatal("image attachment bypassed the image limit", err, repository.transactions)
-				}
-			}
-		})
-	}
-}
-
 func TestUploadAdmissionRejectsBeforeCreatingAnAssetAndReceivesExcludedPage(t *testing.T) {
-	for _, admission := range []UploadAdmission{{FileKind: "text", NameTaken: true}, {FileKind: "text", ProjectArchived: true}, {FileKind: "text", FileArchived: true}} {
+	for _, admission := range []UploadAdmission{{PageKind: "text", NameTaken: true}, {PageKind: "text", ProjectArchived: true}} {
 		repository := &uploadAdmissionRepository{admission: admission}
 		service, _ := NewAssetService(repository, interruptedUploadStore{}, AssetOptions{UploadLimit: 1024})
 		_, err := service.Upload(context.Background(), biz.Actor{ID: 3}, UploadInput{
-			ProjectID: 5, ExcludeFileID: new(int64(9)), Name: "page.txt", Kind: "text", ContentType: "text/plain",
+			ProjectID: 5, ExcludePageID: new(int64(9)), Name: "page.txt", Kind: "text", ContentType: "text/plain",
 			RequestKey: "key", Size: 1, Body: strings.NewReader("x"),
 		})
 		var failure *biz.Error
-		if !errors.As(err, &failure) || failure.Code != biz.CodeConflict || repository.transactions != 1 || repository.admissions != 1 || repository.accepted.ProjectID != 0 || repository.checked.ExcludeFileID == nil || *repository.checked.ExcludeFileID != 9 {
+		if !errors.As(err, &failure) || failure.Code != biz.CodeConflict || repository.transactions != 1 || repository.admissions != 1 || repository.accepted.ProjectID != 0 || repository.checked.ExcludePageID == nil || *repository.checked.ExcludePageID != 9 {
 			t.Fatal("upload admission failed after reserving an asset or lost its page", err, repository)
 		}
 	}
@@ -284,12 +257,11 @@ func TestUploadAdmissionUsesPageCountOnlyForNewTranslatablePages(t *testing.T) {
 		{"last image page", "image", nil, UploadAdmission{PageCount: 255}, ""},
 		{"image page limit", "image", nil, UploadAdmission{PageCount: 256}, biz.CodeConflict},
 		{"text page limit", "text", nil, UploadAdmission{PageCount: 256}, biz.CodeConflict},
-		{"replacement at limit", "image", new(int64(9)), UploadAdmission{FileKind: "image", PageCount: 256}, ""},
-		{"attachment at limit", "attachment", nil, UploadAdmission{PageCount: 256}, ""},
-		{"different page kind", "image", new(int64(9)), UploadAdmission{FileKind: "text"}, biz.CodeInvalid},
+		{"replacement at limit", "image", new(int64(9)), UploadAdmission{PageKind: "image", PageCount: 256}, ""},
+		{"different page kind", "image", new(int64(9)), UploadAdmission{PageKind: "text"}, biz.CodeInvalid},
 	} {
 		t.Run(row.name, func(t *testing.T) {
-			err := validateUploadAdmission(UploadInput{Kind: row.kind, ExcludeFileID: row.excluded}, row.admission)
+			err := validateUploadAdmission(UploadInput{Kind: row.kind, ExcludePageID: row.excluded}, row.admission)
 			if row.code == "" {
 				if err != nil {
 					t.Fatal(err)
@@ -304,7 +276,7 @@ func TestUploadAdmissionUsesPageCountOnlyForNewTranslatablePages(t *testing.T) {
 	}
 }
 
-func TestUploadDerivesRasterDimensionsAndRewindsAcceptedContent(t *testing.T) {
+func TestUploadChecksRasterDimensionsLocallyAndRewindsAcceptedContent(t *testing.T) {
 	for _, format := range []string{"png", "jpeg", "gif", "bmp", "webp"} {
 		t.Run(format, func(t *testing.T) {
 			body := rasterUpload(t, format)
@@ -317,19 +289,14 @@ func TestUploadDerivesRasterDimensionsAndRewindsAcceptedContent(t *testing.T) {
 			}
 			_, err = service.Upload(context.Background(), biz.Actor{ID: 3}, UploadInput{
 				ProjectID: 5, Name: "page." + format, Kind: "image", RequestKey: "key", Size: int64(len(body)),
-				Width: new(999), Height: new(999), Body: reader,
+				Body: reader,
 			})
-			width, height := 2, 3
-			switch format {
-			case "webp":
-				width, height = 75, 100
-			}
-			if !errors.Is(err, admittedUpload) || repository.transactions != 1 || repository.accepted.Name != "page."+format || repository.accepted.DisplayName != "page" || repository.accepted.ContentType != "image/"+format || repository.accepted.Width == nil || *repository.accepted.Width != width || repository.accepted.Height == nil || *repository.accepted.Height != height || !bytes.Equal(repository.content, body) {
-				t.Fatal("accepted bytes or real image dimensions changed", repository.accepted, err)
+			if !errors.Is(err, admittedUpload) || repository.transactions != 1 || repository.accepted.Name != "page."+format || repository.accepted.ContentType != "image/"+format || !bytes.Equal(repository.content, body) {
+				t.Fatal("accepted bytes or real image content changed", repository.accepted, err)
 			}
 		})
 	}
-	for _, kind := range []string{"text", "attachment"} {
+	for _, kind := range []string{"text"} {
 		t.Run(kind, func(t *testing.T) {
 			body := []byte("plain content")
 			reader := bytes.NewReader(body)
@@ -369,17 +336,17 @@ func (r *readyUploadRepository) FindUpload(context.Context, int64, string) (Asse
 	return r.value, true, nil
 }
 
-func TestUploadRetryUsesPhysicalNameAndPreservesDisplayName(t *testing.T) {
+func TestUploadRetryUsesPhysicalName(t *testing.T) {
 	checksum := "content-checksum"
-	repository := &readyUploadRepository{value: Asset{ID: 7, Name: "source.txt", DisplayName: "人工修改名称", Purpose: "source_text", Status: "ready", Checksum: &checksum}}
+	repository := &readyUploadRepository{value: Asset{ID: 7, Name: "source.txt", Purpose: "source_text", Status: "ready", Checksum: &checksum}}
 	service, err := NewAssetService(repository, interruptedUploadStore{}, AssetOptions{UploadLimit: 1024})
 	if err != nil {
 		t.Fatal(err)
 	}
 	input := UploadInput{ProjectID: 5, Name: "source.txt", Kind: "text", ContentType: "text/plain", RequestKey: "same-key", Checksum: checksum, Size: 1, Body: strings.NewReader("x")}
 	value, err := service.Upload(context.Background(), biz.Actor{ID: 3}, input)
-	if err != nil || value.Name != "source.txt" || value.DisplayName != "人工修改名称" {
-		t.Fatal("edited display name broke upload idempotency", value, err)
+	if err != nil || value.Name != "source.txt" {
+		t.Fatal("physical name broke upload idempotency", value, err)
 	}
 	input.Name = "different.txt"
 	_, err = service.Upload(context.Background(), biz.Actor{ID: 3}, input)

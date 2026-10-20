@@ -3,9 +3,7 @@
 package projectdetail
 
 import (
-	"poncis/backend/internal/data/ent/dbtype"
 	"poncis/backend/internal/data/ent/predicate"
-	"time"
 
 	"entgo.io/ent/dialect/sql"
 )
@@ -25,16 +23,6 @@ func Description(v string) predicate.ProjectDetail {
 	return predicate.ProjectDetail(sql.FieldEQ(FieldDescription, v))
 }
 
-// SourceTitle applies equality check predicate on the "source_title" field. It's identical to SourceTitleEQ.
-func SourceTitle(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldEQ(FieldSourceTitle, v))
-}
-
-// TargetTitle applies equality check predicate on the "target_title" field. It's identical to TargetTitleEQ.
-func TargetTitle(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldEQ(FieldTargetTitle, v))
-}
-
 // Status applies equality check predicate on the "status" field. It's identical to StatusEQ.
 func Status(v string) predicate.ProjectDetail {
 	return predicate.ProjectDetail(sql.FieldEQ(FieldStatus, v))
@@ -50,23 +38,8 @@ func ProjectSetID(v int64) predicate.ProjectDetail {
 	return predicate.ProjectDetail(sql.FieldEQ(FieldProjectSetID, v))
 }
 
-// TermExtractToken applies equality check predicate on the "term_extract_token" field. It's identical to TermExtractTokenEQ.
-func TermExtractToken(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldEQ(FieldTermExtractToken, v))
-}
-
-// TermExtractStartedAt applies equality check predicate on the "term_extract_started_at" field. It's identical to TermExtractStartedAtEQ.
-func TermExtractStartedAt(v time.Time) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldEQ(FieldTermExtractStartedAt, v))
-}
-
-// LastTermExtractHash applies equality check predicate on the "last_term_extract_hash" field. It's identical to LastTermExtractHashEQ.
-func LastTermExtractHash(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldEQ(FieldLastTermExtractHash, v))
-}
-
 // CreatedAt applies equality check predicate on the "created_at" field. It's identical to CreatedAtEQ.
-func CreatedAt(v time.Time) predicate.ProjectDetail {
+func CreatedAt(v int64) predicate.ProjectDetail {
 	return predicate.ProjectDetail(sql.FieldEQ(FieldCreatedAt, v))
 }
 
@@ -80,14 +53,14 @@ func SourceLanguage(v string) predicate.ProjectDetail {
 	return predicate.ProjectDetail(sql.FieldEQ(FieldSourceLanguage, v))
 }
 
+// TargetLanguage applies equality check predicate on the "target_language" field. It's identical to TargetLanguageEQ.
+func TargetLanguage(v string) predicate.ProjectDetail {
+	return predicate.ProjectDetail(sql.FieldEQ(FieldTargetLanguage, v))
+}
+
 // CollectionLabel applies equality check predicate on the "collection_label" field. It's identical to CollectionLabelEQ.
 func CollectionLabel(v string) predicate.ProjectDetail {
 	return predicate.ProjectDetail(sql.FieldEQ(FieldCollectionLabel, v))
-}
-
-// Tags applies equality check predicate on the "tags" field. It's identical to TagsEQ.
-func Tags(v dbtype.StringArray) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldEQ(FieldTags, v))
 }
 
 // IDEQ applies the EQ predicate on the "id" field.
@@ -260,156 +233,6 @@ func DescriptionContainsFold(v string) predicate.ProjectDetail {
 	return predicate.ProjectDetail(sql.FieldContainsFold(FieldDescription, v))
 }
 
-// SourceTitleEQ applies the EQ predicate on the "source_title" field.
-func SourceTitleEQ(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldEQ(FieldSourceTitle, v))
-}
-
-// SourceTitleNEQ applies the NEQ predicate on the "source_title" field.
-func SourceTitleNEQ(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldNEQ(FieldSourceTitle, v))
-}
-
-// SourceTitleIn applies the In predicate on the "source_title" field.
-func SourceTitleIn(vs ...string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldIn(FieldSourceTitle, vs...))
-}
-
-// SourceTitleNotIn applies the NotIn predicate on the "source_title" field.
-func SourceTitleNotIn(vs ...string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldNotIn(FieldSourceTitle, vs...))
-}
-
-// SourceTitleGT applies the GT predicate on the "source_title" field.
-func SourceTitleGT(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldGT(FieldSourceTitle, v))
-}
-
-// SourceTitleGTE applies the GTE predicate on the "source_title" field.
-func SourceTitleGTE(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldGTE(FieldSourceTitle, v))
-}
-
-// SourceTitleLT applies the LT predicate on the "source_title" field.
-func SourceTitleLT(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldLT(FieldSourceTitle, v))
-}
-
-// SourceTitleLTE applies the LTE predicate on the "source_title" field.
-func SourceTitleLTE(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldLTE(FieldSourceTitle, v))
-}
-
-// SourceTitleContains applies the Contains predicate on the "source_title" field.
-func SourceTitleContains(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldContains(FieldSourceTitle, v))
-}
-
-// SourceTitleHasPrefix applies the HasPrefix predicate on the "source_title" field.
-func SourceTitleHasPrefix(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldHasPrefix(FieldSourceTitle, v))
-}
-
-// SourceTitleHasSuffix applies the HasSuffix predicate on the "source_title" field.
-func SourceTitleHasSuffix(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldHasSuffix(FieldSourceTitle, v))
-}
-
-// SourceTitleIsNil applies the IsNil predicate on the "source_title" field.
-func SourceTitleIsNil() predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldIsNull(FieldSourceTitle))
-}
-
-// SourceTitleNotNil applies the NotNil predicate on the "source_title" field.
-func SourceTitleNotNil() predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldNotNull(FieldSourceTitle))
-}
-
-// SourceTitleEqualFold applies the EqualFold predicate on the "source_title" field.
-func SourceTitleEqualFold(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldEqualFold(FieldSourceTitle, v))
-}
-
-// SourceTitleContainsFold applies the ContainsFold predicate on the "source_title" field.
-func SourceTitleContainsFold(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldContainsFold(FieldSourceTitle, v))
-}
-
-// TargetTitleEQ applies the EQ predicate on the "target_title" field.
-func TargetTitleEQ(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldEQ(FieldTargetTitle, v))
-}
-
-// TargetTitleNEQ applies the NEQ predicate on the "target_title" field.
-func TargetTitleNEQ(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldNEQ(FieldTargetTitle, v))
-}
-
-// TargetTitleIn applies the In predicate on the "target_title" field.
-func TargetTitleIn(vs ...string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldIn(FieldTargetTitle, vs...))
-}
-
-// TargetTitleNotIn applies the NotIn predicate on the "target_title" field.
-func TargetTitleNotIn(vs ...string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldNotIn(FieldTargetTitle, vs...))
-}
-
-// TargetTitleGT applies the GT predicate on the "target_title" field.
-func TargetTitleGT(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldGT(FieldTargetTitle, v))
-}
-
-// TargetTitleGTE applies the GTE predicate on the "target_title" field.
-func TargetTitleGTE(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldGTE(FieldTargetTitle, v))
-}
-
-// TargetTitleLT applies the LT predicate on the "target_title" field.
-func TargetTitleLT(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldLT(FieldTargetTitle, v))
-}
-
-// TargetTitleLTE applies the LTE predicate on the "target_title" field.
-func TargetTitleLTE(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldLTE(FieldTargetTitle, v))
-}
-
-// TargetTitleContains applies the Contains predicate on the "target_title" field.
-func TargetTitleContains(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldContains(FieldTargetTitle, v))
-}
-
-// TargetTitleHasPrefix applies the HasPrefix predicate on the "target_title" field.
-func TargetTitleHasPrefix(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldHasPrefix(FieldTargetTitle, v))
-}
-
-// TargetTitleHasSuffix applies the HasSuffix predicate on the "target_title" field.
-func TargetTitleHasSuffix(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldHasSuffix(FieldTargetTitle, v))
-}
-
-// TargetTitleIsNil applies the IsNil predicate on the "target_title" field.
-func TargetTitleIsNil() predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldIsNull(FieldTargetTitle))
-}
-
-// TargetTitleNotNil applies the NotNil predicate on the "target_title" field.
-func TargetTitleNotNil() predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldNotNull(FieldTargetTitle))
-}
-
-// TargetTitleEqualFold applies the EqualFold predicate on the "target_title" field.
-func TargetTitleEqualFold(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldEqualFold(FieldTargetTitle, v))
-}
-
-// TargetTitleContainsFold applies the ContainsFold predicate on the "target_title" field.
-func TargetTitleContainsFold(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldContainsFold(FieldTargetTitle, v))
-}
-
 // StatusEQ applies the EQ predicate on the "status" field.
 func StatusEQ(v string) predicate.ProjectDetail {
 	return predicate.ProjectDetail(sql.FieldEQ(FieldStatus, v))
@@ -555,253 +378,43 @@ func ProjectSetIDLTE(v int64) predicate.ProjectDetail {
 	return predicate.ProjectDetail(sql.FieldLTE(FieldProjectSetID, v))
 }
 
-// TermExtractTokenEQ applies the EQ predicate on the "term_extract_token" field.
-func TermExtractTokenEQ(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldEQ(FieldTermExtractToken, v))
-}
-
-// TermExtractTokenNEQ applies the NEQ predicate on the "term_extract_token" field.
-func TermExtractTokenNEQ(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldNEQ(FieldTermExtractToken, v))
-}
-
-// TermExtractTokenIn applies the In predicate on the "term_extract_token" field.
-func TermExtractTokenIn(vs ...string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldIn(FieldTermExtractToken, vs...))
-}
-
-// TermExtractTokenNotIn applies the NotIn predicate on the "term_extract_token" field.
-func TermExtractTokenNotIn(vs ...string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldNotIn(FieldTermExtractToken, vs...))
-}
-
-// TermExtractTokenGT applies the GT predicate on the "term_extract_token" field.
-func TermExtractTokenGT(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldGT(FieldTermExtractToken, v))
-}
-
-// TermExtractTokenGTE applies the GTE predicate on the "term_extract_token" field.
-func TermExtractTokenGTE(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldGTE(FieldTermExtractToken, v))
-}
-
-// TermExtractTokenLT applies the LT predicate on the "term_extract_token" field.
-func TermExtractTokenLT(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldLT(FieldTermExtractToken, v))
-}
-
-// TermExtractTokenLTE applies the LTE predicate on the "term_extract_token" field.
-func TermExtractTokenLTE(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldLTE(FieldTermExtractToken, v))
-}
-
-// TermExtractTokenContains applies the Contains predicate on the "term_extract_token" field.
-func TermExtractTokenContains(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldContains(FieldTermExtractToken, v))
-}
-
-// TermExtractTokenHasPrefix applies the HasPrefix predicate on the "term_extract_token" field.
-func TermExtractTokenHasPrefix(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldHasPrefix(FieldTermExtractToken, v))
-}
-
-// TermExtractTokenHasSuffix applies the HasSuffix predicate on the "term_extract_token" field.
-func TermExtractTokenHasSuffix(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldHasSuffix(FieldTermExtractToken, v))
-}
-
-// TermExtractTokenIsNil applies the IsNil predicate on the "term_extract_token" field.
-func TermExtractTokenIsNil() predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldIsNull(FieldTermExtractToken))
-}
-
-// TermExtractTokenNotNil applies the NotNil predicate on the "term_extract_token" field.
-func TermExtractTokenNotNil() predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldNotNull(FieldTermExtractToken))
-}
-
-// TermExtractTokenEqualFold applies the EqualFold predicate on the "term_extract_token" field.
-func TermExtractTokenEqualFold(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldEqualFold(FieldTermExtractToken, v))
-}
-
-// TermExtractTokenContainsFold applies the ContainsFold predicate on the "term_extract_token" field.
-func TermExtractTokenContainsFold(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldContainsFold(FieldTermExtractToken, v))
-}
-
-// TermExtractStartedAtEQ applies the EQ predicate on the "term_extract_started_at" field.
-func TermExtractStartedAtEQ(v time.Time) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldEQ(FieldTermExtractStartedAt, v))
-}
-
-// TermExtractStartedAtNEQ applies the NEQ predicate on the "term_extract_started_at" field.
-func TermExtractStartedAtNEQ(v time.Time) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldNEQ(FieldTermExtractStartedAt, v))
-}
-
-// TermExtractStartedAtIn applies the In predicate on the "term_extract_started_at" field.
-func TermExtractStartedAtIn(vs ...time.Time) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldIn(FieldTermExtractStartedAt, vs...))
-}
-
-// TermExtractStartedAtNotIn applies the NotIn predicate on the "term_extract_started_at" field.
-func TermExtractStartedAtNotIn(vs ...time.Time) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldNotIn(FieldTermExtractStartedAt, vs...))
-}
-
-// TermExtractStartedAtGT applies the GT predicate on the "term_extract_started_at" field.
-func TermExtractStartedAtGT(v time.Time) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldGT(FieldTermExtractStartedAt, v))
-}
-
-// TermExtractStartedAtGTE applies the GTE predicate on the "term_extract_started_at" field.
-func TermExtractStartedAtGTE(v time.Time) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldGTE(FieldTermExtractStartedAt, v))
-}
-
-// TermExtractStartedAtLT applies the LT predicate on the "term_extract_started_at" field.
-func TermExtractStartedAtLT(v time.Time) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldLT(FieldTermExtractStartedAt, v))
-}
-
-// TermExtractStartedAtLTE applies the LTE predicate on the "term_extract_started_at" field.
-func TermExtractStartedAtLTE(v time.Time) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldLTE(FieldTermExtractStartedAt, v))
-}
-
-// TermExtractStartedAtIsNil applies the IsNil predicate on the "term_extract_started_at" field.
-func TermExtractStartedAtIsNil() predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldIsNull(FieldTermExtractStartedAt))
-}
-
-// TermExtractStartedAtNotNil applies the NotNil predicate on the "term_extract_started_at" field.
-func TermExtractStartedAtNotNil() predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldNotNull(FieldTermExtractStartedAt))
-}
-
-// LastTermExtractHashEQ applies the EQ predicate on the "last_term_extract_hash" field.
-func LastTermExtractHashEQ(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldEQ(FieldLastTermExtractHash, v))
-}
-
-// LastTermExtractHashNEQ applies the NEQ predicate on the "last_term_extract_hash" field.
-func LastTermExtractHashNEQ(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldNEQ(FieldLastTermExtractHash, v))
-}
-
-// LastTermExtractHashIn applies the In predicate on the "last_term_extract_hash" field.
-func LastTermExtractHashIn(vs ...string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldIn(FieldLastTermExtractHash, vs...))
-}
-
-// LastTermExtractHashNotIn applies the NotIn predicate on the "last_term_extract_hash" field.
-func LastTermExtractHashNotIn(vs ...string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldNotIn(FieldLastTermExtractHash, vs...))
-}
-
-// LastTermExtractHashGT applies the GT predicate on the "last_term_extract_hash" field.
-func LastTermExtractHashGT(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldGT(FieldLastTermExtractHash, v))
-}
-
-// LastTermExtractHashGTE applies the GTE predicate on the "last_term_extract_hash" field.
-func LastTermExtractHashGTE(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldGTE(FieldLastTermExtractHash, v))
-}
-
-// LastTermExtractHashLT applies the LT predicate on the "last_term_extract_hash" field.
-func LastTermExtractHashLT(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldLT(FieldLastTermExtractHash, v))
-}
-
-// LastTermExtractHashLTE applies the LTE predicate on the "last_term_extract_hash" field.
-func LastTermExtractHashLTE(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldLTE(FieldLastTermExtractHash, v))
-}
-
-// LastTermExtractHashContains applies the Contains predicate on the "last_term_extract_hash" field.
-func LastTermExtractHashContains(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldContains(FieldLastTermExtractHash, v))
-}
-
-// LastTermExtractHashHasPrefix applies the HasPrefix predicate on the "last_term_extract_hash" field.
-func LastTermExtractHashHasPrefix(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldHasPrefix(FieldLastTermExtractHash, v))
-}
-
-// LastTermExtractHashHasSuffix applies the HasSuffix predicate on the "last_term_extract_hash" field.
-func LastTermExtractHashHasSuffix(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldHasSuffix(FieldLastTermExtractHash, v))
-}
-
-// LastTermExtractHashIsNil applies the IsNil predicate on the "last_term_extract_hash" field.
-func LastTermExtractHashIsNil() predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldIsNull(FieldLastTermExtractHash))
-}
-
-// LastTermExtractHashNotNil applies the NotNil predicate on the "last_term_extract_hash" field.
-func LastTermExtractHashNotNil() predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldNotNull(FieldLastTermExtractHash))
-}
-
-// LastTermExtractHashEqualFold applies the EqualFold predicate on the "last_term_extract_hash" field.
-func LastTermExtractHashEqualFold(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldEqualFold(FieldLastTermExtractHash, v))
-}
-
-// LastTermExtractHashContainsFold applies the ContainsFold predicate on the "last_term_extract_hash" field.
-func LastTermExtractHashContainsFold(v string) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldContainsFold(FieldLastTermExtractHash, v))
-}
-
-// LastTermExtractResultIsNil applies the IsNil predicate on the "last_term_extract_result" field.
-func LastTermExtractResultIsNil() predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldIsNull(FieldLastTermExtractResult))
-}
-
-// LastTermExtractResultNotNil applies the NotNil predicate on the "last_term_extract_result" field.
-func LastTermExtractResultNotNil() predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldNotNull(FieldLastTermExtractResult))
-}
-
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.
-func CreatedAtEQ(v time.Time) predicate.ProjectDetail {
+func CreatedAtEQ(v int64) predicate.ProjectDetail {
 	return predicate.ProjectDetail(sql.FieldEQ(FieldCreatedAt, v))
 }
 
 // CreatedAtNEQ applies the NEQ predicate on the "created_at" field.
-func CreatedAtNEQ(v time.Time) predicate.ProjectDetail {
+func CreatedAtNEQ(v int64) predicate.ProjectDetail {
 	return predicate.ProjectDetail(sql.FieldNEQ(FieldCreatedAt, v))
 }
 
 // CreatedAtIn applies the In predicate on the "created_at" field.
-func CreatedAtIn(vs ...time.Time) predicate.ProjectDetail {
+func CreatedAtIn(vs ...int64) predicate.ProjectDetail {
 	return predicate.ProjectDetail(sql.FieldIn(FieldCreatedAt, vs...))
 }
 
 // CreatedAtNotIn applies the NotIn predicate on the "created_at" field.
-func CreatedAtNotIn(vs ...time.Time) predicate.ProjectDetail {
+func CreatedAtNotIn(vs ...int64) predicate.ProjectDetail {
 	return predicate.ProjectDetail(sql.FieldNotIn(FieldCreatedAt, vs...))
 }
 
 // CreatedAtGT applies the GT predicate on the "created_at" field.
-func CreatedAtGT(v time.Time) predicate.ProjectDetail {
+func CreatedAtGT(v int64) predicate.ProjectDetail {
 	return predicate.ProjectDetail(sql.FieldGT(FieldCreatedAt, v))
 }
 
 // CreatedAtGTE applies the GTE predicate on the "created_at" field.
-func CreatedAtGTE(v time.Time) predicate.ProjectDetail {
+func CreatedAtGTE(v int64) predicate.ProjectDetail {
 	return predicate.ProjectDetail(sql.FieldGTE(FieldCreatedAt, v))
 }
 
 // CreatedAtLT applies the LT predicate on the "created_at" field.
-func CreatedAtLT(v time.Time) predicate.ProjectDetail {
+func CreatedAtLT(v int64) predicate.ProjectDetail {
 	return predicate.ProjectDetail(sql.FieldLT(FieldCreatedAt, v))
 }
 
 // CreatedAtLTE applies the LTE predicate on the "created_at" field.
-func CreatedAtLTE(v time.Time) predicate.ProjectDetail {
+func CreatedAtLTE(v int64) predicate.ProjectDetail {
 	return predicate.ProjectDetail(sql.FieldLTE(FieldCreatedAt, v))
 }
 
@@ -910,6 +523,71 @@ func SourceLanguageContainsFold(v string) predicate.ProjectDetail {
 	return predicate.ProjectDetail(sql.FieldContainsFold(FieldSourceLanguage, v))
 }
 
+// TargetLanguageEQ applies the EQ predicate on the "target_language" field.
+func TargetLanguageEQ(v string) predicate.ProjectDetail {
+	return predicate.ProjectDetail(sql.FieldEQ(FieldTargetLanguage, v))
+}
+
+// TargetLanguageNEQ applies the NEQ predicate on the "target_language" field.
+func TargetLanguageNEQ(v string) predicate.ProjectDetail {
+	return predicate.ProjectDetail(sql.FieldNEQ(FieldTargetLanguage, v))
+}
+
+// TargetLanguageIn applies the In predicate on the "target_language" field.
+func TargetLanguageIn(vs ...string) predicate.ProjectDetail {
+	return predicate.ProjectDetail(sql.FieldIn(FieldTargetLanguage, vs...))
+}
+
+// TargetLanguageNotIn applies the NotIn predicate on the "target_language" field.
+func TargetLanguageNotIn(vs ...string) predicate.ProjectDetail {
+	return predicate.ProjectDetail(sql.FieldNotIn(FieldTargetLanguage, vs...))
+}
+
+// TargetLanguageGT applies the GT predicate on the "target_language" field.
+func TargetLanguageGT(v string) predicate.ProjectDetail {
+	return predicate.ProjectDetail(sql.FieldGT(FieldTargetLanguage, v))
+}
+
+// TargetLanguageGTE applies the GTE predicate on the "target_language" field.
+func TargetLanguageGTE(v string) predicate.ProjectDetail {
+	return predicate.ProjectDetail(sql.FieldGTE(FieldTargetLanguage, v))
+}
+
+// TargetLanguageLT applies the LT predicate on the "target_language" field.
+func TargetLanguageLT(v string) predicate.ProjectDetail {
+	return predicate.ProjectDetail(sql.FieldLT(FieldTargetLanguage, v))
+}
+
+// TargetLanguageLTE applies the LTE predicate on the "target_language" field.
+func TargetLanguageLTE(v string) predicate.ProjectDetail {
+	return predicate.ProjectDetail(sql.FieldLTE(FieldTargetLanguage, v))
+}
+
+// TargetLanguageContains applies the Contains predicate on the "target_language" field.
+func TargetLanguageContains(v string) predicate.ProjectDetail {
+	return predicate.ProjectDetail(sql.FieldContains(FieldTargetLanguage, v))
+}
+
+// TargetLanguageHasPrefix applies the HasPrefix predicate on the "target_language" field.
+func TargetLanguageHasPrefix(v string) predicate.ProjectDetail {
+	return predicate.ProjectDetail(sql.FieldHasPrefix(FieldTargetLanguage, v))
+}
+
+// TargetLanguageHasSuffix applies the HasSuffix predicate on the "target_language" field.
+func TargetLanguageHasSuffix(v string) predicate.ProjectDetail {
+	return predicate.ProjectDetail(sql.FieldHasSuffix(FieldTargetLanguage, v))
+}
+
+// TargetLanguageEqualFold applies the EqualFold predicate on the "target_language" field.
+func TargetLanguageEqualFold(v string) predicate.ProjectDetail {
+	return predicate.ProjectDetail(sql.FieldEqualFold(FieldTargetLanguage, v))
+}
+
+// TargetLanguageContainsFold applies the ContainsFold predicate on the "target_language" field.
+func TargetLanguageContainsFold(v string) predicate.ProjectDetail {
+	return predicate.ProjectDetail(sql.FieldContainsFold(FieldTargetLanguage, v))
+}
+
 // CollectionLabelEQ applies the EQ predicate on the "collection_label" field.
 func CollectionLabelEQ(v string) predicate.ProjectDetail {
 	return predicate.ProjectDetail(sql.FieldEQ(FieldCollectionLabel, v))
@@ -973,46 +651,6 @@ func CollectionLabelEqualFold(v string) predicate.ProjectDetail {
 // CollectionLabelContainsFold applies the ContainsFold predicate on the "collection_label" field.
 func CollectionLabelContainsFold(v string) predicate.ProjectDetail {
 	return predicate.ProjectDetail(sql.FieldContainsFold(FieldCollectionLabel, v))
-}
-
-// TagsEQ applies the EQ predicate on the "tags" field.
-func TagsEQ(v dbtype.StringArray) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldEQ(FieldTags, v))
-}
-
-// TagsNEQ applies the NEQ predicate on the "tags" field.
-func TagsNEQ(v dbtype.StringArray) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldNEQ(FieldTags, v))
-}
-
-// TagsIn applies the In predicate on the "tags" field.
-func TagsIn(vs ...dbtype.StringArray) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldIn(FieldTags, vs...))
-}
-
-// TagsNotIn applies the NotIn predicate on the "tags" field.
-func TagsNotIn(vs ...dbtype.StringArray) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldNotIn(FieldTags, vs...))
-}
-
-// TagsGT applies the GT predicate on the "tags" field.
-func TagsGT(v dbtype.StringArray) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldGT(FieldTags, v))
-}
-
-// TagsGTE applies the GTE predicate on the "tags" field.
-func TagsGTE(v dbtype.StringArray) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldGTE(FieldTags, v))
-}
-
-// TagsLT applies the LT predicate on the "tags" field.
-func TagsLT(v dbtype.StringArray) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldLT(FieldTags, v))
-}
-
-// TagsLTE applies the LTE predicate on the "tags" field.
-func TagsLTE(v dbtype.StringArray) predicate.ProjectDetail {
-	return predicate.ProjectDetail(sql.FieldLTE(FieldTags, v))
 }
 
 // And groups predicates with the AND operator between them.

@@ -1,0 +1,107 @@
+.glossary-page .term-library-content {
+  max-width: 1280px;
+}
+.glossary-page .term-cell-tip {
+  max-width: 42ch;
+  font-size: var(--text-list-body);
+  line-height: var(--leading-editor);
+}
+.glossary-page .term-proposal-tip {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  font-family: var(--font-ui);
+}
+.glossary-page .term-proposal-tip textarea {
+  width: 100%;
+  min-height: calc(1em * var(--leading-editor) + 2 * var(--space-2) + 2px);
+  padding: var(--space-2);
+  font-size: var(--text-editor-body);
+  line-height: var(--leading-editor);
+  field-sizing: content;
+  resize: vertical;
+}
+.glossary-page .term-proposal-existing input[readonly] {
+  border-color: transparent;
+  background: transparent;
+  padding-inline: 0;
+}
+.glossary-page .term-proposal-existing .term-proposal-type {
+  align-self: center;
+}
+.glossary-page .term-proposal-review {
+  grid-column: 2 / -1;
+  min-width: 0;
+  font-family: var(--font-ui);
+  font-size: var(--text-list-meta);
+}
+.glossary-page .term-proposal-review > summary {
+  width: fit-content;
+  min-height: var(--control-sm);
+  padding-block: var(--space-2);
+  color: var(--accent-ink);
+  cursor: pointer;
+}
+.glossary-page .term-review-content {
+  padding: var(--space-2) 0 var(--space-2) var(--space-4);
+  border-left: 1px solid var(--line);
+}
+.glossary-page .term-review-comparison {
+  display: grid;
+  gap: var(--space-3);
+  max-height: 24rem;
+  margin: 0 0 var(--space-4);
+  overflow-y: auto;
+}
+.glossary-page .term-review-comparison > div {
+  display: grid;
+  grid-template-columns: 6em minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: baseline;
+}
+.glossary-page .term-review-comparison dt {
+  color: var(--secondary-text-color);
+}
+.glossary-page .term-review-comparison dd {
+  min-width: 0;
+  margin: 0;
+  font-family: var(--font-reading);
+  font-weight: var(--weight-reading);
+  font-size: var(--text-list-body);
+  line-height: var(--leading-editor);
+  overflow-wrap: anywhere;
+}
+.glossary-page .term-review-comparison a {
+  display: inline-block;
+  margin-left: var(--space-3);
+  color: var(--accent-ink);
+  font-family: var(--font-ui);
+  font-size: var(--text-list-meta);
+}
+.glossary-page .term-review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+@media (max-width: 640px) {
+  .glossary-page .term-proposal-tip {
+    grid-column: 2 / -1;
+    grid-row: 3;
+  }
+  .glossary-page .term-library-drafts .term-library-identity h2 {
+    font-size: var(--text-list-title);
+  }
+  .glossary-page .term-proposal-review {
+    grid-column: 2 / -1;
+  }
+  .glossary-page .term-review-content {
+    padding-left: var(--space-3);
+  }
+  .glossary-page .term-review-comparison > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+  }
+  .glossary-page .term-review-actions .button {
+    min-height: var(--control-touch);
+  }
+}

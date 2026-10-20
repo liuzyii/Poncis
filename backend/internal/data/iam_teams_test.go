@@ -22,7 +22,7 @@ func verifyTeams(t *testing.T, ctx context.Context, pool *pgxpool.Pool, creator 
 	}
 	actor := biz.Actor{ID: creator, Name: "team creator"}
 	one, err := service.Create(ctx, actor, iam.TeamDraft{Name: "first real team", Description: "metadata"})
-	if err != nil || one.ID == 0 || one.Version != 1 {
+	if err != nil || one.ID == 0 || one.Version != 1 || one.JoinPolicy != "approval" {
 		t.Fatal("team creation did not read defaults", err)
 	}
 	two, err := service.Create(ctx, actor, iam.TeamDraft{Name: "second real team"})
@@ -32,10 +32,10 @@ func verifyTeams(t *testing.T, ctx context.Context, pool *pgxpool.Pool, creator 
 	var roles, permissions, level int
 	var active bool
 	var member int64
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM roles WHERE team_id=$1`, one.ID).Scan(&roles); err != nil || roles != len(iam.RoleTemplates("team")) {
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM role WHERE team_id=$1`, one.ID).Scan(&roles); err != nil || roles != len(iam.RoleTemplates("team")) {
 		t.Fatal("default roles missing", err)
 	}
-	if err := pool.QueryRow(ctx, `SELECT m.id,m.active,r.management_level,(SELECT count(*) FROM role_permissions WHERE role_id=r.id) FROM memberships m JOIN roles r ON r.id=m.role_id WHERE m.team_id=$1 AND m.user_id=$2`, one.ID, creator).Scan(&member, &active, &level, &permissions); err != nil || !active || level != 500 || permissions != len(iam.DefaultPermissions("team")) {
+	if err := pool.QueryRow(ctx, `SELECT m.id,m.active,r.management_level,(SELECT count(*) FROM role_permission WHERE role_id=r.id) FROM membership m JOIN role r ON r.id=m.role_id WHERE m.team_id=$1 AND m.user_id=$2`, one.ID, creator).Scan(&member, &active, &level, &permissions); err != nil || !active || level != 500 || permissions != len(iam.DefaultPermissions("team")) {
 		t.Fatal("creator membership and permissions not atomic", err)
 	}
 	managementRepo, err := NewManagementRepository(pool)
@@ -83,11 +83,11 @@ func verifyTeams(t *testing.T, ctx context.Context, pool *pgxpool.Pool, creator 
 		t.Fatal("team list leaked unrelated team", err)
 	}
 	selected, err := service.CurrentTeam(ctx, actor, two.ID)
-	if err != nil || selected.ID != two.ID {
+	if err != nil || selected.ID != two.ID || selected.JoinPolicy != "approval" {
 		t.Fatal("explicit selected team not used", err)
 	}
 	if _, err := service.CurrentTeam(ctx, biz.Actor{Admin: true}, 0); err != nil {
-		t.Fatal("admin default must select one among several teams", err)
+		t.Fatal("admin default must select one among several team", err)
 	}
 	var failure *biz.Error
 	if _, err := service.CurrentTeam(ctx, biz.Actor{ID: fixtureID()}, one.ID); !errors.As(err, &failure) || failure.Code != biz.CodeNotFound {
@@ -105,21 +105,21 @@ func verifyTeams(t *testing.T, ctx context.Context, pool *pgxpool.Pool, creator 
 	if err != nil || read.Version != fresh.Version {
 		t.Fatal("stale edit committed a revision", err)
 	}
-	if _, err := pool.Exec(ctx, `UPDATE memberships SET active=false WHERE id=$1`, member); err != nil {
+	if _, err := pool.Exec(ctx, `UPDATE membership SET active=false WHERE id=$1`, member); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := service.CurrentTeam(ctx, actor, one.ID); !errors.As(err, &failure) || failure.Code != biz.CodeNotFound {
 		t.Fatal("revoked current team retained", err)
 	}
 	var before, after int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM teams`).Scan(&before); err != nil {
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM team`).Scan(&before); err != nil {
 		t.Fatal(err)
 	}
 	_, err = repo.CreateTeam(ctx, creator, iam.TeamDraft{Name: "must roll back"}, iam.RoleTemplates("team")[:1])
 	if err == nil {
 		t.Fatal("missing creator template succeeded")
 	}
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM teams`).Scan(&after); err != nil || after != before {
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM team`).Scan(&after); err != nil || after != before {
 		t.Fatal("failed team creation left partial data", err)
 	}
 }

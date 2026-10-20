@@ -11,7 +11,7 @@ import (
 func TestContributorQueryStartsFromExactLedgerWithoutPrivateFields(t *testing.T) {
 	const projectID int64 = 1<<54 + 10
 	statement, args := contributorQuery(projectID).Query()
-	if len(args) != 1 || args[0] != projectID || !strings.Contains(statement, `FROM "project_user_edits"`) || !strings.Contains(statement, `WHERE "project_user_edits"."project_id" = $1`) {
+	if len(args) != 1 || args[0] != projectID || !strings.Contains(statement, `FROM "project_user_edit"`) || !strings.Contains(statement, `WHERE "project_user_edit"."project_id" = $1`) {
 		t.Fatal("contributor query lost exact ledger scope", statement, args)
 	}
 	if !strings.Contains(statement, `"contributor"."email"`) {
@@ -23,7 +23,7 @@ func TestContributorQueryStartsFromExactLedgerWithoutPrivateFields(t *testing.T)
 		}
 	}
 	// Left joins keep departed and disabled contributors; role context comes from this project's team.
-	if strings.Count(statement, "LEFT JOIN") != 4 || !strings.Contains(statement, `"team_member"."team_id" = "chapter"."team_id"`) || !strings.Contains(statement, `"project_member"."project_id" = "project_user_edits"."project_id"`) {
+	if strings.Count(statement, "LEFT JOIN") != 4 || !strings.Contains(statement, `"team_member"."team_id" = "chapter"."team_id"`) || !strings.Contains(statement, `"project_member"."project_id" = "project_user_edit"."project_id"`) {
 		t.Fatal("contributor role context lost project/team isolation", statement)
 	}
 	if strings.Contains(statement, `"active" =`) || strings.Contains(statement, `"disabled" =`) {
@@ -37,9 +37,9 @@ func TestContributorProjectionKeepsOverridesAndTeamRoleContext(t *testing.T) {
 	active, inactive := true, false
 	memberID, roleID, version := int64(20), int64(30), int64(4)
 	projectRole, teamRole := "project proofreader", "team translator"
-	row := contributorRow{UserID: 40, Name: "historical account", Email: "historical@example.invalid", Disabled: true, IsPlaceholder: true, LastEditedAt: stamp}
+	row := contributorRow{UserID: 40, Name: "historical account", Email: "historical@example.invalid", Disabled: true, IsPlaceholder: true, LastEditedAt: stamp.UnixMilli()}
 	value := contributorValue(row, projectID)
-	if value.Membership != nil || value.TeamActive || value.RoleName != "" || value.Email != row.Email || !value.Disabled || !value.IsPlaceholder || value.LastEditedAt != stamp {
+	if value.Membership != nil || value.TeamActive || value.RoleName != "" || value.Email != row.Email || !value.Disabled || !value.IsPlaceholder || !value.LastEditedAt.Equal(stamp) {
 		t.Fatal("departed contributor was filtered or acquired membership", value)
 	}
 	row.TeamActive, row.TeamRoleName = &active, &teamRole

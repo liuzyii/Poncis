@@ -6,8 +6,8 @@ import (
 	"entgo.io/ent/dialect/sql"
 )
 
-// AnalysisTask is the predicate function for analysistask builders.
-type AnalysisTask func(*sql.Selector)
+// AnalysisRun is the predicate function for analysisrun builders.
+type AnalysisRun func(*sql.Selector)
 
 // Asset is the predicate function for asset builders.
 type Asset func(*sql.Selector)
@@ -15,17 +15,20 @@ type Asset func(*sql.Selector)
 // Comment is the predicate function for comment builders.
 type Comment func(*sql.Selector)
 
-// ExportTask is the predicate function for exporttask builders.
-type ExportTask func(*sql.Selector)
+// CommentDetail is the predicate function for commentdetail builders.
+type CommentDetail func(*sql.Selector)
 
-// File is the predicate function for file builders.
-type File func(*sql.Selector)
+// CurrentProof is the predicate function for currentproof builders.
+type CurrentProof func(*sql.Selector)
 
-// FileVersion is the predicate function for fileversion builders.
-type FileVersion func(*sql.Selector)
+// CurrentTerm is the predicate function for currentterm builders.
+type CurrentTerm func(*sql.Selector)
 
-// JoinSetting is the predicate function for joinsetting builders.
-type JoinSetting func(*sql.Selector)
+// CurrentTranslation is the predicate function for currenttranslation builders.
+type CurrentTranslation func(*sql.Selector)
+
+// ExportRun is the predicate function for exportrun builders.
+type ExportRun func(*sql.Selector)
 
 // Membership is the predicate function for membership builders.
 type Membership func(*sql.Selector)
@@ -36,14 +39,8 @@ type MembershipRequest func(*sql.Selector)
 // MembershipRequestDetail is the predicate function for membershiprequestdetail builders.
 type MembershipRequestDetail func(*sql.Selector)
 
-// OperationRequest is the predicate function for operationrequest builders.
-type OperationRequest func(*sql.Selector)
-
-// Outbox is the predicate function for outbox builders.
-type Outbox func(*sql.Selector)
-
-// PrefillTask is the predicate function for prefilltask builders.
-type PrefillTask func(*sql.Selector)
+// Page is the predicate function for page builders.
+type Page func(*sql.Selector)
 
 // Project is the predicate function for project builders.
 type Project func(*sql.Selector)
@@ -54,11 +51,11 @@ type ProjectDetail func(*sql.Selector)
 // ProjectSet is the predicate function for projectset builders.
 type ProjectSet func(*sql.Selector)
 
-// ProjectTag is the predicate function for projecttag builders.
-type ProjectTag func(*sql.Selector)
-
 // ProjectUserEdit is the predicate function for projectuseredit builders.
 type ProjectUserEdit func(*sql.Selector)
+
+// Proof is the predicate function for proof builders.
+type Proof func(*sql.Selector)
 
 // Role is the predicate function for role builders.
 type Role func(*sql.Selector)
@@ -69,20 +66,17 @@ type RoleDetail func(*sql.Selector)
 // RolePermission is the predicate function for rolepermission builders.
 type RolePermission func(*sql.Selector)
 
-// Session is the predicate function for session builders.
-type Session func(*sql.Selector)
-
 // Source is the predicate function for source builders.
 type Source func(*sql.Selector)
 
-// SourceHistory is the predicate function for sourcehistory builders.
-type SourceHistory func(*sql.Selector)
+// SourceDetail is the predicate function for sourcedetail builders.
+type SourceDetail func(*sql.Selector)
 
-// Target is the predicate function for target builders.
-type Target func(*sql.Selector)
+// Task is the predicate function for task builders.
+type Task func(*sql.Selector)
 
-// TargetDetail is the predicate function for targetdetail builders.
-type TargetDetail func(*sql.Selector)
+// TaskItem is the predicate function for taskitem builders.
+type TaskItem func(*sql.Selector)
 
 // Team is the predicate function for team builders.
 type Team func(*sql.Selector)
@@ -96,14 +90,11 @@ type TermBase func(*sql.Selector)
 // TermBaseDetail is the predicate function for termbasedetail builders.
 type TermBaseDetail func(*sql.Selector)
 
-// TermHistory is the predicate function for termhistory builders.
-type TermHistory func(*sql.Selector)
-
 // Translation is the predicate function for translation builders.
 type Translation func(*sql.Selector)
 
-// TranslationHistory is the predicate function for translationhistory builders.
-type TranslationHistory func(*sql.Selector)
-
 // User is the predicate function for user builders.
 type User func(*sql.Selector)
+
+// WorkRun is the predicate function for workrun builders.
+type WorkRun func(*sql.Selector)

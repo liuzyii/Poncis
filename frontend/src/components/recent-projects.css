@@ -1,0 +1,11 @@
+.sidebar-recent[data-empty="true"] { margin-top: 0; border-top: 0; }
+.sidebar-recent > button.recent-projects-heading { width: 100%; border: 0; background: transparent; text-align: left; cursor: pointer; }
+.sidebar-recent > button.recent-projects-heading:hover { color: var(--accent-ink); }
+.recent-projects-list { list-style: none; margin: 0; padding: 0; }
+.recent-projects-list li + li { border-top: 1px solid var(--line); }
+.recent-projects-list a { display: flex; align-items: center; gap: var(--space-3); min-height: var(--control-touch); padding-block: var(--space-3); }
+.recent-projects-list a > svg { flex: none; color: var(--secondary-text-color); }
+.recent-projects-list a > span { min-width: 0; display: grid; gap: var(--space-1); overflow-wrap: anywhere; }
+.recent-projects-list strong { font-family: var(--font-reading); font-size: var(--text-list-title); font-weight: var(--weight-medium); }
+.recent-projects-list small { color: var(--secondary-text-color); font-family: var(--font-ui); font-size: var(--text-list-meta); }
+.recent-projects-list a:hover strong { color: var(--accent-ink); }

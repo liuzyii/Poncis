@@ -265,12 +265,12 @@ func (_q *RoleQuery) Clone() *RoleQuery {
 // Example:
 //
 //	var v []struct {
-//		Scope string `json:"scope,omitempty"`
+//		TeamID int64 `json:"team_id,omitempty"`
 //		Count int `json:"count,omitempty"`
 //	}
 //
 //	client.Role.Query().
-//		GroupBy(role.FieldScope).
+//		GroupBy(role.FieldTeamID).
 //		Aggregate(ent.Count()).
 //		Scan(ctx, &v)
 func (_q *RoleQuery) GroupBy(field string, fields ...string) *RoleGroupBy {
@@ -288,11 +288,11 @@ func (_q *RoleQuery) GroupBy(field string, fields ...string) *RoleGroupBy {
 // Example:
 //
 //	var v []struct {
-//		Scope string `json:"scope,omitempty"`
+//		TeamID int64 `json:"team_id,omitempty"`
 //	}
 //
 //	client.Role.Query().
-//		Select(role.FieldScope).
+//		Select(role.FieldTeamID).
 //		Scan(ctx, &v)
 func (_q *RoleQuery) Select(fields ...string) *RoleSelect {
 	_q.ctx.Fields = append(_q.ctx.Fields, fields...)

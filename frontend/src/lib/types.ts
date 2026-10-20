@@ -1,3 +1,5 @@
+import type { TaskTimestamps } from "./task-types";
+
 export interface User {
   id: string;
   name: string;
@@ -10,6 +12,7 @@ export interface Team {
   id: string;
   name: string;
   description: string;
+  join_policy: "closed" | "approval" | "open";
   version: number;
 }
 export interface ScopeAccess {
@@ -40,20 +43,11 @@ export interface Project {
   id: string;
   team_id: string;
   project_set_id?: string;
-  term_enabled?: boolean | null;
   name: string;
   description: string;
   source_language: string;
-  tags: string[];
   status: string;
   created_at: string;
-  version: number;
-}
-export interface Target {
-  id: string;
-  project_id: string;
-  language_code: string;
-  description: string;
   version: number;
 }
 export interface RecentProject extends Project {
@@ -63,14 +57,13 @@ export interface RecentProject extends Project {
 export interface ProjectDetail {
   project: Project;
   project_set?: ProjectSet;
-  targets: Target[];
   permissions: string[];
 }
 export interface ProjectStatistics {
   page_count: number;
   source_count: number;
   translated_count: number;
-  selected_count: number;
+  proofread_count: number;
   source_characters: number;
   translation_characters: number;
   storage_bytes: number;
@@ -82,105 +75,63 @@ export interface ProjectSet {
 }
 export interface TermBase {
   id: string; project_set_id: string;
-  source_language: string; target_language: string; edit_time: string; version: number;
+  source_language: string; target_language: string; version: number;
 }
 export interface Term {
-  id: string; term_base_id: string; source: string; target: string; tip: string; origin: number;
-  last_editor_name: string; edit_time: string; created_at: string; version: number;
-}
-export interface TermHistory {
-  id: string;
-  term_id: string;
-  source: string;
-  target: string;
-  tip: string;
-  editor_name: string;
-  term_version: number;
-  recorded_at: string;
+  id: string; term_base_id: string; source: string; target: string; tip: string; type: number; source_project_name: string;
+  created_by: string | null; creator_name: string; created_at: string;
 }
 export type TermMatch = Term;
-export interface TermContext { enabled: boolean; bases: TermBase[]; terms: TermMatch[] }
-export interface TermConflict { source: string; existing: string; proposed: string }
-export interface ProposedTerm { source: string; target: string; tip: string }
+export interface TermContext { base: TermBase; terms: TermMatch[] }
+export interface TermConflict { source: string; existing: string; proposed: string; unconfirmed?: boolean }
+export interface ProposedTerm { source: string; target: string; tip: string; type: number }
 export interface TermExtractionResult {
   base_id: string; proposals: ProposedTerm[]; added?: { count: number; terms: Term[] };
-  existed: number; filtered: number; cached: boolean; conflicts: TermConflict[];
+  existed: number; filtered: number; conflicts: TermConflict[];
 }
-export interface ProjectFile {
+export interface Page {
   id: string;
   project_id: string;
-  parent_id: string | null;
   name: string;
   display_name: string;
-  kind: "folder" | "image" | "text" | "attachment";
+  kind: "image" | "text";
   order_key: number;
-  active_version_id: string | null;
-  archived: boolean;
-  version: number;
-}
-export interface FileVersion {
-  id: string;
-  file_id: string;
-  version_no: number;
-  previous_version_id: string | null;
   asset_id: string | null;
-  source_set_version: number;
-  no_text: boolean;
-  created_at: string | null;
 }
 export interface Source {
   id: string;
-  file_version_id: string;
-  order_key: number;
-  content: string;
+  page_id: string;
+  order: number;
+  raw: string;
   x: number | null;
   y: number | null;
   position_type: "inside" | "outside" | null;
-  requirement: "required" | "separator" | "ignored";
-  archived: boolean;
-  text_version: number;
-  version: number;
+  translation?: Translation;
+  proof?: Proof | null;
 }
-export interface FileDetail {
-  file: ProjectFile;
-  versions: FileVersion[];
+export interface PageDetail {
+  page: Page;
   sources: Source[];
 }
 export interface Translation {
   id: string;
   source_id: string;
-  target_id: string;
-  contributor_id: string;
   content: string;
-  selected: boolean;
-  source_text_version: number;
-  version: number;
-  updated_at: string | null;
+  created_by: string | null;
+  creator_name: string;
+  created_at: string | null;
 }
-export interface TranslationHistory {
-  id: string;
-  translation_id: string;
-  content: string;
-  selected: boolean | null;
-  translation_version: number | null;
-  editor_name: string;
-  recorded_at: string;
-  occurred_at: string | null;
-}
-export interface SourceHistory {
+export interface Proof {
   id: string;
   source_id: string;
   content: string;
-  x: number | null;
-  y: number | null;
-  source_version: number | null;
-  editor_name: string;
-  recorded_at: string;
+  created_by: string | null;
+  creator_name: string;
+  created_at: string | null;
 }
 export interface Comment {
   id: string;
   source_id: string;
-  target_id: string | null;
   user_id: string | null;
   content: string;
   version: number;
@@ -189,17 +140,7 @@ export interface Comment {
 export interface Progress {
   required_count: number;
   translated_count: number;
-  selected_count: number;
-  pending_recognition_count?: number;
-}
-export interface Asset {
-  id: string;
-  status: string;
-  access_state: string;
-  name: string;
-  display_name: string;
-  purpose: string;
-  size_bytes: number | null;
+  proofread_count: number;
 }
 export interface SignedURL {
   url: string;
@@ -223,16 +164,19 @@ export interface Membership {
   project_id: string | null;
 }
 export interface JoinSettings {
-  id: string | null;
   team_id: string;
-  policy: "closed" | "approval";
+  policy: "closed" | "approval" | "open";
   version: number;
 }
 export interface JoinInfo {
   id: string;
   kind: "team";
   name: string;
-  policy: "closed" | "approval";
+  policy: "closed" | "approval" | "open";
+}
+export interface JoinResult {
+  joined: boolean;
+  request?: MembershipRequest;
 }
 export interface MembershipRequest {
   id: string;
@@ -245,96 +189,59 @@ export interface MembershipRequest {
   version: number;
   created_at: string;
   expires_at: string;
-  decided_by: string | null;
   decided_at: string | null;
   user_name: string;
   creator_name: string;
   scope_name: string;
   role_name: string | null;
 }
-export type TaskStatus =
-  | "queued"
-  | "pending"
-  | "running"
-  | "succeeded"
-  | "awaiting_save"
-  | "failed"
-  | "cancelled";
-export interface Task {
+export type TaskStatus = import("./task-types").TaskState;
+export interface Task extends TaskTimestamps {
   id: string;
+  retry_count?: number;
+  storage_bytes?: number;
   status: TaskStatus;
-  filled_count?: number;
-  skipped_count?: number;
   artifact_asset_id?: string | null;
-  error: string | null;
   project_id: string;
   format?: "zip" | "labelplus";
-  file_id?: string;
-  page_name?: string;
-  target_id?: string;
-  file_version_id?: string;
-  source_set_version?: number;
+  page_id?: string;
   result?: ModelResult | null;
   captured_sources?: Source[];
-  applied_items?: Record<string,string>;
-  captured_translations?: Record<string,{id:string;version:number;content:string;selected:boolean}|null>;
+  captured_translations?: Record<string,{id:string;content:string}|null>;
 }
 export interface ModelItem {
-  item_key: string; source_id?: string; content?: string; x?: number; y?: number;
+  item_key: string; source_id?: string; content?: string; order?: number; x?: number; y?: number;
   position_type?: "inside" | "outside"; translation: string;
 }
 export interface ModelResult { items: ModelItem[] }
-export interface ExportDetail {
-  task: Task;
-  warnings: { source_id: string; kind: string }[];
-  file_count: number;
-}
-export interface ExportListItem {
+export interface ExportListItem extends TaskTimestamps {
+  storage_bytes?: number;
+  retry_count?: number;
   id: string;
   project_id: string;
   project_name: string;
   project_set_name: string;
   created_by: string;
   created_by_name: string;
-  created_at: string;
-  mode: "draft" | "selected_only";
+  mode: "draft" | "proofread_only";
   format: "zip" | "labelplus";
   status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
-  error: string | null;
   artifact_asset_id: string | null;
   artifact_name: string | null;
   size_bytes: number | null;
   available: boolean;
 }
-export interface TrackedTask {
-  id: string;
-  kind: "prefill" | "export" | "analysis";
-  title: string;
-  projectId: string;
-  fileId?: string;
-  targetId?: string;
-  batchId?: string;
-  batchOrder?: number;
+export interface AnalysisBatchReceipt {
+  task_ids: string[];
 }
-export type PageAnalysisMode = "both" | "text" | "markers";
 export interface AnalysisTask extends Task {
-  file_id: string;
-  file_version_id: string;
-  arguments: {
-    file_version_id: string;
-    source_set_version: number;
-    mode: PageAnalysisMode;
-    overwrite: boolean;
-  };
+  page_id: string;
 }
 
 export interface TextCheckLine {
   source_id: string;
-  source_text_version: number;
   source: string;
   translation_id: string;
-  translation_version: number;
-  translation_source_text_version: number;
   target: string;
   checked_source?: string;
   checked_target?: string;
@@ -348,9 +255,7 @@ export interface TextCheckFinding {
   replacement: string;
 }
 export interface TextCheckReport {
-  file_id: string;
-  file_version_id: string;
-  target_id: string;
+  page_id: string;
   term_base_id: string;
   term_base_version: number;
   lines: TextCheckLine[];

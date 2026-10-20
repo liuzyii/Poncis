@@ -11,7 +11,7 @@ import (
 type User struct{ ent.Schema }
 
 func (User) Annotations() []schema.Annotation {
-	return []schema.Annotation{entsql.Annotation{Table: "users"}}
+	return []schema.Annotation{entsql.Annotation{Table: "usr"}}
 }
 
 func (User) Fields() []ent.Field {
@@ -25,7 +25,5 @@ func (User) Fields() []ent.Field {
 		field.Bool("disabled").Optional(),
 		field.Bool("admin").Optional(),
 		field.Bool("is_placeholder").Optional(),
-		field.Int64("avatar_asset_id").Optional().Nillable(),
-		field.Time("created_at").Optional(),
 	}
 }

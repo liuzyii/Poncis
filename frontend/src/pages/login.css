@@ -19,12 +19,13 @@
 .login-kicker {
   margin-bottom: var(--space-4);
   color: var(--accent-ink);
-  font-size: var(--text-xs);
-  letter-spacing: 0.18em;
+  font-size: var(--text-list-meta);
+  letter-spacing: 0.12em;
 }
 .login-intro h2 {
   margin-bottom: var(--space-4);
   font-size: clamp(var(--text-2xl), 3.4vw, var(--text-3xl));
+  font-weight: var(--weight-section-title);
   line-height: var(--leading-tight);
   letter-spacing: 0.04em;
 }
@@ -33,6 +34,7 @@
   margin-bottom: 0;
   color: var(--secondary-text-color);
   font-family: var(--font-reading);
+  font-weight: var(--weight-reading);
   font-size: var(--text-md);
   line-height: var(--leading-prose);
 }
@@ -48,8 +50,7 @@
 .login-panel { min-width: 0; }
 .login-form-content { width: 100%; }
 .login-heading { margin-bottom: var(--space-8); }
-.login-heading h1 { margin-bottom: var(--space-3); font-size: var(--text-2xl); line-height: var(--leading-heading); }
-.login-heading p { margin-bottom: 0; color: var(--secondary-text-color); font-size: var(--text-md); }
+.login-heading h1 { margin-bottom: 0; font-size: var(--text-page-title); font-weight: var(--weight-page-title); line-height: var(--leading-heading); }
 .login-form-content .field { margin-bottom: var(--space-6); gap: var(--space-2); font-size: var(--text-md); }
 .login-form-content input {
   min-height: 48px;
@@ -82,7 +83,7 @@
   font-size: var(--text-sm);
 }
 .login-footer p { margin: 0; }
-.login-footer > span { color: var(--subtle); }
+.login-footer > span { color: var(--secondary-text-color); }
 
 @media (max-width: 800px) {
   .login-shell { padding: var(--space-8) var(--space-6) var(--space-6); }
@@ -94,5 +95,6 @@
   .login-content { display: flex; align-items: center; padding-block: var(--space-10); }
   .login-intro { display: none; }
   .login-panel { width: 100%; }
+  .login-heading h1 { font-size: var(--text-page-title-mobile); }
   .login-footer { flex-direction: column; }
 }

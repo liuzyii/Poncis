@@ -11,46 +11,31 @@ const (
 	Label = "source"
 	// FieldID holds the string denoting the id field in the database.
 	FieldID = "id"
-	// FieldFileVersionID holds the string denoting the file_version_id field in the database.
-	FieldFileVersionID = "file_version_id"
-	// FieldProjectID holds the string denoting the project_id field in the database.
-	FieldProjectID = "project_id"
-	// FieldOrderKey holds the string denoting the order_key field in the database.
-	FieldOrderKey = "order_key"
-	// FieldContent holds the string denoting the content field in the database.
-	FieldContent = "content"
+	// FieldPageID holds the string denoting the page_id field in the database.
+	FieldPageID = "page_id"
+	// FieldOrder holds the string denoting the order field in the database.
+	FieldOrder = "order"
+	// FieldRaw holds the string denoting the raw field in the database.
+	FieldRaw = "raw"
 	// FieldX holds the string denoting the x field in the database.
 	FieldX = "x"
 	// FieldY holds the string denoting the y field in the database.
 	FieldY = "y"
 	// FieldPositionType holds the string denoting the position_type field in the database.
 	FieldPositionType = "position_type"
-	// FieldRequirement holds the string denoting the requirement field in the database.
-	FieldRequirement = "requirement"
-	// FieldArchived holds the string denoting the archived field in the database.
-	FieldArchived = "archived"
-	// FieldTextVersion holds the string denoting the text_version field in the database.
-	FieldTextVersion = "text_version"
-	// FieldVersion holds the string denoting the version field in the database.
-	FieldVersion = "version"
 	// Table holds the table name of the source in the database.
-	Table = "sources"
+	Table = "source"
 )
 
 // Columns holds all SQL columns for source fields.
 var Columns = []string{
 	FieldID,
-	FieldFileVersionID,
-	FieldProjectID,
-	FieldOrderKey,
-	FieldContent,
+	FieldPageID,
+	FieldOrder,
+	FieldRaw,
 	FieldX,
 	FieldY,
 	FieldPositionType,
-	FieldRequirement,
-	FieldArchived,
-	FieldTextVersion,
-	FieldVersion,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -64,6 +49,8 @@ func ValidColumn(column string) bool {
 }
 
 var (
+	// OrderValidator is a validator for the "order" field. It is called by the builders before save.
+	OrderValidator func(int64) error
 	// IDValidator is a validator for the "id" field. It is called by the builders before save.
 	IDValidator func(int64) error
 )
@@ -76,24 +63,19 @@ func ByID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldID, opts...).ToFunc()
 }
 
-// ByFileVersionID orders the results by the file_version_id field.
-func ByFileVersionID(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldFileVersionID, opts...).ToFunc()
+// ByPageID orders the results by the page_id field.
+func ByPageID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldPageID, opts...).ToFunc()
 }
 
-// ByProjectID orders the results by the project_id field.
-func ByProjectID(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldProjectID, opts...).ToFunc()
+// ByOrder orders the results by the order field.
+func ByOrder(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldOrder, opts...).ToFunc()
 }
 
-// ByOrderKey orders the results by the order_key field.
-func ByOrderKey(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldOrderKey, opts...).ToFunc()
-}
-
-// ByContent orders the results by the content field.
-func ByContent(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldContent, opts...).ToFunc()
+// ByRaw orders the results by the raw field.
+func ByRaw(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldRaw, opts...).ToFunc()
 }
 
 // ByX orders the results by the x field.
@@ -109,24 +91,4 @@ func ByY(opts ...sql.OrderTermOption) OrderOption {
 // ByPositionType orders the results by the position_type field.
 func ByPositionType(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldPositionType, opts...).ToFunc()
-}
-
-// ByRequirement orders the results by the requirement field.
-func ByRequirement(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldRequirement, opts...).ToFunc()
-}
-
-// ByArchived orders the results by the archived field.
-func ByArchived(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldArchived, opts...).ToFunc()
-}
-
-// ByTextVersion orders the results by the text_version field.
-func ByTextVersion(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldTextVersion, opts...).ToFunc()
-}
-
-// ByVersion orders the results by the version field.
-func ByVersion(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldVersion, opts...).ToFunc()
 }

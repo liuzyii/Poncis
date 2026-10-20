@@ -28,7 +28,7 @@ export function acceptFormDraft<T extends object>(key: string, actor: string, id
     } else if (Object.hasOwn(value, field)) accepted[field] = value[field];
   }
   if (equal(accepted, saved)) state.setFormDraft(key, null);
-  else state.setFormDraft(key, { value: structuredClone(accepted), baseline: structuredClone(saved) as Record<string, unknown>, revision: (draft?.revision || 0) + 1 } satisfies FormDraft);
+  else state.setFormDraft(key, { value: structuredClone(accepted), baseline: structuredClone(saved) as Record<string, unknown> } satisfies FormDraft);
   return true;
 }
 
@@ -59,7 +59,7 @@ export function useFormDraft<T extends object>(key: string, baseline: T): {
     const previous = state.formDrafts[key], base = previous?.baseline || clean.current.value;
     const value = typeof next === "function" ? (next as (value: T) => T)((previous?.value || clean.current.value) as T) : next;
     if (equal(value, base) && !submitting.has(submissionKey(actor, identity, key))) state.setFormDraft(key, null);
-    else state.setFormDraft(key, { value: structuredClone(value) as Record<string, unknown>, baseline: structuredClone(base) as Record<string, unknown>, revision: (previous?.revision || 0) + 1 });
+    else state.setFormDraft(key, { value: structuredClone(value) as Record<string, unknown>, baseline: structuredClone(base) as Record<string, unknown> });
   }, [key, actor, identity, owned]);
   const accept = useCallback((saved: T, sent: T) => {
     if (!acceptFormDraft(key, actor, identity, saved, sent)) return;

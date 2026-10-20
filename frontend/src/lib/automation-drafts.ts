@@ -1,120 +1,233 @@
-import { useEffect, useState } from "react";
-import { useQueries, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api } from "./api";
-import { useAutomationRunning } from "./task-batches";
-import { draftKey, sourceDraftKey, useWorkspace, type AutomationDraft } from "./store";
-import type { AnalysisTask, ModelItem, Source, Task, Translation } from "./types";
+import { taskReceiptKey } from "./task-types";
+import { reconcilePageOrderDrafts } from "./page-drafts";
+import { useServerAutomationTasks } from "./task-queries";
+import { draftKey, sourceDraftKey, useWorkspace, type Draft } from "./store";
+import type {
+  Source,
+  Task,
+  PageDetail,
+} from "./types";
 
-export interface AutomationRow {
-  key: string; draft: AutomationDraft; item: ModelItem; source: Source;
-  appliesOriginal: boolean; appliesMarker: boolean;
+export interface AutomationMergePolicy {
+  overwrite?: boolean;
+  drafts?: Record<string, Draft>;
 }
-export const automationScope = (actor: string, team: string, project: string, file: string, version: string) =>
-  [actor, team, project, file, version].join(":");
+const same = (left: unknown, right: unknown) =>
+  JSON.stringify(left) === JSON.stringify(right);
 
-/** Project task polling also exposes candidates for pages whose editor has never been opened. */
-export function useProjectAutomationDrafts(projectId: string, targetId: string) {
-  const client = useQueryClient(), userId = useWorkspace(state => state.user?.id || ""), teamId = useWorkspace(state => state.activeTeamId),
-    tracked = useWorkspace(state => state.tasks);
-  useAutomationRunning({ kind: "analysis", projectId });
-  useAutomationRunning({ kind: "prefill", projectId, targetId });
-  useEffect(() => {
-    if (!userId || !teamId || !projectId) return;
-    const receive = () => {
-      const state = useWorkspace.getState();
-      if (state.user?.id !== userId || state.activeTeamId !== teamId) return;
-      for (const trackedTask of tracked) {
-        if (trackedTask.projectId !== projectId || !["analysis", "prefill"].includes(trackedTask.kind)) continue;
-        const receipt = client.getQueryData<Task>(["task", trackedTask.kind, trackedTask.id]);
-        if (receipt?.status !== "awaiting_save" || !receipt.result || !receipt.file_id || !receipt.file_version_id ||
-          receipt.target_id && receipt.target_id !== targetId) continue;
-        const prefix = automationScope(userId, teamId, projectId, receipt.file_id, receipt.file_version_id), key = `${prefix}:${trackedTask.kind}:${receipt.id}`;
-        if (!state.automationDrafts[key]) state.setAutomationDraft(key, { kind: trackedTask.kind as AutomationDraft["kind"], task: receipt, result: structuredClone(receipt.result) });
-        state.registerPage({ userId, teamId, projectId, fileId: receipt.file_id, versionId: receipt.file_version_id, targetId: receipt.target_id || targetId,
-          sourceIds: receipt.result.items.map(item => item.source_id || `automation:${receipt.id}:${item.item_key}`) });
-      }
+
+/** Results become ordinary entry drafts. Their task has already finished. */
+export async function receiveAutomationResult(
+  client: QueryClient,
+  kind: "analysis" | "prefill",
+  task: Task,
+  context: {
+    userId: string;
+    teamId: string;
+    projectId: string;
+    identityVersion: number;
+  },
+  policy: AutomationMergePolicy = {},
+): Promise<number> {
+  if (
+    task.status !== "succeeded" ||
+    !task.result ||
+    !task.page_id
+  ) return 0;
+  const current = () => {
+    const state = useWorkspace.getState();
+    const actorMatches = state.user?.id === context.userId,
+      teamMatches = state.activeTeamId === context.teamId,
+      loginMatches = state.identityVersion === context.identityVersion;
+    return actorMatches && teamMatches && loginMatches;
+  };
+  const receipt = taskReceiptKey(context.userId, context.teamId, kind, task.id, task.queued_at);
+  if (!current()) return 0;
+  if (useWorkspace.getState().receivedResults[receipt]) return 0;
+  const detail = await client.fetchQuery({
+    queryKey: ["page", task.page_id],
+    staleTime: 0,
+    queryFn: ({ signal }) =>
+      api<PageDetail>(`/pages/${task.page_id}`, { signal }),
+  });
+  if (!current()) return 0;
+  if (useWorkspace.getState().receivedResults[receipt]) return 0;
+  if (
+    detail.page.project_id !== context.projectId ||
+    detail.page.id !== task.page_id
+  ) return 0;
+  const sources = detail.sources;
+  const overwrites = !!policy.overwrite;
+  const next = { ...useWorkspace.getState().drafts };
+  const localNewEntries = Object.entries(next).some(
+    ([key, draft]) => !!draft.newSource && draft.newSource.page_id === task.page_id && key === sourceDraftKey(draft.newSource.id, context.userId),
+  );
+  // A newly saved or removed manual entry can overlap a newly detected bubble.
+  const capturedIds = task.captured_sources && new Set(task.captured_sources.map(source => source.id));
+  const structureChanged = capturedIds !== undefined &&
+    (capturedIds.size !== sources.length || sources.some(source => !capturedIds.has(source.id)));
+  const items = kind === "analysis" ? [...task.result.items].sort((a,b)=>(a.order ?? 0)-(b.order ?? 0)) : task.result.items;
+  if (kind === "analysis" && items.some((item, index) => item.order !== index + 1)) return 0;
+  const localStructureChanged = sources.some(source => {
+    const draft = next[sourceDraftKey(source.id, context.userId)];
+    return draft?.sourceOrderInput !== undefined || Object.keys(draft?.sourceChanges || {}).length > 0;
+  });
+  const savedOrderChanged = task.captured_sources?.some(captured => {
+    const source = sources.find(source => source.id === captured.id);
+    return !source || (["order", "x", "y", "position_type"] as const).some(field => source[field] !== captured[field]);
+  });
+  const mergeOrder = kind === "analysis" && !localNewEntries && !structureChanged && !localStructureChanged && !savedOrderChanged;
+  let count = 0;
+  const untouched = (key: string) =>
+    policy.drafts !== undefined
+      ? same(next[key], policy.drafts[key])
+      : !next[key];
+  for (const item of items) {
+    if (!item.source_id && !mergeOrder) continue;
+    const source = sources.find((value) => value.id === item.source_id),
+      captured = task.captured_sources?.find(
+        (value) => value.id === item.source_id,
+      );
+    if (
+      item.source_id &&
+      (!source || (captured && (
+        kind === "prefill" ? source.raw !== captured.raw :
+          (["x", "y", "position_type"] as const).some(field => source[field] !== captured[field]))))
+    )
+      continue;
+    // Prefill only fills saved originals; a discovery receipt never invents a source.
+    if (!source && kind === "prefill") continue;
+    const id = source?.id || `new:${task.id}:${task.queued_at}:${item.item_key}`,
+      key = sourceDraftKey(id, context.userId),
+      translationKey = draftKey(id, context.userId);
+    const base: Source = source || {
+      id,
+      page_id: task.page_id,
+      raw: "",
+      x: null,
+      y: null,
+      position_type: null,
+      order: item.order!,
     };
-    receive();
-    return client.getQueryCache().subscribe(event => {
-      if (event.type === "updated" && event.action.type === "success" && event.query.queryKey[0] === "task") receive();
-    });
-  }, [client, userId, teamId, projectId, targetId, tracked]);
-}
-
-export function usePageAutomation(projectId: string, fileId: string, versionId: string, sourceSetVersion: number, targetId: string, enabled: boolean) {
-  const client = useQueryClient(), userId = useWorkspace(s => s.user?.id || ""), teamId = useWorkspace(s => s.activeTeamId),
-    drafts = useWorkspace(s => s.automationDrafts), tracked = useWorkspace(s => s.tasks), [revision, setRevision] = useState(0);
-  useAutomationRunning({ kind: "analysis", projectId, fileId });
-  useAutomationRunning({ kind: "prefill", projectId, fileId, targetId });
-  const scope = automationScope(userId, teamId, projectId, fileId, versionId);
-  useEffect(() => client.getQueryCache().subscribe(event => {
-    if (event.type === "updated" && event.action.type === "success" && ["task", "translations"].includes(String(event.query.queryKey[0]))) setRevision(value => value + 1);
-  }), [client]);
-  useEffect(() => {
-    if (!enabled || !userId || !teamId || !versionId) return;
-    for (const task of tracked) {
-      if (task.projectId !== projectId || !["analysis", "prefill"].includes(task.kind)) continue;
-      const receipt = client.getQueryData<Task>(["task", task.kind, task.id]);
-      if (receipt?.status !== "awaiting_save" || !receipt.result || receipt.file_id !== fileId || receipt.file_version_id !== versionId || receipt.source_set_version !== sourceSetVersion ||
-        (receipt.target_id && receipt.target_id !== targetId)) continue;
-      const key = `${scope}:${task.kind}:${task.id}`;
-      if (!useWorkspace.getState().automationDrafts[key])
-        useWorkspace.getState().setAutomationDraft(key, { kind: task.kind as AutomationDraft["kind"], task: receipt, result: structuredClone(receipt.result) });
+    const previous = next[key],
+      content = previous?.content ?? base.raw,
+      changes = { ...previous?.sourceChanges };
+    let value = content,
+      changed = false;
+    if (
+      kind === "analysis" &&
+      item.content?.trim() &&
+      (!source || !captured || source.raw === captured.raw) &&
+      untouched(key) &&
+      (overwrites || !content.trim()) &&
+      item.content !== content
+    ) {
+      value = item.content;
+      changed = true;
     }
-  }, [client, enabled, scope, userId, teamId, projectId, fileId, versionId, sourceSetVersion, targetId, tracked, revision]);
-  const entries = enabled ? Object.entries(drafts).filter(([key, draft]) => key.startsWith(`${scope}:`) && (draft.applied || draft.task.source_set_version === sourceSetVersion)) : [];
-  const originals = [...new Set(entries.filter(([, draft]) => draft.kind === "prefill")
-    .flatMap(([, draft]) => draft.result.items.flatMap(item => item.source_id ? [item.source_id] : [])))];
-  useQueries({ queries: originals.map(id => ({ queryKey: ["translations", id, targetId],
-    queryFn: ({ signal }: { signal: AbortSignal }) => api<Translation[]>(`/sources/${id}/translations?target_id=${targetId}`, { signal }),
-    enabled: !!targetId })) });
-  return entries;
-}
-
-export function automationRows(entries: [string, AutomationDraft][], sources: Source[], targetId: string, userId: string, client?: QueryClient,
-  manual = useWorkspace.getState().drafts): AutomationRow[] {
-  const rows = new Map<string, AutomationRow>();
-  for (const [key, draft] of entries) {
-    const args = (draft.task as AnalysisTask).arguments;
-    for (const item of draft.result.items) {
-      const appliedId = draft.applied?.task.applied_items?.[item.item_key];
-      const current = sources.find(source => source.id === (appliedId || item.source_id)), captured = draft.task.captured_sources?.find(source => source.id === item.source_id);
-      if (item.source_id && !current) continue;
-      if (!draft.applied && current && captured && current.version !== captured.version) continue;
-      const id = item.source_id || `automation:${draft.task.id}:${item.item_key}`;
-      const original = manual[sourceDraftKey(id, userId)], translation = manual[draftKey(id, targetId, userId)];
-      if (!draft.applied && current && original && original.baseVersion !== current.version) continue;
-      if (!draft.applied && draft.kind === "prefill" && current && client) {
-        const records = client.getQueryData<Translation[]>(["translations", id, targetId]);
-        if (!records) continue;
-        const live = records[0], baseline = draft.task.captured_translations?.[id];
-        if ((baseline == null && live) || (baseline && (!live || baseline.id !== live.id || baseline.version !== live.version ||
-          baseline.content !== live.content || baseline.selected !== live.selected))) continue;
+    if (kind === "analysis" && untouched(key)) {
+      for (const field of ["x", "y", "position_type"] as const) {
+        const before = changes[field] ?? base[field],
+          after = item[field];
+        if (
+          after !== undefined &&
+          after !== null &&
+          before === null &&
+          after !== before
+        ) {
+          Object.assign(changes, { [field]: after });
+          changed = true;
+        }
       }
-      const source: Source = current ? { ...current, id } : { id, file_version_id: draft.task.file_version_id || "", order_key: sources.length + rows.size + 1,
-        content: "", x: null, y: null, position_type: null, requirement: "required", archived: false, text_version: 1, version: 0 };
-      const appliesOriginal = draft.applied ? draft.applied.originalKeys.includes(item.item_key) : !current || (draft.kind === "analysis" && args?.mode !== "markers" &&
-        (args?.overwrite || !source.content.trim()));
-      const appliesMarker = draft.applied ? draft.applied.markerKeys.includes(item.item_key) : !current || (draft.kind === "analysis" && args?.mode !== "text" &&
-        (args?.mode === "markers" || args?.overwrite || source.x === null || source.y === null || source.position_type === null));
-      if (!current && draft.kind === "analysis" && args?.mode === "markers") continue;
-      const merged: ModelItem = { ...item, content: original?.content ?? (appliesOriginal ? item.content ?? source.content : source.content),
-        ...(translation ? { translation: translation.content } : {}) };
-      source.content = merged.content!;
-      source.x = original?.sourceChanges?.x ?? (appliesMarker ? item.x ?? source.x : source.x);
-      source.y = original?.sourceChanges?.y ?? (appliesMarker ? item.y ?? source.y : source.y);
-      source.position_type = original?.sourceChanges?.position_type ?? (appliesMarker ? item.position_type ?? source.position_type : source.position_type);
-      if (source.x !== null) merged.x = source.x;
-      if (source.y !== null) merged.y = source.y;
-      if (source.position_type) merged.position_type = source.position_type;
-      rows.set(id, { key, draft, item: merged, source, appliesOriginal, appliesMarker });
+    }
+    if (!source && (!value.trim() || item.x === undefined || item.y === undefined || !item.position_type)) continue;
+    if (mergeOrder && source && item.order !== source.order) {
+      changes.order = item.order;
+      changed = true;
+    }
+    const orderInput = previous?.sourceOrderInput;
+    if (changed || !source) {
+      next[key] = {
+        ...previous,
+        content: value,
+        ...(!source ? { newSource: base } : {}),
+        ...(Object.keys(changes).length ? { sourceChanges: changes } : {}),
+        ...(orderInput !== undefined ? { sourceOrderInput: orderInput } : {}),
+      };
+      count++;
+    }
+    if (
+      kind === "prefill" &&
+      item.translation?.trim() &&
+      untouched(translationKey)
+    ) {
+      const live = source?.translation;
+      const capturedTranslation = task.captured_translations?.[id];
+      if (
+        capturedTranslation !== undefined &&
+        ((capturedTranslation === null && live) ||
+          (capturedTranslation &&
+            (!live ||
+              live.id !== capturedTranslation.id ||
+              live.content !== capturedTranslation.content)))
+      )
+        continue;
+      const before = next[translationKey]?.content ?? live?.content ?? "";
+      if ((overwrites || !before.trim()) && item.translation !== before) {
+        next[translationKey] = {
+          content: item.translation,
+          };
+        if (!changed && source) count++;
+      }
     }
   }
-  return [...rows.values()];
+  const state = useWorkspace.getState();
+  useWorkspace.setState({
+    drafts: mergeOrder ? reconcilePageOrderDrafts(sources, next, context.userId, task.page_id) : next,
+    receivedResults: {
+      ...state.receivedResults,
+      [receipt]: { received: true },
+    },
+  });
+  state.registerPage({
+    userId: context.userId,
+    teamId: context.teamId,
+    projectId: context.projectId,
+    pageId: task.page_id,
+    sourceIds: [
+      ...sources.map((source) => source.id),
+      ...Object.entries(next).flatMap(([key, draft]) =>
+        draft.newSource && key === sourceDraftKey(draft.newSource.id, context.userId) &&
+        draft.newSource.page_id === task.page_id
+          ? [draft.newSource.id]
+          : [],
+      ),
+    ],
+  });
+  return count;
 }
 
-export function editAutomationItem(row: AutomationRow, changes: Partial<ModelItem>) {
-  const state = useWorkspace.getState(), draft = state.automationDrafts[row.key];
-  if (!draft) return;
-  state.setAutomationDraft(row.key, { ...draft, result: { items: draft.result.items.map(item => item.item_key === row.item.item_key ? { ...item, ...changes } : item) } });
+export function useProjectAutomationDrafts(projectId: string) {
+  const client = useQueryClient(),
+    actor = useWorkspace((state) => state.user?.id || ""),
+    team = useWorkspace((state) => state.activeTeamId),
+    identity = useWorkspace((state) => state.identityVersion);
+  return useServerAutomationTasks(
+    projectId,
+    async (task, item) => {
+      await receiveAutomationResult(
+        client,
+        item.kind as "analysis" | "prefill",
+        task,
+        {
+          userId: actor,
+          teamId: team,
+          projectId,
+          identityVersion: identity,
+        },
+      );
+    },
+  );
 }

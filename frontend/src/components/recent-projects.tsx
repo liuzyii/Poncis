@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { BookOpen } from "lucide-react";
 import type { RecentProject } from "../lib/types";
+import { Dialog } from "./ui";
+import "./recent-projects.css";
 
 // The CSS gives one row and the heading these heights; they also act as the first measurement.
 const ROW_HEIGHT = 44;
@@ -41,10 +43,11 @@ export function latestProjects(projects: RecentProject[], limit: number): Recent
 
 export function RecentProjects({ projects }: { projects: RecentProject[] }) {
   const box = useRef<HTMLDivElement | null>(null),
-    heading = useRef<HTMLSpanElement | null>(null),
+    heading = useRef<HTMLButtonElement | null>(null),
     // Measured sizes outlive hiding, so a hidden block can still grow back.
     measured = useRef({ heading: HEADING_HEIGHT, row: ROW_HEIGHT }),
-    [limit, setLimit] = useState(10);
+    [limit, setLimit] = useState(10),
+    [open, setOpen] = useState(false);
   useEffect(() => {
     const element = box.current;
     if (!element) return;
@@ -93,25 +96,34 @@ export function RecentProjects({ projects }: { projects: RecentProject[] }) {
     measured.current = next;    setLimit(recentProjectLimit(element.clientHeight, next.heading, next.row));
   }, [projects.length]);
   // Hiding keeps the measured heights, so a later resize can always bring the block back.
-  const hidden = projects.length === 0 || limit === 0,
-    shown = hidden ? [] : latestProjects(projects, limit);
+  const all = latestProjects(projects, 10),
+    hidden = all.length === 0,
+    shown = hidden ? [] : all.slice(0, limit);
   return (
     <div
       className="sidebar-recent"
+      data-empty={hidden}
       ref={box}
-      style={{ flex: "1 1 auto", minHeight: 0 }}
+      style={{ flex: "1 1 auto", minHeight: hidden ? 0 : HEADING_HEIGHT }}
     >
       {hidden ? null : (
         <>
-          <span className="recent-projects-heading" ref={heading}>
+          <button type="button" className="recent-projects-heading" ref={heading} onClick={() => setOpen(true)} aria-label="查看最近项目">
             最近项目
-          </span>
+          </button>
           {shown.map(p => (
             <Link key={p.id} to="/projects/$projectId" params={{ projectId: p.id }} aria-label={`${p.project_set_name} · ${p.name}`}>
               <BookOpen size={18} strokeWidth={1.5} aria-hidden="true" />
               <span>{p.name}</span>
             </Link>
           ))}
+          <Dialog open={open} onOpenChange={setOpen} title="最近项目">
+            <ul className="recent-projects-list">
+              {all.map(p => <li key={p.id}><Link to="/projects/$projectId" params={{ projectId: p.id }} aria-label={`${p.project_set_name} · ${p.name}`} onClick={() => setOpen(false)}>
+                <BookOpen size={18} aria-hidden="true" /><span><strong>{p.name}</strong><small>{p.project_set_name}</small></span>
+              </Link></li>)}
+            </ul>
+          </Dialog>
         </>
       )}
     </div>

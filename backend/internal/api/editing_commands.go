@@ -9,101 +9,39 @@ import (
 	"poncis/backend/internal/biz/editing"
 )
 
-// Translation DTOs keep the existing public JSON contract outside the business package.
-type saveTranslationRequest struct {
-	TargetID int64   `json:"target_id,string"`
-	Content  *string `json:"content"`
-}
-
-type editTranslationRequest struct {
-	Content *string `json:"content"`
-}
-
+// Translation DTOs keep the existing public JSON contract outside the business package. A saved
+// record names its author and time; the project is derived from the owning source.
 type translationResponse struct {
-	ID                int64      `json:"id,string"`
-	SourceID          int64      `json:"source_id,string"`
-	TargetID          int64      `json:"target_id,string"`
-	ContributorID     int64      `json:"contributor_id,string"`
-	Content           string     `json:"content"`
-	Selected          bool       `json:"selected"`
-	SelectorID        *int64     `json:"selector_id,string"`
-	SelectedAt        *time.Time `json:"selected_at"`
-	SourceTextVersion int64      `json:"source_text_version"`
-	Version           int64      `json:"version"`
-	UpdatedBy         *int64     `json:"updated_by,string"`
-	CreatedAt         *time.Time `json:"created_at"`
-	UpdatedAt         *time.Time `json:"updated_at"`
+	ID          int64      `json:"id,string"`
+	ProjectID   int64      `json:"project_id,string"`
+	SourceID    int64      `json:"source_id,string"`
+	Content     string     `json:"content"`
+	CreatedBy   *int64     `json:"created_by,string"`
+	CreatorName string     `json:"creator_name"`
+	CreatedAt   *time.Time `json:"created_at"`
 }
 
-// saveCurrentTranslation stores the shared current translation of a source and target. The
-// request is already authenticated and authorized at the routing entry, so the service receives
-// the signed-in identity and no permissions.
-func (a *API) saveCurrentTranslation(c *gin.Context) (any, error) {
-	in, err := decode[saveTranslationRequest](c)
-	if err != nil {
-		return nil, err
-	}
-	content, err := translationContent(in.Content)
-	if err != nil {
-		return nil, err
-	}
-	if err = requireID(in.TargetID); err != nil {
-		return nil, err
-	}
-	value, err := a.Editing.SaveTranslation(c.Request.Context(), biz.Actor{ID: actor(c).ID}, editing.SaveTranslationCommand{
+// restoreCurrentTranslation appends one saved record as the newest text of the same source through
+// the same save used for a manual edit.
+func (a *API) restoreCurrentTranslation(c *gin.Context) (any, error) {
+	value, err := a.Editing.RestoreTranslation(c.Request.Context(), biz.Actor{ID: actor(c).ID}, editing.RestoreTranslationCommand{
 		SourceID: requestID(c.Param("id")),
-		TargetID: in.TargetID,
-		Content:  content,
+		RecordID: requestID(c.Param("recordId")),
 	})
 	if err != nil {
 		return nil, err
 	}
 	return translationDTO(value), nil
-}
-
-// editCurrentTranslation changes one existing shared translation by its own identifier.
-func (a *API) editCurrentTranslation(c *gin.Context) (any, error) {
-	in, err := decode[editTranslationRequest](c)
-	if err != nil {
-		return nil, err
-	}
-	content, err := translationContent(in.Content)
-	if err != nil {
-		return nil, err
-	}
-	value, err := a.Editing.EditTranslation(c.Request.Context(), biz.Actor{ID: actor(c).ID}, editing.EditTranslationCommand{
-		ID:      requestID(c.Param("id")),
-		Content: content,
-	})
-	if err != nil {
-		return nil, err
-	}
-	return translationDTO(value), nil
-}
-
-// translationContent validates JSON presence.
-// A present empty string is a valid request to clear the shared current text.
-func translationContent(content *string) (string, error) {
-	if content == nil {
-		return "", &biz.Error{Code: biz.CodeInvalid, Message: "content required"}
-	}
-	return *content, nil
 }
 
 func translationDTO(value editing.Translation) translationResponse {
 	return translationResponse{
-		ID:                value.ID,
-		SourceID:          value.SourceID,
-		TargetID:          value.TargetID,
-		ContributorID:     value.ContributorID,
-		Content:           value.Content,
-		Selected:          value.Selected,
-		SelectorID:        value.SelectorID,
-		SelectedAt:        value.SelectedAt,
-		SourceTextVersion: value.SourceTextVersion,
-		Version:           value.Version,
-		UpdatedBy:         value.UpdatedBy,
-		CreatedAt:         value.CreatedAt,
-		UpdatedAt:         value.UpdatedAt,
+		ID:          value.ID,
+		ProjectID:   value.ProjectID,
+		SourceID:    value.SourceID,
+		Content:     value.Content,
+		CreatedBy:   value.CreatedBy,
+		CreatorName: value.CreatorName,
+		CreatedAt:   value.CreatedAt,
 	}
 }

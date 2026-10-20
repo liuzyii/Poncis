@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"poncis/backend/internal/data/ent/membershiprequestdetail"
 	"strings"
-	"time"
 
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
@@ -32,13 +31,11 @@ type MembershipRequestDetail struct {
 	// Version holds the value of the "version" field.
 	Version int64 `json:"version,omitempty"`
 	// CreatedAt holds the value of the "created_at" field.
-	CreatedAt time.Time `json:"created_at,omitempty"`
+	CreatedAt int64 `json:"created_at,omitempty"`
 	// ExpiresAt holds the value of the "expires_at" field.
-	ExpiresAt time.Time `json:"expires_at,omitempty"`
-	// DecidedBy holds the value of the "decided_by" field.
-	DecidedBy *int64 `json:"decided_by,omitempty"`
+	ExpiresAt int64 `json:"expires_at,omitempty"`
 	// DecidedAt holds the value of the "decided_at" field.
-	DecidedAt *time.Time `json:"decided_at,omitempty"`
+	DecidedAt *int64 `json:"decided_at,omitempty"`
 	// UserName holds the value of the "user_name" field.
 	UserName string `json:"user_name,omitempty"`
 	// CreatorName holds the value of the "creator_name" field.
@@ -55,12 +52,10 @@ func (*MembershipRequestDetail) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case membershiprequestdetail.FieldID, membershiprequestdetail.FieldTeamID, membershiprequestdetail.FieldUserID, membershiprequestdetail.FieldCreatedBy, membershiprequestdetail.FieldRoleID, membershiprequestdetail.FieldVersion, membershiprequestdetail.FieldDecidedBy:
+		case membershiprequestdetail.FieldID, membershiprequestdetail.FieldTeamID, membershiprequestdetail.FieldUserID, membershiprequestdetail.FieldCreatedBy, membershiprequestdetail.FieldRoleID, membershiprequestdetail.FieldVersion, membershiprequestdetail.FieldCreatedAt, membershiprequestdetail.FieldExpiresAt, membershiprequestdetail.FieldDecidedAt:
 			values[i] = new(sql.NullInt64)
 		case membershiprequestdetail.FieldKind, membershiprequestdetail.FieldStatus, membershiprequestdetail.FieldUserName, membershiprequestdetail.FieldCreatorName, membershiprequestdetail.FieldScopeName, membershiprequestdetail.FieldRoleName:
 			values[i] = new(sql.NullString)
-		case membershiprequestdetail.FieldCreatedAt, membershiprequestdetail.FieldExpiresAt, membershiprequestdetail.FieldDecidedAt:
-			values[i] = new(sql.NullTime)
 		default:
 			values[i] = new(sql.UnknownType)
 		}
@@ -126,30 +121,23 @@ func (_m *MembershipRequestDetail) assignValues(columns []string, values []any) 
 				_m.Version = value.Int64
 			}
 		case membershiprequestdetail.FieldCreatedAt:
-			if value, ok := values[i].(*sql.NullTime); !ok {
+			if value, ok := values[i].(*sql.NullInt64); !ok {
 				return fmt.Errorf("unexpected type %T for field created_at", values[i])
 			} else if value.Valid {
-				_m.CreatedAt = value.Time
+				_m.CreatedAt = value.Int64
 			}
 		case membershiprequestdetail.FieldExpiresAt:
-			if value, ok := values[i].(*sql.NullTime); !ok {
+			if value, ok := values[i].(*sql.NullInt64); !ok {
 				return fmt.Errorf("unexpected type %T for field expires_at", values[i])
 			} else if value.Valid {
-				_m.ExpiresAt = value.Time
-			}
-		case membershiprequestdetail.FieldDecidedBy:
-			if value, ok := values[i].(*sql.NullInt64); !ok {
-				return fmt.Errorf("unexpected type %T for field decided_by", values[i])
-			} else if value.Valid {
-				_m.DecidedBy = new(int64)
-				*_m.DecidedBy = value.Int64
+				_m.ExpiresAt = value.Int64
 			}
 		case membershiprequestdetail.FieldDecidedAt:
-			if value, ok := values[i].(*sql.NullTime); !ok {
+			if value, ok := values[i].(*sql.NullInt64); !ok {
 				return fmt.Errorf("unexpected type %T for field decided_at", values[i])
 			} else if value.Valid {
-				_m.DecidedAt = new(time.Time)
-				*_m.DecidedAt = value.Time
+				_m.DecidedAt = new(int64)
+				*_m.DecidedAt = value.Int64
 			}
 		case membershiprequestdetail.FieldUserName:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -231,19 +219,14 @@ func (_m *MembershipRequestDetail) String() string {
 	builder.WriteString(fmt.Sprintf("%v", _m.Version))
 	builder.WriteString(", ")
 	builder.WriteString("created_at=")
-	builder.WriteString(_m.CreatedAt.Format(time.ANSIC))
+	builder.WriteString(fmt.Sprintf("%v", _m.CreatedAt))
 	builder.WriteString(", ")
 	builder.WriteString("expires_at=")
-	builder.WriteString(_m.ExpiresAt.Format(time.ANSIC))
-	builder.WriteString(", ")
-	if v := _m.DecidedBy; v != nil {
-		builder.WriteString("decided_by=")
-		builder.WriteString(fmt.Sprintf("%v", *v))
-	}
+	builder.WriteString(fmt.Sprintf("%v", _m.ExpiresAt))
 	builder.WriteString(", ")
 	if v := _m.DecidedAt; v != nil {
 		builder.WriteString("decided_at=")
-		builder.WriteString(v.Format(time.ANSIC))
+		builder.WriteString(fmt.Sprintf("%v", *v))
 	}
 	builder.WriteString(", ")
 	builder.WriteString("user_name=")

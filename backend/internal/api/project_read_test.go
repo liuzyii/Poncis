@@ -65,10 +65,6 @@ func (r *projectEntryReader) Chapter(context.Context, int64) (project.Chapter, e
 	r.reads++
 	return r.chapters[0], nil
 }
-func (r *projectEntryReader) Targets(context.Context, int64) ([]project.Target, error) {
-	r.reads++
-	return []project.Target{{ID: 845187144, ProjectID: r.chapters[0].ID, LanguageCode: r.work.TargetLanguage, Version: 1}}, nil
-}
 func (r *projectEntryReader) Recent(_ context.Context, q project.RecentQuery) ([]project.RecentChapter, error) {
 	r.reads++
 	r.recent = q
@@ -102,7 +98,7 @@ func TestProjectStatisticsHTTPAuthorizesOnceBeforeReading(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			reader := &projectEntryReader{statistics: project.Statistics{PageCount: 18, SourceCount: 146,
-				TranslatedCount: 140, SelectedCount: 136, SourceCharacters: 1234, TranslationCharacters: 2345,
+				TranslatedCount: 140, ProofreadCount: 136, SourceCharacters: 1234, TranslationCharacters: 2345,
 				StorageBytes: 3 * 1024 * 1024, UnmeasuredAssets: 2}}
 			service, err := project.NewService(reader)
 			if err != nil {
@@ -143,7 +139,7 @@ func TestProjectStatisticsHTTPAuthorizesOnceBeforeReading(t *testing.T) {
 			if reader.reads != 1 || reader.statisticsProjectID != tc.id || json.Unmarshal(out.Body.Bytes(), &payload) != nil || len(payload) != 8 {
 				t.Fatalf("statistics protocol or trusted project binding: %+v %s", reader, out.Body.String())
 			}
-			want := map[string]int64{"page_count": 18, "source_count": 146, "translated_count": 140, "selected_count": 136,
+			want := map[string]int64{"page_count": 18, "source_count": 146, "translated_count": 140, "proofread_count": 136,
 				"source_characters": 1234, "translation_characters": 2345, "storage_bytes": 3 * 1024 * 1024, "unmeasured_assets": 2}
 			for key, value := range want {
 				if payload[key] != value {
@@ -166,7 +162,7 @@ func TestProjectReadsHTTPUsesEntryPermissionsAndPersonalTeamScope(t *testing.T) 
 	const next int64 = 2491169177
 	const foreign int64 = 2524724415
 	const viewer int64 = 2613114142
-	r := &projectEntryReader{work: project.Work{ID: own, TeamID: own, Name: "work", SourceLanguage: "ja", TargetLanguage: "zh-CN", Version: 1}, chapters: []project.Chapter{{ID: own, ProjectSetID: own, TeamID: own, Name: "chapter", Version: 1}, {ID: next}}}
+	r := &projectEntryReader{work: project.Work{ID: own, TeamID: own, Name: "work", SourceLanguage: "ja", TargetLanguage: "zh-CN", Version: 1}, chapters: []project.Chapter{{ID: own, ProjectSetID: own, TeamID: own, Name: "chapter", SourceLanguage: "ja", TargetLanguage: "zh-CN", Version: 1}, {ID: next}}}
 	service, err := project.NewService(r)
 	if err != nil {
 		t.Fatal(err)
@@ -189,16 +185,20 @@ func TestProjectReadsHTTPUsesEntryPermissionsAndPersonalTeamScope(t *testing.T) 
 	}
 	view := request("/api/projects/" + strconv.FormatInt(own, 10))
 	var payload map[string]json.RawMessage
-	if view.Code != 200 || grants.grants != 1 || json.Unmarshal(view.Body.Bytes(), &payload) != nil || len(payload) != 4 {
+	if view.Code != 200 || grants.grants != 1 || json.Unmarshal(view.Body.Bytes(), &payload) != nil || len(payload) != 3 {
 		t.Fatalf("chapter detail/single authority: %d %s", view.Code, view.Body.String())
 	}
 	var chapter map[string]any
-	if json.Unmarshal(payload["project"], &chapter) != nil || len(chapter) != 14 || chapter["source_title"] != nil || chapter["term_extract_token"] != nil || chapter["tags"] == nil {
+	if json.Unmarshal(payload["project"], &chapter) != nil || len(chapter) != 11 || chapter["target_language"] != "zh-CN" {
 		t.Fatal("private or optional chapter fields changed")
 	}
-	var targets []map[string]any
-	if json.Unmarshal(payload["targets"], &targets) != nil || len(targets) != 1 || len(targets[0]) != 5 || targets[0]["language_code"] != "zh-CN" {
-		t.Fatal("target protocol changed")
+	for _, removed := range []string{"term_enabled", "term_extract_token", "term_extract_started_at", "last_term_extract_hash", "last_term_extract_result", "source_title", "target_title"} {
+		if _, exists := chapter[removed]; exists {
+			t.Fatalf("removed chapter field remained in detail: %s", removed)
+		}
+	}
+	if _, exists := payload["targets"]; exists {
+		t.Fatal("removed targets list remained in chapter detail")
 	}
 	view = request("/api/projects?team_id=" + strconv.FormatInt(own, 10) + "&limit=1&user_id=" + strconv.FormatInt(foreign, 10))
 	if view.Code != 200 || view.Header().Get("X-Next-Cursor") != strconv.FormatInt(own, 10) || r.query.ViewerID != viewer || r.query.TeamID != own {
@@ -206,7 +206,7 @@ func TestProjectReadsHTTPUsesEntryPermissionsAndPersonalTeamScope(t *testing.T) 
 	}
 	view = request("/api/me/recent-projects?team_id=" + strconv.FormatInt(own, 10) + "&user_id=" + strconv.FormatInt(foreign, 10))
 	var recent []map[string]any
-	if view.Code != 200 || r.recent.ViewerID != viewer || r.recent.TeamID != own || json.Unmarshal(view.Body.Bytes(), &recent) != nil || len(recent) != 1 || len(recent[0]) != 16 {
+	if view.Code != 200 || r.recent.ViewerID != viewer || r.recent.TeamID != own || json.Unmarshal(view.Body.Bytes(), &recent) != nil || len(recent) != 1 || len(recent[0]) != 13 {
 		t.Fatal("recent actor/team or flat protocol changed", view.Code, view.Body.String())
 	}
 	before := r.reads

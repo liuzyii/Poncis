@@ -11,7 +11,7 @@ import (
 type Team struct{ ent.Schema }
 
 func (Team) Annotations() []schema.Annotation {
-	return []schema.Annotation{entsql.Annotation{Table: "teams"}}
+	return []schema.Annotation{entsql.Annotation{Table: "team"}}
 }
 
 func (Team) Fields() []ent.Field {
@@ -19,7 +19,7 @@ func (Team) Fields() []ent.Field {
 		field.Int64("id").Positive().Immutable(),
 		field.String("name"),
 		field.String("description").Optional(),
-		field.Int64("avatar_asset_id").Optional().Nillable(),
+		field.String("join_policy").Default("approval"),
 		field.Int64("version").Optional(),
 	}
 }

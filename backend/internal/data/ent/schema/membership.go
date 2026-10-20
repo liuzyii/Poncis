@@ -11,7 +11,7 @@ import (
 type Membership struct{ ent.Schema }
 
 func (Membership) Annotations() []schema.Annotation {
-	return []schema.Annotation{entsql.Annotation{Table: "memberships"}}
+	return []schema.Annotation{entsql.Annotation{Table: "membership"}}
 }
 
 func (Membership) Fields() []ent.Field {

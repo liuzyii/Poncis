@@ -37,8 +37,8 @@ func TestInitializeIsolatesAndPreservesEvidence(t *testing.T) {
 	}
 	const runtime = "poncis_metadata_runtime"
 	exec(`CREATE ROLE poncis_metadata_runtime NOLOGIN`)
-	exec(`CREATE SCHEMA app; CREATE TABLE app.assets(id bigint PRIMARY KEY)`)
-	exec(`INSERT INTO app.assets VALUES(1)`)
+	exec(`CREATE SCHEMA app; CREATE TABLE app.asset(id bigint PRIMARY KEY)`)
+	exec(`INSERT INTO app.asset VALUES(1)`)
 	if err := Initialize(ctx, pool, runtime); err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func TestInitializeIsolatesAndPreservesEvidence(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT has_schema_privilege($1,'import_meta','USAGE'),has_table_privilege($1,'import_meta.asset_origins','SELECT')`, runtime).Scan(&schemaUsage, &tableRead); err != nil || schemaUsage || tableRead {
 		t.Fatal("runtime can access offline evidence", err)
 	}
-	exec(`DELETE FROM app.assets WHERE id=1`)
+	exec(`DELETE FROM app.asset WHERE id=1`)
 	var value string
 	if err := pool.QueryRow(ctx, `SELECT legacy_md5 FROM import_meta.asset_origins WHERE asset_id=1`).Scan(&value); err != nil || value != "preserved-md5" {
 		t.Fatal("initialization or online deletion damaged offline evidence", err)

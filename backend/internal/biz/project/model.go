@@ -14,7 +14,7 @@ type Work struct {
 }
 
 // Chapter contains public metadata only. Model extraction leases belong to automation.
-// Required inherited values are values; optional original titles retain their absence.
+// Required inherited values are values; there are no per-chapter title overrides.
 type Chapter struct {
 	ID              int64
 	TeamID          int64
@@ -22,27 +22,16 @@ type Chapter struct {
 	Name            string
 	Description     string
 	SourceLanguage  string
+	TargetLanguage  string
 	CollectionLabel string
-	SourceTitle     *string
-	TargetTitle     *string
-	Tags            []string
 	Status          string
 	CreatedAt       time.Time
 	Version         int64
 }
 
-type Target struct {
-	ID           int64
-	ProjectID    int64
-	LanguageCode string
-	Description  string
-	Version      int64
-}
-
 type ChapterDetails struct {
 	Chapter Chapter
 	Work    Work
-	Targets []Target
 }
 
 type RecentChapter struct {
@@ -57,7 +46,7 @@ type Statistics struct {
 	PageCount             int64
 	SourceCount           int64
 	TranslatedCount       int64
-	SelectedCount         int64
+	ProofreadCount        int64
 	SourceCharacters      int64
 	TranslationCharacters int64
 	StorageBytes          int64

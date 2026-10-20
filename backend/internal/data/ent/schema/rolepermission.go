@@ -11,7 +11,7 @@ import (
 type RolePermission struct{ ent.View }
 
 func (RolePermission) Annotations() []schema.Annotation {
-	return []schema.Annotation{entsql.Annotation{Table: "role_permissions"}}
+	return []schema.Annotation{entsql.Annotation{Table: "role_permission"}}
 }
 
 func (RolePermission) Fields() []ent.Field {

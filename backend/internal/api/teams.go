@@ -13,11 +13,12 @@ type teamResponse struct {
 	ID          int64  `json:"id,string"`
 	Name        string `json:"name"`
 	Description string `json:"description"`
+	JoinPolicy  string `json:"join_policy"`
 	Version     int64  `json:"version"`
 }
 
 func teamView(value biziam.Team) teamResponse {
-	return teamResponse{ID: value.ID, Name: value.Name, Description: value.Description, Version: value.Version}
+	return teamResponse{ID: value.ID, Name: value.Name, Description: value.Description, JoinPolicy: value.JoinPolicy, Version: value.Version}
 }
 
 // registerTeams owns the team routes that read, create and edit teams.

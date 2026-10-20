@@ -15,28 +15,16 @@ const (
 	FieldName = "name"
 	// FieldDescription holds the string denoting the description field in the database.
 	FieldDescription = "description"
-	// FieldSourceTitle holds the string denoting the source_title field in the database.
-	FieldSourceTitle = "source_title"
-	// FieldTargetTitle holds the string denoting the target_title field in the database.
-	FieldTargetTitle = "target_title"
 	// FieldStatus holds the string denoting the status field in the database.
 	FieldStatus = "status"
 	// FieldVersion holds the string denoting the version field in the database.
 	FieldVersion = "version"
 	// FieldProjectSetID holds the string denoting the project_set_id field in the database.
 	FieldProjectSetID = "project_set_id"
-	// FieldTermExtractToken holds the string denoting the term_extract_token field in the database.
-	FieldTermExtractToken = "term_extract_token"
-	// FieldTermExtractStartedAt holds the string denoting the term_extract_started_at field in the database.
-	FieldTermExtractStartedAt = "term_extract_started_at"
-	// FieldLastTermExtractHash holds the string denoting the last_term_extract_hash field in the database.
-	FieldLastTermExtractHash = "last_term_extract_hash"
-	// FieldLastTermExtractResult holds the string denoting the last_term_extract_result field in the database.
-	FieldLastTermExtractResult = "last_term_extract_result"
 	// FieldCreatedAt holds the string denoting the created_at field in the database.
 	FieldCreatedAt = "created_at"
 	// Table holds the table name of the project in the database.
-	Table = "projects"
+	Table = "project"
 )
 
 // Columns holds all SQL columns for project fields.
@@ -44,15 +32,9 @@ var Columns = []string{
 	FieldID,
 	FieldName,
 	FieldDescription,
-	FieldSourceTitle,
-	FieldTargetTitle,
 	FieldStatus,
 	FieldVersion,
 	FieldProjectSetID,
-	FieldTermExtractToken,
-	FieldTermExtractStartedAt,
-	FieldLastTermExtractHash,
-	FieldLastTermExtractResult,
 	FieldCreatedAt,
 }
 
@@ -89,16 +71,6 @@ func ByDescription(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldDescription, opts...).ToFunc()
 }
 
-// BySourceTitle orders the results by the source_title field.
-func BySourceTitle(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldSourceTitle, opts...).ToFunc()
-}
-
-// ByTargetTitle orders the results by the target_title field.
-func ByTargetTitle(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldTargetTitle, opts...).ToFunc()
-}
-
 // ByStatus orders the results by the status field.
 func ByStatus(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldStatus, opts...).ToFunc()
@@ -112,21 +84,6 @@ func ByVersion(opts ...sql.OrderTermOption) OrderOption {
 // ByProjectSetID orders the results by the project_set_id field.
 func ByProjectSetID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldProjectSetID, opts...).ToFunc()
-}
-
-// ByTermExtractToken orders the results by the term_extract_token field.
-func ByTermExtractToken(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldTermExtractToken, opts...).ToFunc()
-}
-
-// ByTermExtractStartedAt orders the results by the term_extract_started_at field.
-func ByTermExtractStartedAt(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldTermExtractStartedAt, opts...).ToFunc()
-}
-
-// ByLastTermExtractHash orders the results by the last_term_extract_hash field.
-func ByLastTermExtractHash(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldLastTermExtractHash, opts...).ToFunc()
 }
 
 // ByCreatedAt orders the results by the created_at field.

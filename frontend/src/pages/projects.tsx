@@ -18,18 +18,17 @@ import {
 } from "lucide-react";
 import { api, ApiError, errorMessage } from "../lib/api";
 
-import { sortUploadFiles, uploadDisplayName, uploadVersion, uploadKind, validateUploadBatch } from "../lib/upload";
+import { sortUploadFiles, uploadDisplayName, uploadPage, uploadKind, validateUploadBatch } from "../lib/upload";
 import { readTextLines } from "../lib/text";
 import { FilePreview } from "../components/file-preview";
 import { FileManagement } from "../components/file-management";
 import { CharacterInput, CharacterTextarea } from "../components/character-input";
 import { SearchField } from "../components/search-field";
-import { Select } from "../components/select";
 import { BackLink } from "../components/back";
 import { ProjectAutomation } from "../components/project-automation";
-import { visibleProjectFiles } from "../lib/page-order";
+import { visiblePages } from "../lib/page-order";
 import { pendingPages, useWorkspace } from "../lib/store";
-import { capturePageSave, captureProjectTermSave, savePageSnapshot, saveTermSnapshot, PageSaveError, type PageSaveSnapshot, type TermSaveSnapshot } from "../lib/page-drafts";
+import { capturePageSave, saveProjectSnapshots, type PageSaveSnapshot } from "../lib/page-drafts";
 import { useProjectAutomationDrafts } from "../lib/automation-drafts";
 import { DraftIndicator } from "../components/draft-indicator";
 import {
@@ -44,7 +43,7 @@ import {
 import type {
   Progress,
   Project,
-  ProjectFile,
+  Page,
   ProjectSet,
 } from "../lib/types";
 import {
@@ -59,12 +58,19 @@ import {
   Tooltip,
   useNotice,
 } from "../components/ui";
-import { TasksPanel } from "../components/tasks";
+import { TaskScopeLink } from "../components/task-navigation";
 import { language } from "../lib/language";
+import { useDirectoryView } from "../lib/directory-view";
+import "./projects.css";
+
+type UploadIssue = { file: File; message: string; pageId?: string; retryable: boolean; orderKey: number };
+type UploadReport = { scope: string; completed: number; total: number; issues: UploadIssue[]; cancelled: boolean };
 
 export function ProjectsPage({projectSetId,embedded=false}:{projectSetId:string;embedded?:boolean}) {
   const query=useProjects(),projectSet=useProjectSet(projectSetId);
-  const [search,setSearch]=useState(""),[filter,setFilter]=useState("all"),[create,setCreate]=useState(false);
+  const [directory,setDirectory]=useDirectoryView(`work:${projectSetId}`,query.isSuccess&&projectSet.isSuccess);
+  const {search,filter}=directory, setSearch=(search:string)=>setDirectory({search,scrollY:0}),setFilter=(filter:string)=>setDirectory({filter,scrollY:0});
+  const [create,setCreate]=useState(false);
   const projects=query.data?.filter(p=>{
     if(p.project_set_id!==projectSetId||!p.name.toLowerCase().includes(search.toLowerCase()))return false;
     if(filter==="archived")return p.status==="archived";
@@ -80,24 +86,29 @@ export function ProjectsPage({projectSetId,embedded=false}:{projectSetId:string;
       <div className="project-actions" role="group" aria-label="项目集操作">
         {projectSet.data&&<Link to="/project-sets/$projectSetId/settings" params={{projectSetId}} className="button button-outline button-md"><Settings2 size={16}/>设置</Link>}
         {projectSet.data&&<Link to="/project-sets/$projectSetId/terms" params={{projectSetId}} className="button button-outline button-md"><BookOpen size={16}/>术语表</Link>}
-        <Button variant="outline" size="md" disabled={!canCreate} onClick={()=>setCreate(true)}><Plus size={16}/>新建项目</Button>
+        {projectSet.data&&<TaskScopeLink projectSetId={projectSetId}/>}
+        <Button size="md" disabled={!canCreate} onClick={()=>setCreate(true)}><Plus size={16}/>新建项目</Button>
       </div>
       <SearchField label="搜索项目" value={search} onValueChange={setSearch}/>
     </div>
-    <div className="tabs project-list-tabs" role="tablist" aria-label="项目筛选">{[["all","全部"],["active","进行中"],["completed","已完成"],["archived","已归档"]].map(([id,label])=><button key={id} role="tab" aria-selected={filter===id} className={filter===id?"active":""} onClick={()=>setFilter(id)}>{label}</button>)}</div>
+    <div className="tabs project-list-tabs" role="tablist" aria-label="项目筛选" onKeyDown={event=>{
+      const tabs=Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+      const current=tabs.indexOf(document.activeElement as HTMLButtonElement);
+      const next=event.key==="ArrowRight"?(current+1)%tabs.length:event.key==="ArrowLeft"?(current+tabs.length-1)%tabs.length:event.key==="Home"?0:event.key==="End"?tabs.length-1:-1;
+      if(next>=0){event.preventDefault();tabs[next].focus();tabs[next].click();}
+    }}>{[["all","全部"],["active","进行中"],["completed","已完成"],["archived","已归档"]].map(([id,label])=><button key={id} role="tab" tabIndex={filter===id?0:-1} aria-selected={filter===id} className={filter===id?"active":""} onClick={()=>setFilter(id)}>{label}</button>)}</div>
     <ErrorNotice error={query.error||projectSet.error}/>
-    {query.isPending?<Loading/>:!projects.length?<Empty title={search?"没有找到项目":"暂无项目"}/>:<div className="chapter-list" aria-label="各话项目">{projects.map(p=><ProjectRow key={p.id} project={p}/>)}</div>}
+    {query.isPending?<Loading/>:!projects.length?<Empty title={search?"没有找到项目":filter==="all"?"暂无项目":`暂无${filter==="active"?"进行中":filter==="completed"?"已完成":"已归档"}项目`}/>:<div className="chapter-list" aria-label="各话项目">{projects.map(p=><ProjectRow key={p.id} project={p}/>)}</div>}
     {projectSet.data&&<CreateProject key={projectSetId} open={create} onOpenChange={setCreate} projectSet={projectSet.data.project_set}/>}
   </div>;
 }
 function ProjectRow({project}:{project:Project}) {
-  const detail=useProject(project.id),target=detail.data?.targets[0];
-  const progress=useQuery({queryKey:["progress",project.id,target?.id],queryFn:()=>api<Progress>(`/projects/${project.id}/progress?target_id=${target?.id}`),enabled:!!target});
+    const progress=useQuery({queryKey:["progress",project.id],queryFn:()=>api<Progress>(`/projects/${project.id}/progress`),enabled:!!project.id});
   const p=progress.data;
   return <Link to="/projects/$projectId" params={{projectId:project.id}} className="chapter-row">
     <BookOpen size={18}/>
     <span className="chapter-row-name">{project.name}</span>
-    {p&&<span className="chapter-row-progress">翻译 {p.translated_count}/{p.required_count}<span>校对 {p.selected_count}/{p.required_count}</span></span>}
+    {p&&<span className="chapter-row-progress">翻译 {p.translated_count}/{p.required_count}<span>校对 {p.proofread_count}/{p.required_count}</span></span>}
     <span className={`chapter-row-status ${project.status==="completed"?"complete":""}`}>{project.status==="archived"?"已归档":project.status==="completed"?"已完成":"进行中"}</span>
     <ChevronRight size={15}/>
   </Link>;
@@ -125,7 +136,6 @@ function CreateProject({
             project_set_id: projectSet.id,
             source_language: projectSet.source_language,
             description,
-            tags: [],
           },
         }),
     onSuccess: () => {
@@ -139,10 +149,12 @@ function CreateProject({
           e.preventDefault();
           if (name.trim() && !create.isPending && e.currentTarget.reportValidity()) {
             const userId = useWorkspace.getState().user?.id,
-              teamId = useWorkspace.getState().activeTeamId;
+              teamId = useWorkspace.getState().activeTeamId,
+              identityVersion = useWorkspace.getState().identityVersion;
             create.mutate(undefined, { onSuccess: project => {
               const workspace = useWorkspace.getState();
-              if (workspace.user?.id !== userId || workspace.activeTeamId !== teamId) return;
+              if (workspace.user?.id !== userId || workspace.activeTeamId !== teamId || workspace.identityVersion !== identityVersion) return;
+              void client.invalidateQueries({ queryKey: ["recent-projects"] });
               setName("");setDescription("");onOpenChange(false);
               void navigate({ to: "/projects/$projectId", params: { projectId: project.id } });
             } });
@@ -160,20 +172,7 @@ function CreateProject({
             disabled={create.isPending}
           />
         </Field>
-        <Field label="所属项目集">
-          <Select value={projectSet.id} disabled onValueChange={() => {}}
-            options={[{ value: projectSet.id, label: projectSet.name }]} />
-        </Field>
-        <div className="form-row">
-          <Field label="原文语言">
-            <Select value={projectSet.source_language} disabled onValueChange={() => {}}
-              options={[{ value: projectSet.source_language, label: language(projectSet.source_language) }]} />
-          </Field>
-          <Field label="译文语言">
-            <Select value={projectSet.target_language} disabled onValueChange={() => {}}
-              options={[{ value: projectSet.target_language, label: language(projectSet.target_language) }]} />
-          </Field>
-        </div>
+        <p className="project-inherited-context">{projectSet.name}<span>·</span>{language(projectSet.source_language)} → {language(projectSet.target_language)}</p>
         <Field label="项目说明">
           <CharacterTextarea
             rows={3}
@@ -197,6 +196,7 @@ function CreateProject({
             取消
           </Button>
           <Button
+            variant="primary"
             type="submit"
             size="md"
             busy={create.isPending}
@@ -218,100 +218,71 @@ export function ProjectPage() {
     navigate = useNavigate(),
     notice = useNotice();
   useCollaboration(projectId);
-  const [search, setSearch] = useState(""),
-    [fileSelection, setFileSelection] = useState<{ file: ProjectFile; scope: string } | null>(null);
+  const [directory,setDirectory] = useDirectoryView(`project:${projectId}`,query.isSuccess&&files.isSuccess);
+  const search=directory.search, setSearch=(search:string)=>setDirectory({search,scrollY:0});
+  const [fileSelection, setFileSelection] = useState<{ file: Page; scope: string } | null>(null);
   const client = useQueryClient();
-  const [view, setView] = useState("grid"),
+  const view=directory.view,setView=(view:"grid"|"list")=>setDirectory({view}),
     userId = useWorkspace((s) => s.user?.id || ""),
-    teamId = useWorkspace((s) => s.activeTeamId);
-  const uploadScope = [projectId, userId, teamId].join(":"),
+    teamId = useWorkspace((s) => s.activeTeamId),
+    identityVersion = useWorkspace((s) => s.identityVersion);
+  const uploadScope = [projectId, userId, teamId, identityVersion].join(":"),
     selectedFile = fileSelection?.scope === uploadScope ? fileSelection.file : null,
     [uploadProgress, setUploadProgress] = useState<{ scope: string; completed: number; total: number; name: string } | null>(null);
+  const [uploadReport,setUploadReport]=useState<UploadReport|null>(null);
   const currentUploadScope = useRef(uploadScope);currentUploadScope.current = uploadScope;
   const uploadController = useRef<AbortController | null>(null);
   useEffect(() => () => { uploadController.current?.abort(); }, [uploadScope]);
   useEffect(() => { setFileSelection(null); }, [uploadScope]);
   const input = useRef<HTMLInputElement>(null),
     detail = query.data,
-    target = detail?.targets[0],
     permissions = detail?.permissions || [],
     archived = detail?.project.status === "archived",
     can = (p: string) => permissions.includes(p);
   const workspace = useWorkspace();
   const dirtyPages = pendingPages(workspace, userId, teamId, projectId);
-  const dirtyFileIds = new Set(dirtyPages.map(page => page.fileId));
-  const pendingTerms = Object.values(workspace.termDrafts).filter(draft => draft.userId === userId && draft.teamId === teamId &&
-    draft.projectId === projectId && !draft.fileId).reduce((count, draft) => count + draft.proposals.length, 0);
-  const hasUnsaved = dirtyPages.length > 0 || pendingTerms > 0;
-  useProjectAutomationDrafts(projectId, target?.id || "");
-  const [saveAllReport, setSaveAllReport] = useState<{ scope: string; message: string; failures: { fileId?: string; name: string; message: string }[] } | null>(null);
+  const dirtyPageIds = new Set(dirtyPages.map(page => page.pageId));
+  const hasUnsaved = dirtyPages.length > 0;
+  useProjectAutomationDrafts(projectId);
   const saveAll = useMutation({
     mutationKey: ["save-project-pages", projectId, userId],
-    mutationFn: async (sent: { scope: string; pages: PageSaveSnapshot[]; terms: TermSaveSnapshot }) => {
-      let completed = 0, partial = 0, conflicts = 0, termsSaved = 0;
-      const failures: { fileId?: string; name: string; message: string }[] = [];
-      for (const page of sent.pages) {
-        const name = files.data?.find(file => file.id === page.scope.fileId)?.display_name || "未命名页面";
-        try {
-          const result = await savePageSnapshot(client, page);
-          completed++;
-          conflicts += result.conflicts.length;
-        } catch (error) {
-          if (error instanceof PageSaveError && error.saved > 0) partial++;
-          failures.push({ fileId: page.scope.fileId, name, message: errorMessage(error) });
-        }
-      }
-      if (sent.terms.terms.length) {
-        try {
-          const result = await saveTermSnapshot(client, sent.terms);
-          termsSaved = result.saved;
-          conflicts += result.conflicts.length;
-        } catch (error) {
-          if (error instanceof PageSaveError) termsSaved = error.saved;
-          failures.push({ name: "本话术语候选", message: errorMessage(error) });
-        }
-      }
-      return { completed, partial, conflicts, termsSaved, failures };
+    mutationFn: async (sent: { scope: string; identityVersion: number; pages: PageSaveSnapshot[] }) => {
+      const result=await saveProjectSnapshots(client, sent.pages);
+      return { completed: result.savedPages ?? sent.pages.length };
     },
     onSuccess: (result, sent) => {
       if (sent.scope !== currentUploadScope.current || useWorkspace.getState().user?.id !== userId ||
-        useWorkspace.getState().identityVersion !== sent.terms.identityVersion) return;
+        useWorkspace.getState().identityVersion !== sent.identityVersion) return;
       const remaining = pendingPages(useWorkspace.getState(), userId, teamId, projectId).length;
-      const pendingTermCount = Object.values(useWorkspace.getState().termDrafts).filter(draft => draft.userId === userId &&
-        draft.teamId === teamId && draft.projectId === projectId && !draft.fileId).reduce((count, draft) => count + draft.proposals.length, 0);
-      const termMessage = sent.terms.terms.length ? `已保存 ${result.termsSaved} 个本话术语候选。${pendingTermCount ? `仍有 ${pendingTermCount} 个候选待保存。` : ""}` : "";
-      const message = result.failures.length
-        ? `${sent.pages.length ? `已保存 ${result.completed} / ${sent.pages.length} 页${result.partial ? `，另有 ${result.partial} 页部分保存` : ""}。` : ""}${termMessage}未完成的修改仍保留，请查看下方原因。`
-        : `${sent.pages.length ? `已保存 ${result.completed} 页。${remaining ? `仍有 ${remaining} 页包含待保存修改。` : ""}` : ""}${termMessage}${result.conflicts ? `${result.conflicts} 个术语候选存在冲突，请打开对应自动化候选核对。` : ""}`;
-      setSaveAllReport({ scope: sent.scope, message, failures: result.failures });
+      notice(`已保存 ${result.completed} 页。${remaining ? `仍有 ${remaining} 页包含待保存修改。` : ""}`);
     },
-    onSettled: (_result, _error, sent) => {
-      if (useWorkspace.getState().user?.id !== sent.terms.scope.userId || useWorkspace.getState().identityVersion !== sent.terms.identityVersion) return;
-      void client.invalidateQueries({ queryKey: ["files", sent.terms.scope.projectId] });
-      void client.invalidateQueries({ queryKey: ["progress", sent.terms.scope.projectId] });
+    onError: (error, sent) => {
+      if (sent.scope === currentUploadScope.current && useWorkspace.getState().identityVersion === sent.identityVersion) notice(errorMessage(error));
     },
+
   });
   const progress = useQuery({
-    queryKey: ["progress", projectId, target?.id],
+    queryKey: ["progress", projectId],
     queryFn: () =>
       api<Progress>(
-        `/projects/${projectId}/progress?target_id=${target?.id}`,
+        `/projects/${projectId}/progress`,
       ),
-    enabled: !!target,
+    enabled: !!detail,
   });
-  const orderedFiles = visibleProjectFiles(files.data || []);
+  const orderedFiles = visiblePages(files.data || []);
   const pageNumbers = new Map(orderedFiles.map((file, index) => [file.id, index + 1])),
     visible = orderedFiles.filter((file) => file.display_name.toLowerCase().includes(search.toLowerCase()));
   const upload = useMutation({
-    mutationFn: async (batch: { files: File[]; scope: string; projectId: string; userId: string; teamId: string }) => {
+    mutationFn: async (batch: { files: File[]; scope: string; projectId: string; userId: string; teamId: string; identityVersion: number; preservedIssues?: UploadIssue[]; orderKeys?: Record<string,number> }) => {
       const controller = new AbortController();
       uploadController.current = controller;
       const assertScope = () => {
         const workspace = useWorkspace.getState();
-        if (batch.scope !== currentUploadScope.current || workspace.user?.id !== batch.userId || workspace.activeTeamId !== batch.teamId) controller.abort();
+        if (batch.scope !== currentUploadScope.current || workspace.user?.id !== batch.userId || workspace.activeTeamId !== batch.teamId || workspace.identityVersion !== batch.identityVersion) controller.abort();
         controller.signal.throwIfAborted();
       };
       let completed = 0;
+      setUploadReport(null);
       try {
         validateUploadBatch(batch.files, files.data || []);
         for (const file of batch.files) {
@@ -322,59 +293,58 @@ export function ProjectPage() {
         controller.signal.throwIfAborted();
         throw new Error(`本次上传未开始。${errorMessage(error)}`, { cause: error });
       }
-      let order = (files.data || []).reduce((max, file) => Math.max(max, file.order_key), -1) + 1;
-      const failures: string[] = [];
+      const firstOrder = (files.data || []).reduce((max, file) => Math.max(max, file.order_key), -1) + 1;
+      const orderKeys=batch.files.map((file,index)=>batch.orderKeys?.[file.name]??firstOrder+index);
+      const issues: UploadIssue[] = [...(batch.preservedIssues||[])];
       setUploadProgress({ scope: batch.scope, completed, total: batch.files.length, name: batch.files[0]?.name || "" });
-      for (const file of batch.files) {
-        assertScope();
+      for (const [index,file] of batch.files.entries()) {
+        if(controller.signal.aborted){
+          issues.push(...batch.files.slice(index).map((file,offset)=>({file,message:"尚未上传",retryable:true,orderKey:orderKeys[index+offset]})));
+          break;
+        }
         setUploadProgress({ scope: batch.scope, completed, total: batch.files.length, name: file.name });
-        let record: ProjectFile | undefined, versionSaved = false;
+        let record: Page | undefined, contentSaved = false;
         try {
           const kind = uploadKind(file);
           assertScope();
-          record = await api<ProjectFile>(`/projects/${batch.projectId}/files`, {
-            method: "POST", body: { name: file.name, kind, order_key: order }, signal: controller.signal,
+          record = await api<Page>(`/projects/${batch.projectId}/pages`, {
+            method: "POST", body: { name: file.name, kind, order_key: orderKeys[index] }, signal: controller.signal,
           });
-          order++;
           assertScope();
-          await uploadVersion(batch.projectId, record, file, can("source.edit"), controller.signal);
-          versionSaved = true;
+          await uploadPage(batch.projectId, record, file, can("source.edit"), controller.signal);
+          contentSaved = true;
           assertScope();
           completed++;
           setUploadProgress({ scope: batch.scope, completed, total: batch.files.length, name: file.name });
         } catch (error) {
-          let message = errorMessage(error);
-          if (record && !versionSaved && useWorkspace.getState().user?.id === batch.userId) {
-            try {
-              // A new version increments this revision, so a completed or partially imported page cannot be removed.
-              // Cleanup survives cancellation of the upload itself.
-              await api(`/files/${record.id}?expected_version=${record.version}`, { method: "DELETE" });
-            } catch (cleanupError) {
-              if (!(cleanupError instanceof ApiError && [404, 409].includes(cleanupError.status)))
-                message += ` 空页面清理未完成，请在文件设置中删除该空页面后重试。${errorMessage(cleanupError)}`;
-            }
+          let message = controller.signal.aborted ? "已取消上传" : errorMessage(error), retryable=true;
+          if (record && !contentSaved) {
+            // The page may already hold imported lines; never remove it blindly.
+            retryable=false;
+            message += ` 页面已创建，请打开页面核对已导入内容。`;
           }
-          if (controller.signal.aborted) throw error;
-          failures.push(`${uploadDisplayName(file.name)}：${message}`);
+          if(contentSaved) retryable=false;
+          issues.push({file,message,retryable,orderKey:orderKeys[index],...(!retryable&&record?{pageId:record.id}:{})});
         }
       }
-      if (failures.length) throw new Error(`已上传 ${completed} / ${batch.files.length} 个文件。未完成：${failures.join("；")}`);
-      return completed;
+      return {scope:batch.scope,completed,total:batch.files.length,issues,cancelled:controller.signal.aborted};
     },
-    onSettled: (_out, _error, batch) => {
+    onSettled: async (_out, _error, batch) => {
       if (batch.scope === currentUploadScope.current) uploadController.current = null;
-      if (useWorkspace.getState().user?.id !== batch.userId) return;
-      void client.invalidateQueries({ queryKey: ["files", batch.projectId] });
-      void client.invalidateQueries({ queryKey: ["progress", batch.projectId] });
-      void client.invalidateQueries({ queryKey: ["project-statistics", batch.projectId] });
+      if (useWorkspace.getState().user?.id !== batch.userId || useWorkspace.getState().identityVersion !== batch.identityVersion) return;
+      await Promise.all([["pages",batch.projectId],["progress",batch.projectId],["project-statistics",batch.projectId],["recent-projects"]]
+        .map(queryKey=>client.invalidateQueries({queryKey})));
       if (batch.scope === currentUploadScope.current && input.current) input.current.value = "";
     },
-    onSuccess: (n, batch) => {
-      if (batch.scope === currentUploadScope.current && useWorkspace.getState().user?.id === batch.userId && useWorkspace.getState().activeTeamId === batch.teamId)
-        notice(`${n} 个文件已放进项目。`);
+    onSuccess: (result, batch) => {
+      if (batch.scope !== currentUploadScope.current || useWorkspace.getState().user?.id !== batch.userId || useWorkspace.getState().activeTeamId !== batch.teamId) return;
+      if(result.issues.length) setUploadReport(result);
+      else notice(`${result.completed} 个文件已放进项目。`);
     },
   });
   const uploading = upload.isPending && upload.variables?.scope === uploadScope;
+  const currentUploadReport=uploadReport?.scope===uploadScope?uploadReport:null;
+  const retryFiles=currentUploadReport?.issues.filter(issue=>issue.retryable).map(issue=>issue.file)||[];
   if (query.isPending) return <Loading />;
   if (!detail || (query.error instanceof ApiError && [401, 403, 404].includes(query.error.status)))
     return (
@@ -396,11 +366,11 @@ export function ProjectPage() {
         <span>
           {language(detail.project_set?.source_language || detail.project.source_language)}
           <ArrowRight size={14} />
-          <span>{language(detail.project_set?.target_language || target?.language_code || "")}</span>
+          <span>{language(detail.project_set?.target_language || "")}</span>
         </span>
         <div>
           <span>
-            已填写{" "}
+            已翻译{" "}
             <strong>
               {p?.translated_count ?? "—"} / {p?.required_count ?? "—"}
             </strong>
@@ -411,15 +381,11 @@ export function ProjectPage() {
           />
           <span>
             <Check size={13} />
-            {p?.selected_count ?? "—"} 已选定
+            已校对 {p?.proofread_count ?? "—"}
           </span>
         </div>
       </div>
-      {!target && (
-        <div className="help-note">
-          目标语言尚未就绪，请检查项目集设置。
-        </div>
-      )}
+
       <div className="list-toolbar file-toolbar">
         <div className="project-actions" role="group" aria-label="页面操作">
           <div className="view-switch">
@@ -448,7 +414,7 @@ export function ProjectPage() {
             className="button button-outline button-md"><ChartNoAxesCombined size={16}/>概况</Link>
           {can("file.edit") && (
             <>
-              <Tooltip text="可一次选择多个文件上传"><Button
+              <Tooltip text="支持批量选择；图片 JPG/PNG/GIF/WebP/BMP，单张 ≤16 MB；TXT 文本；项目最多 256 页。"><Button
                 variant="outline"
                 size="md"
                 busy={uploading}
@@ -464,7 +430,7 @@ export function ProjectPage() {
                 ref={input}
                 className="sr-only"
                 onChange={(e) => {
-                  if (!archived && !uploading && can("file.edit") && !files.isPending && !files.isError && e.target.files?.length) upload.mutate({ files: sortUploadFiles(e.target.files), scope: uploadScope, projectId, userId, teamId });
+                  if (!archived && !uploading && can("file.edit") && !files.isPending && !files.isError && e.target.files?.length) upload.mutate({ files: sortUploadFiles(e.target.files), scope: uploadScope, projectId, userId, teamId, identityVersion: useWorkspace.getState().identityVersion });
                 }}
                 aria-label="选择上传文件"
               />
@@ -474,33 +440,38 @@ export function ProjectPage() {
             <Download size={16}/>导出
           </Link> : <Button variant="outline" size="md" disabled><Download size={16}/>导出</Button>}
           {(can("source.edit") || can("translation.edit") || can("project.manage")) && <Button
-            variant={hasUnsaved ? "default" : "outline"} size="md" busy={saveAll.isPending}
+            variant={hasUnsaved ? "primary" : "outline"} size="md" busy={saveAll.isPending}
             disabled={archived || !hasUnsaved || !workspace.draftHydrationReady}
             onClick={() => {
               if (saveAll.isPending) return;
-              setSaveAllReport(null);
               // Capture every page before starting the first request; later typing is for the next save.
               const pages = pendingPages(useWorkspace.getState(), userId, teamId, projectId)
-                .map(page => capturePageSave(client, page));
-              const terms = captureProjectTermSave(client, { userId, teamId, projectId });
-              if (pages.length || terms.terms.length) saveAll.mutate({ scope: uploadScope, pages, terms });
+                .map(page => capturePageSave(page));
+              if (pages.length) saveAll.mutate({ scope: uploadScope, identityVersion: useWorkspace.getState().identityVersion, pages });
             }}><Save size={16} />保存全部{hasUnsaved && <span className="save-all-count">
-              {[dirtyPages.length ? `${dirtyPages.length} 页` : "", pendingTerms ? `${pendingTerms} 个术语` : ""].filter(Boolean).join(" + ")}
+              {dirtyPages.length} 页
             </span>}</Button>}
-          {!archived && <ProjectAutomation key={uploadScope} projectId={projectId} targetId={target?.id || ""} permissions={permissions}
-            hasImages={orderedFiles.some(file => file.kind === "image" && !!file.active_version_id)} ready={!files.isPending && !files.isError}/>}
+          {!archived && <ProjectAutomation key={uploadScope} projectId={projectId} projectSetId={detail.project.project_set_id || ""} permissions={permissions}
+            hasImages={orderedFiles.some(file => file.kind === "image" && !!file.asset_id)} ready={!files.isPending && !files.isError}/>}
+          <TaskScopeLink projectSetId={detail.project.project_set_id||undefined} projectId={projectId}/>
         </div>
         <SearchField label="搜索页面" value={search} onValueChange={setSearch}/>
       </div>
-      {saveAllReport?.scope === uploadScope && <div className="save-all-report" role="status">
-        <p>{saveAllReport.message}</p>
-        {saveAllReport.failures.length > 0 && <ul>{saveAllReport.failures.map(failure => <li key={failure.fileId || "project-terms"}>
-          {failure.fileId ? <Link to="/projects/$projectId/files/$fileId" params={{ projectId, fileId: failure.fileId }}>{failure.name}</Link> : failure.name}：{failure.message}
-        </li>)}</ul>}
+      {uploading && uploadProgress?.scope === uploadScope && <div className="upload-report-heading">
+        <p className="muted small" role="status">正在上传 {uploadProgress.completed} / {uploadProgress.total} · {uploadDisplayName(uploadProgress.name)}</p>
+        <Button variant="ghost" size="sm" onClick={()=>uploadController.current?.abort()}>取消上传</Button>
       </div>}
-      {uploading && uploadProgress?.scope === uploadScope && <p className="muted small" role="status">
-        正在上传 {uploadProgress.completed} / {uploadProgress.total} · {uploadDisplayName(uploadProgress.name)}
-      </p>}
+      {currentUploadReport&&!uploading&&<section className="upload-report" aria-label="上传结果">
+        <div className="upload-report-heading"><p role="status">{currentUploadReport.cancelled?"上传已停止。":""}已上传 {currentUploadReport.completed} / {currentUploadReport.total} 个文件。</p>
+          <div className="upload-report-actions">{!!retryFiles.length&&<Button variant="outline" size="sm" disabled={archived||!can("file.edit")||files.isError||files.isPending}
+            onClick={()=>upload.mutate({files:retryFiles,scope:uploadScope,projectId,userId,teamId,identityVersion:useWorkspace.getState().identityVersion,preservedIssues:currentUploadReport.issues.filter(issue=>!issue.retryable),
+              orderKeys:Object.fromEntries(currentUploadReport.issues.filter(issue=>issue.retryable).map(issue=>[issue.file.name,issue.orderKey]))})}>重试未完成文件 ({retryFiles.length})</Button>}
+            <Button variant="ghost" size="sm" onClick={()=>setUploadReport(null)}>关闭</Button></div>
+        </div>
+        <details open={currentUploadReport.issues.length<=3}><summary>查看 {currentUploadReport.issues.length} 个未完成文件</summary><ul>{currentUploadReport.issues.map(issue=><li key={issue.file.name}>
+          <strong>{issue.file.name}</strong>：{issue.message}{issue.pageId&&<Link to="/projects/$projectId/pages/$pageId" params={{projectId,pageId:issue.pageId}}>打开页面</Link>}
+        </li>)}</ul></details>
+      </section>}
       <ErrorNotice error={files.error || (upload.variables?.scope === uploadScope ? upload.error : null)} />
       {files.isPending ? (
         <Loading />
@@ -513,11 +484,11 @@ export function ProjectPage() {
               key={f.id}
               file={f}
               index={pageNumbers.get(f.id)! - 1}
-              unsaved={dirtyFileIds.has(f.id)}
+              unsaved={dirtyPageIds.has(f.id)}
               onOpen={() => {
                 void navigate({
-                  to: "/projects/$projectId/files/$fileId",
-                  params: { projectId, fileId: f.id },
+                  to: "/projects/$projectId/pages/$pageId",
+                  params: { projectId, pageId: f.id },
                 });
               }}
               onManage={
@@ -540,14 +511,13 @@ export function ProjectPage() {
             <span role="columnheader" className="sr-only">操作</span>
           </div>
           {visible.map((f) => (
-            <FileListRow key={f.id} file={f} number={pageNumbers.get(f.id)!} targetId={target?.id}
-              unsaved={dirtyFileIds.has(f.id)}
-              onOpen={() => void navigate({ to: "/projects/$projectId/files/$fileId", params: { projectId, fileId: f.id } })}
+            <FileListRow key={f.id} file={f} number={pageNumbers.get(f.id)!}
+              unsaved={dirtyPageIds.has(f.id)}
+              onOpen={() => void navigate({ to: "/projects/$projectId/pages/$pageId", params: { projectId, pageId: f.id } })}
               onManage={can("file.edit") ? () => setFileSelection({ file: f, scope: uploadScope }) : undefined} />
           ))}
         </div>
       )}
-      <TasksPanel projectId={projectId} />
       {selectedFile && <FileManagement key={`${uploadScope}:${selectedFile.id}`}
         file={files.data?.find(file => file.id === selectedFile.id) || selectedFile}
         projectFiles={files.data || []}
@@ -555,8 +525,8 @@ export function ProjectPage() {
         renamable={!archived}
         onClose={() => setFileSelection(null)} onRefresh={() => files.refetch()}
         onChanged={() => Promise.all([
-          client.invalidateQueries({ queryKey: ["files", projectId] }),
-          client.invalidateQueries({ queryKey: ["file", selectedFile.id] }),
+          client.invalidateQueries({ queryKey: ["pages", projectId] }),
+          client.invalidateQueries({ queryKey: ["page", selectedFile.id] }),
           client.invalidateQueries({ queryKey: ["progress", projectId] }),
           client.invalidateQueries({ queryKey: ["project-terms", projectId] }),
         ])} />}
@@ -564,28 +534,27 @@ export function ProjectPage() {
   );
 }
 
-function FileListRow({ file, number, targetId, onOpen, onManage, unsaved }: {
-  file: ProjectFile;
+function FileListRow({ file, number, onOpen, onManage, unsaved }: {
+  file: Page;
   number: number;
-  targetId?: string;
   onOpen: () => void;
   onManage?: () => void;
   unsaved?: boolean;
 }) {
   const progress = useQuery({
-    queryKey: ["progress", file.project_id, targetId, file.id],
-    queryFn: ({ signal }) => api<Progress>(`/projects/${file.project_id}/progress?target_id=${targetId}&scope_file_id=${file.id}`, { signal }),
-    enabled: !!targetId && !!file.active_version_id && ["image", "text"].includes(file.kind),
+    queryKey: ["progress", file.project_id, file.id],
+    queryFn: ({ signal }) => api<Progress>(`/projects/${file.project_id}/progress?scope_page_id=${file.id}`, { signal }),
+    enabled: true,
   });
   const value = progress.data,
     unread = progress.isError ? "未能读取" : "—";
   return <div className="file-table-row" role="row">
     <span className="file-page-number" role="cell">{String(number).padStart(2, "0")}</span>
-    <span className="file-name-cell" role="cell"><button className="file-name" onClick={onOpen} title={file.display_name}>{file.display_name}</button></span>
-    <span className={`file-progress${value?.pending_recognition_count ? " file-progress-pending" : ""}`} role="cell">
-      {value?.pending_recognition_count ? "待识别" : value ? `${value.translated_count} / ${value.required_count}` : unread}
+    <span className="file-name-cell" role="cell"><button className="file-name" onClick={onOpen}>{file.display_name}</button></span>
+    <span className="file-progress file-progress-translation" role="cell">
+      {value ? value.required_count ? `${value.translated_count} / ${value.required_count}` : "—" : unread}
     </span>
-    <span className="file-progress" role="cell">{value ? `${value.selected_count} / ${value.required_count}` : unread}</span>
+    <span className="file-progress file-progress-proofread" role="cell">{value ? value.required_count ? `${value.proofread_count} / ${value.required_count}` : "—" : unread}</span>
     <span className="file-actions" role="cell">{unsaved && <DraftIndicator name={file.display_name} />}{onManage && <Button variant="ghost" size="icon" aria-label={`管理 ${file.display_name}`} onClick={onManage}><MoreHorizontal size={17} /></Button>}</span>
   </div>;
 }

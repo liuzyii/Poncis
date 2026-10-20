@@ -61,10 +61,10 @@ func (r *requestEntryAccess) Grants(context.Context, int64, iam.Scope) (iam.Gran
 	r.grants++
 	permissions := []string{}
 	if r.read {
-		permissions = append(permissions, iam.ReadProject, iam.ReadFile)
+		permissions = append(permissions, iam.ReadProject, iam.ReadPage)
 	}
 	if r.manage {
-		permissions = append(permissions, iam.ManageMembers)
+		permissions = append(permissions, iam.ManageMembers, iam.ManageProject)
 	}
 	grant := iam.Grant{Exists: true, Active: r.active, Permissions: permissions, Level: 400}
 	return iam.GrantSnapshot{Direct: grant, Team: grant}, nil
@@ -113,7 +113,7 @@ func TestRequestReadsHTTPKeepsTeamPreviewAndOwnInbox(t *testing.T) {
 	grants.read = true
 	settings := request("/api/teams/" + strconv.FormatInt(host, 10) + "/join-settings")
 	var setting map[string]any
-	if settings.Code != 200 || json.Unmarshal(settings.Body.Bytes(), &setting) != nil || len(setting) != 4 || setting["version"] != float64(0) || setting["id"] != nil || setting["policy"] != "closed" {
+	if settings.Code != 200 || json.Unmarshal(settings.Body.Bytes(), &setting) != nil || len(setting) != 3 || setting["version"] != float64(0) || setting["team_id"] != strconv.FormatInt(host, 10) || setting["policy"] != "closed" {
 		t.Fatal("default settings protocol changed", settings.Code, settings.Body.String())
 	}
 	if list := request("/api/teams/" + strconv.FormatInt(host, 10) + "/membership-requests"); list.Code != 403 || r.listReads != 0 {
@@ -126,7 +126,7 @@ func TestRequestReadsHTTPKeepsTeamPreviewAndOwnInbox(t *testing.T) {
 	beforeGrants := grants.grants
 	inbox := request("/api/me/membership-requests?limit=1&user_id=2524724416")
 	var rows []map[string]any
-	if inbox.Code != 200 || r.viewer != viewer || grants.grants != beforeGrants || json.Unmarshal(inbox.Body.Bytes(), &rows) != nil || len(rows) != 1 || len(rows[0]) != 16 || rows[0]["role_id"] != nil || rows[0]["decided_at"] != nil || inbox.Header().Get("X-Next-Cursor") != strconv.FormatInt(host, 10) {
+	if inbox.Code != 200 || r.viewer != viewer || grants.grants != beforeGrants || json.Unmarshal(inbox.Body.Bytes(), &rows) != nil || len(rows) != 1 || len(rows[0]) != 15 || rows[0]["role_id"] != nil || rows[0]["decided_at"] != nil || inbox.Header().Get("X-Next-Cursor") != strconv.FormatInt(host, 10) {
 		t.Fatal("inbox identity/optional fields/cursor changed", inbox.Code, inbox.Body.String())
 	}
 }

@@ -14,12 +14,15 @@ const (
 
 // Public reasons identify expected refusals independently of their explanatory text.
 const (
-	ReasonNoSavedOriginalText       = "no_saved_original_text"
-	ReasonProjectPageLimitExceeded  = "project_page_limit_exceeded"
-	ReasonRequestKeyReused          = "request_key_reused"
-	ReasonExportMarkerRequired      = "export_marker_required"
-	ReasonExportOriginalUnavailable = "export_original_unavailable"
-	ReasonCurrentPasswordIncorrect  = "current_password_incorrect"
+	ReasonNoSavedOriginalText         = "no_saved_original_text"
+	ReasonProjectPageLimitExceeded    = "project_page_limit_exceeded"
+	ReasonExportMarkerRequired        = "export_marker_required"
+	ReasonExportOriginalUnavailable   = "export_original_unavailable"
+	ReasonCurrentPasswordIncorrect    = "current_password_incorrect"
+	ReasonTermExtractionNotConfigured = "term_extraction_not_configured"
+	ReasonTermExtractionTimedOut      = "term_extraction_timed_out"
+	ReasonTermExtractionFailed        = "term_extraction_failed"
+	ReasonTermExtractionInvalidResult = "term_extraction_invalid_result"
 )
 
 // Error carries a safe business message and an optional underlying cause for diagnostics.

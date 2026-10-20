@@ -30,20 +30,26 @@ func (r *historyEntryRepository) Term(_ context.Context, id int64) (terminology.
 	return r.term, nil
 }
 
-func (r *historyEntryRepository) History(context.Context, int64) ([]terminology.Revision, error) {
+func (r *historyEntryRepository) History(_ context.Context, id int64) ([]terminology.Revision, error) {
+	if id != r.term.ID {
+		return nil, &biz.Error{Code: biz.CodeNotFound, Message: "Term not found"}
+	}
 	r.historyReads++
 	return r.revisions, nil
 }
 
-func TestTermHistoryHTTPKeepsTeamIsolationAndSnapshotContract(t *testing.T) {
+func TestTermHistoryHTTPKeepsTeamIsolationAndSharedRecordContract(t *testing.T) {
 	gin.SetMode(gin.ReleaseMode)
 	const own int64 = 1<<54 + 101
 	const foreign int64 = 1<<54 + 102
 	const revisionID int64 = 1<<54 + 103
+	const actorID int64 = 47
 	stamp := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	createdBy := actorID
 	repo := &historyEntryRepository{
-		term:      terminology.Term{ID: own},
-		revisions: []terminology.Revision{{ID: revisionID, TermID: own, Source: "東京", Target: "东京", Tip: "地名", EditorName: "stored byline", Version: 4, RecordedAt: stamp}},
+		term: terminology.Term{ID: own},
+		revisions: []terminology.Revision{{ID: revisionID, TermBaseID: 1<<54 + 100, Source: "東京", Target: "东京", Tip: "地名", Type: terminology.TypePlace,
+			SourceProjectName: "第 40 话", CreatedBy: &createdBy, CreatorName: "stored byline", CreatedAt: stamp}},
 	}
 	terms, err := terminology.NewService(repo)
 	if err != nil {
@@ -58,7 +64,7 @@ func TestTermHistoryHTTPKeepsTeamIsolationAndSnapshotContract(t *testing.T) {
 	router := gin.New()
 	router.Use(a.security())
 	group := router.Group("/api", func(c *gin.Context) {
-		c.Set("actor", iam.Account{ID: 47})
+		c.Set("actor", iam.Account{ID: actorID})
 		c.Next()
 	}, a.authorize())
 	a.registerTerminology(group)
@@ -76,9 +82,10 @@ func TestTermHistoryHTTPKeepsTeamIsolationAndSnapshotContract(t *testing.T) {
 		t.Fatal("history response", err)
 	}
 	want := map[string]any{
-		"id": strconv.FormatInt(revisionID, 10), "term_id": strconv.FormatInt(own, 10),
-		"source": "東京", "target": "东京", "tip": "地名", "editor_name": "stored byline",
-		"term_version": float64(4), "recorded_at": stamp.Format(time.RFC3339),
+		"id": strconv.FormatInt(revisionID, 10), "term_base_id": strconv.FormatInt(1<<54+100, 10),
+		"source": "東京", "target": "东京", "tip": "地名", "type": float64(terminology.TypePlace),
+		"source_project_name": "第 40 话", "created_by": strconv.FormatInt(actorID, 10),
+		"creator_name": "stored byline", "created_at": stamp.Format(time.RFC3339),
 	}
 	if len(rows[0]) != len(want) {
 		t.Fatalf("unexpected public fields: %#v", rows[0])

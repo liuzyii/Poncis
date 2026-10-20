@@ -17,6 +17,7 @@ import (
 
 	"poncis/backend/internal/biz/delivery"
 	"poncis/backend/internal/conf"
+	"poncis/backend/internal/data/redisstore"
 	"poncis/backend/internal/data/storage"
 )
 
@@ -29,7 +30,7 @@ func TestAPIServesSignedLocalObject(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	cfg := conf.Config{DBSchema: "app", PublicURL: "http://example.test", SessionSecret: strings.Repeat("s", 32), StorageProvider: "local", LocalStorageDir: t.TempDir(), URLTTL: 60}
+	cfg := conf.Config{TaskResultTTL: 600 * time.Second, LLMConnectTimeout: 5 * time.Second, StorageConnectTimeout: 5 * time.Second, DBSchema: "app", PublicURL: "http://example.test", SessionSecret: strings.Repeat("s", 32), StorageProvider: "local", LocalStorageDir: t.TempDir(), URLTTL: 60, WorkerConcurrency: 1}
 	store, err := storage.NewStorage(StorageOptions(cfg), false)
 	if err != nil {
 		t.Fatal(err)
@@ -44,7 +45,9 @@ func TestAPIServesSignedLocalObject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	runtime, err := New(db, cfg, store, nil, false)
+	memory := redisstore.New("127.0.0.1:1", "")
+	defer memory.Close()
+	runtime, err := New(db, cfg, store, nil, false, memory)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,6 +63,10 @@ func TestAPIServesSignedLocalObject(t *testing.T) {
 }
 
 func TestHeartbeatRejectsUnhealthyOrInvalidFiles(t *testing.T) {
+	started, boot, err := processIdentity(os.Getpid())
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		name  string
 		beat  Heartbeat
@@ -73,6 +80,7 @@ func TestHeartbeatRejectsUnhealthyOrInvalidFiles(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "heartbeat.json")
+			tc.beat.PID, tc.beat.Started, tc.beat.Boot = os.Getpid(), started, boot
 			raw, err := json.Marshal(tc.beat)
 			if err != nil {
 				t.Fatal(err)
@@ -80,7 +88,7 @@ func TestHeartbeatRejectsUnhealthyOrInvalidFiles(t *testing.T) {
 			if err = os.WriteFile(path, raw, 0600); err != nil {
 				t.Fatal(err)
 			}
-			if err = CheckHeartbeat(path, time.Minute); (err == nil) != tc.valid {
+			if err = validateHeartbeat(tc.beat, time.Minute); (err == nil) != tc.valid {
 				t.Fatalf("health check valid=%v: %v", tc.valid, err)
 			}
 		})
@@ -107,8 +115,23 @@ func TestHeartbeatReplacesStaleFileAndCleansTemporaryFiles(t *testing.T) {
 		if err := writeHeartbeat(path); err != nil {
 			t.Fatal(err)
 		}
-		if err := CheckHeartbeat(path, time.Minute); err != nil {
+		raw, err := os.ReadFile(path)
+		if err != nil {
 			t.Fatal(err)
+		}
+		var beat Heartbeat
+		if err = json.Unmarshal(raw, &beat); err != nil {
+			t.Fatal(err)
+		}
+		if err = validateHeartbeat(beat, time.Minute); err != nil {
+			t.Fatal(err)
+		}
+		if err = CheckHeartbeat(path, time.Minute); err == nil {
+			t.Fatal("test process mistaken for worker")
+		}
+		beat.Started = "0"
+		if err = validateHeartbeat(beat, time.Minute); err == nil {
+			t.Fatal("reused PID accepted")
 		}
 	}
 	entries, err := os.ReadDir(dir)
@@ -125,5 +148,12 @@ func TestHeartbeatReplacesStaleFileAndCleansTemporaryFiles(t *testing.T) {
 	entries, err = os.ReadDir(dir)
 	if err != nil || len(entries) != 1 {
 		t.Fatalf("failed write leaked files: %v, %v", entries, err)
+	}
+}
+
+func TestConfigurationAdaptersPreserveExplicitValues(t *testing.T) {
+	cfg := conf.Config{PGMaxConnections: 57, LLMConnectTimeout: 2500 * time.Millisecond, LLMReasoningEffort: "high", StorageConnectTimeout: 9 * time.Second}
+	if DatabaseOptions(cfg).MaxConnections != 57 || ModelOptions(cfg).ConnectTimeout != 2500*time.Millisecond || ModelOptions(cfg).ReasoningEffort != "high" || StorageOptions(cfg).ConnectTimeout != 9*time.Second {
+		t.Fatal("configuration adapter rewrote explicit value")
 	}
 }

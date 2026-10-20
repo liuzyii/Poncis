@@ -3,16 +3,62 @@ package data
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"testing"
 	"time"
 
 	"poncis/backend/internal/biz"
+	"poncis/backend/internal/biz/automation"
 	"poncis/backend/internal/biz/iam"
 	"poncis/backend/internal/biz/project"
 	"poncis/backend/internal/biz/terminology"
+	"poncis/backend/internal/data/postgres"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+func verifyTermInputIndependentProof(t *testing.T, ctx context.Context, pool *pgxpool.Pool, actorID int64) {
+	t.Helper()
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	team, set, chapter, pageID := fixtureID(), fixtureID(), fixtureID(), fixtureID()
+	exec(`INSERT INTO team(id,name) VALUES($1,'term proof team')`, team)
+	seedWork(t, ctx, pool, set, team, "term proof work", "ja", "zh-CN")
+	exec(`INSERT INTO project(id,project_set_id,name) VALUES($1,$2,'term proof chapter')`, chapter, set)
+	exec(`INSERT INTO page(id,project_id,name,display_name,kind) VALUES($1,$2,'terms.png','terms','image')`, pageID, chapter)
+	both, cleared, sourceOnly, proofOnly, blank := fixtureID(), fixtureID(), fixtureID(), fixtureID(), fixtureID()
+	exec(`INSERT INTO source(id,page_id,"order",raw) VALUES
+($1,$6,1,'Tokyo'),($2,$6,2,'Kyoto'),($3,$6,3,'Nara'),($4,$6,4,'Osaka'),($5,$6,5,'')`, both, cleared, sourceOnly, proofOnly, blank, pageID)
+	exec(`INSERT INTO translation(id,source_id,content) VALUES
+($1,$4,'东京译文'),($2,$5,'京都译文'),($3,$6,'无原文译文')`, fixtureID(), fixtureID(), fixtureID(), both, cleared, blank)
+	oldProof, latestProof := fixtureID(), fixtureID()
+	exec(`INSERT INTO proof(id,source_id,content) VALUES
+($1,$6,'东京校对'),($2,$7,'旧京都校对'),($3,$7,''),($4,$8,'大阪校对'),($5,$9,'无原文校对')`, fixtureID(), oldProof, latestProof, fixtureID(), fixtureID(), both, cleared, proofOnly, blank)
+	var input automation.TermExtractionInput
+	repository := &AutomationRepository{db: pool}
+	err := repository.withinWriter(ctx, actorID, func(w *automationWriter) error {
+		var err error
+		input, err = w.TermInput(ctx, chapter)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []automation.TermPair{
+		{Source: "Tokyo", Target: "东京译文", Proof: "东京校对"},
+		{Source: "Kyoto", Target: "京都译文"},
+		{Source: "Nara"},
+		{Source: "Osaka", Proof: "大阪校对"},
+	}
+	if !slices.Equal(input.Pairs, want) || input.Existing.BaseID == 0 {
+		t.Fatalf("term evidence lost independent current texts, revived an old proof, or omitted a saved original: %+v", input)
+	}
+}
 
 func verifyTerminology(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
 	t.Helper()
@@ -38,12 +84,22 @@ func verifyTerminology(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
 		}
 	}
 	user, team, foreignTeam, set, foreignSet, chapter, otherChapter, role, member := fixtureID(), fixtureID(), fixtureID(), fixtureID(), fixtureID(), fixtureID(), fixtureID(), fixtureID(), fixtureID()
-	exec(`INSERT INTO users(id,name,email,password_hash) VALUES($1,'term author','term-author@example.invalid','synthetic')`, user)
-	exec(`INSERT INTO teams(id,name) VALUES($1,'term team'),($2,'foreign term team')`, team, foreignTeam)
-	exec(`INSERT INTO project_sets(id,team_id,name,source_language,target_language) VALUES($1,$2,'term work','ja','zh-CN'),($3,$4,'foreign work','ja','zh-TW')`, set, team, foreignSet, foreignTeam)
-	exec(`INSERT INTO projects(id,project_set_id,name) VALUES($1,$3,'chapter one'),($2,$3,'chapter two')`, chapter, otherChapter, set)
-	exec(`INSERT INTO roles(id,scope,team_id,name,management_level) VALUES($1,'team',$2,'term reader',20)`, role, team)
-	exec(`INSERT INTO memberships(id,user_id,team_id,role_id) VALUES($1,$2,$3,$4)`, member, user, team, role)
+	exec(`INSERT INTO usr(id,name,email,password_hash) VALUES($1,'term author','term-author@example.invalid','synthetic')`, user)
+	exec(`INSERT INTO team(id,name) VALUES($1,'term team'),($2,'foreign term team')`, team, foreignTeam)
+	// A work and its single term base are created together; the deferred trigger refuses a work
+	// that is committed without one.
+	if err := postgres.InTx(ctx, pool, func(tx postgres.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO project_set(id,team_id,name,source_language,target_language) VALUES($1,$2,'term work','ja','zh-CN'),($3,$4,'foreign work','ja','zh-TW')`, set, team, foreignSet, foreignTeam); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO term_base(id,project_set_id) VALUES($1,$2),($3,$4)`, fixtureID(), set, fixtureID(), foreignSet)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	exec(`INSERT INTO project(id,project_set_id,name) VALUES($1,$3,'chapter one'),($2,$3,'chapter two')`, chapter, otherChapter, set)
+	exec(`INSERT INTO role(id,team_id,name,management_level) VALUES($1,$2,'term reader',20)`, role, team)
+	exec(`INSERT INTO membership(id,user_id,team_id,role_id) VALUES($1,$2,$3,$4)`, member, user, team, role)
 	actor := biz.Actor{ID: user, Name: "term author"}
 	base, err := service.BaseForSet(ctx, set)
 	if err != nil || base.SourceLanguage != "ja" || base.TargetLanguage != "zh-CN" {
@@ -57,72 +113,80 @@ func verifyTerminology(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
 	if err != nil || len(foreign.Items) != 0 {
 		t.Fatal("filter bypassed membership", err)
 	}
-	readCount := func() (int64, int) {
+	readVersion := func() int64 {
 		t.Helper()
 		var version int64
-		var notices int
-		if err := pool.QueryRow(ctx, `SELECT version FROM term_bases WHERE id=$1`, base.ID).Scan(&version); err != nil {
+		if err := pool.QueryRow(ctx, `SELECT version FROM term_base WHERE id=$1`, base.ID).Scan(&version); err != nil {
 			t.Fatal(err)
 		}
-		if err := pool.QueryRow(ctx, `SELECT count(*) FROM outbox WHERE kind='glossary' AND object_id=$1`, base.ID).Scan(&notices); err != nil {
-			t.Fatal(err)
-		}
-		return version, notices
+		return version
 	}
-	initial, initialNotices := readCount()
-	one, err := service.Add(ctx, actor, terminology.AddCommand{BaseID: base.ID, Draft: terminology.Draft{Source: "東京", Target: "东京", Tip: "human"}})
-	if err != nil || one.Version != 1 || one.CreatedAt.IsZero() || one.Origin != 0 || one.LastEditorName != actor.Name {
-		t.Fatal("defaults or author missing", err)
+	initial := readVersion()
+	one, err := service.Add(ctx, actor, terminology.AddCommand{BaseID: base.ID, SourceProjectID: chapter, Draft: terminology.Draft{Source: "東京", Target: "东京", Tip: "human", Type: 999}})
+	if err != nil || one.CreatedBy == nil || *one.CreatedBy != user || one.CreatorName != actor.Name || one.CreatedAt.IsZero() || one.SourceProjectName != "chapter one" {
+		t.Fatal("defaults or real creator missing", err, one)
 	}
-	version, notices := readCount()
-	if version != initial+1 || notices != initialNotices+2 {
-		t.Fatal("manual command did not notify each chapter once")
+	if version := readVersion(); version != initial+1 {
+		t.Fatal("manual command did not advance the bank once")
 	}
-	_, err = service.Add(ctx, actor, terminology.AddCommand{BaseID: base.ID, Draft: terminology.Draft{Source: "東京", Target: "東京都"}})
+	_, err = service.Add(ctx, actor, terminology.AddCommand{BaseID: base.ID, Draft: terminology.Draft{Source: "東京", Target: "東京都", Type: 999}})
 	deny(err, biz.CodeConflict)
-	afterFailed, afterNotices := readCount()
-	if afterFailed != version || afterNotices != notices {
-		t.Fatal("duplicate committed partial revision")
+	if version := readVersion(); version != initial+1 {
+		t.Fatal("duplicate committed a partial revision")
 	}
-	_, err = service.Edit(ctx, actor, terminology.EditCommand{ID: one.ID, ExpectedVersion: one.Version + 1, Draft: terminology.Draft{Source: "東京", Target: "changed"}})
-	deny(err, biz.CodeConflict)
-	stored, err := service.Edit(ctx, biz.Actor{ID: user, Name: "new byline"}, terminology.EditCommand{ID: one.ID, ExpectedVersion: one.Version, Draft: terminology.Draft{Source: "東京", Target: "東京", Tip: "updated"}})
-	if err != nil || stored.Version != 2 || stored.Origin != 0 || !stored.CreatedAt.Equal(one.CreatedAt) || stored.LastEditorName != "new byline" {
-		t.Fatal("edit changed immutable metadata", err)
+	// Saving the same natural key appends a new record instead of rewriting the old one.
+	stored, err := service.Edit(ctx, biz.Actor{ID: user, Name: "new byline"}, terminology.EditCommand{ID: one.ID, Draft: terminology.Draft{Source: "東京", Target: "東京", Tip: "updated", Type: 999}})
+	if err != nil || stored.ID == one.ID || stored.CreatedBy == nil || *stored.CreatedBy != user || stored.CreatorName != "new byline" || stored.SourceProjectName != one.SourceProjectName || stored.CreatedAt.Before(one.CreatedAt) {
+		t.Fatal("append did not keep immutable metadata", err, stored)
+	}
+	// The previous identifier is no longer the current token, and its body was never rewritten.
+	_, err = repo.Term(ctx, one.ID)
+	deny(err, biz.CodeNotFound)
+	_, err = service.Edit(ctx, actor, terminology.EditCommand{ID: one.ID, Draft: terminology.Draft{Source: "東京", Target: "stale", Type: 999}})
+	deny(err, biz.CodeNotFound)
+	var previousTarget string
+	if err := pool.QueryRow(ctx, `SELECT target FROM term WHERE id=$1`, one.ID).Scan(&previousTarget); err != nil || previousTarget != one.Target {
+		t.Fatal("append rewrote the previous record", previousTarget, err)
+	}
+	var groupRows int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM term WHERE term_base_id=$1 AND source='東京'`, base.ID).Scan(&groupRows); err != nil || groupRows != 2 {
+		t.Fatal("append did not keep both saved records", groupRows, err)
+	}
+	storedHistory, err := service.History(ctx, stored.ID)
+	if err != nil || len(storedHistory) != 2 || storedHistory[0].ID != one.ID || storedHistory[1].ID != stored.ID {
+		t.Fatal("history did not return the natural group oldest first", err, storedHistory)
 	}
 	var merged terminology.MergeResult
-	err = repo.Within(ctx, base.ID, func(w terminology.Writer) error {
+	err = repo.Within(ctx, base.ID, actor.ID, func(w terminology.Writer) error {
 		var err error
-		merged, err = terminology.Merge(ctx, w, []terminology.Draft{{Source: "東京", Target: "东京"}, {Source: "大阪", Target: "大阪"}, {Source: "大阪", Target: "大阪"}})
+		merged, err = terminology.Merge(ctx, w, []terminology.Draft{{Source: "東京", Target: "东京", Type: 999}, {Source: "大阪", Target: "大阪", Type: 999}, {Source: "大阪", Target: "大阪", Type: 999}}, otherChapter)
 		return err
 	})
-	if err != nil || len(merged.Added) != 1 || len(merged.Conflicts) != 1 || merged.Existed != 1 {
+	if err != nil || len(merged.Added) != 1 || len(merged.Conflicts) != 1 || merged.Existed != 1 || merged.Added[0].SourceProjectName != "chapter two" {
 		t.Fatal("atomic merge contract", err)
 	}
 	aiHistory, err := service.History(ctx, merged.Added[0].ID)
-	if err != nil || len(aiHistory) != 1 || aiHistory[0].EditorName != "AI" || aiHistory[0].Version != merged.Added[0].Version {
-		t.Fatal("automation did not use the shared history path", err)
+	if err != nil || len(aiHistory) != 1 || aiHistory[0].CreatorName != "AI" || aiHistory[0].CreatedBy == nil || *aiHistory[0].CreatedBy != user {
+		t.Fatal("automation did not use the shared record path or lost its actor", err, aiHistory)
 	}
-	version, notices = readCount()
-	if version != initial+3 || notices != initialNotices+6 {
+	if version := readVersion(); version != initial+3 {
 		t.Fatal("merge emitted per-term revisions")
 	}
-	err = repo.Within(ctx, base.ID, func(w terminology.Writer) error {
-		_, err := terminology.Merge(ctx, w, []terminology.Draft{{Source: "京都", Target: "京都"}, {Source: "", Target: "invalid"}})
+	err = repo.Within(ctx, base.ID, actor.ID, func(w terminology.Writer) error {
+		_, err := terminology.Merge(ctx, w, []terminology.Draft{{Source: "京都", Target: "京都", Type: 999}, {Source: "", Target: "invalid", Type: 999}}, chapter)
 		return err
 	})
 	deny(err, biz.CodeInvalid)
-	all, err := repo.All(ctx, base.ID)
+	all, err := service.Terms(ctx, base.ID, terminology.Query{Limit: 500})
 	if err != nil || len(all) != 2 {
 		t.Fatal("invalid merge did not roll back additions", err)
 	}
-	afterFailed, afterNotices = readCount()
-	if afterFailed != version || afterNotices != notices {
-		t.Fatal("failed merge committed outbox")
+	if version := readVersion(); version != initial+3 {
+		t.Fatal("failed merge advanced the bank")
 	}
 	stamp := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	// Equal creation times are provided at INSERT: existing creation times are immutable.
-	exec(`INSERT INTO terms(id,term_base_id,source,target,last_editor_name,created_at) VALUES($1,$3,'游标甲','甲','fixture',$4),($2,$3,'游标乙','乙','fixture',$4)`, fixtureID(), fixtureID(), base.ID, stamp.AddDate(10, 0, 0))
+	// Equal creation times are provided at INSERT: creation times are immutable saved values.
+	exec(`INSERT INTO term(id,term_base_id,source,target,created_by,creator_name,created_at,type) VALUES($1,$3,'游标甲','甲',$5,'fixture',$4,999),($2,$3,'游标乙','乙',$5,'fixture',$4,999)`, fixtureID(), fixtureID(), base.ID, stamp.AddDate(10, 0, 0).UnixMilli(), user)
 	firstPage, err := service.Terms(ctx, base.ID, terminology.Query{Limit: 1})
 	if err != nil || len(firstPage) != 2 || firstPage[0].ID < firstPage[1].ID {
 		t.Fatal("same-time cursor order unstable", err)
@@ -133,30 +197,12 @@ func verifyTerminology(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
 	}
 	_, err = service.Terms(ctx, fixtureID(), terminology.Query{Limit: 20})
 	deny(err, biz.CodeNotFound)
-	file, emptyFile, otherFile, live := fixtureID(), fixtureID(), fixtureID(), fixtureID()
-	exec(`INSERT INTO files(id,project_id,name,display_name,kind) VALUES($1,$4,'live.jpg','live','image'),($2,$4,'empty.jpg','empty','image'),($3,$5,'other.jpg','other','image')`, file, emptyFile, otherFile, chapter, otherChapter)
-	exec(`INSERT INTO file_versions(id,file_id,project_id,version_no) VALUES($1,$2,$3,1)`, live, file, chapter)
-	exec(`UPDATE files SET active_version_id=$2 WHERE id=$1`, file, live)
-	exec(`INSERT INTO sources(id,file_version_id,project_id,content) VALUES($1,$2,$3,'東京から来た')`, fixtureID(), live, chapter)
-	var target, otherTarget int64
-	if err := pool.QueryRow(ctx, `SELECT id FROM targets WHERE project_id=$1`, chapter).Scan(&target); err != nil {
-		t.Fatal(err)
+	contextValue, err := service.Context(ctx, chapter)
+	if err != nil || contextValue.Base.ID != base.ID || contextValue.Terms == nil || len(contextValue.Terms) == 0 {
+		t.Fatal("shared bank context did not return the current bank and terms", err)
 	}
-	if err := pool.QueryRow(ctx, `SELECT id FROM targets WHERE project_id=$1`, otherChapter).Scan(&otherTarget); err != nil {
-		t.Fatal(err)
-	}
-	contextValue, err := service.Context(ctx, chapter, target, file)
-	if err != nil || len(contextValue.Terms) != 1 || contextValue.Terms[0].Source != "東京" || len(contextValue.Bases) != 1 {
-		t.Fatal("page context did not use live original", err)
-	}
-	contextValue, err = service.Context(ctx, chapter, target, emptyFile)
-	if err != nil || contextValue.Terms == nil || len(contextValue.Terms) != 0 {
-		t.Fatal("empty original page did not return []", err)
-	}
-	_, err = service.Context(ctx, chapter, otherTarget, 0)
+	_, err = service.Context(ctx, fixtureID())
 	deny(err, biz.CodeNotFound)
-	_, err = service.Context(ctx, chapter, target, otherFile)
-	deny(err, biz.CodeInvalid)
 	accessRepo, err := NewAccessRepository(pool)
 	if err != nil {
 		t.Fatal(err)
@@ -178,32 +224,92 @@ func verifyTerminology(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
 	if err != nil || scope != (iam.Scope{Kind: "project", ID: chapter}) {
 		t.Fatal("project resource scope", err)
 	}
-	deny(access.RequireTeamMember(ctx, actor, scope, iam.ReadFile), biz.CodeForbidden)
-	exec(`INSERT INTO role_permissions(role_id,permission) VALUES($1,$2)`, role, iam.ReadFile)
-	if err := access.RequireTeamMember(ctx, actor, scope, iam.ReadFile); err != nil {
+	deny(access.RequireTeamMember(ctx, actor, scope, iam.ReadPage), biz.CodeForbidden)
+	exec(`INSERT INTO role_permission(role_id,permission) VALUES($1,$2)`, role, iam.ReadPage)
+	if err := access.RequireTeamMember(ctx, actor, scope, iam.ReadPage); err != nil {
 		t.Fatal(err)
 	}
-	exec(`UPDATE memberships SET active=false WHERE id=$1`, member)
+	exec(`UPDATE membership SET active=false WHERE id=$1`, member)
 	deny(access.RequireTeamMember(ctx, actor, iam.Scope{Kind: "team", ID: team}, ""), biz.CodeForbidden)
-	removed, err := service.Edit(ctx, actor, terminology.EditCommand{ID: stored.ID, ExpectedVersion: stored.Version, Remove: true})
+	foreignBase, err := repo.BaseForSet(ctx, foreignSet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The same source in another bank is a different natural group and must survive a delete here.
+	twin, err := service.Add(ctx, actor, terminology.AddCommand{BaseID: foreignBase.ID, Draft: terminology.Draft{Source: "東京", Target: "同文异组", Type: 999}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	removed, err := service.Edit(ctx, actor, terminology.EditCommand{ID: stored.ID, Remove: true})
 	if err != nil || removed.ID != stored.ID {
 		t.Fatal("delete response lost removed term identity", err)
 	}
 	_, err = repo.Term(ctx, stored.ID)
 	deny(err, biz.CodeNotFound)
-	var retainedHistory int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM term_history WHERE term_id=$1`, stored.ID).Scan(&retainedHistory); err != nil || retainedHistory != 0 {
-		t.Fatal("term deletion did not cascade to history", err)
+	_, err = service.History(ctx, stored.ID)
+	deny(err, biz.CodeNotFound)
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM term WHERE term_base_id=$1 AND source='東京'`, base.ID).Scan(&groupRows); err != nil || groupRows != 0 {
+		t.Fatal("term deletion left records of the natural group behind", groupRows, err)
+	}
+	if retained, err := repo.Term(ctx, twin.ID); err != nil || retained.ID != twin.ID || retained.Target != "同文异组" {
+		t.Fatal("deleting one bank's group changed another bank's same source", retained, err)
 	}
 	verifyTermHistory(t, ctx, pool, repo, service, base.ID, actor)
-	foreignBase, err := repo.BaseForSet(ctx, foreignSet)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = service.Add(ctx, actor, terminology.AddCommand{BaseID: foreignBase.ID, Draft: terminology.Draft{Source: " 語 ", Target: " 字 "}})
-	if err != nil {
+	verifyTermLatestFive(t, ctx, pool, repo, service, base.ID, foreignBase.ID, actor)
+	t.Run("a changed source replaces the whole natural group", func(t *testing.T) {
+		original, err := service.Add(ctx, actor, terminology.AddCommand{BaseID: base.ID, Draft: terminology.Draft{Source: "旧原文", Target: "旧译", Type: 999}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		renamed, err := service.Edit(ctx, actor, terminology.EditCommand{ID: original.ID, Draft: terminology.Draft{Source: "新原文", Target: "新译", Type: 999}})
+		if err != nil || renamed.ID == original.ID || renamed.Source != "新原文" || renamed.Target != "新译" {
+			t.Fatal("renaming did not append the new natural group", err, renamed)
+		}
+		var oldRows int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM term WHERE term_base_id=$1 AND source='旧原文'`, base.ID).Scan(&oldRows); err != nil || oldRows != 0 {
+			t.Fatal("renaming left the old natural group behind", oldRows, err)
+		}
+		history, err := service.History(ctx, renamed.ID)
+		if err != nil || len(history) != 1 || history[0].Source != "新原文" {
+			t.Fatal("new natural group did not start a clean history", err, history)
+		}
+		// A source that is already current in the bank can never be taken over silently.
+		_, err = service.Edit(ctx, actor, terminology.EditCommand{ID: renamed.ID, Draft: terminology.Draft{Source: "游标甲", Target: "冒名", Type: 999}})
+		deny(err, biz.CodeConflict)
+		_, err = repo.Term(ctx, renamed.ID)
+		if err != nil {
+			t.Fatal("conflicting rename changed the current record", err)
+		}
+	})
+	unspecified, err := service.Add(ctx, actor, terminology.AddCommand{BaseID: foreignBase.ID, Draft: terminology.Draft{Source: " 語 ", Target: " 字 ", Type: 999}})
+	if err != nil || unspecified.SourceProjectName != "" {
 		t.Fatal("zero-chapter base should remain editable", err)
 	}
+	t.Run("chapter provenance is scoped and survives chapter changes", func(t *testing.T) {
+		exec := func(query string, args ...any) {
+			t.Helper()
+			if _, err := pool.Exec(ctx, query, args...); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, source := range []int64{chapter, fixtureID()} {
+			_, err := service.Add(ctx, actor, terminology.AddCommand{BaseID: foreignBase.ID, SourceProjectID: source, Draft: terminology.Draft{Source: "出典", Type: 999}})
+			deny(err, biz.CodeInvalid)
+		}
+		chapterID := fixtureID()
+		exec(`INSERT INTO project(id,project_set_id,name) VALUES($1,$2,'第 40 话')`, chapterID, set)
+		term, err := service.Add(ctx, actor, terminology.AddCommand{BaseID: base.ID, SourceProjectID: chapterID, Draft: terminology.Draft{Source: "出典", Target: "出处", Type: 999}})
+		if err != nil || term.SourceProjectName != "第 40 话" {
+			t.Fatal("manual creation did not capture the selected chapter", term, err)
+		}
+		exec(`UPDATE project SET name='renamed chapter' WHERE id=$1`, chapterID)
+		// A stored term keeps its captured provenance even after the chapter identity disappears.
+		exec(`DELETE FROM project WHERE id=$1`, chapterID)
+		retained, err := repo.Term(ctx, term.ID)
+		if err != nil || retained.ID != term.ID || retained.Source != term.Source || retained.Target != term.Target || retained.SourceProjectName != term.SourceProjectName || !retained.CreatedAt.Equal(term.CreatedAt) {
+			t.Fatal("renaming or deleting a chapter changed its shared term provenance", retained, err)
+		}
+	})
 	t.Run("first term and work language serialize", func(t *testing.T) {
 		verifyTermLanguageLocking(t, ctx, pool, foreignTeam)
 	})
@@ -270,9 +376,9 @@ func verifyTermLanguageLocking(t *testing.T, parent context.Context, observer *p
 			}
 			termLanguage := ""
 			writeTerm := func(paused bool) error {
-				return terms.Within(ctx, base.ID, func(w terminology.Writer) error {
-					termLanguage = w.Base().SourceLanguage
-					if _, err := w.Add(ctx, terminology.Draft{Source: "Tokyo", Target: "东京"}, 0, "synthetic"); err != nil {
+				return terms.Within(ctx, base.ID, 0, func(w terminology.Writer) error {
+					termLanguage = w.(*termWriter).base.SourceLanguage
+					if _, err := w.Add(ctx, terminology.Draft{Source: "Tokyo", Target: "东京", Type: 999}, "synthetic", ""); err != nil {
 						return err
 					}
 					if err := w.Touch(ctx); err != nil {
@@ -352,9 +458,73 @@ func verifyTermLanguageLocking(t *testing.T, parent context.Context, observer *p
 			}
 			var language string
 			var count int
-			if err := observer.QueryRow(ctx, `SELECT source_language,(SELECT count(*) FROM terms WHERE term_base_id=$2) FROM project_sets WHERE id=$1`, work.ID, base.ID).Scan(&language, &count); err != nil || language != wantLanguage || termLanguage != wantLanguage || count != 1 {
+			if err := observer.QueryRow(ctx, `SELECT source_language,(SELECT count(*) FROM term WHERE term_base_id=$2) FROM project_set WHERE id=$1`, work.ID, base.ID).Scan(&language, &count); err != nil || language != wantLanguage || termLanguage != wantLanguage || count != 1 {
 				t.Fatal("term writer and work language disagree or first term was lost", language, termLanguage, count, err)
 			}
 		})
+	}
+}
+
+// verifyTermLatestFive saves one natural group seven times. The contract keeps only the newest
+// five records, and the latest saved value (here an intentionally empty target) must remain the
+// current term. The same source in another bank is a different natural group and must survive the
+// pruning statement unchanged.
+func verifyTermLatestFive(t *testing.T, ctx context.Context, pool *pgxpool.Pool, repo *TermRepository, service *terminology.Service, baseID, foreignBaseID int64, actor biz.Actor) {
+	t.Helper()
+	const source = "剪枝七"
+	twin, err := service.Add(ctx, actor, terminology.AddCommand{BaseID: foreignBaseID, Draft: terminology.Draft{Source: source, Target: "外部保留", Type: 999}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, err := service.Add(ctx, actor, terminology.AddCommand{BaseID: baseID, Draft: terminology.Draft{Source: source, Target: "初版", Type: 999}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for save, target := range []string{"二版", "三版", "四版", "五版", "六版", ""} {
+		next, err := service.Edit(ctx, actor, terminology.EditCommand{
+			ID:    current.ID,
+			Draft: terminology.Draft{Source: source, Target: target, Tip: fmt.Sprintf("save %d", save+2), Type: 999},
+		})
+		if err != nil || next.ID == current.ID || next.Source != source || next.Target != target {
+			t.Fatalf("save %d did not append a new record of the natural group: %+v %v", save+2, next, err)
+		}
+		current = next
+	}
+	var count int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM term WHERE term_base_id=$1 AND source=$2`, baseID, source).Scan(&count); err != nil || count != 5 {
+		t.Fatal("seven saves did not retain exactly five records of the natural group", count, err)
+	}
+	var twinCount int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM term WHERE term_base_id=$1 AND source=$2`, foreignBaseID, source).Scan(&twinCount); err != nil || twinCount != 1 {
+		t.Fatal("pruning one bank changed another bank's same source", twinCount, err)
+	}
+	stored, err := repo.Term(ctx, current.ID)
+	if err != nil || stored.ID != current.ID || stored.Source != source || stored.Target != "" {
+		t.Fatal("empty latest target is not the current term", stored, err)
+	}
+	terms, err := service.Terms(ctx, baseID, terminology.Query{Limit: 500})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, term := range terms {
+		if term.Source != source {
+			continue
+		}
+		found = true
+		if term.ID != current.ID || term.Target != "" {
+			t.Fatal("current list fell back to an older non-empty target", term)
+		}
+	}
+	if !found {
+		t.Fatal("current term missing from the shared bank list")
+	}
+	history, err := service.History(ctx, current.ID)
+	if err != nil || len(history) != 5 || history[len(history)-1].ID != current.ID || history[len(history)-1].Target != "" {
+		t.Fatal("pruned history does not end with the empty current record", history, err)
+	}
+	retained, err := repo.Term(ctx, twin.ID)
+	if err != nil || retained.ID != twin.ID || retained.Target != "外部保留" {
+		t.Fatal("pruning one bank deleted the other bank's same source", retained, err)
 	}
 }

@@ -15,12 +15,11 @@ type workCreateInput struct {
 	TargetLanguage string `json:"target_language"`
 }
 type chapterCreateInput struct {
-	TeamID         int64    `json:"team_id,string"`
-	ProjectSetID   int64    `json:"project_set_id,string"`
-	Name           string   `json:"name"`
-	Description    string   `json:"description"`
-	SourceLanguage string   `json:"source_language"`
-	Tags           []string `json:"tags"`
+	TeamID         int64  `json:"team_id,string"`
+	ProjectSetID   int64  `json:"project_set_id,string"`
+	Name           string `json:"name"`
+	Description    string `json:"description"`
+	SourceLanguage string `json:"source_language"`
 }
 
 func (a *API) registerProjectCreation(g *gin.RouterGroup) {
@@ -54,7 +53,6 @@ func (a *API) createChapter(c *gin.Context) (any, error) {
 		Name:           in.Name,
 		Description:    in.Description,
 		SourceLanguage: in.SourceLanguage,
-		Tags:           in.Tags,
 	})
 	if err != nil {
 		return nil, err

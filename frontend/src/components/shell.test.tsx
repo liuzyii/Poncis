@@ -1,9 +1,9 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AuthLayout } from "./shell";
 import { flushDraftPersistence, useWorkspace } from "../lib/store";
-import { ApiError } from "../lib/api";
+import { api, ApiError, sessionExpiredEvent } from "../lib/api";
 
 const fixture = vi.hoisted(() => ({
   pathname: "/projects",
@@ -57,6 +57,7 @@ beforeEach(async () => {
   await flushDraftPersistence();
   useWorkspace.getState().setActiveTeam("team");
 });
+afterEach(() => vi.restoreAllMocks());
 
 it("cancels and clears the previous account's cached resources before adopting a changed cookie identity", async () => {
   useWorkspace.getState().setUser({ ...fixture.user, id: "old", name: "旧账号", admin: true });
@@ -78,7 +79,7 @@ it("cancels and clears the previous account's cached resources before adopting a
 
 it("expires a rejected session before cached me data can restore the old account", async () => {
   useWorkspace.getState().setUser(fixture.user);
-  useWorkspace.getState().setDraft("old-draft", { content: "未保存", baseVersion: 1 });
+  useWorkspace.getState().setDraft("old-draft", { content: "未保存" });
   const client = new QueryClient();
   client.setQueryData(["project", "101"], { name: "旧项目" });
   fixture.meError = new ApiError(401, "unauthorized", "expired");
@@ -86,15 +87,45 @@ it("expires a rejected session before cached me data can restore the old account
   await waitFor(() => expect(useWorkspace.getState().user).toBeNull());
   expect(useWorkspace.getState().drafts).toEqual({});
   expect(client.getQueryData(["project", "101"])).toBeUndefined();
-  expect(fixture.navigate).toHaveBeenCalledExactlyOnceWith({ to: "/login", replace: true });
+  expect(fixture.navigate).toHaveBeenCalledExactlyOnceWith({ to: "/login", search: { returnTo: "/projects" }, replace: true });
   expect(screen.queryByRole("navigation", { name: "主导航" })).toBeNull();
   expect(screen.queryByRole("alert")).toBeNull();
+});
+it("immediately leaves the workspace after an ordinary request's 401 and rejects cached identity restoration", async () => {
+  useWorkspace.getState().setDraft("old-draft", { content: "未保存" });
+  const client = new QueryClient();
+  client.setQueryData(["me"], fixture.user);
+  client.setQueryData(["project", "101"], { name: "旧项目" });
+  const view = render(<QueryClientProvider client={client}><AuthLayout /></QueryClientProvider>);
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 401 }));
+  await act(async () => {
+    await expect(api("/projects/101/edits", { method: "POST", body: {} })).rejects.toMatchObject({ status: 401 });
+  });
+  expect(useWorkspace.getState().user).toBeNull();
+  expect(useWorkspace.getState().drafts).toEqual({});
+  expect(client.getQueryData(["me"])).toBeUndefined();
+  expect(client.getQueryData(["project", "101"])).toBeUndefined();
+  expect(fixture.navigate).toHaveBeenCalledExactlyOnceWith({ to: "/login", search: { returnTo: "/projects" }, replace: true });
+  // A stale successful /me value cannot re-adopt the identity while navigation commits.
+  fixture.user = { ...fixture.user };
+  view.rerender(<QueryClientProvider client={client}><AuthLayout /></QueryClientProvider>);
+  expect(useWorkspace.getState().user).toBeNull();
+  expect(screen.queryByRole("navigation", { name: "主导航" })).toBeNull();
+  expect(screen.getByText("正在转到登录页…")).toBeTruthy();
+});
+it("ignores a session-expired event from an earlier login identity", () => {
+  render(<QueryClientProvider client={new QueryClient()}><AuthLayout /></QueryClientProvider>);
+  const identityVersion = useWorkspace.getState().identityVersion;
+  act(() => window.dispatchEvent(new CustomEvent(sessionExpiredEvent, { detail: identityVersion - 1 })));
+  expect(useWorkspace.getState().user?.id).toBe("reader");
+  expect(fixture.navigate).not.toHaveBeenCalled();
+  expect(screen.getByRole("navigation", { name: "主导航" })).toBeTruthy();
 });
 it("redirects an anonymous initial visit without displaying a session-expired error", async () => {
   fixture.meError = new ApiError(401, "unauthorized", "Session expired or invalid", "/me");
   const client = new QueryClient();
   render(<QueryClientProvider client={client}><AuthLayout /></QueryClientProvider>);
-  await waitFor(() => expect(fixture.navigate).toHaveBeenCalledExactlyOnceWith({ to: "/login", replace: true }));
+  await waitFor(() => expect(fixture.navigate).toHaveBeenCalledExactlyOnceWith({ to: "/login", search: { returnTo: "/projects" }, replace: true }));
   expect(screen.queryByRole("alert")).toBeNull();
   expect(screen.queryByRole("navigation", { name: "主导航" })).toBeNull();
   expect(useWorkspace.getState().user).toBeNull();
@@ -120,7 +151,7 @@ it.each(["/projects", "/project-sets/work", "/project-sets/work/terms", "/projec
     fixture.pathname = pathname;
     render(<QueryClientProvider client={new QueryClient()}><AuthLayout /></QueryClientProvider>);
     const navigation = within(screen.getByRole("navigation", { name: "主导航" }));
-    expect(navigation.getAllByRole("link")).toHaveLength(4);
+    expect(navigation.getAllByRole("link")).toHaveLength(5);
     const works = navigation.getAllByRole("link", { name: /^项目集/ });
     expect(works).toHaveLength(1);
     expect(works[0].getAttribute("href")).toBe("/projects");
@@ -138,7 +169,7 @@ it.each([true, false])("shows the separate site administration entry only for ad
   render(<QueryClientProvider client={new QueryClient()}><AuthLayout /></QueryClientProvider>);
   const navigation = within(screen.getByRole("navigation", { name: "主导航" }));
   expect(navigation.getAllByRole("link").map(link => link.getAttribute("href"))).toEqual(
-    admin ? ["/overview", "/projects", "/members", "/site-admin", "/settings"] : ["/overview", "/projects", "/members", "/settings"],
+    admin ? ["/overview", "/projects", "/tasks", "/members", "/site-admin", "/settings"] : ["/overview", "/projects", "/tasks", "/members", "/settings"],
   );
   if (admin) expect(navigation.getByRole("link", { name: "站点管理" }).classList.contains("active")).toBe(true);
   else expect(navigation.queryByRole("link", { name: "站点管理" })).toBeNull();

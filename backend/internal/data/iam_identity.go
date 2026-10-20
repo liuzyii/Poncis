@@ -2,33 +2,45 @@ package data
 
 import (
 	"context"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
+	"time"
 
-	"entgo.io/ent/dialect"
-	entsql "entgo.io/ent/dialect/sql"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"poncis/backend/internal/biz"
 	"poncis/backend/internal/biz/iam"
 	entmodel "poncis/backend/internal/data/ent"
-	"poncis/backend/internal/data/ent/session"
 	"poncis/backend/internal/data/ent/user"
 	"poncis/backend/internal/data/postgres"
+	"poncis/backend/internal/data/redisstore"
 )
 
-type IdentityRepository struct{ db *pgxpool.Pool }
-type accountWriter struct{ tx pgx.Tx }
+type IdentityRepository struct {
+	db     *pgxpool.Pool
+	memory *redisstore.Store
+}
+type sessionValue struct {
+	UserID int64 `json:"user_id"`
+}
+type accountWriter struct {
+	tx       pgx.Tx
+	memory   *redisstore.Store
+	original *iam.Credentials
+}
 
 var _ iam.IdentityRepository = (*IdentityRepository)(nil)
 var _ iam.AccountWriter = (*accountWriter)(nil)
 
-func NewIdentityRepository(db *pgxpool.Pool) (*IdentityRepository, error) {
+func NewIdentityRepository(db *pgxpool.Pool, memory *redisstore.Store) (*IdentityRepository, error) {
 	if db == nil {
 		return nil, errors.New("identity repository requires a database pool")
 	}
-	return &IdentityRepository{db: db}, nil
+	return &IdentityRepository{db: db, memory: memory}, nil
 }
 
 // credentialsValue projects the account with its credential columns; those columns never leave
@@ -64,94 +76,138 @@ func (r *IdentityRepository) Credentials(ctx context.Context, email string) (iam
 	return credentialsValue(row), nil
 }
 
-// IssueSession locks the account, verifies the credentials are unchanged, clears the sessions that
-// have expired by the database clock and stores the new one. All of it is one real transaction.
+// IssueSession verifies the locked account before issuing disposable Redis authority. The same
+// account lock serializes issuance with account-wide revocation during sensitive changes.
 func (r *IdentityRepository) IssueSession(ctx context.Context, expected iam.Credentials, in iam.Session) (iam.Account, error) {
+	if r.memory == nil {
+		return iam.Account{}, sessionUnavailable()
+	}
+	if len(in.Hash) != 32 || !in.ExpiresAt.After(time.Now()) {
+		return iam.Account{}, sessionUnauthorized()
+	}
 	var account iam.Account
+	key := sessionKey(in.Hash)
+	attempted := false
 	err := postgres.InTx(ctx, r.db, func(tx pgx.Tx) error {
-		client := postgres.ORM(tx)
-		row, err := client.User.Query().Where(user.IDEQ(expected.Account.ID)).ForUpdate().Only(ctx)
+		row, err := postgres.ORM(tx).User.Query().Where(user.IDEQ(expected.Account.ID)).ForUpdate().Only(ctx)
 		if err != nil {
 			if entmodel.IsNotFound(err) {
-				// The account disappeared while the password was being compared: that is a failed
-				// login, not a missing resource.
-				return &biz.Error{Code: biz.CodeUnauthorized, Message: "Invalid email or password"}
+				return sessionUnauthorized()
 			}
 			return err
 		}
 		current := credentialsValue(row)
-		// A password change that happened while the password was being compared must not receive a
-		// session, so the snapshot is verified against the locked row.
 		if !current.Usable() || current.Hash != expected.Hash || current.Scheme != expected.Scheme {
-			return &biz.Error{Code: biz.CodeUnauthorized, Message: "Invalid email or password"}
+			return sessionUnauthorized()
 		}
-		if _, err = postgres.EntExec(ctx, tx, entsql.Dialect(dialect.Postgres).
-			Delete(session.Table).
-			Where(entsql.And(
-				entsql.EQ(session.FieldUserID, current.Account.ID),
-				entsql.P(func(b *entsql.Builder) {
-					b.Ident(session.FieldExpiresAt).WriteString(" <= now()")
-				}),
-			))); err != nil {
+		ttl := time.Until(in.ExpiresAt)
+		if ttl <= 0 {
+			return sessionUnauthorized()
+		}
+		value, err := json.Marshal(sessionValue{UserID: row.ID})
+		if err != nil {
 			return err
 		}
-		if err = client.Session.Create().
-			SetTokenHash(in.Hash).
-			SetUserID(current.Account.ID).
-			SetExpiresAt(in.ExpiresAt).
-			Exec(ctx); err != nil {
-			return err
+		attempted = true
+		if err := r.memory.SetIndexed(ctx, sessionIndex(row.ID), key, value, ttl); err != nil {
+			return sessionUnavailable()
 		}
 		account = current.Account
 		return nil
 	})
 	if err != nil {
-		return iam.Account{}, storageError(err)
-	}
-	return account, nil
-}
-
-// Authenticate resolves one session digest to its usable account in a single joined query. No
-// permission is read here: authorization happens once at the HTTP entry.
-func (r *IdentityRepository) Authenticate(ctx context.Context, digest []byte) (iam.Account, error) {
-	query := postgres.EntSelect(user.Table, user.FieldID, user.FieldName, user.FieldEmail, user.FieldDisabled, user.FieldAdmin, user.FieldIsPlaceholder)
-	// The unique token digest resolves the session, and the database clock decides its lifetime.
-	joined := entsql.Table(session.Table)
-	columns := []string{user.FieldID, user.FieldName, user.FieldEmail, user.FieldDisabled, user.FieldAdmin, user.FieldIsPlaceholder}
-	for i, name := range columns {
-		columns[i] = query.C(name)
-	}
-	query.Select(columns...)
-	query.Join(joined)
-	query.On(joined.C(session.FieldUserID), query.C(user.FieldID))
-	query.Where(entsql.EQ(joined.C(session.FieldTokenHash), digest))
-	query.Where(entsql.ExprP(joined.C(session.FieldExpiresAt) + " > now()"))
-	// An unusable account cannot act on a live session; the scheme rule matches Credentials.Usable.
-	query.Where(entsql.And(
-		entsql.EQ(user.FieldDisabled, false),
-		entsql.EQ(user.FieldIsPlaceholder, false),
-		entsql.EQ(user.FieldNeedsReset, false),
-		entsql.EQ(user.FieldPasswordScheme, iam.PasswordPBKDF2SHA256),
-	))
-	account, err := postgres.EntOne[iam.Account](ctx, r.db, query)
-	if err != nil {
-		if postgres.NoRows(err) {
-			// An ended, expired or unusable session is not a missing resource.
-			return iam.Account{}, &biz.Error{Code: biz.CodeUnauthorized, Message: "Session expired or invalid"}
+		if attempted {
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+			defer cancel()
+			_ = r.memory.DeleteIndexed(cleanup, sessionIndex(expected.Account.ID), key)
 		}
 		return iam.Account{}, storageError(err)
 	}
 	return account, nil
 }
 
-// EndSession removes one session; ending a session twice stays a success.
-func (r *IdentityRepository) EndSession(ctx context.Context, digest []byte) error {
-	_, err := postgres.ORM(r.db).Session.Delete().Where(session.TokenHash(digest)).Exec(ctx)
-	return storageError(err)
+// Authenticate resolves the Redis digest, then reads current account fields and eligibility.
+// Sensitive account changes revoke all indexed session keys instead of persisting token state.
+func (r *IdentityRepository) Authenticate(ctx context.Context, digest []byte) (iam.Account, error) {
+	if r.memory == nil {
+		return iam.Account{}, sessionUnavailable()
+	}
+	if len(digest) != 32 {
+		return iam.Account{}, sessionUnauthorized()
+	}
+	key := sessionKey(digest)
+	value, found, err := r.memory.Get(ctx, key)
+	if err != nil {
+		return iam.Account{}, sessionUnavailable()
+	}
+	if !found {
+		return iam.Account{}, sessionUnauthorized()
+	}
+	var stored sessionValue
+	if err := json.Unmarshal(value, &stored); err != nil || stored.UserID <= 0 {
+		return iam.Account{}, sessionUnauthorized()
+	}
+	row, err := postgres.ORM(r.db).User.Query().Where(
+		user.IDEQ(stored.UserID),
+		user.DisabledEQ(false), user.IsPlaceholderEQ(false), user.NeedsResetEQ(false),
+		user.PasswordSchemeEQ(iam.PasswordPBKDF2SHA256),
+	).Only(ctx)
+	if entmodel.IsNotFound(err) {
+		return iam.Account{}, sessionUnauthorized()
+	}
+	if err != nil {
+		return iam.Account{}, storageError(err)
+	}
+	// Revocation precedes a sensitive account write. Confirm after reading PG so a revoked
+	// token cannot inherit administrator authority committed between the two reads.
+	alive, err := r.memory.Exists(ctx, []string{key})
+	if err != nil {
+		return iam.Account{}, sessionUnavailable()
+	}
+	if len(alive) != 1 || !alive[0] {
+		return iam.Account{}, sessionUnauthorized()
+	}
+	return accountValue(row), nil
 }
 
-// CreateAccount stores a new account; the database owns the scheme, reset flag, placeholder flag
-// and creation time, and a taken address is a conflict.
+// EndSession removes one Redis session; an absent digest is already logged out.
+func (r *IdentityRepository) EndSession(ctx context.Context, digest []byte) error {
+	if r.memory == nil {
+		return sessionUnavailable()
+	}
+	if len(digest) != 32 {
+		return sessionUnauthorized()
+	}
+	key := sessionKey(digest)
+	value, found, err := r.memory.Get(ctx, key)
+	if err != nil {
+		return sessionUnavailable()
+	}
+	if !found {
+		return nil
+	}
+	var stored sessionValue
+	if err := json.Unmarshal(value, &stored); err != nil || stored.UserID <= 0 {
+		return sessionUnauthorized()
+	}
+	if err := r.memory.DeleteIndexed(ctx, sessionIndex(stored.UserID), key); err != nil {
+		return sessionUnavailable()
+	}
+	return nil
+}
+
+func sessionIndex(userID int64) string { return "poncis:session:user:" + strconv.FormatInt(userID, 10) }
+func sessionKey(digest []byte) string  { return "poncis:session:" + hex.EncodeToString(digest) }
+func sessionUnauthorized() error {
+	return &biz.Error{Code: biz.CodeUnauthorized, Message: "Session expired or invalid"}
+}
+func sessionUnavailable() error {
+	// Do not propagate Redis command details: the key identifies a credential digest.
+	return &biz.Error{Code: biz.CodeUnavailable, Message: "Session storage is unavailable"}
+}
+
+// CreateAccount stores a new account; the database owns the scheme, reset flag and placeholder
+// flag, and a taken address is a conflict.
 func (r *IdentityRepository) CreateAccount(ctx context.Context, in iam.NewAccount) (iam.Account, error) {
 	client := postgres.ORM(r.db)
 	row, err := client.User.Create().
@@ -186,24 +242,39 @@ func (r *IdentityRepository) Accounts(ctx context.Context, page biz.Page) ([]iam
 // Within binds one account command to a real transaction and classifies its failure once.
 func (r *IdentityRepository) Within(ctx context.Context, command func(iam.AccountWriter) error) error {
 	return storageError(postgres.InTx(ctx, r.db, func(tx pgx.Tx) error {
-		return command(&accountWriter{tx: tx})
+		return command(&accountWriter{tx: tx, memory: r.memory})
 	}))
 }
 
 // Account locks one required account; a missing one is not found.
 func (w *accountWriter) Account(ctx context.Context, id int64) (iam.Credentials, error) {
+	w.original = nil
 	row, err := postgres.ORM(w.tx).User.Query().Where(user.IDEQ(id)).ForUpdate().Only(ctx)
 	if err != nil {
 		return iam.Credentials{}, err
 	}
-	return credentialsValue(row), nil
+	credentials := credentialsValue(row)
+	w.original = &credentials
+	return credentials, nil
 }
 
 // StoreAccount writes the account fields a person may change, plus the credential columns a
 // password change replaces. The account is already locked by Account in this same transaction.
-// app.revoke_account_sessions compares credentials, login eligibility and administrator status
-// with IS DISTINCT FROM; assigning unchanged values keeps the account's sessions.
+// Changed credentials, eligibility or administrator status revoke all Redis sessions first.
+// If the SQL write later fails, conservative logout is allowed; no Redis failure permits a write.
 func (w *accountWriter) StoreAccount(ctx context.Context, in iam.Credentials) (iam.Account, error) {
+	if w.original == nil || w.original.Account.ID != in.Account.ID {
+		return iam.Account{}, postgres.ErrInvalid("Account must be locked before saving")
+	}
+	old := *w.original
+	if old.Hash != in.Hash || old.Scheme != in.Scheme || old.NeedsReset != in.NeedsReset || old.Account.Disabled != in.Account.Disabled || old.Account.Admin != in.Account.Admin {
+		if w.memory == nil {
+			return iam.Account{}, sessionUnavailable()
+		}
+		if err := w.memory.DeleteIndex(ctx, sessionIndex(in.Account.ID)); err != nil {
+			return iam.Account{}, sessionUnavailable()
+		}
+	}
 	row, err := postgres.ORM(w.tx).User.UpdateOneID(in.Account.ID).
 		SetName(in.Account.Name).
 		SetEmail(in.Account.Email).
@@ -216,5 +287,7 @@ func (w *accountWriter) StoreAccount(ctx context.Context, in iam.Credentials) (i
 	if err != nil {
 		return iam.Account{}, err
 	}
+	current := credentialsValue(row)
+	w.original = &current
 	return accountValue(row), nil
 }

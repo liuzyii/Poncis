@@ -8,7 +8,7 @@ import type { Project } from "./types";
 afterEach(()=>{vi.restoreAllMocks();useWorkspace.getState().reset()});
 it("orders the complete project list by creation across cursor pages without changing cached API order", async () => {
  const project = (id: string, created_at: string): Project => ({
-  id, name: `项目 ${id}`, created_at, team_id: "one", project_set_id: "work", description: "", source_language: "ja", tags: [], status: "active", version: 1,
+  id, name: `项目 ${id}`, created_at, team_id: "one", project_set_id: "work", description: "", source_language: "ja", status: "active", version: 1,
  });
  const first = [project("1", "2026-10-03T00:00:00Z"), project("2", "2026-10-05T00:00:00Z")];
  const second = [project("4", "2026-10-12T00:00:00Z"), project("5", ""),

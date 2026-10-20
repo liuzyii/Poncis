@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"poncis/backend/internal/data/ent/user"
-	"time"
 
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
@@ -104,34 +103,6 @@ func (_c *UserCreate) SetIsPlaceholder(v bool) *UserCreate {
 func (_c *UserCreate) SetNillableIsPlaceholder(v *bool) *UserCreate {
 	if v != nil {
 		_c.SetIsPlaceholder(*v)
-	}
-	return _c
-}
-
-// SetAvatarAssetID sets the "avatar_asset_id" field.
-func (_c *UserCreate) SetAvatarAssetID(v int64) *UserCreate {
-	_c.mutation.SetAvatarAssetID(v)
-	return _c
-}
-
-// SetNillableAvatarAssetID sets the "avatar_asset_id" field if the given value is not nil.
-func (_c *UserCreate) SetNillableAvatarAssetID(v *int64) *UserCreate {
-	if v != nil {
-		_c.SetAvatarAssetID(*v)
-	}
-	return _c
-}
-
-// SetCreatedAt sets the "created_at" field.
-func (_c *UserCreate) SetCreatedAt(v time.Time) *UserCreate {
-	_c.mutation.SetCreatedAt(v)
-	return _c
-}
-
-// SetNillableCreatedAt sets the "created_at" field if the given value is not nil.
-func (_c *UserCreate) SetNillableCreatedAt(v *time.Time) *UserCreate {
-	if v != nil {
-		_c.SetCreatedAt(*v)
 	}
 	return _c
 }
@@ -253,14 +224,6 @@ func (_c *UserCreate) createSpec() (*User, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.IsPlaceholder(); ok {
 		_spec.SetField(user.FieldIsPlaceholder, field.TypeBool, value)
 		_node.IsPlaceholder = value
-	}
-	if value, ok := _c.mutation.AvatarAssetID(); ok {
-		_spec.SetField(user.FieldAvatarAssetID, field.TypeInt64, value)
-		_node.AvatarAssetID = &value
-	}
-	if value, ok := _c.mutation.CreatedAt(); ok {
-		_spec.SetField(user.FieldCreatedAt, field.TypeTime, value)
-		_node.CreatedAt = value
 	}
 	return _node, _spec
 }

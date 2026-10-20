@@ -4,7 +4,6 @@ package projectuseredit
 
 import (
 	"poncis/backend/internal/data/ent/predicate"
-	"time"
 
 	"entgo.io/ent/dialect/sql"
 )
@@ -20,7 +19,7 @@ func ProjectID(v int64) predicate.ProjectUserEdit {
 }
 
 // LastEditedAt applies equality check predicate on the "last_edited_at" field. It's identical to LastEditedAtEQ.
-func LastEditedAt(v time.Time) predicate.ProjectUserEdit {
+func LastEditedAt(v int64) predicate.ProjectUserEdit {
 	return predicate.ProjectUserEdit(sql.FieldEQ(FieldLastEditedAt, v))
 }
 
@@ -105,42 +104,42 @@ func ProjectIDLTE(v int64) predicate.ProjectUserEdit {
 }
 
 // LastEditedAtEQ applies the EQ predicate on the "last_edited_at" field.
-func LastEditedAtEQ(v time.Time) predicate.ProjectUserEdit {
+func LastEditedAtEQ(v int64) predicate.ProjectUserEdit {
 	return predicate.ProjectUserEdit(sql.FieldEQ(FieldLastEditedAt, v))
 }
 
 // LastEditedAtNEQ applies the NEQ predicate on the "last_edited_at" field.
-func LastEditedAtNEQ(v time.Time) predicate.ProjectUserEdit {
+func LastEditedAtNEQ(v int64) predicate.ProjectUserEdit {
 	return predicate.ProjectUserEdit(sql.FieldNEQ(FieldLastEditedAt, v))
 }
 
 // LastEditedAtIn applies the In predicate on the "last_edited_at" field.
-func LastEditedAtIn(vs ...time.Time) predicate.ProjectUserEdit {
+func LastEditedAtIn(vs ...int64) predicate.ProjectUserEdit {
 	return predicate.ProjectUserEdit(sql.FieldIn(FieldLastEditedAt, vs...))
 }
 
 // LastEditedAtNotIn applies the NotIn predicate on the "last_edited_at" field.
-func LastEditedAtNotIn(vs ...time.Time) predicate.ProjectUserEdit {
+func LastEditedAtNotIn(vs ...int64) predicate.ProjectUserEdit {
 	return predicate.ProjectUserEdit(sql.FieldNotIn(FieldLastEditedAt, vs...))
 }
 
 // LastEditedAtGT applies the GT predicate on the "last_edited_at" field.
-func LastEditedAtGT(v time.Time) predicate.ProjectUserEdit {
+func LastEditedAtGT(v int64) predicate.ProjectUserEdit {
 	return predicate.ProjectUserEdit(sql.FieldGT(FieldLastEditedAt, v))
 }
 
 // LastEditedAtGTE applies the GTE predicate on the "last_edited_at" field.
-func LastEditedAtGTE(v time.Time) predicate.ProjectUserEdit {
+func LastEditedAtGTE(v int64) predicate.ProjectUserEdit {
 	return predicate.ProjectUserEdit(sql.FieldGTE(FieldLastEditedAt, v))
 }
 
 // LastEditedAtLT applies the LT predicate on the "last_edited_at" field.
-func LastEditedAtLT(v time.Time) predicate.ProjectUserEdit {
+func LastEditedAtLT(v int64) predicate.ProjectUserEdit {
 	return predicate.ProjectUserEdit(sql.FieldLT(FieldLastEditedAt, v))
 }
 
 // LastEditedAtLTE applies the LTE predicate on the "last_edited_at" field.
-func LastEditedAtLTE(v time.Time) predicate.ProjectUserEdit {
+func LastEditedAtLTE(v int64) predicate.ProjectUserEdit {
 	return predicate.ProjectUserEdit(sql.FieldLTE(FieldLastEditedAt, v))
 }
 

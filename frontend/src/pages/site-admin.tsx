@@ -1,14 +1,17 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import { KeyRound, Pause, Play, ShieldPlus, UserPlus } from "lucide-react";
 import { api, listAll } from "../lib/api";
+import { useCommandContext, type CommandContext } from "../lib/command-context";
 import { useWorkspace } from "../lib/store";
 import { newPasswordError } from "../lib/validation";
 import type { User } from "../lib/types";
 import { SearchField } from "../components/search-field";
 import { CreateAccount } from "../components/create-account";
 import { PasswordField } from "../components/auth-fields";
-import { Badge, Button, Dialog, ErrorNotice, Loading, SectionTitle, useNotice } from "../components/ui";
+import { Badge, Button, Dialog, ErrorNotice, Loading, SectionTitle, Tooltip, useNotice } from "../components/ui";
+import { ActionMenu } from "../components/action-menu";
 import "./site-admin.css";
 
 export function SiteAdminPage() {
@@ -19,6 +22,7 @@ export function SiteAdminPage() {
 
 export function AdminAccounts() {
   const client = useQueryClient(),
+    navigate = useNavigate(),
     notice = useNotice(),
     me = useWorkspace((s) => s.user),
     [search, setSearch] = useState(""),
@@ -27,6 +31,7 @@ export function AdminAccounts() {
     [promoting, setPromoting] = useState<User | null>(null),
     [resetting, setResetting] = useState<User | null>(null);
   const isAdmin = !!me?.admin;
+  const { context, isCurrent, isSameActor } = useCommandContext([]);
   const users = useQuery({
     queryKey: ["users", me?.id],
     // Ordinary members never load the site-wide account list.
@@ -34,24 +39,43 @@ export function AdminAccounts() {
     enabled: isAdmin,
   });
   const toggle = useMutation({
-    mutationFn: (target: User) =>
-      api<User>(`/users/${target.id}`, {
+    mutationFn: (sent: CommandContext & { target: User }) =>
+      api<User>(`/users/${sent.target.id}`, {
         method: "PATCH",
-        body: { disabled: !target.disabled },
+        body: { disabled: !sent.target.disabled },
       }),
-    onSuccess: () => void client.invalidateQueries({ queryKey: ["users"] }),
+    onSuccess: (_account, sent) => {
+      // The global account list belongs to the original session.
+      if (!isSameActor(sent)) return;
+      void client.invalidateQueries({ queryKey: ["users"] });
+      if (!isCurrent(sent)) return;
+      setConfirming(null);
+    },
   });
   const promote = useMutation({
-    mutationFn: (target: User) => api<User>(`/users/${target.id}`, {
+    mutationFn: (sent: CommandContext & { target: User }) => api<User>(`/users/${sent.target.id}`, {
       method: "PATCH", body: { admin: true },
     }),
-    onSuccess: (account) => {
+    onSuccess: (account, sent) => {
+      if (!isSameActor(sent)) return;
       void client.invalidateQueries({ queryKey: ["users"] });
+      if (!isCurrent(sent)) return;
       setPromoting(null);
       notice(`已将 ${account.name} 设为站点管理员。`);
     },
   });
+  const toggleError = toggle.variables && isSameActor(toggle.variables) ? toggle.error : null;
+  const promoteError = promote.variables && isSameActor(promote.variables) ? promote.error : null;
   const changing = toggle.isPending || promote.isPending;
+  // A new login session must not inherit another identity's open confirmations or stale result.
+  useEffect(() => {
+    setConfirming(null);
+    setPromoting(null);
+    setResetting(null);
+    setCreating(false);
+    toggle.reset();
+    promote.reset();
+  }, [context.identity, toggle.reset, promote.reset]);
   const needle = search.trim().toLowerCase();
   const visible =
     users.data?.filter((u) =>
@@ -68,7 +92,7 @@ export function AdminAccounts() {
         </div>
         <SearchField label="搜索账号" value={search} onValueChange={setSearch}/>
       </div>
-      <ErrorNotice error={users.error || (!confirming && toggle.error)} />
+      <ErrorNotice error={users.error || (!confirming && toggleError)} />
       {users.isPending ? (
         <Loading label="正在读取账号…" />
       ) : visible.length ? (
@@ -103,45 +127,27 @@ export function AdminAccounts() {
                   {u.disabled ? "已停用" : "正常"}
                 </Badge></span>
                 <span className="site-account-actions" role="cell">
-                  {!u.admin && <Button variant="ghost" size="sm"
-                    disabled={u.is_placeholder || u.disabled || changing}
-                    title={u.disabled ? "先启用账号，再提拔为站点管理员" : undefined}
-                    onClick={() => { promote.reset(); setPromoting(u); }}>
-                    <ShieldPlus size={14} />提拔
-                  </Button>}
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={u.is_placeholder || isMe || changing}
-                    title={
-                      isMe
-                        ? "不能停用当前登录的管理员"
-                        : u.is_placeholder
-                          ? "占位账号不能登录"
-                          : undefined
-                    }
-                    onClick={() =>
-                      u.disabled ? toggle.mutate(u) : (toggle.reset(), setConfirming(u))
-                    }
-                  >
-                    {u.disabled ? <Play size={13} /> : <Pause size={13} />}
-                    {u.disabled ? "启用" : "停用"}
-                  </Button>
-                  {isMe ? (
-                    <span className="muted small">
-                      自己的密码请到「设置 → 账号」修改
-                    </span>
-                  ) : (
+                  {u.is_placeholder ? <Tooltip text="归档占位账号不能登录，无需管理登录凭据。"><span tabIndex={0} className="muted small">不可登录</span></Tooltip> : isMe ? (
+                    <Button variant="ghost" size="sm" onClick={() => void navigate({ to: "/settings", search: { panel: "account" } })}>修改我的密码</Button>
+                  ) : <>
                     <Button
                       variant="ghost"
                       size="sm"
-                      disabled={u.is_placeholder || changing}
+                      disabled={changing}
                       onClick={() => setResetting(u)}
                     >
                       <KeyRound size={13} />
                       重置密码
                     </Button>
-                  )}
+                    <ActionMenu label="管理">
+                      {close => <>
+                        {!u.admin && !u.disabled && <button type="button" role="menuitem" disabled={changing} onClick={() => { close(); promote.reset(); setPromoting(u); }}><ShieldPlus size={14} />提拔为站点管理员</button>}
+                        <button type="button" role="menuitem" disabled={changing} onClick={() => { close(); u.disabled ? toggle.mutate({ ...context, target: u }) : (toggle.reset(), setConfirming(u)); }}>
+                          {u.disabled ? <Play size={13} /> : <Pause size={13} />}{u.disabled ? "启用账号" : "停用账号"}
+                        </button>
+                      </>}
+                    </ActionMenu>
+                  </>}
                 </span>
               </div>
             );
@@ -156,11 +162,11 @@ export function AdminAccounts() {
           <div><strong>{promoting.name}</strong><span>{promoting.email}</span></div>
         </div>
         <p className="site-account-confirm-impact">设为站点管理员后，可管理全站账号，在「成员与权限」中调整团队管理员的角色。该账号需重新登录。</p>
-        <ErrorNotice error={promote.error} />
+        <ErrorNotice error={promoteError} />
         <div className="dialog-footer split">
           <Button variant="ghost" size="md" disabled={promote.isPending} onClick={() => setPromoting(null)}>取消</Button>
           <Button variant="outline" size="md" busy={promote.isPending}
-            onClick={() => promote.mutate(promoting)}><ShieldPlus size={16} />确认提拔</Button>
+            onClick={() => promote.mutate({ ...context, target: promoting })}><ShieldPlus size={16} />确认提拔</Button>
         </div>
       </Dialog>}
       {confirming && (
@@ -176,7 +182,7 @@ export function AdminAccounts() {
             <div><strong>{confirming.name}</strong><span>{confirming.email}</span></div>
           </div>
           <p className="site-account-confirm-impact">停用后该账号将无法登录或继续操作。原文、译文与修改记录会保留，之后可以在这里重新启用。</p>
-          <ErrorNotice error={toggle.error} />
+          <ErrorNotice error={toggleError} />
           <div className="dialog-footer split">
             <Button
               variant="ghost"
@@ -192,9 +198,7 @@ export function AdminAccounts() {
               busy={toggle.isPending}
               disabled={confirming.id === me?.id || confirming.is_placeholder}
               onClick={() =>
-                toggle.mutate(confirming, {
-                  onSuccess: () => setConfirming(null),
-                })
+                toggle.mutate({ ...context, target: confirming })
               }
             >
               确认停用
@@ -222,26 +226,29 @@ export function ResetAccountPassword({
 }) {
   const [password, setPassword] = useState(""),
     client = useQueryClient(),
-    notice = useNotice(),
-    actorId = useWorkspace(state => state.user?.id);
+    notice = useNotice();
+  const { context, isCurrent, isSameActor } = useCommandContext([user.id]);
   const reset = useMutation({
-    mutationFn: (_actorId: string | undefined) =>
-      api<User>(`/users/${user.id}`, {
+    mutationFn: (sent: CommandContext & { targetId: string; password: string }) =>
+      api<User>(`/users/${sent.targetId}`, {
         method: "PATCH",
-        body: { password },
+        body: { password: sent.password },
       }),
-    onSuccess: (_out, actorId) => {
-      if (useWorkspace.getState().user?.id !== actorId) return;
+    onSuccess: (_out, sent) => {
+      // The global account list belongs to the original session.
+      if (!isSameActor(sent)) return;
       void client.invalidateQueries({ queryKey: ["users"] });
+      if (!isCurrent(sent)) return;
       setPassword("");
       notice(`已为 ${user.name} 设置新密码。`);
       onClose();
     },
   });
+  const resetError = reset.variables && isSameActor(reset.variables) ? reset.error : null;
   useEffect(() => {
     setPassword("");
     reset.reset();
-  }, [user.id, actorId, reset.reset]);
+  }, [user.id, context.identity, reset.reset]);
   return (
     <Dialog
       open
@@ -254,7 +261,7 @@ export function ResetAccountPassword({
         onSubmit={(e) => {
           e.preventDefault();
           const valid = e.currentTarget.reportValidity();
-          if (!reset.isPending && !newPasswordError(password) && valid) reset.mutate(useWorkspace.getState().user?.id);
+          if (!reset.isPending && !newPasswordError(password) && valid) reset.mutate({ ...context, targetId: user.id, password });
         }}
       >
         <p className="muted small">
@@ -262,11 +269,12 @@ export function ResetAccountPassword({
         </p>
         <PasswordField label="新密码" hint="6 到 16 个字符，支持字母、数字和常见半角符号。" value={password}
           onChange={(e) => setPassword(e.target.value)} validation={newPasswordError}
-          autoComplete="new-password" resetKey={`${actorId}:${user.id}`} />
-        <ErrorNotice error={reset.error} />
+          autoComplete="new-password" resetKey={`${context.actorId}:${user.id}`} />
+        <ErrorNotice error={resetError} />
         <div className="dialog-footer">
           <Button
             type="submit"
+            variant="primary"
             busy={reset.isPending}
           >
             确认重置

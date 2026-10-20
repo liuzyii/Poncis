@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  ShieldCheck,
   Plus,
   UserPlus,
   Pencil,
@@ -25,10 +24,12 @@ import {
   Field,
   Loading,
   SectionTitle,
+  Tooltip,
 } from "../components/ui";
 import { InvitationForm, ScopeRequestsPanel } from "../components/membership-requests";
 import { DeleteRoleDialog, LeaveGroupDialog } from "./settings";
 import { assignableRoles } from "../lib/roles";
+import { useCommandContext, type CommandContext } from "../lib/command-context";
 import "./members.css";
 
 const permissionLabels: Record<string, string> = {
@@ -47,6 +48,7 @@ const permissionLabels: Record<string, string> = {
   "project.create": "创建项目",
 };
 export function MembersPage() {
+  const tabsId = useId();
   const projects = useProjects(),
     teams = useTeams(),
     [choice, setChoice] = useState(""),
@@ -120,41 +122,31 @@ export function MembersPage() {
     // The effective level includes team-to-project inheritance; never guess it from a local role.
     level = user?.admin ? 1000 : (access.data?.management_level ?? ownRole?.management_level ?? 0),
     myMembership = access.data?.membership;
+  const { context, isCurrent, isSameActor } = useCommandContext([kind, id]);
   const update = useMutation({
-    mutationFn: ({
-      member,
-      roleId,
-      active,
-      scope,
-    }: {
-      member: Membership;
-      roleId: string;
-      active: boolean;
-      scope: { kind: "teams" | "projects"; id: string; actorId: string | undefined; teamId: string };
-    }) =>
-      api(`/${scope.kind}/${scope.id}/members`, {
+    mutationFn: (sent: CommandContext & { member: Membership; roleId: string; active: boolean; kind: "teams" | "projects"; id: string }) =>
+      api(`/${sent.kind}/${sent.id}/members`, {
         method: "PUT",
         body: {
-          user_id: member.user_id,
-          role_id: roleId,
-          active,
-          expected_version: member.version,
+          user_id: sent.member.user_id,
+          role_id: sent.roleId,
+          active: sent.active,
+          expected_version: sent.member.version,
         },
       }),
-    onSuccess: (_value, { scope }) => {
-      const workspace=useWorkspace.getState();
-      if(workspace.user?.id!==scope.actorId)return;
-      if(currentScope.current===[scope.actorId,scope.teamId,scope.kind,scope.id].join(":")&&workspace.activeTeamId===scope.teamId)setRemoving(null);
-      void client.invalidateQueries({ queryKey: ["members", scope.kind, scope.id] });
-      void client.invalidateQueries({ queryKey: ["access", scope.kind, scope.id] });
-      void client.invalidateQueries({ queryKey: ["member-profiles", scope.kind, scope.id] });
+    onSuccess: (_value, sent) => {
+      // The member list belongs to the original scope even after switching teams.
+      if (!isSameActor(sent)) return;
+      // Role changes and removals change which projects this account can see.
+      void client.invalidateQueries({ queryKey: ["recent-projects"] });
+      if (isCurrent(sent)) setRemoving(null);
+      void client.invalidateQueries({ queryKey: ["members", sent.kind, sent.id] });
+      void client.invalidateQueries({ queryKey: ["access", sent.kind, sent.id] });
+      void client.invalidateQueries({ queryKey: ["member-profiles", sent.kind, sent.id] });
     },
   });
-  const scopeKey=[user?.id,activeTeam,kind,id].join(":"),currentScope=useRef(scopeKey);
-  currentScope.current=scopeKey;
-  const mutationScope={kind,id,actorId:user?.id,teamId:activeTeam};
+  const scopeKey=[context.scope,context.identity].join(":");
   useEffect(() => {
-    currentScope.current=scopeKey;
     setAdding(false);
     setRemoving(null);
     setEditingRole(null);
@@ -162,13 +154,15 @@ export function MembersPage() {
     setNewRole(false);
     setLeaving(false);
     update.reset();
-    return()=>{if(currentScope.current===scopeKey)currentScope.current="";};
   }, [scopeKey,update.reset]);
+  const mutationScope={...context,kind,id};
+  const needle = search.trim().toLowerCase();
   const visible = (members.data || []).filter(member => member.active &&
-    `${nameOf(member.user_id, "")} ${profiles.data?.find(profile => profile.id === member.user_id)?.email || ""}`.toLowerCase().includes(search.toLowerCase()));
+    `${nameOf(member.user_id, "")} ${profiles.data?.find(profile => profile.id === member.user_id)?.email || ""}`.toLowerCase().includes(needle));
   const grantable = assignableRoles(roles.data || [], level);
   const visibleContributors = (contributors.data || []).filter(member =>
-    `${member.name} ${member.email}`.toLowerCase().includes(search.toLowerCase()));
+    `${member.name} ${member.email}`.toLowerCase().includes(needle));
+  const tabs = [["members", "成员"], ["roles", "角色与权限"], ...(kind === "teams" ? [["requests", "邀请与申请"]] : [])];
   const denied = [access.error, members.error, roles.error, profiles.error, kind === "projects" ? project.error : teams.error]
     .find(error => error instanceof ApiError && [401, 403, 404].includes(error.status));
   if (denied) return <div className="page members-page"><SectionTitle title="成员与权限"/><ErrorNotice error={denied}/></div>;
@@ -187,7 +181,7 @@ export function MembersPage() {
                   setChoice("");
                   setTab("members");
                 }}
-                options={[{value: "projects", label: "项目成员"}, {value: "teams", label: "团队成员"}]}
+                options={[{value: "projects", label: "项目参与者"}, {value: "teams", label: "团队成员"}]}
               />
               <Select
                 aria-label="当前项目或团队"
@@ -209,15 +203,21 @@ export function MembersPage() {
           {tab === "members" && <SearchField label="搜索成员" value={search} onValueChange={setSearch}/>}
         </div>
         <div className="list-toolbar">
-          <div className="tabs" role="tablist" aria-label="成员与角色">
-            {[
-              ["members", "成员"],
-              ["roles", "角色与权限"],
-              ...(kind === "teams" ? [["requests", "邀请与申请"]] : []),
-            ].map(([key, label]) => (
+          <div className="tabs" role="tablist" aria-label="成员与角色" onKeyDown={event => {
+            const index = tabs.findIndex(([key]) => key === tab);
+            const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : event.key === "ArrowRight" ? (index + 1) % tabs.length : event.key === "ArrowLeft" ? (index - 1 + tabs.length) % tabs.length : -1;
+            if (next < 0) return;
+            event.preventDefault();
+            setTab(tabs[next][0]);
+            event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+          }}>
+            {tabs.map(([key, label]) => (
               <button
                 key={key}
                 role="tab"
+                id={`${tabsId}-${key}`}
+                aria-controls={`${tabsId}-content`}
+                tabIndex={tab === key ? 0 : -1}
                 aria-selected={tab === key}
                 className={tab === key ? "active" : ""}
                 onClick={() => setTab(key)}
@@ -240,6 +240,7 @@ export function MembersPage() {
           access.error
         }
       />
+      <div role="tabpanel" id={`${tabsId}-content`} aria-labelledby={`${tabsId}-${tab}`}>
       {!id ? (
         <Empty
           title={activeTeam ? "暂无项目" : "尚未加入团队"}
@@ -258,8 +259,10 @@ export function MembersPage() {
         />
       ) : tab === "members" && kind === "projects" ? (
         contributors.isPending ? <Loading/> : contributors.error ? null :
-          <ContributorList contributors={visibleContributors} currentUserId={user?.id}/>
-      ) : tab === "members" ? (
+          <ContributorList contributors={visibleContributors} currentUserId={user?.id} searching={!!search.trim()} onClear={() => setSearch("")}/>
+      ) : tab === "members" ? !visible.length ? <Empty title={search.trim() ? "没有找到成员" : "暂无成员"}>
+        {search.trim() && <Button variant="outline" onClick={() => setSearch("")}>清除搜索</Button>}
+      </Empty> : (
         <div className="members-table team-members-table" role="table" aria-label="团队成员">
           <div className="members-head" role="row">
             <span role="columnheader">翻译伙伴</span>
@@ -296,10 +299,10 @@ export function MembersPage() {
                       size="sm"
                       onValueChange={(roleId) =>
                         update.mutate({
+                          ...mutationScope,
                           member: m,
                           roleId,
                           active: m.active,
-                          scope: mutationScope,
                         })
                       }
                       options={grantable.map(role => ({value: role.id, label: role.name}))}
@@ -343,18 +346,15 @@ export function MembersPage() {
           })}
         </div>
       ) : (
-        <div className="roles-grid">
+        <div className="roles-list">
           {roles.data?.map((r) => {
             const capabilities = r.permissions.filter(permission => permissionLabels[permission])
               .map(permission => permissionLabels[permission]);
-            return <article className="role-card" key={r.id}>
-              <header className="role-card-heading">
-                <span className="role-icon">
-                  <ShieldCheck size={21} strokeWidth={1.4} />
-                </span>
+            return <article className="role-row" key={r.id}>
+              <header className="role-row-heading">
                 <h3>{r.name}</h3>
               </header>
-              <div className="role-card-tools">
+              <div className="role-row-tools">
                 <Badge>{r.template_code === "creator" ? "特殊角色 · 不可分配" : r.template_code ? "预设" : "自定义"}</Badge>
                 {can &&
                   !r.template_code &&
@@ -369,24 +369,23 @@ export function MembersPage() {
                       >
                         <Pencil size={14} />
                       </Button>
+                      <Tooltip text={members.data?.some((m) => m.role_id === r.id) ? "仍有成员在使用这个角色" : `删除角色 ${r.name}`}><span tabIndex={members.data?.some((m) => m.role_id === r.id) ? 0 : undefined}>
                       <Button
                         variant="ghost"
                         size="icon-sm"
                         aria-label={`删除角色 ${r.name}`}
                         disabled={members.data?.some((m) => m.role_id === r.id)}
-                        title={
-                          members.data?.some((m) => m.role_id === r.id)
-                            ? "仍有成员在使用这个角色"
-                            : undefined
-                        }
                         onClick={() => setDeletingRole(r)}
                       >
                         <Trash2 size={14} />
                       </Button>
+                      </span></Tooltip>
                     </>
                   )}
               </div>
-              <p className="role-card-summary">{capabilities.length ? capabilities.slice(0, 3).join(" · ") : "无额外权限"}</p>
+              <dl className="role-comparison">
+                {[["原文", "source.edit"], ["译文", "translation.edit"], ["校对", "translation.select"], ["成员管理", "members.manage"]].map(([label, permission]) => <div key={permission}><dt>{label}</dt><dd data-allowed={r.permissions.includes(permission)}>{r.permissions.includes(permission) ? "允许" : "—"}</dd></div>)}
+              </dl>
               {capabilities.length > 0 && <details className="role-capabilities">
                 <summary>完整权限<span>{capabilities.length} 项</span></summary>
                 <ul>{capabilities.map(capability => <li key={capability}>{capability}</li>)}</ul>
@@ -395,6 +394,7 @@ export function MembersPage() {
           })}
         </div>
       )}
+      </div>
       {id && kind === "teams" && adding && <Dialog open onOpenChange={setAdding} title="邀请成员">
         <InvitationForm id={id} roles={grantable} onSent={() => setAdding(false)}/>
       </Dialog>}
@@ -417,7 +417,7 @@ export function MembersPage() {
         <ErrorNotice error={update.error}/>
         <div className="dialog-footer">
           <Button variant="outline" disabled={update.isPending} onClick={() => setRemoving(null)}>取消</Button>
-          <Button variant="danger" busy={update.isPending} onClick={() => update.mutate({ member: removing, roleId: removing.role_id, active: false, scope: mutationScope })}>确认移出</Button>
+          <Button variant="danger" busy={update.isPending} onClick={() => update.mutate({ ...mutationScope, member: removing, roleId: removing.role_id, active: false })}>确认移出</Button>
         </div>
       </Dialog>}
       {leaving && myMembership && (
@@ -449,8 +449,8 @@ export function MembersPage() {
     </div>
   );
 }
-function ContributorList({ contributors, currentUserId }: { contributors: ProjectContributor[]; currentUserId?: string }) {
-  if (!contributors.length) return <Empty title="暂无编辑成员" description="成员编辑过这个项目后，会自动显示在这里。"/>;
+function ContributorList({ contributors, currentUserId, searching, onClear }: { contributors: ProjectContributor[]; currentUserId?: string; searching: boolean; onClear: () => void }) {
+  if (!contributors.length) return searching ? <Empty title="没有找到参与者"><Button variant="outline" onClick={onClear}>清除搜索</Button></Empty> : <Empty title="暂无编辑成员" description="成员编辑过这个项目后，会自动显示在这里。"/>;
   return <div className="members-table contributors-table" role="table" aria-label="项目编辑成员">
     <div className="members-head" role="row"><span role="columnheader">翻译伙伴</span><span role="columnheader">角色</span><span role="columnheader">最近编辑</span><span role="columnheader">状态</span></div>
     {contributors.map((member, index) => {
@@ -488,11 +488,10 @@ function RoleDialog({
       role?.permissions || ["project.read"],
     ),
     [level, setLevel] = useState(role?.management_level || Math.min(100,Math.max(1,maxLevel-1))),
-    client = useQueryClient(),actorId=useWorkspace(state=>state.user?.id),teamId=useWorkspace(state=>state.activeTeamId);
-  const scope=[actorId,teamId,kind,id,role?.id].join(":"),current=useRef(scope);current.current=scope;
-  useEffect(()=>{current.current=scope;return()=>{if(current.current===scope)current.current="";};},[scope]);
+    client = useQueryClient();
+  const { context, isCurrent, isSameActor } = useCommandContext([kind, id, role?.id]);
   const save = useMutation({
-    mutationFn: (_sent: {scope:string;actorId:string|undefined;teamId:string}) =>
+    mutationFn: (_sent: CommandContext) =>
       api(role ? `/roles/${role.id}` : `/${kind}/${id}/roles`, {
         method: role ? "PATCH" : "POST",
         body: {
@@ -503,9 +502,11 @@ function RoleDialog({
         },
       }),
     onSuccess: (_out,sent) => {
-      const workspace=useWorkspace.getState();if(workspace.user?.id!==sent.actorId)return;
+      if(!isSameActor(sent))return;
+      // A role change can change which projects its members can see.
+      void client.invalidateQueries({ queryKey: ["recent-projects"] });
       void client.invalidateQueries({ queryKey: ["roles", kind, id] });
-      if(current.current===sent.scope&&workspace.activeTeamId===sent.teamId)onClose();
+      if(isCurrent(sent))onClose();
     },
   });
   return (
@@ -519,7 +520,7 @@ function RoleDialog({
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if(!save.isPending&&name.trim()&&Number.isInteger(level)&&level>=1&&level<maxLevel&&e.currentTarget.reportValidity())save.mutate({scope,actorId,teamId});
+          if(!save.isPending&&name.trim()&&Number.isInteger(level)&&level>=1&&level<maxLevel&&e.currentTarget.reportValidity())save.mutate(context);
         }}
       >
         <div className="form-row">
@@ -533,7 +534,7 @@ function RoleDialog({
               onChange={(e) => setName(e.target.value)}
             />
           </Field>
-          <Field label="管理级别" hint="须低于你自己的管理级别。">
+          <Field label="管理级别" hint={`你的级别为 ${maxLevel}，可填写 1–${Math.max(1, maxLevel - 1)}。数值越大，可管理的下级角色越多。`}>
             <input
               type="number"
               disabled={save.isPending}
@@ -545,7 +546,8 @@ function RoleDialog({
             />
           </Field>
         </div>
-        <Field label="授予的权限">
+        <fieldset className="role-permissions-field">
+          <legend>授予的权限</legend>
           <div className="permission-grid">
             {allowed.map((p) => (
               <label key={p}>
@@ -565,10 +567,10 @@ function RoleDialog({
               </label>
             ))}
           </div>
-        </Field>
+        </fieldset>
         <ErrorNotice error={save.error} />
         <div className="dialog-footer">
-          <Button type="submit" busy={save.isPending}>
+          <Button type="submit" variant="primary" busy={save.isPending}>
             保存角色
           </Button>
         </div>

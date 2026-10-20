@@ -24,7 +24,7 @@ const (
 	// FieldVersion holds the string denoting the version field in the database.
 	FieldVersion = "version"
 	// Table holds the table name of the membership in the database.
-	Table = "memberships"
+	Table = "membership"
 )
 
 // Columns holds all SQL columns for membership fields.

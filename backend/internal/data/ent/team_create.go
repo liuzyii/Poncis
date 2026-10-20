@@ -39,16 +39,16 @@ func (_c *TeamCreate) SetNillableDescription(v *string) *TeamCreate {
 	return _c
 }
 
-// SetAvatarAssetID sets the "avatar_asset_id" field.
-func (_c *TeamCreate) SetAvatarAssetID(v int64) *TeamCreate {
-	_c.mutation.SetAvatarAssetID(v)
+// SetJoinPolicy sets the "join_policy" field.
+func (_c *TeamCreate) SetJoinPolicy(v string) *TeamCreate {
+	_c.mutation.SetJoinPolicy(v)
 	return _c
 }
 
-// SetNillableAvatarAssetID sets the "avatar_asset_id" field if the given value is not nil.
-func (_c *TeamCreate) SetNillableAvatarAssetID(v *int64) *TeamCreate {
+// SetNillableJoinPolicy sets the "join_policy" field if the given value is not nil.
+func (_c *TeamCreate) SetNillableJoinPolicy(v *string) *TeamCreate {
 	if v != nil {
-		_c.SetAvatarAssetID(*v)
+		_c.SetJoinPolicy(*v)
 	}
 	return _c
 }
@@ -80,6 +80,7 @@ func (_c *TeamCreate) Mutation() *TeamMutation {
 
 // Save creates the Team in the database.
 func (_c *TeamCreate) Save(ctx context.Context) (*Team, error) {
+	_c.defaults()
 	return withHooks(ctx, _c.sqlSave, _c.mutation, _c.hooks)
 }
 
@@ -105,10 +106,21 @@ func (_c *TeamCreate) ExecX(ctx context.Context) {
 	}
 }
 
+// defaults sets the default values of the builder before save.
+func (_c *TeamCreate) defaults() {
+	if _, ok := _c.mutation.JoinPolicy(); !ok {
+		v := team.DefaultJoinPolicy
+		_c.mutation.SetJoinPolicy(v)
+	}
+}
+
 // check runs all checks and user-defined validators on the builder.
 func (_c *TeamCreate) check() error {
 	if _, ok := _c.mutation.Name(); !ok {
 		return &ValidationError{Name: "name", err: errors.New(`ent: missing required field "Team.name"`)}
+	}
+	if _, ok := _c.mutation.JoinPolicy(); !ok {
+		return &ValidationError{Name: "join_policy", err: errors.New(`ent: missing required field "Team.join_policy"`)}
 	}
 	if v, ok := _c.mutation.ID(); ok {
 		if err := team.IDValidator(v); err != nil {
@@ -155,9 +167,9 @@ func (_c *TeamCreate) createSpec() (*Team, *sqlgraph.CreateSpec) {
 		_spec.SetField(team.FieldDescription, field.TypeString, value)
 		_node.Description = value
 	}
-	if value, ok := _c.mutation.AvatarAssetID(); ok {
-		_spec.SetField(team.FieldAvatarAssetID, field.TypeInt64, value)
-		_node.AvatarAssetID = &value
+	if value, ok := _c.mutation.JoinPolicy(); ok {
+		_spec.SetField(team.FieldJoinPolicy, field.TypeString, value)
+		_node.JoinPolicy = value
 	}
 	if value, ok := _c.mutation.Version(); ok {
 		_spec.SetField(team.FieldVersion, field.TypeInt64, value)
@@ -184,6 +196,7 @@ func (_c *TeamCreateBulk) Save(ctx context.Context) ([]*Team, error) {
 	for i := range _c.builders {
 		func(i int, root context.Context) {
 			builder := _c.builders[i]
+			builder.defaults()
 			var mut Mutator = MutateFunc(func(ctx context.Context, m Mutation) (Value, error) {
 				mutation, ok := m.(*TeamMutation)
 				if !ok {

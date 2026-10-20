@@ -5,11 +5,12 @@ import (
 
 	"poncis/backend/internal/biz/iam"
 	"poncis/backend/internal/data"
+	"poncis/backend/internal/data/redisstore"
 )
 
 // NewIdentity composes the account use cases without exposing storage to HTTP or CLI.
-func NewIdentity(db *pgxpool.Pool, secret []byte) (*iam.IdentityService, error) {
-	repository, err := data.NewIdentityRepository(db)
+func NewIdentity(db *pgxpool.Pool, secret []byte, memory *redisstore.Store) (*iam.IdentityService, error) {
+	repository, err := data.NewIdentityRepository(db, memory)
 	if err != nil {
 		return nil, err
 	}

@@ -63,9 +63,9 @@ func Description(v string) predicate.Team {
 	return predicate.Team(sql.FieldEQ(FieldDescription, v))
 }
 
-// AvatarAssetID applies equality check predicate on the "avatar_asset_id" field. It's identical to AvatarAssetIDEQ.
-func AvatarAssetID(v int64) predicate.Team {
-	return predicate.Team(sql.FieldEQ(FieldAvatarAssetID, v))
+// JoinPolicy applies equality check predicate on the "join_policy" field. It's identical to JoinPolicyEQ.
+func JoinPolicy(v string) predicate.Team {
+	return predicate.Team(sql.FieldEQ(FieldJoinPolicy, v))
 }
 
 // Version applies equality check predicate on the "version" field. It's identical to VersionEQ.
@@ -213,54 +213,69 @@ func DescriptionContainsFold(v string) predicate.Team {
 	return predicate.Team(sql.FieldContainsFold(FieldDescription, v))
 }
 
-// AvatarAssetIDEQ applies the EQ predicate on the "avatar_asset_id" field.
-func AvatarAssetIDEQ(v int64) predicate.Team {
-	return predicate.Team(sql.FieldEQ(FieldAvatarAssetID, v))
+// JoinPolicyEQ applies the EQ predicate on the "join_policy" field.
+func JoinPolicyEQ(v string) predicate.Team {
+	return predicate.Team(sql.FieldEQ(FieldJoinPolicy, v))
 }
 
-// AvatarAssetIDNEQ applies the NEQ predicate on the "avatar_asset_id" field.
-func AvatarAssetIDNEQ(v int64) predicate.Team {
-	return predicate.Team(sql.FieldNEQ(FieldAvatarAssetID, v))
+// JoinPolicyNEQ applies the NEQ predicate on the "join_policy" field.
+func JoinPolicyNEQ(v string) predicate.Team {
+	return predicate.Team(sql.FieldNEQ(FieldJoinPolicy, v))
 }
 
-// AvatarAssetIDIn applies the In predicate on the "avatar_asset_id" field.
-func AvatarAssetIDIn(vs ...int64) predicate.Team {
-	return predicate.Team(sql.FieldIn(FieldAvatarAssetID, vs...))
+// JoinPolicyIn applies the In predicate on the "join_policy" field.
+func JoinPolicyIn(vs ...string) predicate.Team {
+	return predicate.Team(sql.FieldIn(FieldJoinPolicy, vs...))
 }
 
-// AvatarAssetIDNotIn applies the NotIn predicate on the "avatar_asset_id" field.
-func AvatarAssetIDNotIn(vs ...int64) predicate.Team {
-	return predicate.Team(sql.FieldNotIn(FieldAvatarAssetID, vs...))
+// JoinPolicyNotIn applies the NotIn predicate on the "join_policy" field.
+func JoinPolicyNotIn(vs ...string) predicate.Team {
+	return predicate.Team(sql.FieldNotIn(FieldJoinPolicy, vs...))
 }
 
-// AvatarAssetIDGT applies the GT predicate on the "avatar_asset_id" field.
-func AvatarAssetIDGT(v int64) predicate.Team {
-	return predicate.Team(sql.FieldGT(FieldAvatarAssetID, v))
+// JoinPolicyGT applies the GT predicate on the "join_policy" field.
+func JoinPolicyGT(v string) predicate.Team {
+	return predicate.Team(sql.FieldGT(FieldJoinPolicy, v))
 }
 
-// AvatarAssetIDGTE applies the GTE predicate on the "avatar_asset_id" field.
-func AvatarAssetIDGTE(v int64) predicate.Team {
-	return predicate.Team(sql.FieldGTE(FieldAvatarAssetID, v))
+// JoinPolicyGTE applies the GTE predicate on the "join_policy" field.
+func JoinPolicyGTE(v string) predicate.Team {
+	return predicate.Team(sql.FieldGTE(FieldJoinPolicy, v))
 }
 
-// AvatarAssetIDLT applies the LT predicate on the "avatar_asset_id" field.
-func AvatarAssetIDLT(v int64) predicate.Team {
-	return predicate.Team(sql.FieldLT(FieldAvatarAssetID, v))
+// JoinPolicyLT applies the LT predicate on the "join_policy" field.
+func JoinPolicyLT(v string) predicate.Team {
+	return predicate.Team(sql.FieldLT(FieldJoinPolicy, v))
 }
 
-// AvatarAssetIDLTE applies the LTE predicate on the "avatar_asset_id" field.
-func AvatarAssetIDLTE(v int64) predicate.Team {
-	return predicate.Team(sql.FieldLTE(FieldAvatarAssetID, v))
+// JoinPolicyLTE applies the LTE predicate on the "join_policy" field.
+func JoinPolicyLTE(v string) predicate.Team {
+	return predicate.Team(sql.FieldLTE(FieldJoinPolicy, v))
 }
 
-// AvatarAssetIDIsNil applies the IsNil predicate on the "avatar_asset_id" field.
-func AvatarAssetIDIsNil() predicate.Team {
-	return predicate.Team(sql.FieldIsNull(FieldAvatarAssetID))
+// JoinPolicyContains applies the Contains predicate on the "join_policy" field.
+func JoinPolicyContains(v string) predicate.Team {
+	return predicate.Team(sql.FieldContains(FieldJoinPolicy, v))
 }
 
-// AvatarAssetIDNotNil applies the NotNil predicate on the "avatar_asset_id" field.
-func AvatarAssetIDNotNil() predicate.Team {
-	return predicate.Team(sql.FieldNotNull(FieldAvatarAssetID))
+// JoinPolicyHasPrefix applies the HasPrefix predicate on the "join_policy" field.
+func JoinPolicyHasPrefix(v string) predicate.Team {
+	return predicate.Team(sql.FieldHasPrefix(FieldJoinPolicy, v))
+}
+
+// JoinPolicyHasSuffix applies the HasSuffix predicate on the "join_policy" field.
+func JoinPolicyHasSuffix(v string) predicate.Team {
+	return predicate.Team(sql.FieldHasSuffix(FieldJoinPolicy, v))
+}
+
+// JoinPolicyEqualFold applies the EqualFold predicate on the "join_policy" field.
+func JoinPolicyEqualFold(v string) predicate.Team {
+	return predicate.Team(sql.FieldEqualFold(FieldJoinPolicy, v))
+}
+
+// JoinPolicyContainsFold applies the ContainsFold predicate on the "join_policy" field.
+func JoinPolicyContainsFold(v string) predicate.Team {
+	return predicate.Team(sql.FieldContainsFold(FieldJoinPolicy, v))
 }
 
 // VersionEQ applies the EQ predicate on the "version" field.

@@ -29,8 +29,6 @@ const (
 	FieldCreatedAt = "created_at"
 	// FieldExpiresAt holds the string denoting the expires_at field in the database.
 	FieldExpiresAt = "expires_at"
-	// FieldDecidedBy holds the string denoting the decided_by field in the database.
-	FieldDecidedBy = "decided_by"
 	// FieldDecidedAt holds the string denoting the decided_at field in the database.
 	FieldDecidedAt = "decided_at"
 	// FieldUserName holds the string denoting the user_name field in the database.
@@ -42,7 +40,7 @@ const (
 	// FieldRoleName holds the string denoting the role_name field in the database.
 	FieldRoleName = "role_name"
 	// Table holds the table name of the membershiprequestdetail in the database.
-	Table = "membership_request_details"
+	Table = "membership_request_detail"
 )
 
 // Columns holds all SQL columns for membershiprequestdetail fields.
@@ -57,7 +55,6 @@ var Columns = []string{
 	FieldVersion,
 	FieldCreatedAt,
 	FieldExpiresAt,
-	FieldDecidedBy,
 	FieldDecidedAt,
 	FieldUserName,
 	FieldCreatorName,
@@ -133,11 +130,6 @@ func ByCreatedAt(opts ...sql.OrderTermOption) OrderOption {
 // ByExpiresAt orders the results by the expires_at field.
 func ByExpiresAt(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldExpiresAt, opts...).ToFunc()
-}
-
-// ByDecidedBy orders the results by the decided_by field.
-func ByDecidedBy(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldDecidedBy, opts...).ToFunc()
 }
 
 // ByDecidedAt orders the results by the decided_at field.

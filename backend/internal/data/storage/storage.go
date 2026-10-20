@@ -8,11 +8,7 @@ import (
 // NewStorage selects one adapter from the environment. Assets contain only paths;
 // the configured adapter owns the storage root, bucket and endpoint.
 func NewStorage(cfg Config, optional bool) (delivery.ObjectStore, error) {
-	provider := cfg.StorageProvider
-	if provider == "" {
-		provider = "oss"
-	}
-	switch provider {
+	switch cfg.StorageProvider {
 	case "local":
 		return NewLocal(cfg)
 	case "oss":

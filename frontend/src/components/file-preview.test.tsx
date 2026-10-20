@@ -1,23 +1,20 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { FileDetail, ProjectFile, Source } from "../lib/types";
+import type { Page, PageDetail, Source } from "../lib/types";
 import { FilePreview } from "./file-preview";
 import { ApiError } from "../lib/api";
 
-const file: ProjectFile = {
-  id: "101", project_id: "201", parent_id: null, name: "i-0005.jpg", display_name: "i-0005", kind: "image",
-  order_key: 0, active_version_id: "301", archived: false, version: 1,
+const file: Page = {
+  id: "101", project_id: "201", name: "i-0005.jpg", display_name: "i-0005", kind: "image",
+  order_key: 0, asset_id: "501",
 };
 const displayName = "i-0005";
 const source: Source = {
-  id: "401", file_version_id: "301", order_key: 1, content: "原文", x: 0.1, y: 0.2,
-  position_type: "inside", requirement: "required", archived: false, text_version: 1, version: 1,
+  id: "401", page_id: "101", order: 1, raw: "原文", x: 0.1, y: 0.2,
+  position_type: "inside",
 };
-const detail: FileDetail = {
-  file, versions: [{ id: "301", file_id: file.id, version_no: 1, previous_version_id: null,
-    asset_id: "501", source_set_version: 1, no_text: false, created_at: null }], sources: [source],
-};
+const detail: PageDetail = { page: file, sources: [source] };
 
 beforeEach(() => {
   vi.stubGlobal("IntersectionObserver", class { observe() {} disconnect() {} });
@@ -26,7 +23,7 @@ afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(
 
 function show(onManage?: () => void) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  client.setQueryData(["file", file.id], detail);
+  client.setQueryData(["page", file.id], detail);
   client.setQueryData(["asset-url", "501", "cover"], { url: "https://preview.example.invalid/page.jpg", expires_at: new Date(Date.now() + 15 * 60_000).toISOString() });
   const onOpen = vi.fn(), fetch = vi.spyOn(globalThis, "fetch");
   const view = render(<QueryClientProvider client={client}>
@@ -40,7 +37,7 @@ it("hides a cached preview and source count after its file access is revoked",as
  expect(screen.getByRole("img",{name:displayName})).toBeTruthy();
  // The lazy observer can be disabled while a separate project read revokes this shared cache.
  await act(async()=>{
-  await client.fetchQuery({queryKey:["file",file.id],staleTime:0,retry:false,queryFn:()=>Promise.reject(new ApiError(403,"forbidden","权限不足"))}).catch(()=>{});
+  await client.fetchQuery({queryKey:["page",file.id],staleTime:0,retry:false,queryFn:()=>Promise.reject(new ApiError(403,"forbidden","权限不足"))}).catch(()=>{});
  });
  await waitFor(()=>expect(screen.queryByRole("img",{name:displayName})).toBeNull());
  expect(screen.getByText("预览不可用")).toBeTruthy();

@@ -12,58 +12,54 @@ import (
 // Tx is a transactional client that is created by calling Client.Tx().
 type Tx struct {
 	config
-	// AnalysisTask is the client for interacting with the AnalysisTask builders.
-	AnalysisTask *AnalysisTaskClient
+	// AnalysisRun is the client for interacting with the AnalysisRun builders.
+	AnalysisRun *AnalysisRunClient
 	// Asset is the client for interacting with the Asset builders.
 	Asset *AssetClient
 	// Comment is the client for interacting with the Comment builders.
 	Comment *CommentClient
-	// ExportTask is the client for interacting with the ExportTask builders.
-	ExportTask *ExportTaskClient
-	// File is the client for interacting with the File builders.
-	File *FileClient
-	// FileVersion is the client for interacting with the FileVersion builders.
-	FileVersion *FileVersionClient
-	// JoinSetting is the client for interacting with the JoinSetting builders.
-	JoinSetting *JoinSettingClient
+	// CommentDetail is the client for interacting with the CommentDetail builders.
+	CommentDetail *CommentDetailClient
+	// CurrentProof is the client for interacting with the CurrentProof builders.
+	CurrentProof *CurrentProofClient
+	// CurrentTerm is the client for interacting with the CurrentTerm builders.
+	CurrentTerm *CurrentTermClient
+	// CurrentTranslation is the client for interacting with the CurrentTranslation builders.
+	CurrentTranslation *CurrentTranslationClient
+	// ExportRun is the client for interacting with the ExportRun builders.
+	ExportRun *ExportRunClient
 	// Membership is the client for interacting with the Membership builders.
 	Membership *MembershipClient
 	// MembershipRequest is the client for interacting with the MembershipRequest builders.
 	MembershipRequest *MembershipRequestClient
 	// MembershipRequestDetail is the client for interacting with the MembershipRequestDetail builders.
 	MembershipRequestDetail *MembershipRequestDetailClient
-	// OperationRequest is the client for interacting with the OperationRequest builders.
-	OperationRequest *OperationRequestClient
-	// Outbox is the client for interacting with the Outbox builders.
-	Outbox *OutboxClient
-	// PrefillTask is the client for interacting with the PrefillTask builders.
-	PrefillTask *PrefillTaskClient
+	// Page is the client for interacting with the Page builders.
+	Page *PageClient
 	// Project is the client for interacting with the Project builders.
 	Project *ProjectClient
 	// ProjectDetail is the client for interacting with the ProjectDetail builders.
 	ProjectDetail *ProjectDetailClient
 	// ProjectSet is the client for interacting with the ProjectSet builders.
 	ProjectSet *ProjectSetClient
-	// ProjectTag is the client for interacting with the ProjectTag builders.
-	ProjectTag *ProjectTagClient
 	// ProjectUserEdit is the client for interacting with the ProjectUserEdit builders.
 	ProjectUserEdit *ProjectUserEditClient
+	// Proof is the client for interacting with the Proof builders.
+	Proof *ProofClient
 	// Role is the client for interacting with the Role builders.
 	Role *RoleClient
 	// RoleDetail is the client for interacting with the RoleDetail builders.
 	RoleDetail *RoleDetailClient
 	// RolePermission is the client for interacting with the RolePermission builders.
 	RolePermission *RolePermissionClient
-	// Session is the client for interacting with the Session builders.
-	Session *SessionClient
 	// Source is the client for interacting with the Source builders.
 	Source *SourceClient
-	// SourceHistory is the client for interacting with the SourceHistory builders.
-	SourceHistory *SourceHistoryClient
-	// Target is the client for interacting with the Target builders.
-	Target *TargetClient
-	// TargetDetail is the client for interacting with the TargetDetail builders.
-	TargetDetail *TargetDetailClient
+	// SourceDetail is the client for interacting with the SourceDetail builders.
+	SourceDetail *SourceDetailClient
+	// Task is the client for interacting with the Task builders.
+	Task *TaskClient
+	// TaskItem is the client for interacting with the TaskItem builders.
+	TaskItem *TaskItemClient
 	// Team is the client for interacting with the Team builders.
 	Team *TeamClient
 	// Term is the client for interacting with the Term builders.
@@ -72,14 +68,12 @@ type Tx struct {
 	TermBase *TermBaseClient
 	// TermBaseDetail is the client for interacting with the TermBaseDetail builders.
 	TermBaseDetail *TermBaseDetailClient
-	// TermHistory is the client for interacting with the TermHistory builders.
-	TermHistory *TermHistoryClient
 	// Translation is the client for interacting with the Translation builders.
 	Translation *TranslationClient
-	// TranslationHistory is the client for interacting with the TranslationHistory builders.
-	TranslationHistory *TranslationHistoryClient
 	// User is the client for interacting with the User builders.
 	User *UserClient
+	// WorkRun is the client for interacting with the WorkRun builders.
+	WorkRun *WorkRunClient
 
 	// lazily loaded.
 	client     *Client
@@ -211,40 +205,37 @@ func (tx *Tx) Client() *Client {
 }
 
 func (tx *Tx) init() {
-	tx.AnalysisTask = NewAnalysisTaskClient(tx.config)
+	tx.AnalysisRun = NewAnalysisRunClient(tx.config)
 	tx.Asset = NewAssetClient(tx.config)
 	tx.Comment = NewCommentClient(tx.config)
-	tx.ExportTask = NewExportTaskClient(tx.config)
-	tx.File = NewFileClient(tx.config)
-	tx.FileVersion = NewFileVersionClient(tx.config)
-	tx.JoinSetting = NewJoinSettingClient(tx.config)
+	tx.CommentDetail = NewCommentDetailClient(tx.config)
+	tx.CurrentProof = NewCurrentProofClient(tx.config)
+	tx.CurrentTerm = NewCurrentTermClient(tx.config)
+	tx.CurrentTranslation = NewCurrentTranslationClient(tx.config)
+	tx.ExportRun = NewExportRunClient(tx.config)
 	tx.Membership = NewMembershipClient(tx.config)
 	tx.MembershipRequest = NewMembershipRequestClient(tx.config)
 	tx.MembershipRequestDetail = NewMembershipRequestDetailClient(tx.config)
-	tx.OperationRequest = NewOperationRequestClient(tx.config)
-	tx.Outbox = NewOutboxClient(tx.config)
-	tx.PrefillTask = NewPrefillTaskClient(tx.config)
+	tx.Page = NewPageClient(tx.config)
 	tx.Project = NewProjectClient(tx.config)
 	tx.ProjectDetail = NewProjectDetailClient(tx.config)
 	tx.ProjectSet = NewProjectSetClient(tx.config)
-	tx.ProjectTag = NewProjectTagClient(tx.config)
 	tx.ProjectUserEdit = NewProjectUserEditClient(tx.config)
+	tx.Proof = NewProofClient(tx.config)
 	tx.Role = NewRoleClient(tx.config)
 	tx.RoleDetail = NewRoleDetailClient(tx.config)
 	tx.RolePermission = NewRolePermissionClient(tx.config)
-	tx.Session = NewSessionClient(tx.config)
 	tx.Source = NewSourceClient(tx.config)
-	tx.SourceHistory = NewSourceHistoryClient(tx.config)
-	tx.Target = NewTargetClient(tx.config)
-	tx.TargetDetail = NewTargetDetailClient(tx.config)
+	tx.SourceDetail = NewSourceDetailClient(tx.config)
+	tx.Task = NewTaskClient(tx.config)
+	tx.TaskItem = NewTaskItemClient(tx.config)
 	tx.Team = NewTeamClient(tx.config)
 	tx.Term = NewTermClient(tx.config)
 	tx.TermBase = NewTermBaseClient(tx.config)
 	tx.TermBaseDetail = NewTermBaseDetailClient(tx.config)
-	tx.TermHistory = NewTermHistoryClient(tx.config)
 	tx.Translation = NewTranslationClient(tx.config)
-	tx.TranslationHistory = NewTranslationHistoryClient(tx.config)
 	tx.User = NewUserClient(tx.config)
+	tx.WorkRun = NewWorkRunClient(tx.config)
 }
 
 // txDriver wraps the given dialect.Tx with a nop dialect.Driver implementation.
@@ -254,7 +245,7 @@ func (tx *Tx) init() {
 // of them in order to commit or rollback the transaction.
 //
 // If a closed transaction is embedded in one of the generated entities, and the entity
-// applies a query, for example: AnalysisTask.QueryXXX(), the query will be executed
+// applies a query, for example: AnalysisRun.QueryXXX(), the query will be executed
 // through the driver which created this transaction.
 //
 // Note that txDriver is not goroutine safe.

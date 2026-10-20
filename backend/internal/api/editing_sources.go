@@ -1,7 +1,7 @@
 package api
 
 import (
-	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -10,116 +10,69 @@ import (
 )
 
 type sourceEditRequest struct {
-	ExpectedVersion int64    `json:"expected_version"`
-	Content         *string  `json:"content"`
-	X               *float64 `json:"x"`
-	Y               *float64 `json:"y"`
-	ClearPosition   bool     `json:"clear_position"`
-	PositionType    *string  `json:"position_type"`
-	OrderKey        *int64   `json:"order_key"`
-	Requirement     *string  `json:"requirement"`
-	Archived        *bool    `json:"archived"`
-}
-type sourceResponse struct {
-	ID            int64    `json:"id,string"`
-	FileVersionID int64    `json:"file_version_id,string"`
-	OrderKey      int64    `json:"order_key"`
-	Content       string   `json:"content"`
+	Raw           *string  `json:"raw"`
 	X             *float64 `json:"x"`
 	Y             *float64 `json:"y"`
+	ClearPosition bool     `json:"clear_position"`
 	PositionType  *string  `json:"position_type"`
-	Requirement   string   `json:"requirement"`
-	Archived      bool     `json:"archived"`
-	TextVersion   int64    `json:"text_version"`
-	Version       int64    `json:"version"`
+	Order         *int64   `json:"order"`
 }
-type proofreadRequest struct {
-	ExpectedVersion *int64 `json:"expected_version"`
+type sourceResponse struct {
+	ID           int64                `json:"id,string"`
+	PageID       int64                `json:"page_id,string"`
+	Order        int64                `json:"order"`
+	Raw          string               `json:"raw"`
+	X            *float64             `json:"x"`
+	Y            *float64             `json:"y"`
+	PositionType *string              `json:"position_type"`
+	Requirement  string               `json:"requirement"`
+	Translation  *translationResponse `json:"translation,omitempty"`
+	Proof        *proofResponse       `json:"proof,omitempty"`
 }
-type restoreTranslationRequest struct {
-	HistoryID int64 `json:"history_id,string"`
-}
-
-// editSource saves one original text line. The request is already authenticated and authorized for
-// this route, so the command receives the signed-in identity and no permissions.
-func (a *API) editSource(c *gin.Context) (any, error) {
-	in, err := decode[sourceEditRequest](c)
-	if err != nil {
-		return nil, err
-	}
-	value, err := a.Editing.EditSource(c.Request.Context(), biz.Actor{ID: actor(c).ID}, editing.EditSourceCommand{
-		ID: requestID(c.Param("id")),
-		Patch: editing.SourcePatch{
-			ExpectedVersion: in.ExpectedVersion,
-			Content:         in.Content,
-			X:               in.X,
-			Y:               in.Y,
-			ClearPosition:   in.ClearPosition,
-			PositionType:    in.PositionType,
-			OrderKey:        in.OrderKey,
-			Requirement:     in.Requirement,
-			Archived:        in.Archived,
-		},
-	})
-	if err != nil {
-		return nil, err
-	}
-	return sourceDTO(value), nil
-}
-
-// proofreadTranslation confirms with PUT and withdraws with DELETE on the same path.
-func (a *API) proofreadTranslation(c *gin.Context) (any, error) {
-	in, err := decode[proofreadRequest](c)
-	if err != nil {
-		return nil, err
-	}
-	version, err := requiredVersion(in.ExpectedVersion, false)
-	if err != nil {
-		return nil, err
-	}
-	value, err := a.Editing.Proofread(c.Request.Context(), biz.Actor{ID: actor(c).ID}, editing.ProofreadCommand{
-		ID:              requestID(c.Param("id")),
-		Selected:        c.Request.Method == http.MethodPut,
-		ExpectedVersion: version,
-	})
-	if err != nil {
-		return nil, err
-	}
-	return translationDTO(value), nil
-}
-
-// restoreCurrentTranslation brings one revision back as the shared current translation through
-// the same last-write-wins save used for a manual edit.
-func (a *API) restoreCurrentTranslation(c *gin.Context) (any, error) {
-	in, err := decode[restoreTranslationRequest](c)
-	if err != nil {
-		return nil, err
-	}
-	if err = requireID(in.HistoryID); err != nil {
-		return nil, err
-	}
-	value, err := a.Editing.RestoreTranslation(c.Request.Context(), biz.Actor{ID: actor(c).ID}, editing.RestoreTranslationCommand{
-		ID:        requestID(c.Param("id")),
-		HistoryID: in.HistoryID,
-	})
-	if err != nil {
-		return nil, err
-	}
-	return translationDTO(value), nil
+type proofResponse struct {
+	ID          int64      `json:"id,string"`
+	ProjectID   int64      `json:"project_id,string"`
+	SourceID    int64      `json:"source_id,string"`
+	Content     string     `json:"content"`
+	CreatedBy   *int64     `json:"created_by,string"`
+	CreatorName string     `json:"creator_name"`
+	CreatedAt   *time.Time `json:"created_at"`
 }
 
 func sourceDTO(value editing.Source) sourceResponse {
-	return sourceResponse{
-		ID:            value.ID,
-		FileVersionID: value.FileVersionID,
-		OrderKey:      value.OrderKey,
-		Content:       value.Content,
-		X:             value.X,
-		Y:             value.Y,
-		PositionType:  value.PositionType,
-		Requirement:   value.Requirement,
-		Archived:      value.Archived,
-		TextVersion:   value.TextVersion,
-		Version:       value.Version,
+	out := sourceResponse{
+		ID:           value.ID,
+		PageID:       value.PageID,
+		Order:        value.Order,
+		Raw:          value.Raw,
+		X:            value.X,
+		Y:            value.Y,
+		PositionType: value.PositionType,
+		Requirement:  value.Requirement,
 	}
+	if value.Translation != nil {
+		translation := translationDTO(*value.Translation)
+		out.Translation = &translation
+	}
+	if value.Proof != nil {
+		proof := proofDTO(*value.Proof)
+		out.Proof = &proof
+	}
+	return out
+}
+
+func proofDTO(value editing.Proof) proofResponse {
+	return proofResponse{
+		ID:          value.ID,
+		ProjectID:   value.ProjectID,
+		SourceID:    value.SourceID,
+		Content:     value.Content,
+		CreatedBy:   value.CreatedBy,
+		CreatorName: value.CreatorName,
+		CreatedAt:   value.CreatedAt,
+	}
+}
+
+func (a *API) deleteSource(c *gin.Context) (any, error) {
+	return nil, a.Documents.DeleteSource(c.Request.Context(), biz.Actor{ID: actor(c).ID}, requestID(c.Param("id")))
 }

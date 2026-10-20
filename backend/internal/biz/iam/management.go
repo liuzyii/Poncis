@@ -65,7 +65,6 @@ type ManagementReader interface {
 	Contributors(context.Context, int64) ([]Contributor, error)
 }
 type ManagementService struct{ reader ManagementReader }
-
 type RoleDraft struct {
 	Name            string
 	Permissions     []string

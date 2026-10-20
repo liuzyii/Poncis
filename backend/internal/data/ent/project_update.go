@@ -4,16 +4,13 @@ package ent
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"poncis/backend/internal/data/ent/predicate"
 	"poncis/backend/internal/data/ent/project"
-	"time"
 
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
-	"entgo.io/ent/dialect/sql/sqljson"
 	"entgo.io/ent/schema/field"
 )
 
@@ -62,46 +59,6 @@ func (_u *ProjectUpdate) SetNillableDescription(v *string) *ProjectUpdate {
 // ClearDescription clears the value of the "description" field.
 func (_u *ProjectUpdate) ClearDescription() *ProjectUpdate {
 	_u.mutation.ClearDescription()
-	return _u
-}
-
-// SetSourceTitle sets the "source_title" field.
-func (_u *ProjectUpdate) SetSourceTitle(v string) *ProjectUpdate {
-	_u.mutation.SetSourceTitle(v)
-	return _u
-}
-
-// SetNillableSourceTitle sets the "source_title" field if the given value is not nil.
-func (_u *ProjectUpdate) SetNillableSourceTitle(v *string) *ProjectUpdate {
-	if v != nil {
-		_u.SetSourceTitle(*v)
-	}
-	return _u
-}
-
-// ClearSourceTitle clears the value of the "source_title" field.
-func (_u *ProjectUpdate) ClearSourceTitle() *ProjectUpdate {
-	_u.mutation.ClearSourceTitle()
-	return _u
-}
-
-// SetTargetTitle sets the "target_title" field.
-func (_u *ProjectUpdate) SetTargetTitle(v string) *ProjectUpdate {
-	_u.mutation.SetTargetTitle(v)
-	return _u
-}
-
-// SetNillableTargetTitle sets the "target_title" field if the given value is not nil.
-func (_u *ProjectUpdate) SetNillableTargetTitle(v *string) *ProjectUpdate {
-	if v != nil {
-		_u.SetTargetTitle(*v)
-	}
-	return _u
-}
-
-// ClearTargetTitle clears the value of the "target_title" field.
-func (_u *ProjectUpdate) ClearTargetTitle() *ProjectUpdate {
-	_u.mutation.ClearTargetTitle()
 	return _u
 }
 
@@ -173,95 +130,24 @@ func (_u *ProjectUpdate) AddProjectSetID(v int64) *ProjectUpdate {
 	return _u
 }
 
-// SetTermExtractToken sets the "term_extract_token" field.
-func (_u *ProjectUpdate) SetTermExtractToken(v string) *ProjectUpdate {
-	_u.mutation.SetTermExtractToken(v)
-	return _u
-}
-
-// SetNillableTermExtractToken sets the "term_extract_token" field if the given value is not nil.
-func (_u *ProjectUpdate) SetNillableTermExtractToken(v *string) *ProjectUpdate {
-	if v != nil {
-		_u.SetTermExtractToken(*v)
-	}
-	return _u
-}
-
-// ClearTermExtractToken clears the value of the "term_extract_token" field.
-func (_u *ProjectUpdate) ClearTermExtractToken() *ProjectUpdate {
-	_u.mutation.ClearTermExtractToken()
-	return _u
-}
-
-// SetTermExtractStartedAt sets the "term_extract_started_at" field.
-func (_u *ProjectUpdate) SetTermExtractStartedAt(v time.Time) *ProjectUpdate {
-	_u.mutation.SetTermExtractStartedAt(v)
-	return _u
-}
-
-// SetNillableTermExtractStartedAt sets the "term_extract_started_at" field if the given value is not nil.
-func (_u *ProjectUpdate) SetNillableTermExtractStartedAt(v *time.Time) *ProjectUpdate {
-	if v != nil {
-		_u.SetTermExtractStartedAt(*v)
-	}
-	return _u
-}
-
-// ClearTermExtractStartedAt clears the value of the "term_extract_started_at" field.
-func (_u *ProjectUpdate) ClearTermExtractStartedAt() *ProjectUpdate {
-	_u.mutation.ClearTermExtractStartedAt()
-	return _u
-}
-
-// SetLastTermExtractHash sets the "last_term_extract_hash" field.
-func (_u *ProjectUpdate) SetLastTermExtractHash(v string) *ProjectUpdate {
-	_u.mutation.SetLastTermExtractHash(v)
-	return _u
-}
-
-// SetNillableLastTermExtractHash sets the "last_term_extract_hash" field if the given value is not nil.
-func (_u *ProjectUpdate) SetNillableLastTermExtractHash(v *string) *ProjectUpdate {
-	if v != nil {
-		_u.SetLastTermExtractHash(*v)
-	}
-	return _u
-}
-
-// ClearLastTermExtractHash clears the value of the "last_term_extract_hash" field.
-func (_u *ProjectUpdate) ClearLastTermExtractHash() *ProjectUpdate {
-	_u.mutation.ClearLastTermExtractHash()
-	return _u
-}
-
-// SetLastTermExtractResult sets the "last_term_extract_result" field.
-func (_u *ProjectUpdate) SetLastTermExtractResult(v json.RawMessage) *ProjectUpdate {
-	_u.mutation.SetLastTermExtractResult(v)
-	return _u
-}
-
-// AppendLastTermExtractResult appends value to the "last_term_extract_result" field.
-func (_u *ProjectUpdate) AppendLastTermExtractResult(v json.RawMessage) *ProjectUpdate {
-	_u.mutation.AppendLastTermExtractResult(v)
-	return _u
-}
-
-// ClearLastTermExtractResult clears the value of the "last_term_extract_result" field.
-func (_u *ProjectUpdate) ClearLastTermExtractResult() *ProjectUpdate {
-	_u.mutation.ClearLastTermExtractResult()
-	return _u
-}
-
 // SetCreatedAt sets the "created_at" field.
-func (_u *ProjectUpdate) SetCreatedAt(v time.Time) *ProjectUpdate {
+func (_u *ProjectUpdate) SetCreatedAt(v int64) *ProjectUpdate {
+	_u.mutation.ResetCreatedAt()
 	_u.mutation.SetCreatedAt(v)
 	return _u
 }
 
 // SetNillableCreatedAt sets the "created_at" field if the given value is not nil.
-func (_u *ProjectUpdate) SetNillableCreatedAt(v *time.Time) *ProjectUpdate {
+func (_u *ProjectUpdate) SetNillableCreatedAt(v *int64) *ProjectUpdate {
 	if v != nil {
 		_u.SetCreatedAt(*v)
 	}
+	return _u
+}
+
+// AddCreatedAt adds value to the "created_at" field.
+func (_u *ProjectUpdate) AddCreatedAt(v int64) *ProjectUpdate {
+	_u.mutation.AddCreatedAt(v)
 	return _u
 }
 
@@ -327,18 +213,6 @@ func (_u *ProjectUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if _u.mutation.DescriptionCleared() {
 		_spec.ClearField(project.FieldDescription, field.TypeString)
 	}
-	if value, ok := _u.mutation.SourceTitle(); ok {
-		_spec.SetField(project.FieldSourceTitle, field.TypeString, value)
-	}
-	if _u.mutation.SourceTitleCleared() {
-		_spec.ClearField(project.FieldSourceTitle, field.TypeString)
-	}
-	if value, ok := _u.mutation.TargetTitle(); ok {
-		_spec.SetField(project.FieldTargetTitle, field.TypeString, value)
-	}
-	if _u.mutation.TargetTitleCleared() {
-		_spec.ClearField(project.FieldTargetTitle, field.TypeString)
-	}
 	if value, ok := _u.mutation.Status(); ok {
 		_spec.SetField(project.FieldStatus, field.TypeString, value)
 	}
@@ -360,40 +234,14 @@ func (_u *ProjectUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if value, ok := _u.mutation.AddedProjectSetID(); ok {
 		_spec.AddField(project.FieldProjectSetID, field.TypeInt64, value)
 	}
-	if value, ok := _u.mutation.TermExtractToken(); ok {
-		_spec.SetField(project.FieldTermExtractToken, field.TypeString, value)
-	}
-	if _u.mutation.TermExtractTokenCleared() {
-		_spec.ClearField(project.FieldTermExtractToken, field.TypeString)
-	}
-	if value, ok := _u.mutation.TermExtractStartedAt(); ok {
-		_spec.SetField(project.FieldTermExtractStartedAt, field.TypeTime, value)
-	}
-	if _u.mutation.TermExtractStartedAtCleared() {
-		_spec.ClearField(project.FieldTermExtractStartedAt, field.TypeTime)
-	}
-	if value, ok := _u.mutation.LastTermExtractHash(); ok {
-		_spec.SetField(project.FieldLastTermExtractHash, field.TypeString, value)
-	}
-	if _u.mutation.LastTermExtractHashCleared() {
-		_spec.ClearField(project.FieldLastTermExtractHash, field.TypeString)
-	}
-	if value, ok := _u.mutation.LastTermExtractResult(); ok {
-		_spec.SetField(project.FieldLastTermExtractResult, field.TypeJSON, value)
-	}
-	if value, ok := _u.mutation.AppendedLastTermExtractResult(); ok {
-		_spec.AddModifier(func(u *sql.UpdateBuilder) {
-			sqljson.Append(u, project.FieldLastTermExtractResult, value)
-		})
-	}
-	if _u.mutation.LastTermExtractResultCleared() {
-		_spec.ClearField(project.FieldLastTermExtractResult, field.TypeJSON)
-	}
 	if value, ok := _u.mutation.CreatedAt(); ok {
-		_spec.SetField(project.FieldCreatedAt, field.TypeTime, value)
+		_spec.SetField(project.FieldCreatedAt, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedCreatedAt(); ok {
+		_spec.AddField(project.FieldCreatedAt, field.TypeInt64, value)
 	}
 	if _u.mutation.CreatedAtCleared() {
-		_spec.ClearField(project.FieldCreatedAt, field.TypeTime)
+		_spec.ClearField(project.FieldCreatedAt, field.TypeInt64)
 	}
 	_spec.AddModifiers(_u.modifiers...)
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
@@ -448,46 +296,6 @@ func (_u *ProjectUpdateOne) SetNillableDescription(v *string) *ProjectUpdateOne 
 // ClearDescription clears the value of the "description" field.
 func (_u *ProjectUpdateOne) ClearDescription() *ProjectUpdateOne {
 	_u.mutation.ClearDescription()
-	return _u
-}
-
-// SetSourceTitle sets the "source_title" field.
-func (_u *ProjectUpdateOne) SetSourceTitle(v string) *ProjectUpdateOne {
-	_u.mutation.SetSourceTitle(v)
-	return _u
-}
-
-// SetNillableSourceTitle sets the "source_title" field if the given value is not nil.
-func (_u *ProjectUpdateOne) SetNillableSourceTitle(v *string) *ProjectUpdateOne {
-	if v != nil {
-		_u.SetSourceTitle(*v)
-	}
-	return _u
-}
-
-// ClearSourceTitle clears the value of the "source_title" field.
-func (_u *ProjectUpdateOne) ClearSourceTitle() *ProjectUpdateOne {
-	_u.mutation.ClearSourceTitle()
-	return _u
-}
-
-// SetTargetTitle sets the "target_title" field.
-func (_u *ProjectUpdateOne) SetTargetTitle(v string) *ProjectUpdateOne {
-	_u.mutation.SetTargetTitle(v)
-	return _u
-}
-
-// SetNillableTargetTitle sets the "target_title" field if the given value is not nil.
-func (_u *ProjectUpdateOne) SetNillableTargetTitle(v *string) *ProjectUpdateOne {
-	if v != nil {
-		_u.SetTargetTitle(*v)
-	}
-	return _u
-}
-
-// ClearTargetTitle clears the value of the "target_title" field.
-func (_u *ProjectUpdateOne) ClearTargetTitle() *ProjectUpdateOne {
-	_u.mutation.ClearTargetTitle()
 	return _u
 }
 
@@ -559,95 +367,24 @@ func (_u *ProjectUpdateOne) AddProjectSetID(v int64) *ProjectUpdateOne {
 	return _u
 }
 
-// SetTermExtractToken sets the "term_extract_token" field.
-func (_u *ProjectUpdateOne) SetTermExtractToken(v string) *ProjectUpdateOne {
-	_u.mutation.SetTermExtractToken(v)
-	return _u
-}
-
-// SetNillableTermExtractToken sets the "term_extract_token" field if the given value is not nil.
-func (_u *ProjectUpdateOne) SetNillableTermExtractToken(v *string) *ProjectUpdateOne {
-	if v != nil {
-		_u.SetTermExtractToken(*v)
-	}
-	return _u
-}
-
-// ClearTermExtractToken clears the value of the "term_extract_token" field.
-func (_u *ProjectUpdateOne) ClearTermExtractToken() *ProjectUpdateOne {
-	_u.mutation.ClearTermExtractToken()
-	return _u
-}
-
-// SetTermExtractStartedAt sets the "term_extract_started_at" field.
-func (_u *ProjectUpdateOne) SetTermExtractStartedAt(v time.Time) *ProjectUpdateOne {
-	_u.mutation.SetTermExtractStartedAt(v)
-	return _u
-}
-
-// SetNillableTermExtractStartedAt sets the "term_extract_started_at" field if the given value is not nil.
-func (_u *ProjectUpdateOne) SetNillableTermExtractStartedAt(v *time.Time) *ProjectUpdateOne {
-	if v != nil {
-		_u.SetTermExtractStartedAt(*v)
-	}
-	return _u
-}
-
-// ClearTermExtractStartedAt clears the value of the "term_extract_started_at" field.
-func (_u *ProjectUpdateOne) ClearTermExtractStartedAt() *ProjectUpdateOne {
-	_u.mutation.ClearTermExtractStartedAt()
-	return _u
-}
-
-// SetLastTermExtractHash sets the "last_term_extract_hash" field.
-func (_u *ProjectUpdateOne) SetLastTermExtractHash(v string) *ProjectUpdateOne {
-	_u.mutation.SetLastTermExtractHash(v)
-	return _u
-}
-
-// SetNillableLastTermExtractHash sets the "last_term_extract_hash" field if the given value is not nil.
-func (_u *ProjectUpdateOne) SetNillableLastTermExtractHash(v *string) *ProjectUpdateOne {
-	if v != nil {
-		_u.SetLastTermExtractHash(*v)
-	}
-	return _u
-}
-
-// ClearLastTermExtractHash clears the value of the "last_term_extract_hash" field.
-func (_u *ProjectUpdateOne) ClearLastTermExtractHash() *ProjectUpdateOne {
-	_u.mutation.ClearLastTermExtractHash()
-	return _u
-}
-
-// SetLastTermExtractResult sets the "last_term_extract_result" field.
-func (_u *ProjectUpdateOne) SetLastTermExtractResult(v json.RawMessage) *ProjectUpdateOne {
-	_u.mutation.SetLastTermExtractResult(v)
-	return _u
-}
-
-// AppendLastTermExtractResult appends value to the "last_term_extract_result" field.
-func (_u *ProjectUpdateOne) AppendLastTermExtractResult(v json.RawMessage) *ProjectUpdateOne {
-	_u.mutation.AppendLastTermExtractResult(v)
-	return _u
-}
-
-// ClearLastTermExtractResult clears the value of the "last_term_extract_result" field.
-func (_u *ProjectUpdateOne) ClearLastTermExtractResult() *ProjectUpdateOne {
-	_u.mutation.ClearLastTermExtractResult()
-	return _u
-}
-
 // SetCreatedAt sets the "created_at" field.
-func (_u *ProjectUpdateOne) SetCreatedAt(v time.Time) *ProjectUpdateOne {
+func (_u *ProjectUpdateOne) SetCreatedAt(v int64) *ProjectUpdateOne {
+	_u.mutation.ResetCreatedAt()
 	_u.mutation.SetCreatedAt(v)
 	return _u
 }
 
 // SetNillableCreatedAt sets the "created_at" field if the given value is not nil.
-func (_u *ProjectUpdateOne) SetNillableCreatedAt(v *time.Time) *ProjectUpdateOne {
+func (_u *ProjectUpdateOne) SetNillableCreatedAt(v *int64) *ProjectUpdateOne {
 	if v != nil {
 		_u.SetCreatedAt(*v)
 	}
+	return _u
+}
+
+// AddCreatedAt adds value to the "created_at" field.
+func (_u *ProjectUpdateOne) AddCreatedAt(v int64) *ProjectUpdateOne {
+	_u.mutation.AddCreatedAt(v)
 	return _u
 }
 
@@ -743,18 +480,6 @@ func (_u *ProjectUpdateOne) sqlSave(ctx context.Context) (_node *Project, err er
 	if _u.mutation.DescriptionCleared() {
 		_spec.ClearField(project.FieldDescription, field.TypeString)
 	}
-	if value, ok := _u.mutation.SourceTitle(); ok {
-		_spec.SetField(project.FieldSourceTitle, field.TypeString, value)
-	}
-	if _u.mutation.SourceTitleCleared() {
-		_spec.ClearField(project.FieldSourceTitle, field.TypeString)
-	}
-	if value, ok := _u.mutation.TargetTitle(); ok {
-		_spec.SetField(project.FieldTargetTitle, field.TypeString, value)
-	}
-	if _u.mutation.TargetTitleCleared() {
-		_spec.ClearField(project.FieldTargetTitle, field.TypeString)
-	}
 	if value, ok := _u.mutation.Status(); ok {
 		_spec.SetField(project.FieldStatus, field.TypeString, value)
 	}
@@ -776,40 +501,14 @@ func (_u *ProjectUpdateOne) sqlSave(ctx context.Context) (_node *Project, err er
 	if value, ok := _u.mutation.AddedProjectSetID(); ok {
 		_spec.AddField(project.FieldProjectSetID, field.TypeInt64, value)
 	}
-	if value, ok := _u.mutation.TermExtractToken(); ok {
-		_spec.SetField(project.FieldTermExtractToken, field.TypeString, value)
-	}
-	if _u.mutation.TermExtractTokenCleared() {
-		_spec.ClearField(project.FieldTermExtractToken, field.TypeString)
-	}
-	if value, ok := _u.mutation.TermExtractStartedAt(); ok {
-		_spec.SetField(project.FieldTermExtractStartedAt, field.TypeTime, value)
-	}
-	if _u.mutation.TermExtractStartedAtCleared() {
-		_spec.ClearField(project.FieldTermExtractStartedAt, field.TypeTime)
-	}
-	if value, ok := _u.mutation.LastTermExtractHash(); ok {
-		_spec.SetField(project.FieldLastTermExtractHash, field.TypeString, value)
-	}
-	if _u.mutation.LastTermExtractHashCleared() {
-		_spec.ClearField(project.FieldLastTermExtractHash, field.TypeString)
-	}
-	if value, ok := _u.mutation.LastTermExtractResult(); ok {
-		_spec.SetField(project.FieldLastTermExtractResult, field.TypeJSON, value)
-	}
-	if value, ok := _u.mutation.AppendedLastTermExtractResult(); ok {
-		_spec.AddModifier(func(u *sql.UpdateBuilder) {
-			sqljson.Append(u, project.FieldLastTermExtractResult, value)
-		})
-	}
-	if _u.mutation.LastTermExtractResultCleared() {
-		_spec.ClearField(project.FieldLastTermExtractResult, field.TypeJSON)
-	}
 	if value, ok := _u.mutation.CreatedAt(); ok {
-		_spec.SetField(project.FieldCreatedAt, field.TypeTime, value)
+		_spec.SetField(project.FieldCreatedAt, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedCreatedAt(); ok {
+		_spec.AddField(project.FieldCreatedAt, field.TypeInt64, value)
 	}
 	if _u.mutation.CreatedAtCleared() {
-		_spec.ClearField(project.FieldCreatedAt, field.TypeTime)
+		_spec.ClearField(project.FieldCreatedAt, field.TypeInt64)
 	}
 	_spec.AddModifiers(_u.modifiers...)
 	_node = &Project{config: _u.config}

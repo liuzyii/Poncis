@@ -3,6 +3,7 @@ package data
 import (
 	"context"
 
+	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
 	"github.com/jackc/pgx/v5"
 
@@ -10,10 +11,13 @@ import (
 	entmodel "poncis/backend/internal/data/ent"
 	"poncis/backend/internal/data/ent/asset"
 	"poncis/backend/internal/data/ent/comment"
-	"poncis/backend/internal/data/ent/file"
-	"poncis/backend/internal/data/ent/fileversion"
+	"poncis/backend/internal/data/ent/commentdetail"
+	"poncis/backend/internal/data/ent/currentproof"
+	"poncis/backend/internal/data/ent/currenttranslation"
+	"poncis/backend/internal/data/ent/page"
 	entproject "poncis/backend/internal/data/ent/project"
 	"poncis/backend/internal/data/ent/source"
+	"poncis/backend/internal/data/ent/sourcedetail"
 	"poncis/backend/internal/data/postgres"
 )
 
@@ -22,74 +26,29 @@ type documentWriter struct{ *editingWriter }
 var _ editing.DocumentRepository = (*EditingRepository)(nil)
 var _ editing.DocumentWriter = (*documentWriter)(nil)
 
-// fileValue projects the business fields of one node; optional columns keep their absence.
-func fileValue(row *entmodel.File) editing.File {
-	return editing.File{
-		ID:              row.ID,
-		ProjectID:       row.ProjectID,
-		Name:            row.Name,
-		DisplayName:     row.DisplayName,
-		Kind:            row.Kind,
-		ParentID:        row.ParentID,
-		ActiveVersionID: row.ActiveVersionID,
-		OrderKey:        row.OrderKey,
-		Version:         row.Version,
-		Archived:        row.Archived,
+// pageValue projects the business fields of one page; the page owns only its image and label.
+func pageValue(row *entmodel.Page) editing.Page {
+	return editing.Page{
+		ID:          row.ID,
+		ProjectID:   row.ProjectID,
+		Name:        row.Name,
+		DisplayName: row.DisplayName,
+		Kind:        row.Kind,
+		AssetID:     row.AssetID,
+		OrderKey:    row.OrderKey,
 	}
 }
 
-// versionValue preserves nullable timestamps and links.
-func versionValue(row *entmodel.FileVersion) editing.FileVersion {
-	value := editing.FileVersion{
-		ID:                row.ID,
-		FileID:            row.FileID,
-		ProjectID:         row.ProjectID,
-		VersionNo:         row.VersionNo,
-		PreviousVersionID: row.PreviousVersionID,
-		AssetID:           row.AssetID,
-		SourceSetVersion:  row.SourceSetVersion,
-		NoText:            row.NoText,
-	}
-	value.CreatedAt = row.CreatedAt
-	return value
-}
-
-// ActivateVersion switches the original filename with the page, preserving the user's display name.
-func (w *documentWriter) ActivateVersion(ctx context.Context, value editing.File, versionID int64) (editing.File, error) {
-	client := postgres.ORM(w.tx)
-	version, err := client.FileVersion.Query().Where(fileversion.IDEQ(versionID)).
-		Select(fileversion.FieldAssetID).Only(ctx)
-	if err != nil {
-		return editing.File{}, err
-	}
-	update := client.File.UpdateOneID(value.ID).
-		SetActiveVersionID(versionID).
-		AddVersion(1)
-	if version.AssetID != nil {
-		original, err := client.Asset.Query().Where(asset.IDEQ(*version.AssetID)).Select(asset.FieldName).Only(ctx)
-		if err != nil {
-			return editing.File{}, err
-		}
-		update.SetName(original.Name)
-	}
-	row, err := update.Save(ctx)
-	if err != nil {
-		return editing.File{}, err
-	}
-	return fileValue(row), nil
-}
-
-// commentValue projects one note; the author and the optional target keep their absence.
-func commentValue(row *entmodel.Comment) editing.Comment {
+// commentValue projects one note; the author keeps its actual absence and stored milliseconds
+// become times only here, at the persistence boundary. The project comes from the detail view.
+func commentValue(row *entmodel.CommentDetail) editing.Comment {
 	return editing.Comment{
 		ID:        row.ID,
 		SourceID:  row.SourceID,
 		ProjectID: row.ProjectID,
 		Content:   row.Content,
-		TargetID:  row.TargetID,
 		UserID:    row.UserID,
-		CreatedAt: row.CreatedAt,
-		UpdatedAt: row.UpdatedAt,
+		CreatedAt: postgres.Time(row.CreatedAt),
 		Version:   row.Version,
 	}
 }
@@ -107,70 +66,49 @@ func (r *EditingRepository) WithinDocument(ctx context.Context, actorID int64, c
 	}))
 }
 
-// Files lists a chapter's nodes: roots first, then the recorded order inside each folder.
-func (r *EditingRepository) Files(ctx context.Context, projectID int64) ([]editing.File, error) {
-	rows, err := postgres.ORM(r.db).File.Query().
-		Where(file.ProjectIDEQ(projectID)).
-		Order(file.ByParentID(entsql.OrderNullsFirst()), file.ByOrderKey(), file.ByID()).
+// Pages lists a chapter's pages in their recorded order; pages are flat, not a folder tree.
+func (r *EditingRepository) Pages(ctx context.Context, projectID int64) ([]editing.Page, error) {
+	rows, err := postgres.ORM(r.db).Page.Query().
+		Where(page.ProjectIDEQ(projectID)).
+		Order(page.ByOrderKey(), page.ByID()).
 		All(ctx)
 	if err != nil {
 		return nil, storageError(err)
 	}
-	values := make([]editing.File, 0, len(rows))
+	values := make([]editing.Page, 0, len(rows))
 	for _, row := range rows {
-		values = append(values, fileValue(row))
+		values = append(values, pageValue(row))
 	}
 	return values, nil
 }
 
-// File reads one node.
-func (r *EditingRepository) File(ctx context.Context, id int64) (editing.File, error) {
-	row, err := postgres.ORM(r.db).File.Query().Where(file.IDEQ(id)).Only(ctx)
+// Page reads one page.
+func (r *EditingRepository) Page(ctx context.Context, id int64) (editing.Page, error) {
+	row, err := postgres.ORM(r.db).Page.Query().Where(page.IDEQ(id)).Only(ctx)
 	if err != nil {
-		return editing.File{}, storageError(err)
+		return editing.Page{}, storageError(err)
 	}
-	return fileValue(row), nil
+	return pageValue(row), nil
 }
 
-// Versions lists a file's pages, newest number first.
-func (r *EditingRepository) Versions(ctx context.Context, fileID int64) ([]editing.FileVersion, error) {
-	rows, err := postgres.ORM(r.db).FileVersion.Query().
-		Where(fileversion.FileIDEQ(fileID)).
-		Order(fileversion.ByVersionNo(entsql.OrderDesc())).
-		All(ctx)
-	if err != nil {
-		return nil, storageError(err)
-	}
-	values := make([]editing.FileVersion, 0, len(rows))
-	for _, row := range rows {
-		values = append(values, versionValue(row))
-	}
-	return values, nil
-}
-
-// FileVersion reads one page.
-func (r *EditingRepository) FileVersion(ctx context.Context, id int64) (editing.FileVersion, error) {
-	row, err := postgres.ORM(r.db).FileVersion.Query().Where(fileversion.IDEQ(id)).Only(ctx)
-	if err != nil {
-		return editing.FileVersion{}, storageError(err)
-	}
-	return versionValue(row), nil
-}
-
-// VersionSources lists one page's lines in reading order; a working view hides archived ones.
-func (r *EditingRepository) VersionSources(ctx context.Context, versionID int64, includeArchived bool) ([]editing.Source, error) {
-	values, err := readVersionSources(ctx, r.db, versionID, includeArchived)
+// PageSources lists one page's lines in reading order.
+func (r *EditingRepository) PageSources(ctx context.Context, pageID int64) ([]editing.Source, error) {
+	var values []editing.Source
+	err := pgx.BeginTxFunc(ctx, r.db, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		var err error
+		values, err = readPageSources(ctx, tx, pageID)
+		return err
+	})
 	return values, storageError(err)
 }
 
-func readVersionSources(ctx context.Context, db postgres.DBTX, versionID int64, includeArchived bool) ([]editing.Source, error) {
-	query := postgres.ORM(db).Source.Query().
-		Where(source.FileVersionIDEQ(versionID)).
-		Order(source.ByOrderKey(), source.ByID())
-	if !includeArchived {
-		query = query.Where(source.ArchivedEQ(false))
-	}
-	rows, err := query.All(ctx)
+// readPageSources reads one page's lines and mounts their newest saved texts. The page detail is
+// assembled from two batched projections, never one query per entry.
+func readPageSources(ctx context.Context, db postgres.DBTX, pageID int64) ([]editing.Source, error) {
+	rows, err := postgres.ORM(db).SourceDetail.Query().
+		Where(sourcedetail.PageIDEQ(pageID)).
+		Order(sourcedetail.ByOrder(), sourcedetail.ByID()).
+		All(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -178,14 +116,17 @@ func readVersionSources(ctx context.Context, db postgres.DBTX, versionID int64, 
 	for _, row := range rows {
 		values = append(values, sourceValue(row))
 	}
+	if err = attachCurrentTexts(ctx, db, values); err != nil {
+		return nil, err
+	}
 	return values, nil
 }
 
 // Comments lists one line's notes in creation order.
 func (r *EditingRepository) Comments(ctx context.Context, sourceID int64) ([]editing.Comment, error) {
-	rows, err := postgres.ORM(r.db).Comment.Query().
-		Where(comment.SourceIDEQ(sourceID)).
-		Order(comment.ByCreatedAt(), comment.ByID()).
+	rows, err := postgres.ORM(r.db).CommentDetail.Query().
+		Where(commentdetail.SourceIDEQ(sourceID)).
+		Order(commentdetail.ByCreatedAt(), commentdetail.ByID()).
 		All(ctx)
 	if err != nil {
 		return nil, storageError(err)
@@ -199,61 +140,51 @@ func (r *EditingRepository) Comments(ctx context.Context, sourceID int64) ([]edi
 
 // Comment reads one note.
 func (r *EditingRepository) Comment(ctx context.Context, id int64) (editing.Comment, error) {
-	row, err := postgres.ORM(r.db).Comment.Query().Where(comment.IDEQ(id)).Only(ctx)
+	row, err := postgres.ORM(r.db).CommentDetail.Query().Where(commentdetail.IDEQ(id)).Only(ctx)
 	if err != nil {
 		return editing.Comment{}, storageError(err)
 	}
 	return commentValue(row), nil
 }
 
-// Progress counts the chapter's required lines for one target, optionally scoped to one file. The
-// archived-subtree exclusion and the current-page join are the reviewed storage-side statement.
+// Progress counts the chapter's required lines, optionally scoped to one page. A text page's blank
+// line is a separator; every other line is required. All three counts come from one aggregate
+// statement, so no page or line is read individually.
 func (r *EditingRepository) Progress(ctx context.Context, in editing.ProgressQuery) (editing.Progress, error) {
-	row, err := postgres.One[struct {
-		editing.Progress
-		PendingVersionIDs []int64
-	}](ctx, r.db, `WITH RECURSIVE tree AS (
-		SELECT id,parent_id FROM files WHERE project_id=$1 AND parent_id IS NULL AND NOT archived
-		UNION ALL SELECT f.id,f.parent_id FROM files f JOIN tree p ON f.parent_id=p.id WHERE NOT f.archived
-	), scope AS (
-		SELECT id FROM tree WHERE id=$3::bigint
-		UNION ALL SELECT f.id FROM tree f JOIN scope p ON f.parent_id=p.id
-	)
-	SELECT count(*)::int AS required_count,
-		count(*) FILTER(WHERE EXISTS(SELECT 1 FROM translations t WHERE t.source_id=s.id AND t.target_id=$2 AND t.content<>''))::int AS translated_count,
-		count(*) FILTER(WHERE EXISTS(SELECT 1 FROM translations t WHERE t.source_id=s.id AND t.target_id=$2 AND t.selected AND t.source_text_version=s.text_version))::int AS selected_count,
-		COALESCE((SELECT array_agg(v.id) FROM files image JOIN file_versions v ON v.id=image.active_version_id
-			WHERE image.kind='image' AND v.asset_id IS NOT NULL AND NOT v.no_text
-			AND image.id IN(SELECT id FROM tree) AND ($3::bigint IS NULL OR image.id IN(SELECT id FROM scope))
-			AND NOT EXISTS(SELECT 1 FROM sources live WHERE live.file_version_id=v.id AND NOT live.archived)), '{}')::bigint[] AS pending_version_ids
-	FROM sources s JOIN files f ON f.active_version_id=s.file_version_id
-	WHERE s.project_id=$1 AND NOT s.archived AND NOT f.archived AND s.requirement='required'
-	AND f.id IN(SELECT id FROM tree) AND ($3::bigint IS NULL OR f.id IN(SELECT id FROM scope))`, in.ProjectID, in.TargetID, in.FileID)
+	detailTable := entsql.Table(sourcedetail.Table).As("sd")
+	detailTable.SetDialect(dialect.Postgres)
+	pageTable := entsql.Table(page.Table).As("p")
+	pageTable.SetDialect(dialect.Postgres)
+	translationTable := entsql.Table(currenttranslation.Table)
+	proofTable := entsql.Table(currentproof.Table)
+	translated := postgres.EntSelect(currenttranslation.Table, translationTable.C(currenttranslation.FieldID))
+	translated.Where(entsql.ColumnsEQ(
+		translationTable.C(currenttranslation.FieldSourceID), detailTable.C(sourcedetail.FieldID)))
+	translated.Where(entsql.NEQ(translationTable.C(currenttranslation.FieldContent), ""))
+	proofread := postgres.EntSelect(currentproof.Table, proofTable.C(currentproof.FieldID))
+	proofread.Where(entsql.ColumnsEQ(
+		proofTable.C(currentproof.FieldSourceID), detailTable.C(sourcedetail.FieldID)))
+	proofread.Where(entsql.NEQ(proofTable.C(currentproof.FieldContent), ""))
+	query := entsql.Dialect(dialect.Postgres).Select()
+	query.From(detailTable)
+	query.Join(pageTable).OnP(entsql.ColumnsEQ(
+		pageTable.C(page.FieldID), detailTable.C(sourcedetail.FieldPageID)))
+	query.Where(entsql.EQ(pageTable.C(page.FieldProjectID), in.ProjectID))
+	query.Where(entsql.EQ(detailTable.C(sourcedetail.FieldRequirement), "required"))
+	if in.PageID != nil {
+		query.Where(entsql.EQ(pageTable.C(page.FieldID), *in.PageID))
+	}
+	query.AppendSelectExprAs(postgres.Call(postgres.Count), "required_count")
+	query.AppendSelectExprAs(postgres.Filter(postgres.Call(postgres.Count), entsql.Exists(translated)), "translated_count")
+	query.AppendSelectExprAs(postgres.Filter(postgres.Call(postgres.Count), entsql.Exists(proofread)), "proofread_count")
+	row, err := postgres.EntOne[editing.Progress](ctx, r.db, query)
 	if err != nil {
 		return editing.Progress{}, storageError(err)
 	}
-	value := row.Progress
-	if len(row.PendingVersionIDs) == 0 {
-		return value, nil
-	}
-	rows, err := postgres.ORM(r.db).FileVersion.Query().Where(fileversion.IDIn(row.PendingVersionIDs...)).
-		Select(fileversion.FieldID, fileversion.FieldSourceSetVersion).All(ctx)
-	if err != nil {
-		return editing.Progress{}, storageError(err)
-	}
-	versions := make([]editing.FileVersion, len(rows))
-	for i, version := range rows {
-		versions[i] = editing.FileVersion{ID: version.ID, SourceSetVersion: version.SourceSetVersion}
-	}
-	empty, err := emptyDiscoveryVersions(ctx, r.db, versions)
-	if err != nil {
-		return editing.Progress{}, storageError(err)
-	}
-	value.PendingRecognitionCount = len(versions) - len(empty)
-	return value, nil
+	return row, nil
 }
 
-// LockChapter serializes structural document changes before file locks and returns whether
+// LockChapter serializes structural document changes before page locks and returns whether
 // the project is archived. Deletion may explicitly clean up an otherwise read-only project.
 func (w *documentWriter) LockChapter(ctx context.Context, projectID int64) (bool, error) {
 	row, err := postgres.ORM(w.tx).Project.Query().Where(entproject.IDEQ(projectID)).
@@ -281,37 +212,21 @@ func (w *documentWriter) Asset(ctx context.Context, projectID int64, assetID int
 		AccessState: row.AccessState,
 		Purpose:     row.Purpose,
 	}
-	if row.ProjectID != nil {
-		reference.ProjectID = *row.ProjectID
-	}
+	reference.ProjectID = row.ProjectID
 	return reference, nil
-}
-
-// HasVersion reports whether a page belongs to one file.
-func (w *documentWriter) HasVersion(ctx context.Context, fileID int64, versionID int64) (bool, error) {
-	return postgres.ORM(w.tx).FileVersion.Query().
-		Where(fileversion.IDEQ(versionID), fileversion.FileIDEQ(fileID)).
-		Exist(ctx)
-}
-
-// HasRequired reports whether a page still holds a live required line.
-func (w *documentWriter) HasRequired(ctx context.Context, versionID int64) (bool, error) {
-	return postgres.ORM(w.tx).Source.Query().
-		Where(source.FileVersionIDEQ(versionID), source.ArchivedEQ(false), source.RequirementEQ("required")).
-		Exist(ctx)
 }
 
 // PageCount observes capacity while the caller holds the project's structural lock.
 func (w *documentWriter) PageCount(ctx context.Context, projectID int64) (int, error) {
-	var count int
-	err := w.tx.QueryRow(ctx, `SELECT count(*) FROM files WHERE project_id=$1 AND NOT archived AND kind IN ('image','text')`, projectID).Scan(&count)
-	return count, err
+	return postgres.ORM(w.tx).Page.Query().
+		Where(page.ProjectIDEQ(projectID), page.KindIn("image", "text")).
+		Count(ctx)
 }
 
-// CreateFile writes one node; the database owns archived and version.
-func (w *documentWriter) CreateFile(ctx context.Context, draft editing.FileDraft) (editing.File, error) {
+// CreatePage writes one page; the database owns identity and order.
+func (w *documentWriter) CreatePage(ctx context.Context, draft editing.PageDraft) (editing.Page, error) {
 	client := postgres.ORM(w.tx)
-	row, err := client.File.Create().
+	row, err := client.Page.Create().
 		SetProjectID(draft.ProjectID).
 		SetName(draft.Name).
 		SetDisplayName(draft.DisplayName).
@@ -319,98 +234,54 @@ func (w *documentWriter) CreateFile(ctx context.Context, draft editing.FileDraft
 		SetOrderKey(draft.OrderKey).
 		Save(ctx)
 	if err != nil {
-		return editing.File{}, err
+		return editing.Page{}, err
 	}
-	row, err = client.File.Query().Where(file.IDEQ(row.ID)).Only(ctx)
+	row, err = client.Page.Query().Where(page.IDEQ(row.ID)).Only(ctx)
 	if err != nil {
-		return editing.File{}, err
+		return editing.Page{}, err
 	}
-	return fileValue(row), nil
+	return pageValue(row), nil
 }
 
-// StoreFile writes the editable title and order, preserving the original filename and page.
-func (w *documentWriter) StoreFile(ctx context.Context, value editing.File) (editing.File, error) {
-	client := postgres.ORM(w.tx)
-	update := client.File.UpdateOneID(value.ID).
+// StorePage writes the editable title and order, preserving the original filename and image.
+func (w *documentWriter) StorePage(ctx context.Context, value editing.Page) (editing.Page, error) {
+	row, err := postgres.ORM(w.tx).Page.UpdateOneID(value.ID).
 		SetDisplayName(value.DisplayName).
 		SetOrderKey(value.OrderKey).
-		AddVersion(1)
-	row, err := update.Save(ctx)
-	if err != nil {
-		return editing.File{}, err
-	}
-	return fileValue(row), nil
-}
-
-// CreateVersion appends the next numbered page of a file and makes it the active one. No line is
-// copied from the previous page.
-func (w *documentWriter) CreateVersion(ctx context.Context, file editing.File, assetID *int64) (editing.FileVersion, error) {
-	client := postgres.ORM(w.tx)
-	next := 1
-	latest, err := client.FileVersion.Query().
-		Where(fileversion.FileIDEQ(file.ID)).
-		Order(fileversion.ByVersionNo(entsql.OrderDesc())).
-		First(ctx)
-	if err != nil && !entmodel.IsNotFound(err) {
-		return editing.FileVersion{}, err
-	}
-	if err == nil {
-		next = latest.VersionNo + 1
-	}
-	row, err := client.FileVersion.Create().
-		SetFileID(file.ID).
-		SetProjectID(file.ProjectID).
-		SetVersionNo(next).
-		SetNillablePreviousVersionID(file.ActiveVersionID).
-		SetNillableAssetID(assetID).
 		Save(ctx)
 	if err != nil {
-		return editing.FileVersion{}, err
+		return editing.Page{}, err
 	}
-	row, err = client.FileVersion.Query().Where(fileversion.IDEQ(row.ID)).Only(ctx)
-	if err != nil {
-		return editing.FileVersion{}, err
-	}
-	update := client.File.UpdateOneID(file.ID).SetActiveVersionID(row.ID).AddVersion(1)
-	if assetID != nil {
-		original, err := client.Asset.Query().Where(asset.IDEQ(*assetID)).Select(asset.FieldName).Only(ctx)
-		if err != nil {
-			return editing.FileVersion{}, err
-		}
-		update.SetName(original.Name)
-	}
-	if err := update.Exec(ctx); err != nil {
-		return editing.FileVersion{}, err
-	}
-	return versionValue(row), nil
+	return pageValue(row), nil
 }
 
-// ReplacePageImage changes only the locked current page's image. Its lines and all dependent
-// records retain their identities; the source-set revision invalidates captured automation inputs.
-func (w *documentWriter) ReplacePageImage(ctx context.Context, page editing.PageState, original editing.AssetReference) (editing.FileVersion, error) {
-	client := postgres.ORM(w.tx)
-	row, err := client.FileVersion.UpdateOneID(page.Version.ID).
+// ReplacePageAsset changes only the locked page's image. Its lines and all dependent records
+// retain their identities; the page keeps its display name.
+func (w *documentWriter) ReplacePageAsset(ctx context.Context, state editing.PageState, original editing.AssetReference) (editing.Page, error) {
+	row, err := postgres.ORM(w.tx).Page.UpdateOneID(state.Page.ID).
 		SetAssetID(original.ID).
-		AddSourceSetVersion(1).
+		SetName(original.Name).
 		Save(ctx)
 	if err != nil {
-		return editing.FileVersion{}, err
+		return editing.Page{}, err
 	}
-	if err := client.File.UpdateOneID(page.File.ID).
-		SetName(original.Name).
-		AddVersion(1).
-		Exec(ctx); err != nil {
-		return editing.FileVersion{}, err
-	}
-	return versionValue(row), nil
+	return pageValue(row), nil
 }
 
-// PageSources returns and locks the complete live set after its owning page has been locked.
-func (w *documentWriter) PageSources(ctx context.Context, versionID int64) ([]editing.Source, error) {
-	rows, err := postgres.ORM(w.tx).Source.Query().
-		Where(source.FileVersionIDEQ(versionID), source.ArchivedEQ(false)).
-		Order(source.ByOrderKey(), source.ByID()).
-		ForUpdate().All(ctx)
+// PageSources returns and locks the complete live set after its owning page has been locked, and
+// mounts the newest saved texts with the same batched projections used by page details. The detail
+// view is read after the physical rows are locked; a view itself cannot take row locks.
+func (w *editingWriter) PageSources(ctx context.Context, pageID int64) ([]editing.Source, error) {
+	client := postgres.ORM(w.tx)
+	if _, err := client.Source.Query().
+		Where(source.PageIDEQ(pageID)).
+		ForUpdate().IDs(ctx); err != nil {
+		return nil, err
+	}
+	rows, err := client.SourceDetail.Query().
+		Where(sourcedetail.PageIDEQ(pageID)).
+		Order(sourcedetail.ByOrder(), sourcedetail.ByID()).
+		All(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -418,107 +289,67 @@ func (w *documentWriter) PageSources(ctx context.Context, versionID int64) ([]ed
 	for _, row := range rows {
 		values = append(values, sourceValue(row))
 	}
+	if err = attachCurrentTexts(ctx, w.tx, values); err != nil {
+		return nil, err
+	}
 	return values, nil
 }
 
-// BumpSourceSetVersion also marks an already empty page as changed by an explicit clear.
-func (w *documentWriter) BumpSourceSetVersion(ctx context.Context, version editing.FileVersion) (editing.FileVersion, error) {
-	row, err := postgres.ORM(w.tx).FileVersion.UpdateOneID(version.ID).
-		AddSourceSetVersion(1).Save(ctx)
-	if err != nil {
-		return editing.FileVersion{}, err
-	}
-	return versionValue(row), nil
-}
-
-// StoreNoText writes the page flag and advances the page's source-set version.
-func (w *documentWriter) StoreNoText(ctx context.Context, version editing.FileVersion, noText bool) (editing.FileVersion, error) {
+// CreateSource inserts one line on a locked page. Its final place in the complete source layout
+// is settled by the caller within this transaction.
+func (w *documentWriter) CreateSource(ctx context.Context, state editing.PageState, value editing.Source) (editing.Source, error) {
 	client := postgres.ORM(w.tx)
-	row, err := client.FileVersion.UpdateOneID(version.ID).
-		SetNoText(noText).
-		AddSourceSetVersion(1).
-		Save(ctx)
-	if err != nil {
-		return editing.FileVersion{}, err
-	}
-	return versionValue(row), nil
-}
-
-// CreateSource inserts one line at its logical position on a locked page. The new row, shifted
-// lines, page's structural version, no-text flag and history all belong to this transaction.
-func (w *documentWriter) CreateSource(ctx context.Context, page editing.PageState, value editing.Source) (editing.Source, error) {
-	client := postgres.ORM(w.tx)
-	position, err := w.compactSources(ctx, page.Version.ID, 0, &value.OrderKey)
-	if err != nil {
-		return editing.Source{}, err
-	}
-	// The database owns archived, text_version and version for a new line.
 	row, err := client.Source.Create().
-		SetFileVersionID(page.Version.ID).
-		SetProjectID(page.File.ProjectID).
-		SetOrderKey(position).
-		SetContent(value.Content).
+		SetPageID(state.Page.ID).
+		SetOrder(value.Order).
+		SetRaw(value.Raw).
 		SetNillableX(value.X).
 		SetNillableY(value.Y).
 		SetNillablePositionType(value.PositionType).
-		SetRequirement(value.Requirement).
 		Save(ctx)
 	if err != nil {
 		return editing.Source{}, err
 	}
-	row, err = client.Source.Query().Where(source.IDEQ(row.ID)).Only(ctx)
+	detail, err := client.SourceDetail.Query().Where(sourcedetail.IDEQ(row.ID)).Only(ctx)
 	if err != nil {
 		return editing.Source{}, err
 	}
-	stored := sourceValue(row)
-	version := client.FileVersion.UpdateOneID(page.Version.ID).AddSourceSetVersion(1)
-	if stored.Requirement == "required" {
-		version = version.SetNoText(false)
-	}
-	if err := version.Exec(ctx); err != nil {
-		return editing.Source{}, err
-	}
-	if err := w.recordSources(ctx, []editing.Source{stored}); err != nil {
-		return editing.Source{}, err
-	}
-	return stored, nil
+	return sourceValue(detail), nil
 }
 
-// TargetProject reports the chapter that owns one target inside the transaction.
-func (w *documentWriter) TargetProject(ctx context.Context, targetID int64) (int64, error) {
-	return targetProject(ctx, w.tx, targetID)
-}
-
-// LockComment locks one note.
+// LockComment locks one note; the detail projection is read afterwards for derived ownership.
 func (w *documentWriter) LockComment(ctx context.Context, commentID int64) (editing.Comment, error) {
-	row, err := postgres.ORM(w.tx).Comment.Query().Where(comment.IDEQ(commentID)).ForUpdate().Only(ctx)
+	client := postgres.ORM(w.tx)
+	if _, err := client.Comment.Query().Where(comment.IDEQ(commentID)).ForUpdate().IDs(ctx); err != nil {
+		return editing.Comment{}, err
+	}
+	row, err := client.CommentDetail.Query().Where(commentdetail.IDEQ(commentID)).Only(ctx)
 	if err != nil {
 		return editing.Comment{}, err
 	}
 	return commentValue(row), nil
 }
 
-// CreateComment appends one note; the database owns its timestamps and version.
-func (w *documentWriter) CreateComment(ctx context.Context, source editing.Source, content string, targetID *int64, userID int64) (editing.Comment, error) {
+// CreateComment appends one note; the database owns its creation time and version. The project is
+// derived from the owning page and never stored on the note.
+func (w *documentWriter) CreateComment(ctx context.Context, sourceValueIn editing.Source, content string, userID int64) (editing.Comment, error) {
 	client := postgres.ORM(w.tx)
 	row, err := client.Comment.Create().
-		SetSourceID(source.ID).
-		SetProjectID(source.ProjectID).
-		SetNillableTargetID(targetID).
+		SetSourceID(sourceValueIn.ID).
 		SetContent(content).
 		SetUserID(userID).
 		Save(ctx)
 	if err != nil {
 		return editing.Comment{}, err
 	}
-	row, err = client.Comment.Query().Where(comment.IDEQ(row.ID)).Only(ctx)
+	detail, err := client.CommentDetail.Query().Where(commentdetail.IDEQ(row.ID)).Only(ctx)
 	if err != nil {
 		return editing.Comment{}, err
 	}
-	return commentValue(row), nil
+	return commentValue(detail), nil
 }
 
-// StoreComment removes one note or rewrites its content and lets the database stamp updated_at.
+// StoreComment removes one note or rewrites its content and advances its version.
 func (w *documentWriter) StoreComment(ctx context.Context, value editing.Comment, remove bool) (editing.Comment, error) {
 	client := postgres.ORM(w.tx)
 	if remove {
@@ -527,20 +358,39 @@ func (w *documentWriter) StoreComment(ctx context.Context, value editing.Comment
 		}
 		return value, nil
 	}
-	row, err := client.Comment.UpdateOneID(value.ID).
+	if _, err := client.Comment.UpdateOneID(value.ID).
 		SetContent(value.Content).
-		Modify(func(b *entsql.UpdateBuilder) {
-			b.Set(comment.FieldUpdatedAt, entsql.Expr("now()"))
-		}).
 		AddVersion(1).
-		Save(ctx)
+		Save(ctx); err != nil {
+		return editing.Comment{}, err
+	}
+	detail, err := client.CommentDetail.Query().Where(commentdetail.IDEQ(value.ID)).Only(ctx)
 	if err != nil {
 		return editing.Comment{}, err
 	}
-	return commentValue(row), nil
+	return commentValue(detail), nil
 }
 
-// Notify publishes one document notification inside this transaction.
+// Notify publishes one document notification inside this transaction and credits the editing
+// account of this transaction with the edit.
 func (w *documentWriter) Notify(ctx context.Context, projectID int64, objectID int64, kind string) error {
-	return postgres.Notify(ctx, w.tx, projectID, objectID, kind)
+	switch kind {
+	case "source", "translation", "comment":
+		kind = "page"
+	}
+	return postgres.NotifyEdit(ctx, w.tx, w.actorID, projectID, objectID, kind)
+}
+
+func (r *EditingRepository) PageDetails(ctx context.Context, id int64) (editing.PageDetails, error) {
+	var value editing.PageDetails
+	err := pgx.BeginTxFunc(ctx, r.db, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		row, err := postgres.ORM(tx).Page.Query().Where(page.IDEQ(id)).Only(ctx)
+		if err != nil {
+			return err
+		}
+		value.Page = pageValue(row)
+		value.Sources, err = readPageSources(ctx, tx, id)
+		return err
+	})
+	return value, storageError(err)
 }

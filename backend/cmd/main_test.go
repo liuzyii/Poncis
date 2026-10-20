@@ -3,19 +3,33 @@ package main
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
 	"poncis/backend/internal/conf"
 )
 
+func clearRemovedCLIEnvironment(t *testing.T) {
+	t.Helper()
+	for _, key := range []string{"DB_MAX_CONNECTIONS", "UPLOAD_MAX_BYTES"} {
+		t.Setenv(key, "")
+		if err := os.Unsetenv(key); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestCommandArgumentsRejectIgnoredValuesBeforeIO(t *testing.T) {
+	clearRemovedCLIEnvironment(t)
 	for key, value := range map[string]string{
 		"APP_PUBLIC_URL": "http://example.test", "DB_SCHEMA": "app", "STORAGE_PROVIDER": "oss",
-		"DB_PORT": "1", "DB_MAX_CONNECTIONS": "15", "WORKER_CONCURRENCY": "4",
-		"STORAGE_URL_TTL_SECONDS": "900", "UPLOAD_MAX_BYTES": "33554432", "OSS_VIA_CDN": "false",
+		"DB_PORT": "1", "PG_MAX_CONNECTIONS": "100", "DB_SSLMODE": "disable", "WORKER_CONCURRENCY": "8",
+		"TASK_RESULT_TTL": "600", "LLM_REQUEST_TIMEOUT": "5", "STORAGE_REQUEST_TIMEOUT": "5", "LOG_LEVEL": "info",
+		"STORAGE_URL_TTL_SECONDS": "900", "UPLOAD_MAX_MB": "32", "OSS_VIA_CDN": "false",
 	} {
 		t.Setenv(key, value)
 	}
@@ -36,6 +50,27 @@ func TestCommandArgumentsRejectIgnoredValuesBeforeIO(t *testing.T) {
 				t.Fatalf("want %q, got %v", tc.want, err)
 			}
 		})
+	}
+}
+
+func TestConfiguredLogLevelFiltersLowerPriorityMessages(t *testing.T) {
+	previous := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	clearRemovedCLIEnvironment(t)
+	t.Setenv("LOG_LEVEL", "warn")
+	if err := run(context.Background(), []string{"invalid-command"}); err == nil {
+		t.Fatal("expected invalid command")
+	}
+	if slog.Default().Enabled(context.Background(), slog.LevelInfo) || !slog.Default().Enabled(context.Background(), slog.LevelWarn) {
+		t.Fatal("LOG_LEVEL was not applied to the runtime logger")
+	}
+}
+
+func TestCommandRejectsTimeUnitsInNumericEnvironment(t *testing.T) {
+	clearRemovedCLIEnvironment(t)
+	t.Setenv("TASK_RESULT_TTL", "600s")
+	if err := run(context.Background(), []string{"invalid-command"}); err == nil || !strings.Contains(err.Error(), "TASK_RESULT_TTL") {
+		t.Fatal("CLI must reject a unit-suffixed value before dispatch", err)
 	}
 }
 

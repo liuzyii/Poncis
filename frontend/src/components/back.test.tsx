@@ -1,8 +1,7 @@
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet, RouterProvider } from "@tanstack/react-router";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
-import { BackButton, BackLink } from "./back";
+import { BackLink } from "./back";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -11,10 +10,10 @@ it("preserves explicit chapter, work and page destinations with real router navi
   const root = createRootRoute({ component: () => <>
     <BackLink to="/project-sets/$projectSetId" params={{ projectSetId: "42" }}>返回项目集</BackLink>
     <BackLink to="/projects/$projectId" params={{ projectId: "84" }} size="sm">返回项目</BackLink>
-    <BackLink to="/projects/$projectId/files/$fileId" params={{ projectId: "84", fileId: "168" }} size="xs">返回页面</BackLink>
+    <BackLink to="/projects/$projectId/pages/$pageId" params={{ projectId: "84", pageId: "168" }}>返回页面</BackLink>
     <Outlet />
   </> });
-  const paths = ["/projects", "/project-sets/$projectSetId", "/projects/$projectId", "/projects/$projectId/files/$fileId"] as const;
+  const paths = ["/projects", "/project-sets/$projectSetId", "/projects/$projectId", "/projects/$projectId/pages/$pageId"] as const;
   const router = createRouter({ routeTree: root.addChildren(paths.map(path => createRoute({
     getParentRoute: () => root, path, component: () => null,
   }))), history: createMemoryHistory({ initialEntries: ["/projects"] }), defaultHashScrollIntoView: false });
@@ -28,21 +27,7 @@ it("preserves explicit chapter, work and page destinations with real router navi
   fireEvent.click(chapter);
   await waitFor(() => expect(router.state.location.pathname).toBe("/projects/84"));
   const page = screen.getByRole("link", { name: "返回页面" });
-  expect(page.getAttribute("href")).toBe("/projects/84/files/168");
+  expect(page.getAttribute("href")).toBe("/projects/84/pages/168");
   fireEvent.click(page);
-  await waitFor(() => expect(router.state.location.pathname).toBe("/projects/84/files/168"));
-});
-
-it("keeps action-based returns keyboard accessible and never submits their surrounding form", async () => {
-  const onBack = vi.fn(), onSubmit = vi.fn(event => event.preventDefault());
-  const view = render(<form onSubmit={onSubmit}><BackButton size="lg" onClick={onBack}>返回编辑</BackButton></form>);
-  const button = screen.getByRole("button", { name: "返回编辑" });
-  expect(button.getAttribute("type")).toBe("button");
-  button.focus();
-  await userEvent.keyboard("{Enter}");
-  expect(onBack).toHaveBeenCalledOnce();
-  expect(onSubmit).not.toHaveBeenCalled();
-  view.rerender(<form onSubmit={onSubmit}><BackButton disabled onClick={onBack}>返回编辑</BackButton></form>);
-  fireEvent.click(screen.getByRole("button", { name: "返回编辑" }));
-  expect(onBack).toHaveBeenCalledOnce();
+  await waitFor(() => expect(router.state.location.pathname).toBe("/projects/84/pages/168"));
 });

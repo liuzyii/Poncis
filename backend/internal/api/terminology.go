@@ -14,41 +14,41 @@ import (
 )
 
 type termBaseResponse struct {
-	ID             int64     `json:"id,string"`
-	ProjectSetID   int64     `json:"project_set_id,string"`
-	SourceLanguage string    `json:"source_language"`
-	TargetLanguage string    `json:"target_language"`
-	EditTime       time.Time `json:"edit_time"`
-	Version        int64     `json:"version"`
+	ID             int64  `json:"id,string"`
+	ProjectSetID   int64  `json:"project_set_id,string"`
+	SourceLanguage string `json:"source_language"`
+	TargetLanguage string `json:"target_language"`
+	Version        int64  `json:"version"`
 }
 type termResponse struct {
-	ID             int64     `json:"id,string"`
-	TermBaseID     int64     `json:"term_base_id,string"`
-	Source         string    `json:"source"`
-	Target         string    `json:"target"`
-	Tip            string    `json:"tip"`
-	Origin         int       `json:"origin"`
-	LastEditorName string    `json:"last_editor_name"`
-	EditTime       time.Time `json:"edit_time"`
-	CreatedAt      time.Time `json:"created_at"`
-	Version        int64     `json:"version"`
+	ID                int64     `json:"id,string"`
+	TermBaseID        int64     `json:"term_base_id,string"`
+	Source            string    `json:"source"`
+	Target            string    `json:"target"`
+	Tip               string    `json:"tip"`
+	Type              int       `json:"type"`
+	SourceProjectName string    `json:"source_project_name"`
+	CreatedBy         *int64    `json:"created_by,string"`
+	CreatorName       string    `json:"creator_name"`
+	CreatedAt         time.Time `json:"created_at"`
 }
 type termContextResponse struct {
-	Enabled bool               `json:"enabled"`
-	Bases   []termBaseResponse `json:"bases"`
-	Terms   []termResponse     `json:"terms"`
+	Base  termBaseResponse `json:"base"`
+	Terms []termResponse   `json:"terms"`
 }
 type termRequest struct {
-	Source          string `json:"source"`
-	Target          string `json:"target"`
-	Tip             string `json:"tip"`
-	ExpectedVersion int64  `json:"expected_version"`
-}
-
-type termCreateRequest struct {
 	Source string `json:"source"`
 	Target string `json:"target"`
 	Tip    string `json:"tip"`
+	Type   int    `json:"type"`
+}
+
+type termCreateRequest struct {
+	Source          string `json:"source"`
+	Target          string `json:"target"`
+	Tip             string `json:"tip"`
+	Type            int    `json:"type"`
+	SourceProjectID string `json:"source_project_id"`
 }
 
 func termBaseView(value terminology.Base) termBaseResponse {
@@ -57,31 +57,28 @@ func termBaseView(value terminology.Base) termBaseResponse {
 		ProjectSetID:   value.ProjectSetID,
 		SourceLanguage: value.SourceLanguage,
 		TargetLanguage: value.TargetLanguage,
-		EditTime:       value.EditTime,
 		Version:        value.Version,
 	}
 }
 
 func termView(value terminology.Term) termResponse {
 	return termResponse{
-		ID:             value.ID,
-		TermBaseID:     value.TermBaseID,
-		Source:         value.Source,
-		Target:         value.Target,
-		Tip:            value.Tip,
-		Origin:         value.Origin,
-		LastEditorName: value.LastEditorName,
-		EditTime:       value.EditTime,
-		CreatedAt:      value.CreatedAt,
-		Version:        value.Version,
+		ID:                value.ID,
+		TermBaseID:        value.TermBaseID,
+		Source:            value.Source,
+		Target:            value.Target,
+		Tip:               value.Tip,
+		Type:              value.Type,
+		SourceProjectName: value.SourceProjectName,
+		CreatedBy:         value.CreatedBy,
+		CreatorName:       value.CreatorName,
+		CreatedAt:         value.CreatedAt,
 	}
 }
 
-// termContextView keeps the existing shape: the flags, one bank and a non-nil term array.
+// termContextView publishes the work's single bank with a non-nil term array.
 func termContextView(value terminology.TermContext) termContextResponse {
-	bases := mapItems(value.Bases, termBaseView)
-	terms := mapItems(value.Terms, termView)
-	return termContextResponse{Enabled: true, Bases: bases, Terms: terms}
+	return termContextResponse{Base: termBaseView(value.Base), Terms: mapItems(value.Terms, termView)}
 }
 
 // registerTerminology owns the shared work terminology routes.
@@ -144,16 +141,20 @@ func (a *API) listTerms(c *gin.Context) (any, error) {
 	return mapItems(terms, termView), nil
 }
 
-// addTerm stores one human term in the named bank. Creation takes exactly the three text fields,
-// so a field that only belongs to an update is refused as unknown input.
+// addTerm stores one human term in the named bank. A selected source chapter is
+// resolved by the service; the client cannot supply its historical name directly.
 func (a *API) addTerm(c *gin.Context) (any, error) {
 	in, err := decode[termCreateRequest](c)
 	if err != nil {
 		return nil, err
 	}
+	if in.SourceProjectID != "" && !validID(in.SourceProjectID) {
+		return nil, invalid("Invalid source project")
+	}
 	term, err := a.Terms.Add(c.Request.Context(), serverActor(c), terminology.AddCommand{
-		BaseID: requestID(c.Param("id")),
-		Draft:  terminology.Draft{Source: in.Source, Target: in.Target, Tip: in.Tip},
+		BaseID:          requestID(c.Param("id")),
+		SourceProjectID: requestID(in.SourceProjectID),
+		Draft:           terminology.Draft{Source: in.Source, Target: in.Target, Tip: in.Tip, Type: in.Type},
 	})
 	if err != nil {
 		return nil, err
@@ -161,20 +162,22 @@ func (a *API) addTerm(c *gin.Context) (any, error) {
 	return termView(term), nil
 }
 
-// editTerm changes a term with PATCH and removes it with DELETE; both need the stored version.
+// editTerm appends a saved value with PATCH and removes the whole natural group with DELETE. The
+// record identifier is the current token of its group; no stored version is consulted and DELETE
+// needs no request body.
 func (a *API) editTerm(c *gin.Context) (any, error) {
-	in, err := decode[termRequest](c)
-	if err != nil {
-		return nil, err
-	}
-	if in.ExpectedVersion < 1 {
-		return nil, invalid("expected_version required")
+	in := termRequest{}
+	if c.Request.Method == http.MethodPatch {
+		decoded, err := decode[termRequest](c)
+		if err != nil {
+			return nil, err
+		}
+		in = decoded
 	}
 	term, err := a.Terms.Edit(c.Request.Context(), serverActor(c), terminology.EditCommand{
-		ID:              requestID(c.Param("id")),
-		Draft:           terminology.Draft{Source: in.Source, Target: in.Target, Tip: in.Tip},
-		ExpectedVersion: in.ExpectedVersion,
-		Remove:          c.Request.Method == http.MethodDelete,
+		ID:     requestID(c.Param("id")),
+		Draft:  terminology.Draft{Source: in.Source, Target: in.Target, Tip: in.Tip, Type: in.Type},
+		Remove: c.Request.Method == http.MethodDelete,
 	})
 	if err != nil {
 		return nil, err
@@ -182,9 +185,9 @@ func (a *API) editTerm(c *gin.Context) (any, error) {
 	return termView(term), nil
 }
 
-// projectTerms returns the bank of one project with the terms of one page's live text.
+// projectTerms returns the shared bank of one project; clients match the visible originals locally.
 func (a *API) projectTerms(c *gin.Context) (any, error) {
-	context, err := a.Terms.Context(c.Request.Context(), requestID(c.Param("id")), requestID(c.Query("target_id")), requestID(c.Query("file_id")))
+	context, err := a.Terms.Context(c.Request.Context(), requestID(c.Param("id")))
 	if err != nil {
 		return nil, err
 	}

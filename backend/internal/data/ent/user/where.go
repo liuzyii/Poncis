@@ -4,7 +4,6 @@ package user
 
 import (
 	"poncis/backend/internal/data/ent/predicate"
-	"time"
 
 	"entgo.io/ent/dialect/sql"
 )
@@ -92,16 +91,6 @@ func Admin(v bool) predicate.User {
 // IsPlaceholder applies equality check predicate on the "is_placeholder" field. It's identical to IsPlaceholderEQ.
 func IsPlaceholder(v bool) predicate.User {
 	return predicate.User(sql.FieldEQ(FieldIsPlaceholder, v))
-}
-
-// AvatarAssetID applies equality check predicate on the "avatar_asset_id" field. It's identical to AvatarAssetIDEQ.
-func AvatarAssetID(v int64) predicate.User {
-	return predicate.User(sql.FieldEQ(FieldAvatarAssetID, v))
-}
-
-// CreatedAt applies equality check predicate on the "created_at" field. It's identical to CreatedAtEQ.
-func CreatedAt(v time.Time) predicate.User {
-	return predicate.User(sql.FieldEQ(FieldCreatedAt, v))
 }
 
 // NameEQ applies the EQ predicate on the "name" field.
@@ -452,106 +441,6 @@ func IsPlaceholderIsNil() predicate.User {
 // IsPlaceholderNotNil applies the NotNil predicate on the "is_placeholder" field.
 func IsPlaceholderNotNil() predicate.User {
 	return predicate.User(sql.FieldNotNull(FieldIsPlaceholder))
-}
-
-// AvatarAssetIDEQ applies the EQ predicate on the "avatar_asset_id" field.
-func AvatarAssetIDEQ(v int64) predicate.User {
-	return predicate.User(sql.FieldEQ(FieldAvatarAssetID, v))
-}
-
-// AvatarAssetIDNEQ applies the NEQ predicate on the "avatar_asset_id" field.
-func AvatarAssetIDNEQ(v int64) predicate.User {
-	return predicate.User(sql.FieldNEQ(FieldAvatarAssetID, v))
-}
-
-// AvatarAssetIDIn applies the In predicate on the "avatar_asset_id" field.
-func AvatarAssetIDIn(vs ...int64) predicate.User {
-	return predicate.User(sql.FieldIn(FieldAvatarAssetID, vs...))
-}
-
-// AvatarAssetIDNotIn applies the NotIn predicate on the "avatar_asset_id" field.
-func AvatarAssetIDNotIn(vs ...int64) predicate.User {
-	return predicate.User(sql.FieldNotIn(FieldAvatarAssetID, vs...))
-}
-
-// AvatarAssetIDGT applies the GT predicate on the "avatar_asset_id" field.
-func AvatarAssetIDGT(v int64) predicate.User {
-	return predicate.User(sql.FieldGT(FieldAvatarAssetID, v))
-}
-
-// AvatarAssetIDGTE applies the GTE predicate on the "avatar_asset_id" field.
-func AvatarAssetIDGTE(v int64) predicate.User {
-	return predicate.User(sql.FieldGTE(FieldAvatarAssetID, v))
-}
-
-// AvatarAssetIDLT applies the LT predicate on the "avatar_asset_id" field.
-func AvatarAssetIDLT(v int64) predicate.User {
-	return predicate.User(sql.FieldLT(FieldAvatarAssetID, v))
-}
-
-// AvatarAssetIDLTE applies the LTE predicate on the "avatar_asset_id" field.
-func AvatarAssetIDLTE(v int64) predicate.User {
-	return predicate.User(sql.FieldLTE(FieldAvatarAssetID, v))
-}
-
-// AvatarAssetIDIsNil applies the IsNil predicate on the "avatar_asset_id" field.
-func AvatarAssetIDIsNil() predicate.User {
-	return predicate.User(sql.FieldIsNull(FieldAvatarAssetID))
-}
-
-// AvatarAssetIDNotNil applies the NotNil predicate on the "avatar_asset_id" field.
-func AvatarAssetIDNotNil() predicate.User {
-	return predicate.User(sql.FieldNotNull(FieldAvatarAssetID))
-}
-
-// CreatedAtEQ applies the EQ predicate on the "created_at" field.
-func CreatedAtEQ(v time.Time) predicate.User {
-	return predicate.User(sql.FieldEQ(FieldCreatedAt, v))
-}
-
-// CreatedAtNEQ applies the NEQ predicate on the "created_at" field.
-func CreatedAtNEQ(v time.Time) predicate.User {
-	return predicate.User(sql.FieldNEQ(FieldCreatedAt, v))
-}
-
-// CreatedAtIn applies the In predicate on the "created_at" field.
-func CreatedAtIn(vs ...time.Time) predicate.User {
-	return predicate.User(sql.FieldIn(FieldCreatedAt, vs...))
-}
-
-// CreatedAtNotIn applies the NotIn predicate on the "created_at" field.
-func CreatedAtNotIn(vs ...time.Time) predicate.User {
-	return predicate.User(sql.FieldNotIn(FieldCreatedAt, vs...))
-}
-
-// CreatedAtGT applies the GT predicate on the "created_at" field.
-func CreatedAtGT(v time.Time) predicate.User {
-	return predicate.User(sql.FieldGT(FieldCreatedAt, v))
-}
-
-// CreatedAtGTE applies the GTE predicate on the "created_at" field.
-func CreatedAtGTE(v time.Time) predicate.User {
-	return predicate.User(sql.FieldGTE(FieldCreatedAt, v))
-}
-
-// CreatedAtLT applies the LT predicate on the "created_at" field.
-func CreatedAtLT(v time.Time) predicate.User {
-	return predicate.User(sql.FieldLT(FieldCreatedAt, v))
-}
-
-// CreatedAtLTE applies the LTE predicate on the "created_at" field.
-func CreatedAtLTE(v time.Time) predicate.User {
-	return predicate.User(sql.FieldLTE(FieldCreatedAt, v))
-}
-
-// CreatedAtIsNil applies the IsNil predicate on the "created_at" field.
-func CreatedAtIsNil() predicate.User {
-	return predicate.User(sql.FieldIsNull(FieldCreatedAt))
-}
-
-// CreatedAtNotNil applies the NotNil predicate on the "created_at" field.
-func CreatedAtNotNil() predicate.User {
-	return predicate.User(sql.FieldNotNull(FieldCreatedAt))
 }
 
 // And groups predicates with the AND operator between them.

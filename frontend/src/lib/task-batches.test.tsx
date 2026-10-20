@@ -2,130 +2,182 @@ import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { reopenTaskBatch, useAutomationRunning } from "./task-batches";
+import { useAutomationRunning } from "./task-batches";
 import { useWorkspace } from "./store";
-import type { Task, TrackedTask } from "./types";
+import type { TaskRunPage } from "./task-types";
+
+// Recovered from dangling blob 8c422493c22d. The old TrackedTask frontier and
+// reopenTaskBatch were removed with the request-receipt cache; recovery now lives
+// in useTaskResultRecovery (see task-queries.test.tsx for bounded reads, late
+// output identity checks and failure retry). Only the shared running scope remains.
+
+const summary = (active: number): TaskRunPage => ({
+  items: [],
+  total: active,
+  active_count: active,
+});
+
+function mount(scope: {
+  kind: "analysis" | "prefill";
+  projectId: string;
+  pageId?: string;
+  enabled?: boolean;
+}) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const view = renderHook(() => useAutomationRunning(scope), {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+  return { ...view, client };
+}
 
 beforeEach(() => {
-  sessionStorage.clear(); localStorage.clear(); useWorkspace.getState().reset();
-  useWorkspace.getState().setUser({ id: "member", name: "成员", email: "member@example.invalid", admin: false, disabled: false, is_placeholder: false });
+  sessionStorage.clear();
+  localStorage.clear();
+  useWorkspace.getState().reset();
+  useWorkspace.getState().setUser({
+    id: "member",
+    name: "成员",
+    email: "member@example.invalid",
+    admin: false,
+    disabled: false,
+    is_placeholder: false,
+  });
   useWorkspace.getState().setActiveTeam("team");
 });
 afterEach(() => vi.restoreAllMocks());
 
-function batch(count: number, kind: "analysis" | "prefill" = "prefill") {
-  const tasks: TrackedTask[] = Array.from({ length: count }, (_, index) => ({
-    id: String(index + 1), kind, projectId: "chapter", targetId: "target", title: "本话任务",
-  }));
-  useWorkspace.getState().addTasks(tasks);
-  return useWorkspace.getState().tasks;
-}
-function show(kind: "analysis" | "prefill" = "prefill") {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const view = renderHook(() => useAutomationRunning({ kind, projectId: "chapter", targetId: "target" }), {
-    wrapper: ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+it("keeps project-wide and page-scoped running summaries on separate task lists", async () => {
+  const calls: string[] = [];
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (path) => {
+    const value = String(path);
+    calls.push(value);
+    return new Response(
+      JSON.stringify(summary(value.includes("page_id=") ? 1 : 2)),
+    );
   });
-  return { ...view, client };
-}
-function response(id: string, status: Task["status"]) {
-  return new Response(JSON.stringify({ id, project_id: "chapter", target_id: "target", status, error: null }));
-}
-
-it.each(["analysis", "prefill"] as const)("polls only the %s frontier instead of five thousand accepted receipts", async kind => {
-  batch(5000, kind);
-  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async path => {
-    expect(path).toBe(`/api/${kind}-tasks/1`);
-    return response("1", "running");
+  const project = mount({ kind: "analysis", projectId: "chapter" });
+  await waitFor(() => expect(project.result.current.running).toBe(true));
+  const page = mount({
+    kind: "analysis",
+    projectId: "chapter",
+    pageId: "page-19",
   });
-  const view = show(kind);
-  await waitFor(() => expect(view.client.getQueryData<Task>(["task", kind, "1"])?.status).toBe("running"));
-  expect(fetch).toHaveBeenCalledOnce();
-  expect(view.result.current.running).toBe(true);
-  expect(useWorkspace.getState().tasks).toHaveLength(5000);
-  expect(view.client.getQueryCache().findAll({ queryKey: ["task-batch"] })).toHaveLength(1);
-  view.unmount(); view.client.clear();
+  await waitFor(() => expect(page.result.current.running).toBe(true));
+  const searches = calls.map(
+    (path) => new URL(path, "http://localhost").searchParams,
+  );
+  expect(
+    searches.some(
+      (params) =>
+        params.get("project_id") === "chapter" &&
+        !params.has("page_id") &&
+        params.get("kind") === "analysis" &&
+        params.get("limit") === "1",
+    ),
+  ).toBe(true);
+  expect(
+    searches.some(
+      (params) =>
+        params.get("project_id") === "chapter" &&
+        params.get("page_id") === "page-19",
+    ),
+  ).toBe(true);
+  project.unmount();
+  page.unmount();
+  project.client.clear();
+  page.client.clear();
 });
 
-it("advances completed pages in bounded serial reads, continues past failures and skips missing pages", async () => {
-  batch(19);
-  const reads: string[] = [];
-  let active = 0, maximum = 0;
-  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async path => {
-    const id = String(path).split("/").at(-1)!;
-    reads.push(id); maximum = Math.max(maximum, ++active);
-    await Promise.resolve(); active--;
-    if (id === "7") return new Response(JSON.stringify({ error: { code: "not_found" } }), { status: 404 });
-    return response(id, id === "3" ? "failed" : id === "12" ? "cancelled" : "succeeded");
-  });
-  const view = show();
-  const refresh = vi.spyOn(view.client, "invalidateQueries");
-  await waitFor(() => expect(view.client.getQueryData<{ cursor: number }>(["task-batch", "prefill", "1", "member", "team"])?.cursor).toBe(8));
-  expect(reads).toHaveLength(8);
-  expect(view.result.current.running).toBe(true);
-  await waitFor(() => expect(view.result.current.running).toBe(false), { timeout: 4000 });
-  expect(reads).toEqual(Array.from({ length: 19 }, (_, index) => String(index + 1)));
-  expect(maximum).toBe(1);
-  expect(fetch).toHaveBeenCalledTimes(19);
-  expect(refresh).toHaveBeenCalled();
-  await act(async () => { await view.client.invalidateQueries(); });
-  expect(fetch).toHaveBeenCalledTimes(19);
-  view.unmount(); view.client.clear();
-});
-
-it("reopens an earlier failed receipt after explicit retry without rereading completed later pages", async () => {
-  const tasks = batch(12);
-  let retried = false;
-  const reads: string[] = [];
-  vi.spyOn(globalThis, "fetch").mockImplementation(async path => {
-    const id = String(path).split("/").at(-1)!;
-    reads.push(id);
-    return response(id, id === "2" ? retried ? "running" : "failed" : "succeeded");
-  });
-  const view = show();
-  await waitFor(() => expect(view.result.current.running).toBe(false), { timeout: 3000 });
-  expect(reads).toHaveLength(12);
-  await act(async () => {
-    retried = true;
-    view.client.setQueryData<Task>(["task", "prefill", "2"], { id: "2", project_id: "chapter", target_id: "target", status: "queued", error: null });
-    await reopenTaskBatch(view.client, tasks[1]);
-  });
+it("reports running only while the shared summary has an active attempt", async () => {
+  let active = 2;
+  const fetch = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async () =>
+      new Response(JSON.stringify(summary(active))),
+    );
+  const view = mount({ kind: "prefill", projectId: "chapter" });
   await waitFor(() => expect(view.result.current.running).toBe(true));
-  expect(reads.slice(12).every(id => id === "2")).toBe(true);
-  expect(view.client.getQueryData<Task>(["task", "prefill", "12"])?.status).toBe("succeeded");
-  view.unmount(); view.client.clear();
+  active = 0;
+  view.result.current.retry();
+  await waitFor(() => expect(view.result.current.running).toBe(false));
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(active).toBe(0);
+  view.unmount();
+  view.client.clear();
 });
 
-it("does not publish an old account's late frontier result into the new account", async () => {
-  batch(19);
-  let finish!: (value: Response) => void;
-  vi.spyOn(globalThis, "fetch").mockImplementation(() => new Promise<Response>(resolve => { finish = resolve; }));
-  const view = show();
-  await waitFor(() => expect(finish).toBeDefined());
-  act(() => useWorkspace.getState().setUser({ id: "other", name: "另一位", email: "other@example.invalid", admin: false, disabled: false, is_placeholder: false }));
-  await act(async () => finish(response("1", "running")));
-  expect(view.result.current.running).toBe(false);
-  expect(view.result.current.error).toBeUndefined();
-  expect(view.client.getQueryData(["task", "prefill", "1"])).toBeUndefined();
-  expect(useWorkspace.getState().tasks).toEqual([]);
-  view.unmount(); view.client.clear();
-});
-
-it("silently rereads the same account's frontier after a team switch cancels a shared old read", async () => {
-  batch(19);
-  let finish!: (value: Response) => void, reads = 0;
-  vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
-    if (++reads === 1) return new Promise<Response>(resolve => { finish = resolve; });
-    return response("1", "running");
+it("surfaces a failed summary read and rereads it on retry", async () => {
+  let fail = true;
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+    if (fail) throw new TypeError("Failed to fetch");
+    return new Response(JSON.stringify(summary(1)));
   });
-  const view = show();
-  await waitFor(() => expect(finish).toBeDefined());
-  act(() => useWorkspace.getState().setActiveTeam("other-team"));
-  await act(async () => finish(response("1", "succeeded")));
-  expect(view.result.current.error).toBeUndefined();
-  expect(view.result.current.running).toBe(true);
-  expect(view.client.getQueryData(["task", "prefill", "1"])).toBeUndefined();
-  await waitFor(() => expect(view.client.getQueryData<Task>(["task", "prefill", "1"])?.status).toBe("running"), { timeout: 2000 });
-  expect(reads).toBe(2);
-  expect(view.result.current.error).toBeUndefined();
-  view.unmount(); view.client.clear();
+  const view = mount({ kind: "analysis", projectId: "chapter" });
+  await waitFor(() =>
+    expect(view.result.current.error).toBeInstanceOf(TypeError),
+  );
+  expect(view.result.current.running).toBe(false);
+  fail = false;
+  view.result.current.retry();
+  await waitFor(() => expect(view.result.current.running).toBe(true));
+  expect(view.result.current.error).toBeNull();
+  expect(fetch).toHaveBeenCalledTimes(2);
+  view.unmount();
+  view.client.clear();
+});
+
+it("does not read a team-wide list without a project or when disabled", async () => {
+  const fetch = vi.spyOn(globalThis, "fetch");
+  const empty = mount({ kind: "prefill", projectId: "" });
+  const disabled = mount({
+    kind: "prefill",
+    projectId: "chapter",
+    enabled: false,
+  });
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(fetch).not.toHaveBeenCalled();
+  empty.unmount();
+  disabled.unmount();
+  empty.client.clear();
+  disabled.client.clear();
+});
+
+it("does not publish the previous account's late summary into the new account", async () => {
+  let finishFirst!: (value: Response) => void;
+  let calls = 0;
+  vi.spyOn(globalThis, "fetch").mockImplementation(() => {
+    calls++;
+    if (calls === 1)
+      return new Promise<Response>((resolve) => {
+        finishFirst = resolve;
+      });
+    return Promise.resolve(new Response(JSON.stringify(summary(0))));
+  });
+  const view = mount({ kind: "prefill", projectId: "chapter" });
+  await waitFor(() => expect(calls).toBe(1));
+  act(() =>
+    useWorkspace.getState().setUser({
+      id: "other",
+      name: "另一位",
+      email: "other@example.invalid",
+      admin: false,
+      disabled: false,
+      is_placeholder: false,
+    }),
+  );
+  act(() => useWorkspace.getState().setActiveTeam("team"));
+  await waitFor(() => expect(calls).toBe(2));
+  await act(async () =>
+    finishFirst(new Response(JSON.stringify(summary(5)))),
+  );
+  await waitFor(() => expect(view.result.current.running).toBe(false));
+  expect(view.result.current.error).toBeNull();
+  view.unmount();
+  view.client.clear();
 });

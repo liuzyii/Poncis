@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"poncis/backend/internal/data/ent/termbase"
-	"time"
 
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
@@ -23,20 +22,6 @@ type TermBaseCreate struct {
 // SetProjectSetID sets the "project_set_id" field.
 func (_c *TermBaseCreate) SetProjectSetID(v int64) *TermBaseCreate {
 	_c.mutation.SetProjectSetID(v)
-	return _c
-}
-
-// SetEditTime sets the "edit_time" field.
-func (_c *TermBaseCreate) SetEditTime(v time.Time) *TermBaseCreate {
-	_c.mutation.SetEditTime(v)
-	return _c
-}
-
-// SetNillableEditTime sets the "edit_time" field if the given value is not nil.
-func (_c *TermBaseCreate) SetNillableEditTime(v *time.Time) *TermBaseCreate {
-	if v != nil {
-		_c.SetEditTime(*v)
-	}
 	return _c
 }
 
@@ -137,10 +122,6 @@ func (_c *TermBaseCreate) createSpec() (*TermBase, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.ProjectSetID(); ok {
 		_spec.SetField(termbase.FieldProjectSetID, field.TypeInt64, value)
 		_node.ProjectSetID = value
-	}
-	if value, ok := _c.mutation.EditTime(); ok {
-		_spec.SetField(termbase.FieldEditTime, field.TypeTime, value)
-		_node.EditTime = value
 	}
 	if value, ok := _c.mutation.Version(); ok {
 		_spec.SetField(termbase.FieldVersion, field.TypeInt64, value)

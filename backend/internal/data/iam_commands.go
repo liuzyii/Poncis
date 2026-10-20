@@ -159,9 +159,9 @@ func (w *managementWriter) OwnsChapter(ctx context.Context, userID int64) (bool,
 // permission rows are inserted directly.
 func (w *managementWriter) CreateRole(ctx context.Context, in iam.RoleDraft) (iam.Role, error) {
 	client := postgres.ORM(w.tx)
-	// The database owns defaults and triggers; only the mapped columns are written.
+	// The database owns defaults and triggers; only the mapped columns are written. The scope is
+	// derived from the parent column, so no separate scope value is stored.
 	create := client.Role.Create().
-		SetScope(w.scope.Kind).
 		SetName(in.Name).
 		SetManagementLevel(in.ManagementLevel)
 	if w.scope.Kind == "team" {

@@ -27,12 +27,8 @@ const (
 	FieldAdmin = "admin"
 	// FieldIsPlaceholder holds the string denoting the is_placeholder field in the database.
 	FieldIsPlaceholder = "is_placeholder"
-	// FieldAvatarAssetID holds the string denoting the avatar_asset_id field in the database.
-	FieldAvatarAssetID = "avatar_asset_id"
-	// FieldCreatedAt holds the string denoting the created_at field in the database.
-	FieldCreatedAt = "created_at"
 	// Table holds the table name of the user in the database.
-	Table = "users"
+	Table = "usr"
 )
 
 // Columns holds all SQL columns for user fields.
@@ -46,8 +42,6 @@ var Columns = []string{
 	FieldDisabled,
 	FieldAdmin,
 	FieldIsPlaceholder,
-	FieldAvatarAssetID,
-	FieldCreatedAt,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -111,14 +105,4 @@ func ByAdmin(opts ...sql.OrderTermOption) OrderOption {
 // ByIsPlaceholder orders the results by the is_placeholder field.
 func ByIsPlaceholder(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldIsPlaceholder, opts...).ToFunc()
-}
-
-// ByAvatarAssetID orders the results by the avatar_asset_id field.
-func ByAvatarAssetID(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldAvatarAssetID, opts...).ToFunc()
-}
-
-// ByCreatedAt orders the results by the created_at field.
-func ByCreatedAt(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldCreatedAt, opts...).ToFunc()
 }

@@ -1,229 +1,453 @@
 import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, expect, it, vi } from "vitest";
-import { capturePageSave, captureProjectTermSave, PageSaveError, projectPageSources, savePageSnapshot, saveTermSnapshot } from "./page-drafts";
-import { draftKey, sourceDraftKey, useWorkspace, type AutomationDraft, type PageDraftScope, type TermDraft } from "./store";
-import type { AnalysisTask, FileDetail, ProjectDetail, Source, Task, Term, Translation } from "./types";
+import {
+  captureEntrySave,
+  capturePageSave,
+  pageDraftCount,
+  projectPageSources,
+  reconcilePageOrderDrafts,
+  revertEntryDraft,
+  saveEntrySnapshot,
+  savePageSnapshot,
+  saveProjectSnapshots,
+} from "./page-drafts";
+import {
+  draftKey,
+  pageScopeKey,
+  proofDraftKey,
+  sourceDraftKey,
+  useWorkspace,
+  type PageDraftScope,
+} from "./store";
+import type { Page, PageDetail, Proof, ProjectDetail, Source, Translation } from "./types";
 
-const user = { id: "actor", name: "测试", email: "actor@example.invalid", admin: false, disabled: false, is_placeholder: false };
-const source: Source = { id: "original", file_version_id: "version", content: "原文", x: 0.2, y: 0.3, position_type: "inside",
-  order_key: 1, requirement: "required", archived: false, version: 1, text_version: 1 };
-const scope: PageDraftScope = { userId: user.id, teamId: "team", projectId: "project", fileId: "page", versionId: "version", targetId: "target", sourceIds: [source.id] };
-const project = { project: { id: "project", team_id: "team", status: "active" }, targets: [{ id: "target" }],
-  permissions: ["source.edit", "translation.edit", "project.manage"] } as ProjectDetail;
-const initial: FileDetail = { file: { id: "page", project_id: "project", active_version_id: "version", kind: "image" } as FileDetail["file"],
-  versions: [{ id: "version", file_id: "page", source_set_version: 1 } as FileDetail["versions"][number]], sources: [source] };
-const originalKey = sourceDraftKey(source.id, user.id), translationKey = draftKey(source.id, "target", user.id);
-function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(done => { resolve = done; }); return { promise, resolve }; }
-function client(cached = true) {
-  const value = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-  if (cached) { value.setQueryData(["project", "project"], project); value.setQueryData(["file", "page"], structuredClone(initial)); }
+const page = (id: string): Page => ({
+  id,
+  project_id: "project",
+  name: `${id}.jpg`,
+  display_name: id,
+  kind: "image",
+  order_key: 1,
+  asset_id: "asset",
+});
+const source = (id: string, raw = "原文"): Source => ({
+  id,
+  page_id: "page",
+  order: 1,
+  raw,
+  x: 0.2,
+  y: 0.3,
+  position_type: "inside",
+});
+const translation = (id: string, content: string): Translation => ({
+  id,
+  source_id: "source",
+  content,
+  created_by: "actor",
+  creator_name: "成员",
+  created_at: null,
+});
+const proof = (id: string, content: string): Proof => ({
+  id,
+  source_id: "source",
+  content,
+  created_by: "actor",
+  creator_name: "成员",
+  created_at: null,
+});
+const scope: PageDraftScope = {
+  userId: "actor",
+  teamId: "team",
+  projectId: "project",
+  pageId: "page",
+  sourceIds: ["source"],
+};
+const originalKey = sourceDraftKey("source", "actor");
+const translationKey = draftKey("source", "actor");
+const proofKey = proofDraftKey("source", "actor");
+const detail = (sources: Source[] = [source("source")]): PageDetail => ({ page: page("page"), sources });
+
+function client() {
+  const value = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  value.setQueryData(["project", "project"], {
+    permissions: ["source.edit", "translation.edit"],
+  } as ProjectDetail);
+  value.setQueryData(["page", "page"], detail());
   return value;
 }
-function termDraft(): TermDraft {
-  return { key: "terms", userId: user.id, teamId: "team", projectId: "project", fileId: "page", versionId: "version", baseId: "bank",
-    proposals: [{ candidateId: "candidate-1", source: "東京", target: "东京", tip: "地名" }],
-    receipt: { base_id: "bank", proposals: [], existed: 0, conflicts: [], filtered: 0, cached: false } };
-}
-function generated(): [string, AutomationDraft] {
-  const task = { id: "task", project_id: "project", file_id: "page", file_version_id: "version", target_id: "target",
-    status: "awaiting_save", error: null, source_set_version: 1, captured_sources: [], captured_translations: {},
-    result: { items: [{ item_key: "candidate", content: "识别原文", x: 0.4, y: 0.5, position_type: "inside", translation: "" }] },
-    arguments: { file_version_id: "version", source_set_version: 1, mode: "both", overwrite: true } } as AnalysisTask;
-  return ["actor:team:project:page:version:analysis:task", { kind: "analysis", task, result: structuredClone(task.result!) }];
-}
+const receipt = (
+  sources: Source[],
+  translations: Translation[] = [],
+  source_ids: Record<string, string> = {},
+  proofs: Proof[] = [],
+) =>
+  new Response(
+    JSON.stringify({
+      pages: [{ page_id: "page", sources, translations, proofs, source_ids }],
+    }),
+  );
+
 beforeEach(() => {
-  vi.restoreAllMocks(); useWorkspace.getState().reset(); useWorkspace.setState({ user, activeTeamId: "team", drafts: {}, automationDrafts: {}, termDrafts: {} });
+  vi.restoreAllMocks();
+  useWorkspace.getState().reset();
+  useWorkspace.setState({
+    user: {
+      id: "actor",
+      name: "用户",
+      email: "a@b.c",
+      admin: false,
+      disabled: false,
+      is_placeholder: false,
+    },
+    activeTeamId: "team",
+    draftHydrationReady: true,
+  });
   useWorkspace.getState().registerPage(scope);
 });
 
-it("freezes manual, automation and terminology edits at the same save click", () => {
-  const [key, automation] = generated();
-  useWorkspace.getState().setDraft(originalKey, { content: "点击时原文", baseVersion: 1 });
-  useWorkspace.getState().setAutomationDraft(key, automation);
-  useWorkspace.getState().setTermDraft("terms", termDraft());
-  const snapshot = capturePageSave(client(), scope);
-  useWorkspace.getState().setDraft(originalKey, { content: "继续输入", baseVersion: 1 });
-  useWorkspace.getState().setAutomationDraft(key, { ...automation, result: { items: [{ ...automation.result.items[0], content: "新的自动化编辑" }] } });
-  useWorkspace.getState().setTermDraft("terms", { ...termDraft(), proposals: [{ ...termDraft().proposals[0], target: "新译文" }] });
-  expect(snapshot.manual[originalKey].content).toBe("点击时原文");
-  expect(snapshot.automation[0][1].result.items[0].content).toBe("识别原文");
-  expect(snapshot.terms[0].proposals[0].target).toBe("东京");
-});
-
-it("projects manual originals and marker coordinates into the same manuscript state", () => {
-  const projected = projectPageSources([source], [], { [originalKey]: { content: "正在编辑", baseVersion: 1, sourceChanges: { x: 0.8, y: 0.9 } } }, user.id);
-  expect(projected[0]).toMatchObject({ content: "正在编辑", x: 0.8, y: 0.9 });
-  expect(source.content).toBe("原文");
-});
-
-it("saves a closed page without cached page or project data and retains continued typing", async () => {
-  const query = client(false), gate = deferred<Response>(), writes: unknown[] = [];
-  useWorkspace.getState().setDraft(translationKey, { content: "提交译文", baseVersion: 0 });
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, options) => {
-    if (String(input) === "/api/projects/project") return new Response(JSON.stringify(project));
-    if (String(input) === "/api/files/page") return new Response(JSON.stringify(initial));
-    writes.push(JSON.parse(options!.body as string)); return gate.promise;
+it("saves original, translation, proof and coordinates in one page request", async () => {
+  const query = client();
+  useWorkspace.getState().setDraft(originalKey, {
+    content: "新原文",
+    sourceChanges: { x: 0.8, y: 0.9 },
   });
-  const saving = savePageSnapshot(query, capturePageSave(query, scope));
-  await vi.waitFor(() => expect(writes).toHaveLength(1));
-  useWorkspace.getState().setDraft(translationKey, { content: "继续输入", baseVersion: 0 });
-  gate.resolve(new Response(JSON.stringify({ id: "translation", source_id: source.id, target_id: "target", content: "提交译文", version: 1 } as Translation)));
-  expect(await saving).toMatchObject({ saved: 1, remaining: 1, conflicts: [] });
-  expect(writes).toEqual([{ target_id: "target", content: "提交译文" }]);
-  expect(useWorkspace.getState().drafts[translationKey]).toMatchObject({ content: "继续输入", baseVersion: 1 });
-});
-
-it("reports partial success and keeps the unsent or failed edit rather than claiming all edits saved", async () => {
-  const query = client(), updated = { ...source, content: "已提交原文", version: 2, text_version: 2 };
-  useWorkspace.getState().setDraft(originalKey, { content: updated.content, baseVersion: 1 });
-  useWorkspace.getState().setDraft(translationKey, { content: "失败译文", baseVersion: 0 });
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, options) => {
-    if (options?.method === "PATCH") return new Response(JSON.stringify(updated));
-    if (options?.method === "PUT") return new Response(JSON.stringify({ error: { code: "internal_error", message: "Internal server error" } }), { status: 500 });
-    expect(String(input)).toBe("/api/files/page"); return new Response(JSON.stringify({ ...initial, sources: [updated] }));
+  useWorkspace.getState().setDraft(translationKey, {
+    content: "新译文",
   });
-  const failure = await savePageSnapshot(query, capturePageSave(query, scope)).catch(error => error);
-  expect(failure).toBeInstanceOf(PageSaveError); expect(failure.saved).toBe(1);
-  expect(failure.message).toContain("已保存 1 项");
-  expect(useWorkspace.getState().drafts[originalKey]).toBeUndefined();
-  expect(useWorkspace.getState().drafts[translationKey]?.content).toBe("失败译文");
-});
-
-it("processes an automation receipt after navigating away and preserves edits on the acknowledged real source", async () => {
-  const query = client(), [key, automation] = generated(), gate = deferred<Response>(), added = { ...source, id: "created", content: "识别原文", x: 0.4, y: 0.5 };
-  useWorkspace.getState().setAutomationDraft(key, automation);
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, options) => options?.method === "POST" ? gate.promise :
-    new Response(JSON.stringify({ ...initial, sources: [source, added] })));
-  const saving = savePageSnapshot(query, capturePageSave(query, scope));
-  await vi.waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([, options]) => options?.method === "POST")).toBe(true));
-  useWorkspace.getState().setAutomationDraft(key, { ...automation, result: { items: [{ ...automation.result.items[0], content: "保存期间继续输入" }] } });
-  // No route observer is required for the acknowledgement.
-  query.setQueryData(["file", "another-page"], { ...initial, file: { ...initial.file, id: "another-page" } });
-  gate.resolve(new Response(JSON.stringify({ ...automation.task, status: "succeeded", applied_items: { candidate: "created" } })));
-  expect(await saving).toMatchObject({ saved: 1, remaining: 1 });
-  expect(useWorkspace.getState().automationDrafts[key]).toBeUndefined();
-  expect(useWorkspace.getState().drafts[sourceDraftKey("created", user.id)]).toMatchObject({ content: "保存期间继续输入", baseVersion: 1 });
-  expect(query.getQueryData<Task>(["task", "analysis", "task"])?.status).toBe("succeeded");
-});
-
-it("retains conflicting terminology candidates with the actual conflict returned by the server", async () => {
-  const query = client(), draft = termDraft(), conflict = { source: "東京", existing: "东京都", proposed: "东京" };
-  useWorkspace.getState().setTermDraft(draft.key, draft);
-  vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ ...draft.receipt, added: { count: 0, terms: [] }, conflicts: [conflict] })));
-  expect(await savePageSnapshot(query, capturePageSave(query, scope))).toEqual({ saved: 0, remaining: 1, conflicts: [conflict] });
-  expect(useWorkspace.getState().termDrafts[draft.key].proposals[0]).toMatchObject({ candidateId: "candidate-1", conflict });
-});
-
-it("links a terminology candidate to its saved ID even when its source word changes during save", async () => {
-  const query = client(), draft = termDraft(), gate = deferred<Response>(), writes: { path: string; body: unknown }[] = [];
-  const accepted = { id: "term-id", term_base_id: "bank", source: "東京", target: "东京", tip: "地名", version: 1 } as Term;
-  useWorkspace.getState().setTermDraft(draft.key, draft);
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, options) => {
-    const body = JSON.parse(options!.body as string); writes.push({ path: String(input), body });
-    return options?.method === "POST" ? gate.promise : new Response(JSON.stringify({ ...accepted, ...body, version: 2 }));
+  useWorkspace.getState().setDraft(proofKey, {
+    content: "新校对",
   });
-  const saving = savePageSnapshot(query, capturePageSave(query, scope));
-  await vi.waitFor(() => expect(writes).toHaveLength(1));
-  useWorkspace.getState().setTermDraft(draft.key, { ...draft, proposals: [{ ...draft.proposals[0], source: "江戸" }] });
-  gate.resolve(new Response(JSON.stringify({ ...draft.receipt, added: { count: 1, terms: [accepted] } })));
-  expect(await saving).toMatchObject({ saved: 1, remaining: 1 });
-  expect(useWorkspace.getState().termDrafts[draft.key].proposals[0]).toMatchObject({ source: "江戸", savedTerm: accepted });
-  expect(await savePageSnapshot(query, capturePageSave(query, scope))).toMatchObject({ saved: 1, remaining: 0 });
-  expect(writes[1]).toEqual({ path: "/api/terms/term-id", body: { source: "江戸", target: "东京", tip: "地名", expected_version: 1 } });
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (path, options) => {
+    expect(path).toBe("/api/projects/project/edits");
+    const body = JSON.parse(options!.body as string);
+    expect(body).toEqual({
+      pages: [
+        {
+          page_id: "page",
+          entries: [
+            {
+              source_id: "source",
+              source: { raw: "新原文", x: 0.8, y: 0.9 },
+              translation: { content: "新译文" },
+              proof: { content: "新校对" },
+            },
+          ],
+        },
+      ],
+    });
+    expect(body.request_key).toBeUndefined();
+    expect(body.pages[0].source_set_version).toBeUndefined();
+    return receipt(
+      [{ ...source("source"), raw: "新原文", x: 0.8, y: 0.9 }],
+      [translation("translation", "新译文")],
+      {},
+      [proof("proof", "新校对")],
+    );
+  });
+  expect(
+    await saveEntrySnapshot(query, captureEntrySave(scope, "source")),
+  ).toMatchObject({ remaining: 0 });
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(useWorkspace.getState().drafts).toEqual({});
+  const detail = query.getQueryData<PageDetail>(["page", "page"]);
+  expect(detail?.sources[0].translation?.content).toBe("新译文");
+  expect(detail?.sources[0].proof?.content).toBe("新校对");
 });
 
-it("uses the authoritative source receipt without depending on a redundant page read", async () => {
-  const query = client(), gate = deferred<Response>(), updated = { ...source, content: "已提交", version: 2, text_version: 2 };
-  useWorkspace.getState().setDraft(originalKey, { content: updated.content, baseVersion: 1 });
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (_path, options) => options?.method === "PATCH" ? gate.promise : Promise.reject(new Error("读取失败")));
-  const saving = savePageSnapshot(query, capturePageSave(query, scope));
-  await vi.waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([, options]) => options?.method === "PATCH")).toBe(true));
-  useWorkspace.getState().setDraft(originalKey, { content: "继续修改", baseVersion: 1 });
-  gate.resolve(new Response(JSON.stringify(updated)));
-  expect(await saving).toMatchObject({ saved: 1, remaining: 1 });
-  expect(vi.mocked(fetch).mock.calls.filter(([, options]) => !options?.method || options.method === "GET")).toEqual([]);
-  expect(query.getQueryData<FileDetail>(["file", "page"])?.sources[0]).toEqual(updated);
-  expect(useWorkspace.getState().drafts[originalKey]).toMatchObject({ content: "继续修改", baseVersion: 2 });
+it("Save All submits every frozen page as one transaction and keeps drafts on failure", async () => {
+  const query = client();
+  const other: PageDraftScope = {
+    ...scope,
+    pageId: "second",
+    sourceIds: ["second-source"],
+  };
+  query.setQueryData<PageDetail>(["page", "second"], {
+    page: page("second"),
+    sources: [{ ...source("second-source"), page_id: "second" }],
+  });
+  useWorkspace.getState().setDraft(originalKey, { content: "第一页" });
+  useWorkspace.getState().setDraft(sourceDraftKey("second-source", "actor"), {
+    content: "第二页",
+  });
+  useWorkspace.getState().setDraft(proofDraftKey("second-source", "actor"), {
+    content: "第二页校对",
+  });
+  useWorkspace.getState().setDraft(draftKey("second-source", "actor"), {
+    content: "第二页译文",
+  });
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+    new Response(JSON.stringify({ error: { code: "conflict", message: "冲突" } }), {
+      status: 409,
+    }),
+  );
+  await expect(
+    saveProjectSnapshots(query, [capturePageSave(scope), capturePageSave(other)]),
+  ).rejects.toThrow("冲突");
+  expect(fetch).toHaveBeenCalledOnce();
+  const body = JSON.parse(fetch.mock.calls[0][1]!.body as string);
+  expect(body.pages).toHaveLength(2);
+  expect(body.pages[0].entries[0].source).toEqual({ raw: "第一页" });
+  expect(body.pages[1].entries[0].proof).toEqual({ content: "第二页校对" });
+  expect(Object.keys(useWorkspace.getState().drafts)).toHaveLength(4);
 });
 
-it("uses the explicitly acknowledged automation revision for remaining manual fields in the same snapshot", async () => {
-  const query = client(), [key, automation] = generated(), afterAutomation = { ...source, content: "人工原文", version: 2, text_version: 2 };
-  automation.result.items[0].source_id = source.id;
-  automation.task = { ...automation.task, captured_sources: [source] };
-  useWorkspace.getState().setAutomationDraft(key, automation);
-  useWorkspace.getState().setDraft(originalKey, { content: "人工原文", baseVersion: 1, sourceChanges: { requirement: "ignored" } });
-  const writes: Record<string, unknown>[] = [];
+it("keeps typing that happened after the save click", async () => {
+  const query = client();
+  useWorkspace.getState().setDraft(originalKey, { content: "点击时内容" });
+  let finish!: (response: Response) => void;
+  vi.spyOn(globalThis, "fetch").mockImplementation(
+    () => new Promise((resolve) => { finish = resolve; }),
+  );
+  const saving = savePageSnapshot(query, capturePageSave(scope));
+  await vi.waitFor(() => expect(finish).toBeDefined());
+  useWorkspace.getState().setDraft(originalKey, { content: "继续输入" });
+  finish(receipt([{ ...source("source"), raw: "点击时内容" }]));
+  await saving;
+  expect(useWorkspace.getState().drafts[originalKey]).toMatchObject({
+    content: "继续输入",
+  });
+});
+
+it("creates a discovered entry once and migrates its continued drafts to the returned identity", async () => {
+  const query = client();
+  const id = "new:task:item";
+  const scopeNew: PageDraftScope = { ...scope, sourceIds: [id] };
+  const newSource: Source = {
+    ...source(id),
+    id,
+    raw: "",
+    x: null,
+    y: null,
+    position_type: null,
+  };
+  useWorkspace.getState().setDraft(sourceDraftKey(id, "actor"), {
+    content: "新条目",
+    newSource,
+  });
+  useWorkspace.getState().setDraft(draftKey(id, "actor"), {
+    content: "新译文",
+  });
+  useWorkspace.getState().setDraft(proofDraftKey(id, "actor"), {
+    content: "新校对",
+  });
+  let finish!: (response: Response) => void;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (_path, options) => {
-    if (options?.method === "POST") return new Response(JSON.stringify({ ...automation.task, status: "succeeded", applied_items: { candidate: source.id } }));
-    if (options?.method === "PATCH") {
-      const body = JSON.parse(options.body as string); writes.push(body);
-      expect(body.expected_version).toBe(2);
-      return new Response(JSON.stringify({ ...afterAutomation, ...body, version: 3 }));
-    }
-    return new Response(JSON.stringify({ ...initial, sources: [afterAutomation] }));
+    const body = JSON.parse(options!.body as string);
+    expect(body.pages[0].entries[0]).toMatchObject({
+      client_key: id,
+      source: {
+        raw: "新条目",
+        clear_position: true,
+      },
+      translation: { content: "新译文" },
+      proof: { content: "新校对" },
+    });
+    return new Promise((resolve) => { finish = resolve; });
   });
-  expect(await savePageSnapshot(query, capturePageSave(query, scope))).toMatchObject({ saved: 2, remaining: 0 });
-  expect(writes).toEqual([{ expected_version: 2, content: "人工原文", requirement: "ignored" }]);
+  const saving = savePageSnapshot(query, capturePageSave(scopeNew));
+  await vi.waitFor(() => expect(finish).toBeDefined());
+  useWorkspace.getState().setDraft(sourceDraftKey(id, "actor"), {
+    content: "后来原文",
+  });
+  useWorkspace.getState().setDraft(draftKey(id, "actor"), {
+    content: "后来译文",
+  });
+  useWorkspace.getState().setDraft(proofDraftKey(id, "actor"), {
+    content: "后来校对",
+  });
+  finish(
+    receipt(
+      [{ ...newSource, id: "created", raw: "新条目" }],
+      [translation("translation", "新译文")],
+      { [id]: "created" },
+    ),
+  );
+  await saving;
+  expect(useWorkspace.getState().drafts[sourceDraftKey("created", "actor")]).toMatchObject({
+    content: "后来原文",
+  });
+  expect(
+    useWorkspace.getState().drafts[sourceDraftKey("created", "actor")].newSource,
+  ).toBeUndefined();
+  expect(useWorkspace.getState().drafts[draftKey("created", "actor")]).toMatchObject({
+    content: "后来译文",
+  });
+  expect(useWorkspace.getState().drafts[proofDraftKey("created", "actor")]).toMatchObject({
+    content: "后来校对",
+  });
+  expect(useWorkspace.getState().drafts[sourceDraftKey(id, "actor")]).toBeUndefined();
+  expect(useWorkspace.getState().drafts[draftKey(id, "actor")]).toBeUndefined();
 });
 
-it("does not roll a newer collaborated original back when an older save receipt arrives", async () => {
-  const query = client(), gate = deferred<Response>(), accepted = { ...source, content: "本次保存", version: 2, text_version: 2 },
-    newer = { ...source, content: "后续协作修改", version: 3, text_version: 3 };
-  useWorkspace.getState().setDraft(originalKey, { content: accepted.content, baseVersion: 1 });
-  vi.spyOn(globalThis, "fetch").mockReturnValue(gate.promise);
-  const saving = savePageSnapshot(query, capturePageSave(query, scope));
-  await vi.waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([, options]) => options?.method === "PATCH")).toBe(true));
-  query.setQueryData(["file", "page"], { ...initial, sources: [newer] });
-  gate.resolve(new Response(JSON.stringify(accepted)));
-  expect(await saving).toMatchObject({ saved: 1, remaining: 0 });
-  expect(query.getQueryData<FileDetail>(["file", "page"])?.sources[0]).toEqual(newer);
+it("does not project another page's new entries into an empty page", () => {
+  const id = "new:item";
+  const newSource = { ...source(id), page_id: "another-page" };
+  useWorkspace.getState().setDraft(sourceDraftKey(id, "actor"), {
+    content: "另页",
+    newSource,
+  });
+  expect(projectPageSources([], useWorkspace.getState().drafts, "actor", "page")).toEqual([]);
 });
 
-it("recovers a committed automation receipt after a failed read without applying it twice", async () => {
-  const query = client(), [key, automation] = generated(), added = { ...source, id: "created", content: "识别原文", x: 0.4, y: 0.5 };
-  useWorkspace.getState().setAutomationDraft(key, automation);
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (_path, options) => options?.method === "POST" ?
-    new Response(JSON.stringify({ ...automation.task, status: "succeeded", applied_items: { candidate: "created" } })) : Promise.reject(new Error("读取失败")));
-  const first = await savePageSnapshot(query, capturePageSave(query, scope)).catch(error => error);
-  expect(first.saved).toBe(1);
-  const confirmed = useWorkspace.getState().automationDrafts[key];
-  expect(confirmed.applied?.task.status).toBe("succeeded");
-  useWorkspace.getState().setAutomationDraft(key, { ...confirmed, result: { items: [{ ...confirmed.result.items[0], content: "读取失败后继续修改" }] } });
-  vi.mocked(fetch).mockImplementation(async () => new Response(JSON.stringify({ ...initial, sources: [source, added] })));
-  expect(await savePageSnapshot(query, capturePageSave(query, scope))).toMatchObject({ saved: 0, remaining: 1 });
-  expect(vi.mocked(fetch).mock.calls.filter(([, options]) => options?.method === "POST")).toHaveLength(1);
-  expect(useWorkspace.getState().automationDrafts[key]).toBeUndefined();
-  expect(useWorkspace.getState().drafts[sourceDraftKey("created", user.id)]).toMatchObject({ content: "读取失败后继续修改", baseVersion: 1 });
+it("keeps drafts and refreshes server data after an unknown outcome without resending", async () => {
+  const query = client();
+  useWorkspace.getState().setDraft(originalKey, { content: "网络失败" });
+  const fetch = vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("Failed to fetch"));
+  await expect(savePageSnapshot(query, capturePageSave(scope))).rejects.toThrow(
+    "保存结果未知，请核对服务器数据后再操作。",
+  );
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(fetch.mock.calls[0][0]).toBe("/api/projects/project/edits");
+  expect(useWorkspace.getState().drafts[originalKey]).toMatchObject({
+    content: "网络失败",
+  });
+  expect(query.getQueryState(["page", "page"])?.isInvalidated).toBe(true);
+  expect(query.getQueryState(["project", "project"])?.isInvalidated).toBe(true);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(fetch).toHaveBeenCalledOnce();
 });
 
-it("saves project terminology independently of pages and does not submit an acknowledged frozen candidate twice", async () => {
-  const query = client(), draft = { ...termDraft(), fileId: "", versionId: "" };
-  useWorkspace.getState().setTermDraft(draft.key, draft);
-  const first = captureProjectTermSave(query, scope), second = captureProjectTermSave(query, scope);
-  expect(capturePageSave(query, scope).terms).toEqual([]);
-  vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ ...draft.receipt, added: { count: 1, terms: [{ id: "new-term", source: "東京" }] } })));
-  expect(await saveTermSnapshot(query, first)).toMatchObject({ saved: 1, remaining: 0 });
-  expect(await saveTermSnapshot(query, second)).toMatchObject({ saved: 0, remaining: 0 });
-  expect(vi.mocked(fetch)).toHaveBeenCalledOnce();
-  expect(vi.mocked(fetch).mock.calls[0][0]).toBe("/api/projects/project/extracted-terms/apply");
+it("keeps a collaborator's new page row when a delayed save receipt arrives", async () => {
+  const query = client();
+  useWorkspace.getState().setDraft(originalKey, {
+    content: "本次保存",
+  });
+  let finish!: (response: Response) => void;
+  vi.spyOn(globalThis, "fetch").mockImplementation(
+    () => new Promise((resolve) => { finish = resolve; }),
+  );
+  const saving = savePageSnapshot(query, capturePageSave(scope));
+  await vi.waitFor(() => expect(finish).toBeDefined());
+  query.setQueryData<PageDetail>(["page", "page"], {
+    page: page("page"),
+    sources: [
+      { ...source("source"), raw: "协作者后来修改" },
+      { ...source("collaborative-new"), order: 2, raw: "协作新增" },
+    ],
+  });
+  finish(receipt([{ ...source("source"), raw: "本次保存" }]));
+  await saving;
+  const sources =
+    query.getQueryData<PageDetail>(["page", "page"])?.sources || [];
+  expect(sources.map((value) => value.id)).toEqual([
+    "source",
+    "collaborative-new",
+  ]);
+  expect(sources[1].raw).toBe("协作新增");
 });
 
-it("freezes project terms alongside page edits, even if terms are edited before their turn", async () => {
-  const query = client(), draft = { ...termDraft(), fileId: "", versionId: "" };
-  useWorkspace.getState().setTermDraft(draft.key, draft);
-  const snapshot = captureProjectTermSave(query, scope), accepted = { id: "new-term", source: "東京", target: "东京", tip: "地名", version: 1 };
-  useWorkspace.getState().setTermDraft(draft.key, { ...draft, proposals: [{ ...draft.proposals[0], target: "继续输入" }] });
-  vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ ...draft.receipt, added: { count: 1, terms: [accepted] } })));
-  expect(await saveTermSnapshot(query, snapshot)).toMatchObject({ saved: 1, remaining: 1 });
-  expect(JSON.parse(vi.mocked(fetch).mock.calls[0][1]!.body as string)).toEqual({ base_id: "bank", terms: [{ source: "東京", target: "东京", tip: "地名" }] });
-  expect(useWorkspace.getState().termDrafts[draft.key].proposals[0]).toMatchObject({ target: "继续输入", savedTerm: accepted });
-});
-
-it("keeps a deleted original's draft and explains why it cannot be saved", async () => {
-  const query = client(); query.setQueryData(["file", "page"], { ...initial, sources: [] });
-  useWorkspace.getState().setDraft(originalKey, { content: "被删除条目的文字", baseVersion: 1 });
-  vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("不应写入"));
-  await expect(savePageSnapshot(query, capturePageSave(query, scope))).rejects.toThrow("条目已被删除或清空");
-  expect(useWorkspace.getState().drafts[originalKey]?.content).toBe("被删除条目的文字");
+it("keeps a deleted original's draft and explains why it cannot be saved", async () => {  const query = client();
+  query.setQueryData<PageDetail>(["page", "page"], {
+    page: page("page"),
+    sources: [],
+  });
+  useWorkspace.getState().setDraft(originalKey, {
+    content: "被删除条目的文字",
+  });
+  const fetch = vi.spyOn(globalThis, "fetch");
+  await expect(
+    savePageSnapshot(query, capturePageSave(scope)),
+  ).rejects.toThrow("条目已被删除或清空");
+  expect(useWorkspace.getState().drafts[originalKey]?.content).toBe(
+    "被删除条目的文字",
+  );
   expect(fetch).not.toHaveBeenCalled();
+});
+
+it("reverts one entry locally without a request and updates page membership", () => {
+  useWorkspace.getState().setDraft(originalKey, { content: "新原文" });
+  useWorkspace.getState().setDraft(translationKey, { content: "新译文" });
+  const fetch = vi.spyOn(globalThis, "fetch");
+  revertEntryDraft(scope, "source");
+  expect(fetch).not.toHaveBeenCalled();
+  expect(useWorkspace.getState().drafts).toEqual({});
+  expect(useWorkspace.getState().pageScopes[pageScopeKey(scope)]).toBeTruthy();
+  expect(pageDraftCount(scope)).toBe(0);
+});
+
+function insertedLayout(query: QueryClient) {
+  const originals = [{ ...source("first"), order: 1 }, { ...source("last"), order: 2 }];
+  query.setQueryData<PageDetail>(["page", "page"], detail(originals));
+  for (const [id, order] of [["new:a", 2], ["new:b", 3]] as const)
+    useWorkspace.getState().setDraft(sourceDraftKey(id, "actor"), {
+      content: id, newSource: { ...source(id, ""), order },
+    });
+  useWorkspace.getState().setDraft(sourceDraftKey("last", "actor"), {
+    content: "原文", sourceChanges: { order: 4 },
+  });
+  return { originals, all: { ...scope, sourceIds: ["first", "new:a", "new:b", "last"] } };
+}
+it("keeps a passive order change unsaved when its preceding new entries are not submitted", async () => {
+  const query = client(), { all } = insertedLayout(query), fetch = vi.spyOn(globalThis, "fetch");
+  expect(await saveEntrySnapshot(query, captureEntrySave(all, "last"))).toMatchObject({ remaining: 1 });
+  expect(fetch).not.toHaveBeenCalled();
+  expect(useWorkspace.getState().drafts[sourceDraftKey("last", "actor")]?.sourceChanges?.order).toBe(4);
+});
+it("saves a later new entry against the actual submitted set and retains the earlier insertion layout", async () => {
+  const query = client(), { originals, all } = insertedLayout(query);
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (_path, options) => {
+    const entries = JSON.parse(options!.body as string).pages[0].entries;
+    expect(entries).toHaveLength(2);
+    expect(entries).toContainEqual({ client_key: "new:b", source: { raw: "new:b", x: 0.2, y: 0.3, position_type: "inside", order: 2 } });
+    expect(entries).toContainEqual({ source_id: "last", source: { order: 3 } });
+    return receipt([originals[0], { ...source("created-b", "new:b"), order: 2 }, { ...originals[1], order: 3 }], [], { "new:b": "created-b" });
+  });
+  await saveEntrySnapshot(query, captureEntrySave(all, "new:b"));
+  const saved = query.getQueryData<PageDetail>(["page", "page"])!.sources;
+  expect(saved.map(value => [value.id, value.order])).toEqual([["first", 1], ["created-b", 2], ["last", 3]]);
+  expect(projectPageSources(saved, useWorkspace.getState().drafts, "actor", "page").map(value => [value.id, value.order])).toEqual([["first", 1], ["new:a", 2], ["created-b", 3], ["last", 4]]);
+  expect(useWorkspace.getState().drafts[sourceDraftKey("created-b", "actor")]?.sourceChanges?.order).toBe(3);
+  expect(fetch).toHaveBeenCalledOnce();
+  revertEntryDraft({ ...all, sourceIds: ["first", "new:a", "created-b", "last"] }, "new:a", saved);
+  expect(useWorkspace.getState().drafts).toEqual({});
+});
+it("commits a full inserted layout in one ordinary page save without leaving passive dirty entries", async () => {
+  const query = client(), { originals, all } = insertedLayout(query);
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (_path, options) => {
+    const entries = JSON.parse(options!.body as string).pages[0].entries;
+    expect(entries.map((entry: any) => [entry.client_key || entry.source_id, entry.source.order])).toEqual([["new:a", 2], ["new:b", 3], ["last", 4]]);
+    return receipt([originals[0], { ...source("created-a", "new:a"), order: 2 }, { ...source("created-b", "new:b"), order: 3 }, { ...originals[1], order: 4 }], [], { "new:a": "created-a", "new:b": "created-b" });
+  });
+  expect(await savePageSnapshot(query, capturePageSave(all))).toMatchObject({ remaining: 0 });
+  expect(useWorkspace.getState().drafts).toEqual({});
+});
+it("reverts an unsaved insertion and compacts only its ordinary order drafts", () => {
+  const query = client(), { originals, all } = insertedLayout(query);
+  revertEntryDraft(all, "new:a", originals);
+  expect(projectPageSources(originals, useWorkspace.getState().drafts, "actor", "page").map(value => [value.id, value.order])).toEqual([["first", 1], ["new:b", 2], ["last", 3]]);
+  expect(reconcilePageOrderDrafts(originals, useWorkspace.getState().drafts, "actor", "page")[sourceDraftKey("last", "actor")]?.sourceChanges?.order).toBe(3);
+});
+
+it("keeps out-of-range and duplicate manual orders editable and rejects them before sending", async () => {
+  const query = client(), originals = [{ ...source("source"), order: 1 }, { ...source("other"), order: 2 }];
+  query.setQueryData<PageDetail>(["page", "page"], detail(originals));
+  const all = { ...scope, sourceIds: ["source", "other"] }, fetch = vi.spyOn(globalThis, "fetch");
+  useWorkspace.getState().setDraft(originalKey, { content: "原文", sourceOrderInput: "3" });
+  expect(projectPageSources(originals, useWorkspace.getState().drafts, "actor", "page").map(value => value.id)).toEqual(["source", "other"]);
+  await expect(savePageSnapshot(query, capturePageSave(all))).rejects.toThrow("条目顺序不能超过本页条目数");
+  expect(useWorkspace.getState().drafts[originalKey].sourceOrderInput).toBe("3");
+  useWorkspace.getState().setDraft(originalKey, { content: "原文", sourceOrderInput: "1" });
+  useWorkspace.getState().setDraft(sourceDraftKey("other", "actor"), { content: "原文", sourceOrderInput: "1" });
+  await expect(savePageSnapshot(query, capturePageSave(all))).rejects.toThrow("条目顺序不能重复");
+  expect(fetch).not.toHaveBeenCalled();
+});
+it("settles a valid manual order as source attributes so further text edits do not repeat a move command", () => {
+  const originals = [{ ...source("source"), order: 1 }, { ...source("middle"), order: 2 }, { ...source("last"), order: 3 }];
+  const drafts = reconcilePageOrderDrafts(originals, { [originalKey]: { content: "原文", sourceOrderInput: "3" } }, "actor", "page");
+  expect(projectPageSources(originals, drafts, "actor", "page").map(value => [value.id, value.order])).toEqual([["middle", 1], ["last", 2], ["source", 3]]);
+  expect(drafts[originalKey]).toEqual({ content: "原文", sourceChanges: { order: 3 } });
+});
+
+it("sends four decimal source coordinates and accepts the actual saved position", async () => {
+  const query = client();
+  useWorkspace.getState().setDraft(originalKey, { content: "原文", sourceChanges: { x: .123456789, y: .987654321 } });
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (_path, options) => {
+    expect(JSON.parse(options!.body as string).pages[0].entries[0].source).toEqual({ x: .1235, y: .9877 });
+    return receipt([{ ...source("source"), x: .1235, y: .9877 }]);
+  });
+  expect(await saveEntrySnapshot(query, captureEntrySave(scope, "source"))).toMatchObject({ remaining: 0 });
+  expect(query.getQueryData<PageDetail>(["page", "page"])?.sources[0]).toMatchObject({ x: .1235, y: .9877 });
+  expect(useWorkspace.getState().drafts).toEqual({});
 });

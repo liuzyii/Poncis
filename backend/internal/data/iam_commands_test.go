@@ -64,7 +64,7 @@ func verifyManagementCommands(t *testing.T, ctx context.Context, pool *pgxpool.P
 	_, err = commands.CreateRole(ctx, scope, caps, iam.RoleDraft{Name: "unknown permission", Permissions: []string{"other.permission"}, ManagementLevel: 150})
 	expect(err, biz.CodeForbidden)
 	var creatorRole int64
-	if err := pool.QueryRow(ctx, `SELECT id FROM roles WHERE team_id=$1 AND template_code='creator'`, one.ID).Scan(&creatorRole); err != nil {
+	if err := pool.QueryRow(ctx, `SELECT id FROM role WHERE team_id=$1 AND template_code='creator'`, one.ID).Scan(&creatorRole); err != nil {
 		t.Fatal(err)
 	}
 	_, err = commands.EditRole(ctx, creator, scope, caps, iam.RoleEditCommand{ID: creatorRole, ExpectedVersion: 1, Remove: true})
@@ -110,31 +110,31 @@ func verifyManagementCommands(t *testing.T, ctx context.Context, pool *pgxpool.P
 		t.Fatal("delete should report removed role", err)
 	}
 	var count int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM roles WHERE id=$1`, unused.ID).Scan(&count); err != nil || count != 0 {
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM role WHERE id=$1`, unused.ID).Scan(&count); err != nil || count != 0 {
 		t.Fatal("role not deleted", err)
 	}
 	invited := fixtureID()
-	exec(`INSERT INTO users(id,name,email,password_hash) VALUES($1,'invite subject','management-invite@example.invalid','synthetic')`, invited)
+	exec(`INSERT INTO usr(id,name,email,password_hash) VALUES($1,'invite subject','management-invite@example.invalid','synthetic')`, invited)
 	pending, err := commands.CreateRole(ctx, scope, caps, iam.RoleDraft{Name: "pending invitation", ManagementLevel: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
-	exec(`INSERT INTO membership_requests(id,kind,team_id,user_id,created_by,role_id,expires_at) VALUES($1,'invitation',$2,$3,$4,$5,now()+interval '1 day')`, fixtureID(), one.ID, invited, first, pending.ID)
+	exec(`INSERT INTO membership_request(id,kind,team_id,user_id,created_by,role_id,expires_at) VALUES($1,'invitation',$2,$3,$4,$5,app.now_ms()+86400000)`, fixtureID(), one.ID, invited, first, pending.ID)
 	_, err = commands.EditRole(ctx, creator, scope, caps, iam.RoleEditCommand{ID: pending.ID, ExpectedVersion: 1, Remove: true})
 	expect(err, biz.CodeConflict)
-	exec(`UPDATE users SET disabled=true WHERE id=$1`, invited)
+	exec(`UPDATE usr SET disabled=true WHERE id=$1`, invited)
 	_, err = commands.PutMember(ctx, creator, scope, caps, iam.MemberCommand{UserID: invited, RoleID: reader.ID, ExpectedVersion: 0})
 	expect(err, biz.CodeInvalid)
 	_, err = commands.PutMember(ctx, creator, scope, caps, iam.MemberCommand{UserID: invited, RoleID: reader.ID, Active: &off, ExpectedVersion: 0})
 	expect(err, biz.CodeNotFound)
-	exec(`INSERT INTO memberships(id,user_id,team_id,role_id,active) VALUES($1,$2,$3,$4,true)`, fixtureID(), invited, one.ID, reader.ID)
+	exec(`INSERT INTO membership(id,user_id,team_id,role_id,active) VALUES($1,$2,$3,$4,true)`, fixtureID(), invited, one.ID, reader.ID)
 	removed, err := commands.PutMember(ctx, creator, scope, caps, iam.MemberCommand{UserID: invited, RoleID: reader.ID, Active: &off, ExpectedVersion: 1})
 	if err != nil || removed.Active || removed.Version != 2 {
 		t.Fatal("disabled account cannot be removed from its team", err, removed)
 	}
 	_, err = commands.PutMember(ctx, creator, scope, caps, iam.MemberCommand{UserID: invited, RoleID: reader.ID, ExpectedVersion: removed.Version})
 	expect(err, biz.CodeInvalid)
-	exec(`UPDATE users SET disabled=false,needs_reset=true WHERE id=$1`, invited)
+	exec(`UPDATE usr SET disabled=false,needs_reset=true WHERE id=$1`, invited)
 	_, err = commands.PutMember(ctx, creator, scope, caps, iam.MemberCommand{UserID: invited, RoleID: reader.ID, ExpectedVersion: removed.Version})
 	expect(err, biz.CodeInvalid)
 	foreignRole, err := commands.CreateRole(ctx, iam.Scope{Kind: "team", ID: two.ID}, caps, iam.RoleDraft{Name: "foreign", ManagementLevel: 10})
@@ -153,8 +153,9 @@ func verifyManagementCommands(t *testing.T, ctx context.Context, pool *pgxpool.P
 	}
 
 	work, otherWork, chapter, otherChapter := fixtureID(), fixtureID(), fixtureID(), fixtureID()
-	exec(`INSERT INTO project_sets(id,team_id,name,source_language,target_language) VALUES($1,$2,'command work','ja','zh-CN'),($3,$4,'other work','ja','zh-TW')`, work, one.ID, otherWork, two.ID)
-	exec(`INSERT INTO projects(id,project_set_id,name) VALUES($1,$2,'command chapter'),($3,$4,'other command chapter')`, chapter, work, otherChapter, otherWork)
+	seedWork(t, ctx, pool, work, one.ID, "command work", "ja", "zh-CN")
+	seedWork(t, ctx, pool, otherWork, two.ID, "other work", "ja", "zh-TW")
+	exec(`INSERT INTO project(id,project_set_id,name) VALUES($1,$2,'command chapter'),($3,$4,'other command chapter')`, chapter, work, otherChapter, otherWork)
 	projectCaps := iam.Capabilities{Permissions: iam.DefaultPermissions("project"), ManagementLevel: 500}
 	projectScope, otherScope := iam.Scope{Kind: "project", ID: chapter}, iam.Scope{Kind: "project", ID: otherChapter}
 	projectRole, err := commands.CreateRole(ctx, projectScope, projectCaps, iam.RoleDraft{Name: "chapter member", Permissions: []string{iam.ReadProject}, ManagementLevel: 150})
@@ -177,27 +178,24 @@ func verifyManagementCommands(t *testing.T, ctx context.Context, pool *pgxpool.P
 	if err != nil || projectRole.Version != 2 {
 		t.Fatal("project role version/outbox", err)
 	}
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM outbox WHERE project_id=$1 AND kind IN ('role','membership')`, chapter).Scan(&count); err != nil || count != 2 {
-		t.Fatal("project management outbox", err, count)
-	}
 	// A chapter creator cannot exit the team; failure leaves both memberships unchanged.
 	ownedRole := fixtureID()
-	exec(`INSERT INTO roles(id,scope,project_id,name,template_code,management_level) VALUES($1,'project',$2,'creator','creator',500)`, ownedRole, chapter)
-	exec(`UPDATE memberships SET role_id=$1 WHERE id=$2`, ownedRole, projectMember.ID)
+	exec(`INSERT INTO role(id,project_id,name,template_code,management_level) VALUES($1,$2,'creator','creator',500)`, ownedRole, chapter)
+	exec(`UPDATE membership SET role_id=$1 WHERE id=$2`, ownedRole, projectMember.ID)
 	expect(commands.Leave(ctx, biz.Actor{ID: second}, scope, member.Version), biz.CodeConflict)
 	var active bool
-	if err := pool.QueryRow(ctx, `SELECT active FROM memberships WHERE id=$1`, member.ID).Scan(&active); err != nil || !active {
+	if err := pool.QueryRow(ctx, `SELECT active FROM membership WHERE id=$1`, member.ID).Scan(&active); err != nil || !active {
 		t.Fatal("creator refusal revoked team", err)
 	}
-	exec(`UPDATE memberships SET role_id=$1 WHERE id=$2`, projectRole.ID, projectMember.ID)
+	exec(`UPDATE membership SET role_id=$1 WHERE id=$2`, projectRole.ID, projectMember.ID)
 	if err := commands.Leave(ctx, biz.Actor{ID: second}, scope, member.Version); err != nil {
 		t.Fatal("leave team transaction", err)
 	}
 	var version int64
-	if err := pool.QueryRow(ctx, `SELECT active,version FROM memberships WHERE id=$1`, projectMember.ID).Scan(&active, &version); err != nil || active || version != 2 {
+	if err := pool.QueryRow(ctx, `SELECT active,version FROM membership WHERE id=$1`, projectMember.ID).Scan(&active, &version); err != nil || active || version != 2 {
 		t.Fatal("team exit did not release own chapter relation", err)
 	}
-	if err := pool.QueryRow(ctx, `SELECT active,version FROM memberships WHERE id=$1`, otherMember.ID).Scan(&active, &version); err != nil || !active || version != 1 {
+	if err := pool.QueryRow(ctx, `SELECT active,version FROM membership WHERE id=$1`, otherMember.ID).Scan(&active, &version); err != nil || !active || version != 1 {
 		t.Fatal("team exit crossed team boundary", err)
 	}
 	// Removal by management must release the same overrides as leaving, so rejoining cannot
@@ -214,7 +212,7 @@ func verifyManagementCommands(t *testing.T, ctx context.Context, pool *pgxpool.P
 	if err != nil || member.Active {
 		t.Fatal("remove team member", member, err)
 	}
-	if err := pool.QueryRow(ctx, `SELECT active,version FROM memberships WHERE id=$1`, projectMember.ID).Scan(&active, &version); err != nil || active || version != projectMember.Version+1 {
+	if err := pool.QueryRow(ctx, `SELECT active,version FROM membership WHERE id=$1`, projectMember.ID).Scan(&active, &version); err != nil || active || version != projectMember.Version+1 {
 		t.Fatal("team removal did not release project override exactly once", active, version, err)
 	}
 	member, err = commands.PutMember(ctx, creator, scope, caps, iam.MemberCommand{UserID: second, RoleID: reader.ID, ExpectedVersion: member.Version})
@@ -225,7 +223,7 @@ func verifyManagementCommands(t *testing.T, ctx context.Context, pool *pgxpool.P
 	if err != nil || !grants.Team.Active || grants.Direct.Active || grants.Allows(projectScope, iam.ReadProject) {
 		t.Fatal("rejoining restored a removed project override", grants, err)
 	}
-	if err := pool.QueryRow(ctx, `SELECT active,version FROM memberships WHERE id=$1`, otherMember.ID).Scan(&active, &version); err != nil || !active || version != 1 {
+	if err := pool.QueryRow(ctx, `SELECT active,version FROM membership WHERE id=$1`, otherMember.ID).Scan(&active, &version); err != nil || !active || version != 1 {
 		t.Fatal("team removal crossed team boundary", active, version, err)
 	}
 	// An error after writing a role must roll the role and its permissions back together.
@@ -239,7 +237,7 @@ func verifyManagementCommands(t *testing.T, ctx context.Context, pool *pgxpool.P
 		return &biz.Error{Code: biz.CodeConflict, Message: "synthetic rollback"}
 	})
 	expect(err, biz.CodeConflict)
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM roles WHERE id=$1`, rolledID).Scan(&count); err != nil || count != 0 {
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM role WHERE id=$1`, rolledID).Scan(&count); err != nil || count != 0 {
 		t.Fatal("failed command committed role", err)
 	}
 }

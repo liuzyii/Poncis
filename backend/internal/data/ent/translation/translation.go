@@ -11,52 +11,28 @@ const (
 	Label = "translation"
 	// FieldID holds the string denoting the id field in the database.
 	FieldID = "id"
-	// FieldProjectID holds the string denoting the project_id field in the database.
-	FieldProjectID = "project_id"
 	// FieldSourceID holds the string denoting the source_id field in the database.
 	FieldSourceID = "source_id"
-	// FieldTargetID holds the string denoting the target_id field in the database.
-	FieldTargetID = "target_id"
-	// FieldContributorID holds the string denoting the contributor_id field in the database.
-	FieldContributorID = "contributor_id"
 	// FieldContent holds the string denoting the content field in the database.
 	FieldContent = "content"
-	// FieldSelected holds the string denoting the selected field in the database.
-	FieldSelected = "selected"
-	// FieldSelectorID holds the string denoting the selector_id field in the database.
-	FieldSelectorID = "selector_id"
-	// FieldSelectedAt holds the string denoting the selected_at field in the database.
-	FieldSelectedAt = "selected_at"
-	// FieldSourceTextVersion holds the string denoting the source_text_version field in the database.
-	FieldSourceTextVersion = "source_text_version"
-	// FieldVersion holds the string denoting the version field in the database.
-	FieldVersion = "version"
-	// FieldUpdatedBy holds the string denoting the updated_by field in the database.
-	FieldUpdatedBy = "updated_by"
+	// FieldCreatedBy holds the string denoting the created_by field in the database.
+	FieldCreatedBy = "created_by"
+	// FieldCreatorName holds the string denoting the creator_name field in the database.
+	FieldCreatorName = "creator_name"
 	// FieldCreatedAt holds the string denoting the created_at field in the database.
 	FieldCreatedAt = "created_at"
-	// FieldUpdatedAt holds the string denoting the updated_at field in the database.
-	FieldUpdatedAt = "updated_at"
 	// Table holds the table name of the translation in the database.
-	Table = "translations"
+	Table = "translation"
 )
 
 // Columns holds all SQL columns for translation fields.
 var Columns = []string{
 	FieldID,
-	FieldProjectID,
 	FieldSourceID,
-	FieldTargetID,
-	FieldContributorID,
 	FieldContent,
-	FieldSelected,
-	FieldSelectorID,
-	FieldSelectedAt,
-	FieldSourceTextVersion,
-	FieldVersion,
-	FieldUpdatedBy,
+	FieldCreatedBy,
+	FieldCreatorName,
 	FieldCreatedAt,
-	FieldUpdatedAt,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -82,24 +58,9 @@ func ByID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldID, opts...).ToFunc()
 }
 
-// ByProjectID orders the results by the project_id field.
-func ByProjectID(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldProjectID, opts...).ToFunc()
-}
-
 // BySourceID orders the results by the source_id field.
 func BySourceID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldSourceID, opts...).ToFunc()
-}
-
-// ByTargetID orders the results by the target_id field.
-func ByTargetID(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldTargetID, opts...).ToFunc()
-}
-
-// ByContributorID orders the results by the contributor_id field.
-func ByContributorID(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldContributorID, opts...).ToFunc()
 }
 
 // ByContent orders the results by the content field.
@@ -107,42 +68,17 @@ func ByContent(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldContent, opts...).ToFunc()
 }
 
-// BySelected orders the results by the selected field.
-func BySelected(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldSelected, opts...).ToFunc()
+// ByCreatedBy orders the results by the created_by field.
+func ByCreatedBy(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldCreatedBy, opts...).ToFunc()
 }
 
-// BySelectorID orders the results by the selector_id field.
-func BySelectorID(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldSelectorID, opts...).ToFunc()
-}
-
-// BySelectedAt orders the results by the selected_at field.
-func BySelectedAt(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldSelectedAt, opts...).ToFunc()
-}
-
-// BySourceTextVersion orders the results by the source_text_version field.
-func BySourceTextVersion(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldSourceTextVersion, opts...).ToFunc()
-}
-
-// ByVersion orders the results by the version field.
-func ByVersion(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldVersion, opts...).ToFunc()
-}
-
-// ByUpdatedBy orders the results by the updated_by field.
-func ByUpdatedBy(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldUpdatedBy, opts...).ToFunc()
+// ByCreatorName orders the results by the creator_name field.
+func ByCreatorName(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldCreatorName, opts...).ToFunc()
 }
 
 // ByCreatedAt orders the results by the created_at field.
 func ByCreatedAt(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldCreatedAt, opts...).ToFunc()
-}
-
-// ByUpdatedAt orders the results by the updated_at field.
-func ByUpdatedAt(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldUpdatedAt, opts...).ToFunc()
 }

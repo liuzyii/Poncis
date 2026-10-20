@@ -36,11 +36,11 @@ func TestImportedSeniorMembersShareAdministratorRole(t *testing.T) {
 	teamID := plan.id("Team", "team1", "team")
 	var members, distinctRoles, level, ordinaryPresets, seniors int
 	if err = db.QueryRow(ctx, `SELECT count(*),count(DISTINCT m.role_id),min(r.management_level)
- FROM app.memberships m JOIN app.roles r ON r.id=m.role_id WHERE m.team_id=$1`, teamID).Scan(&members, &distinctRoles, &level); err != nil || members != 2 || distinctRoles != 1 || level != 400 {
+ FROM app.membership m JOIN app.role r ON r.id=m.role_id WHERE m.team_id=$1`, teamID).Scan(&members, &distinctRoles, &level); err != nil || members != 2 || distinctRoles != 1 || level != 400 {
 		t.Fatalf("administrator mapping: members=%d roles=%d level=%d err=%v", members, distinctRoles, level, err)
 	}
 	if err = db.QueryRow(ctx, `SELECT count(*) FILTER(WHERE template_code IN ('admin','translator','proofreader','picture_editor','reader')),
- count(*) FILTER(WHERE template_code='senior') FROM app.roles WHERE team_id=$1`, teamID).Scan(&ordinaryPresets, &seniors); err != nil || ordinaryPresets != 5 || seniors != 0 {
+ count(*) FILTER(WHERE template_code='senior') FROM app.role WHERE team_id=$1`, teamID).Scan(&ordinaryPresets, &seniors); err != nil || ordinaryPresets != 5 || seniors != 0 {
 		t.Fatalf("presets=%d seniors=%d err=%v", ordinaryPresets, seniors, err)
 	}
 }
@@ -53,7 +53,7 @@ func TestCompleteTeamRolesStoresStandardPermissions(t *testing.T) {
 	}
 	defer tx.Rollback(ctx)
 	var teamID int64
-	if err = tx.QueryRow(ctx, `INSERT INTO app.teams(name) VALUES('角色契约测试') RETURNING id`).Scan(&teamID); err != nil {
+	if err = tx.QueryRow(ctx, `INSERT INTO app.team(name) VALUES('角色契约测试') RETURNING id`).Scan(&teamID); err != nil {
 		t.Fatal(err)
 	}
 	if err = completeTeamRoles(ctx, tx, []int64{teamID}); err != nil {
@@ -64,7 +64,7 @@ func TestCompleteTeamRolesStoresStandardPermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows, err := tx.Query(ctx, `SELECT r.template_code, array_agg(rp.permission ORDER BY rp.permission)
- FROM app.roles r JOIN app.role_permissions rp ON rp.role_id=r.id WHERE r.team_id=$1 GROUP BY r.id`, teamID)
+ FROM app.role r JOIN app.role_permission rp ON rp.role_id=r.id WHERE r.team_id=$1 GROUP BY r.id`, teamID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,6 +87,9 @@ func TestCompleteTeamRolesStoresStandardPermissions(t *testing.T) {
 		}
 		if code == "admin" && len(permissions) != len(knownTeamCapabilities) {
 			t.Fatalf("admin permissions: %v", permissions)
+		}
+		if code == "reader" && !slices.Equal(permissions, []string{"file.read", "project.read"}) {
+			t.Fatalf("reader must stay read-only: %v", permissions)
 		}
 	}
 	if err = rows.Err(); err != nil {

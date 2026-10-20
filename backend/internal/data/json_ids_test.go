@@ -5,8 +5,6 @@ import (
 	"math"
 	"reflect"
 	"testing"
-
-	entmodel "poncis/backend/internal/data/ent"
 )
 
 func TestDurableIDContainersPreserveIntegerPrecision(t *testing.T) {
@@ -29,15 +27,6 @@ func TestDurableIDContainersPreserveIntegerPrecision(t *testing.T) {
 		var id jsonID
 		if err := json.Unmarshal([]byte(raw), &id); err == nil {
 			t.Fatalf("invalid stored ID accepted: %s", raw)
-		}
-	}
-}
-
-func TestAppliedItemReceiptsReadDecimalStringsAndEarlierNumbers(t *testing.T) {
-	for _, raw := range []string{`{"item":"9007199254740993"}`, `{"item":9007199254740993}`} {
-		value, err := taskValue(&entmodel.PrefillTask{AppliedItems: json.RawMessage(raw)})
-		if err != nil || value.Applied["item"] != 9007199254740993 {
-			t.Fatalf("applied item identity lost: %+v, %v", value.Applied, err)
 		}
 	}
 }

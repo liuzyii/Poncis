@@ -12,7 +12,7 @@ import (
 type RoleDetail struct{ ent.View }
 
 func (RoleDetail) Annotations() []schema.Annotation {
-	return []schema.Annotation{entsql.Annotation{Table: "role_details"}}
+	return []schema.Annotation{entsql.Annotation{Table: "role_detail"}}
 }
 
 func (RoleDetail) Fields() []ent.Field {

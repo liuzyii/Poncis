@@ -2,33 +2,36 @@ package editing
 
 import "context"
 
-// Repository owns one atomic editing write. The implementation binds actor attribution,
-// commits once on success, and rolls back on error or panic. It never reauthorizes the actor.
+// Repository owns one atomic editing write. The implementation resolves the actor once, commits
+// once on success, and rolls back on error or panic. It never reauthorizes the actor.
 type Repository interface {
 	Reader
+	SaveRepository
 	Within(context.Context, int64, func(Writer) error) error
 }
 
-// Writer is valid only inside Within. Loading serializes page/version/source/current-row
-// changes in that order. Store writes current text, immutable history and outbox atomically.
-// No driver, query, or transaction handle escapes this interface.
+// Writer is valid only inside Within. Loading serializes page and source changes in that order.
+// Store appends a saved record and writes the project notification together with it; an earlier
+// record is never rewritten. No driver, query, or transaction handle escapes this interface.
 type Writer interface {
+	ProofWriter
 	SourceWriter
 	CurrentWriter
-	LoadForTranslation(context.Context, int64) (Pair, error)
-	StoreProofreading(context.Context, Translation) (Translation, error)
-	HistoryContent(context.Context, int64, int64) (string, error)
+	TranslationRecord(context.Context, int64, int64) (Translation, error)
 }
 
-// CurrentWriter is the shared current-translation command port.
+// CurrentWriter is the saved-translation command port: Store appends one record.
 type CurrentWriter interface {
-	LoadForSource(context.Context, int64, int64) (Pair, error)
+	LoadForSource(context.Context, int64) (Pair, error)
 	Store(context.Context, Translation) (Translation, error)
 }
 
-// SourceWriter stores the original, its history, affected proofreading and page structure
-// atomically. CompactOrder renumbers surviving rows and records each changed row's history.
+// SourceWriter reads and stores original attributes inside one transaction. The business command
+// settles the complete page layout through SetSourceOrder after insertion, deletion or reordering.
 type SourceWriter interface {
+	PageSources(context.Context, int64) ([]Source, error)
+	SetSourceOrder(context.Context, int64, []int64) error
 	LoadSource(context.Context, int64) (SourcePage, error)
-	StoreSource(context.Context, SourceChange) (Source, error)
+	StoreSource(context.Context, Source) (Source, error)
+	DeleteSource(context.Context, Source) error
 }

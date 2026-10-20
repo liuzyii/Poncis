@@ -2,93 +2,204 @@ package automation
 
 import (
 	"math"
+	"reflect"
 	"strings"
 	"testing"
 
 	"poncis/backend/internal/biz/editing"
 )
 
-func TestDiscoveryValidationRejectsUnwritableOriginalBeforeSubmission(t *testing.T) {
-	item := Item{ItemKey: "bubble", Content: new("原文"), Translation: "译文", X: new(0.3), Y: new(0.4), PositionType: new("inside")}
+func TestSavedOriginalTranslationValidationRejectsUnusableAnswers(t *testing.T) {
+	const sourceID int64 = 7
+	input := Input{Sources: []SourceInput{{Source: editing.Source{ID: sourceID}}}}
+	item := Item{ItemKey: "line", SourceID: new(sourceID), Translation: "译文"}
+	if err := validateResult(input, ModelResult{Items: []Item{item}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateResult(input, ModelResult{}); err != nil {
+		t.Fatal("a partial answer is allowed to omit a source", err)
+	}
 	for _, tc := range []struct {
-		name   string
-		change func(*Item)
+		name string
+		item Item
 	}{
-		{"oversized original", func(i *Item) { i.Content = new(strings.Repeat("あ", editing.MaxBodyCharacters+1)) }},
-		{"missing original", func(i *Item) { i.Content = nil }},
-		{"half marker", func(i *Item) { i.Y = nil }},
-		{"not a number", func(i *Item) { i.X = new(math.NaN()) }},
-		{"outside page", func(i *Item) { i.Y = new(1.1) }},
-		{"invalid marker kind", func(i *Item) { i.PositionType = new("other") }},
-		{"existing identity", func(i *Item) { i.SourceID = new(int64(1)) }},
+		{"unknown source", Item{ItemKey: "line", SourceID: new(sourceID + 1), Translation: "译文"}},
+		{"new line", Item{ItemKey: "line", Translation: "译文"}},
+		{"blank translation", Item{ItemKey: "line", SourceID: new(sourceID), Translation: " \n　"}},
+		{"oversized translation", Item{ItemKey: "line", SourceID: new(sourceID), Translation: strings.Repeat("文", editing.MaxBodyCharacters+1)}},
+		{"empty key", Item{SourceID: new(sourceID), Translation: "译文"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			invalid := item
-			tc.change(&invalid)
-			if err := validateResult(Input{InitialPage: true}, ModelResult{Items: []Item{invalid}}); err == nil {
-				t.Fatal("unwritable discovery accepted")
+			if err := validateResult(input, ModelResult{Items: []Item{tc.item}}); err == nil {
+				t.Fatal("unusable saved-original answer accepted")
 			}
 		})
 	}
-	if err := validateResult(Input{InitialPage: true}, ModelResult{Items: []Item{item}}); err != nil {
-		t.Fatal(err)
+	duplicate := ModelResult{Items: []Item{
+		{ItemKey: "first", SourceID: new(sourceID), Translation: "译文"},
+		{ItemKey: "second", SourceID: new(sourceID), Translation: "另一个译文"},
+	}}
+	if err := validateResult(input, duplicate); err == nil {
+		t.Fatal("the same saved original was answered twice")
 	}
 }
 
-func TestAnalysisRetainsOptionalFieldsAndCapturedIdentities(t *testing.T) {
+func analysisItem(key string, order int64, sourceID *int64, text string) Item {
+	return Item{ItemKey: key, Order: new(order), SourceID: sourceID, Content: new(text),
+		X: new(0.2), Y: new(0.3), PositionType: new("inside")}
+}
+
+func TestOriginalExtractionRetainsSavedSourcesAndAddsNewOriginalsInReadingOrder(t *testing.T) {
 	const id int64 = 9007199254740993
-	snapshot := AnalysisSnapshot{Sources: []editing.Source{{ID: id}}}
-	// Text-only output has no marker; marker-only output has no original text.
-	for _, item := range []Item{
-		{ItemKey: "text", SourceID: new(id), Content: new("原文")},
-		{ItemKey: "marker", SourceID: new(id), X: new(0.2), Y: new(0.3)},
-	} {
-		if err := validateAnalysisResult(snapshot, ModelResult{Items: []Item{item}}); err != nil {
-			t.Fatal("optional recognition field became required", err)
-		}
+	snapshot := AnalysisSnapshot{Sources: []editing.Source{{ID: id, Raw: "saved"}, {ID: 8}}}
+	raw := ModelResult{Items: []Item{
+		analysisItem("new", 3, nil, "新しい原文"),
+		analysisItem("saved", 1, new(id), " 読めた\n原文 "),
+		analysisItem("completed", 2, new(int64(8)), "補った原文"),
+	}}
+	before := append([]Item{}, raw.Items...)
+	result, err := prepareAnalysisResult(AnalysisTask{Snapshot: snapshot, Mode: "text"}, raw)
+	if err != nil || len(result.Items) != 3 || result.Items[1].ItemKey != "completed" ||
+		result.Items[0].SourceID == nil || *result.Items[0].SourceID != id ||
+		deref(result.Items[0].Content) != " 読めた\n原文 " || result.Items[2].SourceID != nil {
+		t.Fatal("complete saved identities and new originals were not retained in model order", result, err)
 	}
-	for _, items := range [][]Item{
-		{{ItemKey: "unknown", SourceID: new(id + 1)}},
-		{{ItemKey: "new"}},
-		{{ItemKey: "half", SourceID: new(id), X: new(0.2)}},
-		{{ItemKey: "first", SourceID: new(id)}, {ItemKey: "second", SourceID: new(id)}},
-	} {
-		if err := validateAnalysisResult(snapshot, ModelResult{Items: items}); err == nil {
-			t.Fatal("invalid recognition answer accepted", items)
+	if result.Items[1].Content == nil || *result.Items[1].Content != "補った原文" || result.Items[0].X == nil ||
+		result.Items[0].PositionType == nil || !reflect.DeepEqual(raw.Items, before) {
+		t.Fatal("extraction lost content, coordinates or mutated provider output", result, raw)
+	}
+	for _, items := range [][]Item{nil, {}, {analysisItem("new", 1, nil, "原文")}} {
+		if err := validateAnalysisResult(AnalysisSnapshot{}, ModelResult{Items: items}); err != nil {
+			t.Fatal("zero-input pages must allow empty output or discovered originals", err)
 		}
 	}
 }
 
-func TestInitialAnalysisRequiresCompleteDiscovery(t *testing.T) {
-	item := Item{ItemKey: "new", Content: new("原文"), X: new(0.2), Y: new(0.3), PositionType: new("inside")}
+func TestOriginalExtractionRejectsIncompleteIdentitiesOrderAndGeometry(t *testing.T) {
+	snapshot := AnalysisSnapshot{Sources: []editing.Source{{ID: 7}}}
+	valid := analysisItem("saved", 1, new(int64(7)), "原文")
 	for _, tc := range []struct {
 		name   string
 		change func(*Item)
 	}{
+		{"unknown source", func(i *Item) { i.SourceID = new(int64(8)) }},
 		{"missing original", func(i *Item) { i.Content = nil }},
-		{"blank original", func(i *Item) { i.Content = new(" \n　") }},
-		{"missing marker", func(i *Item) { i.X, i.Y, i.PositionType = nil, nil, nil }},
+		{"empty original", func(i *Item) { i.Content = new("") }},
+		{"whitespace original", func(i *Item) { i.Content = new(" \n　") }},
+		{"translation", func(i *Item) { i.Translation = "译文" }},
+		{"missing key", func(i *Item) { i.ItemKey = "" }},
+		{"missing order", func(i *Item) { i.Order = nil }},
+		{"zero order", func(i *Item) { i.Order = new(int64(0)) }},
+		{"out of range order", func(i *Item) { i.Order = new(int64(2)) }},
+		{"missing x", func(i *Item) { i.X = nil }},
+		{"missing y", func(i *Item) { i.Y = nil }},
 		{"missing position", func(i *Item) { i.PositionType = nil }},
+		{"invalid x", func(i *Item) { i.X = new(-0.1) }},
+		{"invalid y", func(i *Item) { i.Y = new(1.1) }},
+		{"non finite x", func(i *Item) { i.X = new(math.NaN()) }},
+		{"non finite y", func(i *Item) { i.Y = new(math.Inf(1)) }},
+		{"invalid position", func(i *Item) { i.PositionType = new("other") }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			invalid := item
-			tc.change(&invalid)
-			if err := validateAnalysisResult(AnalysisSnapshot{InitialPage: true}, ModelResult{Items: []Item{invalid}}); err == nil {
-				t.Fatal("initial recognition accepted an item that cannot create an original line")
+			item := valid
+			tc.change(&item)
+			if err := validateAnalysisResult(snapshot, ModelResult{Items: []Item{item}}); err == nil {
+				t.Fatal("invalid full-page extraction accepted", item)
 			}
 		})
 	}
-	if err := validateAnalysisResult(AnalysisSnapshot{InitialPage: true}, ModelResult{Items: []Item{item}}); err != nil {
-		t.Fatal(err)
+	newItem := analysisItem("new", 2, nil, "新原文")
+	for _, tc := range []struct {
+		name  string
+		items []Item
+	}{
+		{"missing saved source", []Item{analysisItem("new", 1, nil, "新原文")}},
+		{"empty answer", []Item{}},
+		{"duplicate source", []Item{valid, analysisItem("same", 2, new(int64(7)), "原文")}},
+		{"duplicate item key", []Item{valid, analysisItem("saved", 2, nil, "新原文")}},
+		{"duplicate order", []Item{valid, analysisItem("new", 1, nil, "新原文")}},
+		{"blank new original", []Item{valid, analysisItem("new", 2, nil, " \n　")}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := prepareAnalysisResult(AnalysisTask{Snapshot: snapshot}, ModelResult{Items: tc.items}); err == nil {
+				t.Fatal("incomplete result was silently accepted", tc.items)
+			}
+		})
 	}
-	if err := validateAnalysisResult(AnalysisSnapshot{InitialPage: true}, ModelResult{Items: []Item{}}); err != nil {
-		t.Fatal("a page with no readable text must permit an empty result", err)
+	valid.X, valid.Y = new(0.0), new(1.0)
+	newItem.PositionType = new("outside")
+	if err := validateAnalysisResult(snapshot, ModelResult{Items: []Item{valid, newItem}}); err != nil {
+		t.Fatal("boundary positions and mixed saved/new originals rejected", err)
+	}
+}
+
+func TestOriginalExtractionPreservesExistingPositionsAndRelativeOrderWithInsertedOriginals(t *testing.T) {
+	snapshot := AnalysisSnapshot{Sources: []editing.Source{
+		{ID: 7, Raw: "旧原文", Order: 1, X: new(0.0), Y: new(1.0), PositionType: new("inside")},
+		{ID: 8, Raw: "未完成点位", Order: 2, Y: new(0.4)},
+	}}
+	saved := analysisItem("saved", 1, new(int64(7)), "根据图片更正并补全后的原文")
+	saved.X, saved.Y = new(0.0), new(1.0)
+	completed := analysisItem("completed", 2, new(int64(8)), "补齐点位的原文")
+	completed.Y, completed.PositionType = new(0.4), new("outside")
+	discovered := analysisItem("new", 3, nil, "新发现的原文")
+	result, err := prepareAnalysisResult(AnalysisTask{Snapshot: snapshot}, ModelResult{Items: []Item{discovered, completed, saved}})
+	if err != nil || len(result.Items) != 3 || deref(result.Items[0].Content) != *saved.Content ||
+		*result.Items[0].X != 0 || *result.Items[0].Y != 1 || *result.Items[0].Order != 1 ||
+		*result.Items[1].X != 0.2 || *result.Items[1].Y != 0.4 || *result.Items[1].PositionType != "outside" ||
+		result.Items[2].SourceID != nil || *result.Items[2].Order != 3 {
+		t.Fatal("raw correction, missing position completion or appended discovery was rejected", result, err)
+	}
+	for _, change := range []struct {
+		name  string
+		apply func([]Item)
+	}{
+		{"move existing x from zero", func(items []Item) { items[0].X = new(0.1) }},
+		{"move existing y", func(items []Item) { items[0].Y = new(0.9) }},
+		{"change existing position type", func(items []Item) { items[0].PositionType = new("outside") }},
+		{"move existing partial y", func(items []Item) { items[1].Y = new(0.5) }},
+		{"discard saved original", func(items []Item) { items[0].Content = new(" \n") }},
+		{"swap existing numbers", func(items []Item) { items[0].Order, items[1].Order = new(int64(2)), new(int64(1)) }},
+	} {
+		t.Run(change.name, func(t *testing.T) {
+			items := []Item{saved, completed, discovered}
+			change.apply(items)
+			if _, err := prepareAnalysisResult(AnalysisTask{Snapshot: snapshot}, ModelResult{Items: items}); err == nil {
+				t.Fatal("provider moved or renumbered an existing source", items)
+			}
+		})
+	}
+	for _, insertion := range []struct {
+		name   string
+		orders [3]int64
+	}{
+		{"before existing", [3]int64{2, 3, 1}},
+		{"between existing", [3]int64{1, 3, 2}},
+		{"after existing", [3]int64{1, 2, 3}},
+	} {
+		t.Run(insertion.name, func(t *testing.T) {
+			items := []Item{saved, completed, discovered}
+			for i, order := range insertion.orders {
+				items[i].Order = new(order)
+			}
+			result, err := prepareAnalysisResult(AnalysisTask{Snapshot: snapshot}, ModelResult{Items: items})
+			if err != nil || len(result.Items) != 3 || *result.Items[0].Order != 1 || *result.Items[2].Order != 3 {
+				t.Fatal("inserting an original in saved relative order was rejected", result, err)
+			}
+			if result.Items[insertion.orders[0]-1].SourceID == nil || *result.Items[insertion.orders[0]-1].SourceID != 7 ||
+				result.Items[insertion.orders[1]-1].SourceID == nil || *result.Items[insertion.orders[1]-1].SourceID != 8 {
+				t.Fatal("inserted original displaced saved identities", result)
+			}
+		})
+	}
+	if snapshot.Sources[0].Raw != "旧原文" || snapshot.Sources[0].Order != 1 || *snapshot.Sources[0].X != 0 {
+		t.Fatal("validation changed the saved input", snapshot.Sources)
 	}
 }
 
 func TestAutomationBodyLimitCountsUnicodeCharactersAndPreservesText(t *testing.T) {
 	const sourceID int64 = 1
-	for _, workflow := range []string{"discovered original", "discovered translation", "captured translation", "reviewed translation", "discovered analysis", "captured analysis"} {
+	for _, workflow := range []string{"captured translation", "discovered analysis", "captured analysis"} {
 		t.Run(workflow, func(t *testing.T) {
 			for _, character := range []struct{ name, value string }{{"English", "a"}, {"Chinese", "文"}, {"supplementary", "𠮷"}} {
 				t.Run(character.name, func(t *testing.T) {
@@ -96,23 +207,17 @@ func TestAutomationBodyLimitCountsUnicodeCharactersAndPreservesText(t *testing.T
 					body := " " + strings.Repeat(character.value, editing.MaxBodyCharacters-4) + "\r\n "
 					for _, extra := range []string{"", character.value} {
 						text := body + extra
-						item := Item{ItemKey: "line", Content: new("原文"), Translation: "译文", X: new(0.3), Y: new(0.4), PositionType: new("inside")}
-						input := Input{InitialPage: true}
+						item := analysisItem("line", 1, nil, "原文")
+						item.Translation = "译文"
+						input := Input{Sources: []SourceInput{{Source: editing.Source{ID: sourceID}}}}
 						snapshot := AnalysisSnapshot{InitialPage: true}
 						var err error
 						switch workflow {
-						case "discovered original":
-							item.Content = &text
-							err = validateResult(input, ModelResult{Items: []Item{item}})
-						case "discovered translation":
-							item.Translation = text
-							err = validateResult(input, ModelResult{Items: []Item{item}})
-						case "captured translation", "reviewed translation":
+						case "captured translation":
 							item.SourceID, item.Content, item.Translation = new(sourceID), nil, text
-							input = Input{Sources: []SourceInput{{Source: editing.Source{ID: sourceID}}}}
-							err = validateTranslationResult(input, ModelResult{Items: []Item{item}}, workflow == "reviewed translation")
+							err = validateResult(input, ModelResult{Items: []Item{item}})
 						case "discovered analysis", "captured analysis":
-							item.Content = &text
+							item.Content, item.Translation = &text, ""
 							if workflow == "captured analysis" {
 								item.SourceID = new(sourceID)
 								snapshot = AnalysisSnapshot{Sources: []editing.Source{{ID: sourceID}}}

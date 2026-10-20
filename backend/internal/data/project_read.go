@@ -3,12 +3,10 @@ package data
 import (
 	"context"
 	"errors"
-	"time"
 
 	entsql "entgo.io/ent/dialect/sql"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"poncis/backend/internal/biz"
 	"poncis/backend/internal/biz/iam"
 	"poncis/backend/internal/biz/project"
 	entmodel "poncis/backend/internal/data/ent"
@@ -17,7 +15,6 @@ import (
 	"poncis/backend/internal/data/ent/projectset"
 	"poncis/backend/internal/data/ent/projectuseredit"
 	"poncis/backend/internal/data/ent/rolepermission"
-	"poncis/backend/internal/data/ent/targetdetail"
 	"poncis/backend/internal/data/postgres"
 )
 
@@ -28,7 +25,7 @@ var _ project.Reader = (*ProjectRepository)(nil)
 // recentChapterRow is a query projection, never a business entity or schema.
 type recentChapterRow struct {
 	entmodel.ProjectDetail
-	LastEditedAt time.Time `db:"last_edited_at"`
+	LastEditedAt int64 `db:"last_edited_at"`
 }
 
 func NewProjectRepository(db *pgxpool.Pool) (*ProjectRepository, error) {
@@ -51,7 +48,7 @@ func workValue(row *entmodel.ProjectSet) project.Work {
 	}
 }
 
-// chapterValue projects one chapter, keeping the optional titles absent and the tag list non-nil.
+// chapterValue projects one chapter; the language pair is inherited from its work.
 func chapterValue(row *entmodel.ProjectDetail) project.Chapter {
 	return project.Chapter{
 		ID:              row.ID,
@@ -61,29 +58,15 @@ func chapterValue(row *entmodel.ProjectDetail) project.Chapter {
 		Description:     row.Description,
 		SourceLanguage:  row.SourceLanguage,
 		CollectionLabel: row.CollectionLabel,
-		SourceTitle:     row.SourceTitle,
-		TargetTitle:     row.TargetTitle,
-		Tags:            append([]string{}, row.Tags...),
 		Status:          row.Status,
-		CreatedAt:       row.CreatedAt,
+		CreatedAt:       postgres.Time(row.CreatedAt),
 		Version:         row.Version,
-	}
-}
-
-// targetValue projects one target.
-func targetValue(row *entmodel.TargetDetail) project.Target {
-	return project.Target{
-		ID:           row.ID,
-		ProjectID:    row.ProjectID,
-		LanguageCode: row.LanguageCode,
-		Description:  row.Description,
-		Version:      row.Version,
 	}
 }
 
 // recentChapterValue projects the joined ledger row. The same label answers as the work's name.
 func recentChapterValue(row recentChapterRow) project.RecentChapter {
-	return project.RecentChapter{Chapter: chapterValue(&row.ProjectDetail), ProjectSetName: row.CollectionLabel, LastEditedAt: row.LastEditedAt}
+	return project.RecentChapter{Chapter: chapterValue(&row.ProjectDetail), ProjectSetName: row.CollectionLabel, LastEditedAt: postgres.Time(row.LastEditedAt)}
 }
 
 // chapterVisible applies the same ReadProject decision as IAM to a chapter selector. The parent
@@ -211,31 +194,6 @@ func (r *ProjectRepository) Chapter(ctx context.Context, id int64) (project.Chap
 	return chapterValue(row), nil
 }
 
-// Targets lists the targets of one project. The project must exist: an existing project without
-// targets is an empty list, an unknown project is not found.
-func (r *ProjectRepository) Targets(ctx context.Context, projectID int64) ([]project.Target, error) {
-	client := postgres.ORM(r.db)
-	exists, err := client.ProjectDetail.Query().Where(projectdetail.IDEQ(projectID)).Exist(ctx)
-	if err != nil {
-		return nil, storageError(err)
-	}
-	if !exists {
-		return nil, &biz.Error{Code: biz.CodeNotFound, Message: "Resource not found"}
-	}
-	rows, err := client.TargetDetail.Query().
-		Where(targetdetail.ProjectIDEQ(projectID)).
-		Order(targetdetail.ByID()).
-		All(ctx)
-	if err != nil {
-		return nil, storageError(err)
-	}
-	values := make([]project.Target, 0, len(rows))
-	for _, row := range rows {
-		values = append(values, targetValue(row))
-	}
-	return values, nil
-}
-
 // Recent reads the caller's own most recently edited chapters of one team in a single projection
 // query: the ledger names the viewer, and readability is part of that same query.
 func (r *ProjectRepository) Recent(ctx context.Context, q project.RecentQuery) ([]project.RecentChapter, error) {
@@ -252,9 +210,6 @@ func (r *ProjectRepository) Recent(ctx context.Context, q project.RecentQuery) (
 		projectdetail.FieldDescription,
 		projectdetail.FieldSourceLanguage,
 		projectdetail.FieldCollectionLabel,
-		projectdetail.FieldSourceTitle,
-		projectdetail.FieldTargetTitle,
-		projectdetail.FieldTags,
 		projectdetail.FieldStatus,
 		projectdetail.FieldCreatedAt,
 		projectdetail.FieldVersion,

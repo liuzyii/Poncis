@@ -9,6 +9,7 @@ import (
 	"poncis/backend/internal/biz"
 	"poncis/backend/internal/biz/delivery"
 	"poncis/backend/internal/biz/editing"
+	"poncis/backend/internal/biz/tasks"
 )
 
 type independentAnalysisFixture struct {
@@ -20,46 +21,55 @@ type independentAnalysisFixture struct {
 func (f *independentAnalysisFixture) Within(ctx context.Context, _ int64, run func(Writer) error) error {
 	return run(f)
 }
-func (f *independentAnalysisFixture) File(context.Context, int64) (editing.File, error) {
-	return f.page.File, nil
+func (f *independentAnalysisFixture) Page(context.Context, int64) (editing.Page, error) {
+	return f.page.Page, nil
 }
 func (*independentAnalysisFixture) SourceLanguage(context.Context, int64) (string, error) {
 	return "ja", nil
 }
-func (f *independentAnalysisFixture) CreateAnalysis(_ context.Context, projectID, fileID, actorID int64, args AnalyzeArguments, snapshot AnalysisSnapshot, skipped int) (AnalysisTask, error) {
-	f.analysis = AnalysisTask{ID: 31, ProjectID: projectID, FileID: fileID, InitiatedBy: actorID, Arguments: args, Snapshot: snapshot, SkippedCount: skipped, Status: "queued"}
+func (f *independentAnalysisFixture) CreateAnalysis(_ context.Context, projectID, fileID, actorID int64, retryCount int) (AnalysisTask, error) {
+	f.analysis = AnalysisTask{Base: tasks.Base{ID: 31, ProjectID: projectID, InitiatedBy: actorID, RetryCount: retryCount, Status: "queued"},
+		PageID: fileID}
 	return f.analysis, nil
 }
 func (f *independentAnalysisFixture) Analysis(context.Context, int64) (AnalysisTask, error) {
-	return f.analysis, nil
+	value := f.analysis
+	// The real repository derives mode and scope from the admitting group.
+	for i := len(f.groups) - 1; i >= 0; i-- {
+		for _, target := range f.groups[i].Targets {
+			if target.TaskID == value.ID {
+				value.Mode, value.Scope = f.groups[i].Mode, f.groups[i].Scope
+				return value, nil
+			}
+		}
+	}
+	return value, nil
 }
 
-func TestIndependentAnalysisCanCorrectAnEmptyDiscovery(t *testing.T) {
-	fixture := &independentAnalysisFixture{workflowFixture: &workflowFixture{page: admittedPage(), emptyDiscovery: true}}
-	fixture.page.File.Kind = "image"
-	fixture.page.Version.AssetID = new(int64(7))
+func TestIndependentAnalysisAdmitsWithoutAnEmptyDiscoveryCache(t *testing.T) {
+	fixture := &independentAnalysisFixture{workflowFixture: &workflowFixture{page: admittedPage()}}
+	fixture.page.Page.Kind = "image"
+	fixture.page.Page.AssetID = new(int64(7))
 	service, err := NewService(fixture, fixture, fixture, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	call, err := service.Analyze(context.Background(), Admission{Actor: biz.Actor{ID: 9}, CanEditSource: true}, 1, "correct-empty", AnalyzeArguments{
-		FileVersionID: 4, SourceSetVersion: 2, Mode: "both",
+	call, err := service.Analyze(context.Background(), Admission{Actor: biz.Actor{ID: 9}, CanEditSource: true}, 1, AnalyzeArguments{
+		PageID: 1,
 	})
-	if err != nil || call.Status != "queued" || !call.Snapshot.InitialPage || fixture.analysisJobs != 1 || fixture.emptyDiscoveryChecks != 0 {
-		t.Fatal("independent recognition was suppressed by a cached empty page", call, err)
+	if err != nil || call.Status != "queued" || fixture.groups[0].Mode != "text" || fixture.analysisJobs != 1 {
+		t.Fatal("independent recognition was suppressed or captured at admission", call, err)
 	}
 }
 
-// The fake retains the same operation receipt while the live chapter can change between replays.
+// The fake captures current pages independently for each submission.
 type projectAnalysisFixture struct {
 	*independentAnalysisFixture
-	pages          []editing.File
+	pages          []editing.Page
 	states         map[int64]editing.PageState
 	lines          map[int64][]editing.Source
 	created        []AnalysisTask
 	batches        [][]int64
-	receipts       map[string][]int64
-	captures       int
 	transactions   int
 	lockedVersions []int64
 	captureLocks   []int
@@ -67,14 +77,13 @@ type projectAnalysisFixture struct {
 
 func newProjectAnalysisFixture(ids ...int64) *projectAnalysisFixture {
 	f := &projectAnalysisFixture{independentAnalysisFixture: &independentAnalysisFixture{workflowFixture: &workflowFixture{}},
-		states: map[int64]editing.PageState{}, lines: map[int64][]editing.Source{}, receipts: map[string][]int64{}}
+		states: map[int64]editing.PageState{}, lines: map[int64][]editing.Source{}}
 	for i, id := range ids {
 		state := admittedPage()
-		state.File.ID, state.File.Kind, state.File.OrderKey = id, "image", int64(i)
-		state.Version.ID, state.Version.FileID = id+10, id
-		state.File.ActiveVersionID, state.Version.AssetID = new(state.Version.ID), new(int64(7))
-		f.pages = append(f.pages, state.File)
-		f.states[state.Version.ID] = state
+		state.Page.ID, state.Page.Kind, state.Page.OrderKey = id, "image", int64(i)
+		state.Page.AssetID = new(int64(7))
+		f.pages = append(f.pages, state.Page)
+		f.states[state.Page.ID] = state
 	}
 	return f
 }
@@ -82,7 +91,7 @@ func (f *projectAnalysisFixture) Within(ctx context.Context, _ int64, run func(W
 	f.transactions++
 	return run(f)
 }
-func (f *projectAnalysisFixture) Pages(context.Context, int64, *int64) ([]editing.File, error) {
+func (f *projectAnalysisFixture) Pages(context.Context, int64, *int64) ([]editing.Page, error) {
 	return f.pages, nil
 }
 func (f *projectAnalysisFixture) LockPage(_ context.Context, id int64) (editing.PageState, error) {
@@ -93,30 +102,11 @@ func (f *projectAnalysisFixture) LiveSources(_ context.Context, id int64) ([]edi
 	f.captureLocks = append(f.captureLocks, len(f.lockedVersions))
 	return f.lines[id], nil
 }
-func (f *projectAnalysisFixture) Operation(_ context.Context, _, _ int64, kind, key string, _ any, run func() ([]int64, error)) ([]int64, error) {
-	if ids, ok := f.receipts[kind+key]; ok {
-		return ids, nil
-	}
-	f.captures++
-	ids, err := run()
-	if err == nil {
-		f.receipts[kind+key] = append([]int64{}, ids...)
-	}
-	return ids, err
-}
-func (f *projectAnalysisFixture) CreateAnalysis(_ context.Context, projectID, fileID, actorID int64, args AnalyzeArguments, snapshot AnalysisSnapshot, skipped int) (AnalysisTask, error) {
-	call := AnalysisTask{ID: int64(100 + len(f.created)), ProjectID: projectID, FileID: fileID, FileVersionID: args.FileVersionID,
-		InitiatedBy: actorID, Arguments: args, Snapshot: snapshot, SkippedCount: skipped, Status: "queued"}
+func (f *projectAnalysisFixture) CreateAnalysis(_ context.Context, projectID, fileID, actorID int64, retryCount int) (AnalysisTask, error) {
+	call := AnalysisTask{Base: tasks.Base{ID: int64(100 + len(f.created)), ProjectID: projectID, InitiatedBy: actorID, RetryCount: retryCount, Status: "queued"},
+		PageID: fileID}
 	f.created = append(f.created, call)
 	return call, nil
-}
-func (f *projectAnalysisFixture) FinishAnalysis(_ context.Context, call AnalysisTask, _, _ int, _ map[string]int64) error {
-	for i := range f.created {
-		if f.created[i].ID == call.ID {
-			f.created[i].Status = "succeeded"
-		}
-	}
-	return nil
 }
 func (f *projectAnalysisFixture) EnqueueAnalysisBatch(_ context.Context, ids []int64) error {
 	f.batches = append(f.batches, append([]int64{}, ids...))
@@ -130,55 +120,48 @@ func projectAnalysisService(t *testing.T, f *projectAnalysisFixture) *Service {
 	}
 	return s
 }
-func TestProjectAnalysisCapturesOrderedEligiblePagesOnceAndPreservesManualContent(t *testing.T) {
+func TestProjectAnalysisAdmitsOrderedEligiblePagesOnceWithoutCapturingContent(t *testing.T) {
 	f := newProjectAnalysisFixture(3, 1, 5, 6, 7, 8)
-	// The repository supplies canonical order, independent of numeric ID or filename.
-	f.lines[11] = []editing.Source{{ID: 60, Content: "human original", X: new(0.2), Y: new(0.3), PositionType: new("inside"), Requirement: "required", Version: 4}}
-	state := f.states[15]
-	state.Version.AssetID = nil
-	f.states[15] = state
-	state = f.states[16]
-	state.Version.NoText = true
-	f.states[16] = state
+	state := f.states[5]
+	state.Page.AssetID = nil
+	f.states[5] = state
 	f.pages[4].Kind = "text"
-	f.pages[5].ActiveVersionID = nil
+	state = f.states[8]
+	state.Page.AssetID = nil
+	f.states[8] = state
 	s := projectAnalysisService(t, f)
 	admission := Admission{Actor: biz.Actor{ID: 9}, CanEditSource: true}
-	ids, err := s.AnalyzeProject(context.Background(), admission, 2, "batch", AnalyzeProjectArguments{Mode: "both"})
-	if err != nil || !reflect.DeepEqual(ids, []int64{100, 101}) || len(f.batches) != 1 || !reflect.DeepEqual(f.batches[0], ids) || f.analysisJobs != 0 {
-		t.Fatalf("ordered batch not captured once: ids=%v batches=%v singlejobs=%d err=%v", ids, f.batches, f.analysisJobs, err)
+	ids, err := s.AnalyzeProject(context.Background(), admission, 2, AnalyzeProjectArguments{Mode: "text"})
+	if err != nil || !reflect.DeepEqual(ids, []int64{100, 101, 102}) || len(f.batches) != 1 || !reflect.DeepEqual(f.batches[0], ids) || f.analysisJobs != 0 {
+		t.Fatalf("ordered batch not admitted once: ids=%v batches=%v singlejobs=%d err=%v", ids, f.batches, f.analysisJobs, err)
 	}
-	if !reflect.DeepEqual(f.lockedVersions, []int64{11, 13, 15, 16, 17}) || !reflect.DeepEqual(f.captureLocks, []int{5, 5}) {
-		t.Fatalf("page locks must precede source capture in numeric resource order: locks=%v capture=%v", f.lockedVersions, f.captureLocks)
+	if !reflect.DeepEqual(f.lockedVersions, []int64{1, 3, 5, 6, 7, 8}) || len(f.captureLocks) != 0 {
+		t.Fatalf("admission must lock pages for validation without capturing content: locks=%v capture=%v", f.lockedVersions, f.captureLocks)
 	}
-	first, human := f.created[0], f.created[1]
-	if first.FileID != 3 || first.FileVersionID != 13 || first.Arguments.SourceSetVersion != 2 || !first.Snapshot.InitialPage ||
-		human.FileID != 1 || human.Status != "succeeded" || human.Arguments.Overwrite || human.Snapshot.Sources[0].Content != "human original" {
-		t.Fatalf("wrong page/version or manual-content policy: %+v %+v", first, human)
+	first, second := f.created[0], f.created[1]
+	if first.PageID != 3 || f.groups[0].Mode != "text" || second.PageID != 1 || second.Status != "queued" {
+		t.Fatalf("wrong page identity or mode: %+v %+v", first, second)
 	}
-	// A replay uses its persisted identifiers even after every live page disappeared.
+	// A new submission looks at current pages rather than replaying old work.
 	f.pages, f.states = nil, nil
-	replayed, err := s.AnalyzeProject(context.Background(), admission, 2, "batch", AnalyzeProjectArguments{Mode: "both"})
-	if err != nil || !reflect.DeepEqual(replayed, ids) || len(f.batches) != 1 || len(f.created) != 2 || f.captures != 1 {
-		t.Fatalf("replay recaptured or enqueued paid work: %v %v", replayed, err)
+	replayed, err := s.AnalyzeProject(context.Background(), admission, 2, AnalyzeProjectArguments{Mode: "text"})
+	if err != nil || len(replayed) != 0 || len(f.batches) != 1 || len(f.created) != 3 {
+		t.Fatalf("empty new submission reused or enqueued old work: %v %v", replayed, err)
 	}
 }
-func TestProjectAnalysisDoesNotQueueCompletedOrIneligiblePages(t *testing.T) {
-	for _, mode := range []string{"text", "markers"} {
+func TestProjectAnalysisDoesNotSkipFilledOriginals(t *testing.T) {
+	for _, mode := range []string{"", "text"} {
 		t.Run(mode, func(t *testing.T) {
 			f := newProjectAnalysisFixture(1)
-			if mode == "text" {
-				f.lines[11] = []editing.Source{{ID: 6, Content: "manual", Requirement: "required"}}
-			}
-			ids, err := projectAnalysisService(t, f).AnalyzeProject(context.Background(), Admission{Actor: biz.Actor{ID: 9}, CanEditSource: true}, 2, mode, AnalyzeProjectArguments{Mode: mode})
-			if err != nil || len(ids) != 1 || len(f.batches) != 0 || f.created[0].Status != "succeeded" {
+			ids, err := projectAnalysisService(t, f).AnalyzeProject(context.Background(), Admission{Actor: biz.Actor{ID: 9}, CanEditSource: true}, 2, AnalyzeProjectArguments{Mode: mode})
+			if err != nil || len(ids) != 1 || len(f.batches) != 1 || f.created[0].Status != "queued" {
 				t.Fatal(ids, f.batches, f.created, err)
 			}
 		})
 	}
 	f := newProjectAnalysisFixture(1)
 	f.pages[0].Kind = "text"
-	ids, err := projectAnalysisService(t, f).AnalyzeProject(context.Background(), Admission{Actor: biz.Actor{ID: 9}, CanEditSource: true}, 2, "no-images", AnalyzeProjectArguments{Mode: "both"})
+	ids, err := projectAnalysisService(t, f).AnalyzeProject(context.Background(), Admission{Actor: biz.Actor{ID: 9}, CanEditSource: true}, 2, AnalyzeProjectArguments{Mode: "text"})
 	if err != nil || len(ids) != 0 || len(f.batches) != 0 {
 		t.Fatal(ids, f.batches, err)
 	}
@@ -191,14 +174,14 @@ func TestProjectAnalysisRejectsUnauthorizedInvalidAndOversizedBatches(t *testing
 		code       biz.Code
 		reason     string
 	}{
-		{"reader", "both", false, 1, biz.CodeForbidden, ""},
+		{"reader", "text", false, 1, biz.CodeForbidden, ""},
 		{"bad-mode", "other", true, 1, biz.CodeInvalid, ""},
-		{"too-many-pages", "both", true, 5001, biz.CodeInvalid, biz.ReasonProjectPageLimitExceeded},
+		{"too-many-pages", "text", true, 5001, biz.CodeInvalid, biz.ReasonProjectPageLimitExceeded},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			f := newProjectAnalysisFixture()
-			f.pages = make([]editing.File, row.pages)
-			_, err := projectAnalysisService(t, f).AnalyzeProject(context.Background(), Admission{Actor: biz.Actor{ID: 9}, CanEditSource: row.can}, 2, row.name, AnalyzeProjectArguments{Mode: row.mode})
+			f.pages = make([]editing.Page, row.pages)
+			_, err := projectAnalysisService(t, f).AnalyzeProject(context.Background(), Admission{Actor: biz.Actor{ID: 9}, CanEditSource: row.can}, 2, AnalyzeProjectArguments{Mode: row.mode})
 			var failure *biz.Error
 			if !errors.As(err, &failure) || failure.Code != row.code || failure.Reason != row.reason || len(f.created) != 0 || len(f.batches) != 0 {
 				t.Fatal("invalid batch admitted", err)

@@ -28,92 +28,65 @@ func (_u *SourceUpdate) Where(ps ...predicate.Source) *SourceUpdate {
 	return _u
 }
 
-// SetFileVersionID sets the "file_version_id" field.
-func (_u *SourceUpdate) SetFileVersionID(v int64) *SourceUpdate {
-	_u.mutation.ResetFileVersionID()
-	_u.mutation.SetFileVersionID(v)
+// SetPageID sets the "page_id" field.
+func (_u *SourceUpdate) SetPageID(v int64) *SourceUpdate {
+	_u.mutation.ResetPageID()
+	_u.mutation.SetPageID(v)
 	return _u
 }
 
-// SetNillableFileVersionID sets the "file_version_id" field if the given value is not nil.
-func (_u *SourceUpdate) SetNillableFileVersionID(v *int64) *SourceUpdate {
+// SetNillablePageID sets the "page_id" field if the given value is not nil.
+func (_u *SourceUpdate) SetNillablePageID(v *int64) *SourceUpdate {
 	if v != nil {
-		_u.SetFileVersionID(*v)
+		_u.SetPageID(*v)
 	}
 	return _u
 }
 
-// AddFileVersionID adds value to the "file_version_id" field.
-func (_u *SourceUpdate) AddFileVersionID(v int64) *SourceUpdate {
-	_u.mutation.AddFileVersionID(v)
+// AddPageID adds value to the "page_id" field.
+func (_u *SourceUpdate) AddPageID(v int64) *SourceUpdate {
+	_u.mutation.AddPageID(v)
 	return _u
 }
 
-// SetProjectID sets the "project_id" field.
-func (_u *SourceUpdate) SetProjectID(v int64) *SourceUpdate {
-	_u.mutation.ResetProjectID()
-	_u.mutation.SetProjectID(v)
+// SetOrder sets the "order" field.
+func (_u *SourceUpdate) SetOrder(v int64) *SourceUpdate {
+	_u.mutation.ResetOrder()
+	_u.mutation.SetOrder(v)
 	return _u
 }
 
-// SetNillableProjectID sets the "project_id" field if the given value is not nil.
-func (_u *SourceUpdate) SetNillableProjectID(v *int64) *SourceUpdate {
+// SetNillableOrder sets the "order" field if the given value is not nil.
+func (_u *SourceUpdate) SetNillableOrder(v *int64) *SourceUpdate {
 	if v != nil {
-		_u.SetProjectID(*v)
+		_u.SetOrder(*v)
 	}
 	return _u
 }
 
-// AddProjectID adds value to the "project_id" field.
-func (_u *SourceUpdate) AddProjectID(v int64) *SourceUpdate {
-	_u.mutation.AddProjectID(v)
+// AddOrder adds value to the "order" field.
+func (_u *SourceUpdate) AddOrder(v int64) *SourceUpdate {
+	_u.mutation.AddOrder(v)
 	return _u
 }
 
-// SetOrderKey sets the "order_key" field.
-func (_u *SourceUpdate) SetOrderKey(v int64) *SourceUpdate {
-	_u.mutation.ResetOrderKey()
-	_u.mutation.SetOrderKey(v)
+// SetRaw sets the "raw" field.
+func (_u *SourceUpdate) SetRaw(v string) *SourceUpdate {
+	_u.mutation.SetRaw(v)
 	return _u
 }
 
-// SetNillableOrderKey sets the "order_key" field if the given value is not nil.
-func (_u *SourceUpdate) SetNillableOrderKey(v *int64) *SourceUpdate {
+// SetNillableRaw sets the "raw" field if the given value is not nil.
+func (_u *SourceUpdate) SetNillableRaw(v *string) *SourceUpdate {
 	if v != nil {
-		_u.SetOrderKey(*v)
+		_u.SetRaw(*v)
 	}
 	return _u
 }
 
-// AddOrderKey adds value to the "order_key" field.
-func (_u *SourceUpdate) AddOrderKey(v int64) *SourceUpdate {
-	_u.mutation.AddOrderKey(v)
-	return _u
-}
-
-// ClearOrderKey clears the value of the "order_key" field.
-func (_u *SourceUpdate) ClearOrderKey() *SourceUpdate {
-	_u.mutation.ClearOrderKey()
-	return _u
-}
-
-// SetContent sets the "content" field.
-func (_u *SourceUpdate) SetContent(v string) *SourceUpdate {
-	_u.mutation.SetContent(v)
-	return _u
-}
-
-// SetNillableContent sets the "content" field if the given value is not nil.
-func (_u *SourceUpdate) SetNillableContent(v *string) *SourceUpdate {
-	if v != nil {
-		_u.SetContent(*v)
-	}
-	return _u
-}
-
-// ClearContent clears the value of the "content" field.
-func (_u *SourceUpdate) ClearContent() *SourceUpdate {
-	_u.mutation.ClearContent()
+// ClearRaw clears the value of the "raw" field.
+func (_u *SourceUpdate) ClearRaw() *SourceUpdate {
+	_u.mutation.ClearRaw()
 	return _u
 }
 
@@ -191,100 +164,6 @@ func (_u *SourceUpdate) ClearPositionType() *SourceUpdate {
 	return _u
 }
 
-// SetRequirement sets the "requirement" field.
-func (_u *SourceUpdate) SetRequirement(v string) *SourceUpdate {
-	_u.mutation.SetRequirement(v)
-	return _u
-}
-
-// SetNillableRequirement sets the "requirement" field if the given value is not nil.
-func (_u *SourceUpdate) SetNillableRequirement(v *string) *SourceUpdate {
-	if v != nil {
-		_u.SetRequirement(*v)
-	}
-	return _u
-}
-
-// ClearRequirement clears the value of the "requirement" field.
-func (_u *SourceUpdate) ClearRequirement() *SourceUpdate {
-	_u.mutation.ClearRequirement()
-	return _u
-}
-
-// SetArchived sets the "archived" field.
-func (_u *SourceUpdate) SetArchived(v bool) *SourceUpdate {
-	_u.mutation.SetArchived(v)
-	return _u
-}
-
-// SetNillableArchived sets the "archived" field if the given value is not nil.
-func (_u *SourceUpdate) SetNillableArchived(v *bool) *SourceUpdate {
-	if v != nil {
-		_u.SetArchived(*v)
-	}
-	return _u
-}
-
-// ClearArchived clears the value of the "archived" field.
-func (_u *SourceUpdate) ClearArchived() *SourceUpdate {
-	_u.mutation.ClearArchived()
-	return _u
-}
-
-// SetTextVersion sets the "text_version" field.
-func (_u *SourceUpdate) SetTextVersion(v int64) *SourceUpdate {
-	_u.mutation.ResetTextVersion()
-	_u.mutation.SetTextVersion(v)
-	return _u
-}
-
-// SetNillableTextVersion sets the "text_version" field if the given value is not nil.
-func (_u *SourceUpdate) SetNillableTextVersion(v *int64) *SourceUpdate {
-	if v != nil {
-		_u.SetTextVersion(*v)
-	}
-	return _u
-}
-
-// AddTextVersion adds value to the "text_version" field.
-func (_u *SourceUpdate) AddTextVersion(v int64) *SourceUpdate {
-	_u.mutation.AddTextVersion(v)
-	return _u
-}
-
-// ClearTextVersion clears the value of the "text_version" field.
-func (_u *SourceUpdate) ClearTextVersion() *SourceUpdate {
-	_u.mutation.ClearTextVersion()
-	return _u
-}
-
-// SetVersion sets the "version" field.
-func (_u *SourceUpdate) SetVersion(v int64) *SourceUpdate {
-	_u.mutation.ResetVersion()
-	_u.mutation.SetVersion(v)
-	return _u
-}
-
-// SetNillableVersion sets the "version" field if the given value is not nil.
-func (_u *SourceUpdate) SetNillableVersion(v *int64) *SourceUpdate {
-	if v != nil {
-		_u.SetVersion(*v)
-	}
-	return _u
-}
-
-// AddVersion adds value to the "version" field.
-func (_u *SourceUpdate) AddVersion(v int64) *SourceUpdate {
-	_u.mutation.AddVersion(v)
-	return _u
-}
-
-// ClearVersion clears the value of the "version" field.
-func (_u *SourceUpdate) ClearVersion() *SourceUpdate {
-	_u.mutation.ClearVersion()
-	return _u
-}
-
 // Mutation returns the SourceMutation object of the builder.
 func (_u *SourceUpdate) Mutation() *SourceMutation {
 	return _u.mutation
@@ -317,6 +196,16 @@ func (_u *SourceUpdate) ExecX(ctx context.Context) {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *SourceUpdate) check() error {
+	if v, ok := _u.mutation.Order(); ok {
+		if err := source.OrderValidator(v); err != nil {
+			return &ValidationError{Name: "order", err: fmt.Errorf(`ent: validator failed for field "Source.order": %w`, err)}
+		}
+	}
+	return nil
+}
+
 // Modify adds a statement modifier for attaching custom logic to the UPDATE statement.
 func (_u *SourceUpdate) Modify(modifiers ...func(u *sql.UpdateBuilder)) *SourceUpdate {
 	_u.modifiers = append(_u.modifiers, modifiers...)
@@ -324,6 +213,9 @@ func (_u *SourceUpdate) Modify(modifiers ...func(u *sql.UpdateBuilder)) *SourceU
 }
 
 func (_u *SourceUpdate) sqlSave(ctx context.Context) (_node int, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(source.Table, source.Columns, sqlgraph.NewFieldSpec(source.FieldID, field.TypeInt64))
 	if ps := _u.mutation.predicates; len(ps) > 0 {
 		_spec.Predicate = func(selector *sql.Selector) {
@@ -332,32 +224,23 @@ func (_u *SourceUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 			}
 		}
 	}
-	if value, ok := _u.mutation.FileVersionID(); ok {
-		_spec.SetField(source.FieldFileVersionID, field.TypeInt64, value)
+	if value, ok := _u.mutation.PageID(); ok {
+		_spec.SetField(source.FieldPageID, field.TypeInt64, value)
 	}
-	if value, ok := _u.mutation.AddedFileVersionID(); ok {
-		_spec.AddField(source.FieldFileVersionID, field.TypeInt64, value)
+	if value, ok := _u.mutation.AddedPageID(); ok {
+		_spec.AddField(source.FieldPageID, field.TypeInt64, value)
 	}
-	if value, ok := _u.mutation.ProjectID(); ok {
-		_spec.SetField(source.FieldProjectID, field.TypeInt64, value)
+	if value, ok := _u.mutation.Order(); ok {
+		_spec.SetField(source.FieldOrder, field.TypeInt64, value)
 	}
-	if value, ok := _u.mutation.AddedProjectID(); ok {
-		_spec.AddField(source.FieldProjectID, field.TypeInt64, value)
+	if value, ok := _u.mutation.AddedOrder(); ok {
+		_spec.AddField(source.FieldOrder, field.TypeInt64, value)
 	}
-	if value, ok := _u.mutation.OrderKey(); ok {
-		_spec.SetField(source.FieldOrderKey, field.TypeInt64, value)
+	if value, ok := _u.mutation.Raw(); ok {
+		_spec.SetField(source.FieldRaw, field.TypeString, value)
 	}
-	if value, ok := _u.mutation.AddedOrderKey(); ok {
-		_spec.AddField(source.FieldOrderKey, field.TypeInt64, value)
-	}
-	if _u.mutation.OrderKeyCleared() {
-		_spec.ClearField(source.FieldOrderKey, field.TypeInt64)
-	}
-	if value, ok := _u.mutation.Content(); ok {
-		_spec.SetField(source.FieldContent, field.TypeString, value)
-	}
-	if _u.mutation.ContentCleared() {
-		_spec.ClearField(source.FieldContent, field.TypeString)
+	if _u.mutation.RawCleared() {
+		_spec.ClearField(source.FieldRaw, field.TypeString)
 	}
 	if value, ok := _u.mutation.X(); ok {
 		_spec.SetField(source.FieldX, field.TypeFloat64, value)
@@ -383,36 +266,6 @@ func (_u *SourceUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if _u.mutation.PositionTypeCleared() {
 		_spec.ClearField(source.FieldPositionType, field.TypeString)
 	}
-	if value, ok := _u.mutation.Requirement(); ok {
-		_spec.SetField(source.FieldRequirement, field.TypeString, value)
-	}
-	if _u.mutation.RequirementCleared() {
-		_spec.ClearField(source.FieldRequirement, field.TypeString)
-	}
-	if value, ok := _u.mutation.Archived(); ok {
-		_spec.SetField(source.FieldArchived, field.TypeBool, value)
-	}
-	if _u.mutation.ArchivedCleared() {
-		_spec.ClearField(source.FieldArchived, field.TypeBool)
-	}
-	if value, ok := _u.mutation.TextVersion(); ok {
-		_spec.SetField(source.FieldTextVersion, field.TypeInt64, value)
-	}
-	if value, ok := _u.mutation.AddedTextVersion(); ok {
-		_spec.AddField(source.FieldTextVersion, field.TypeInt64, value)
-	}
-	if _u.mutation.TextVersionCleared() {
-		_spec.ClearField(source.FieldTextVersion, field.TypeInt64)
-	}
-	if value, ok := _u.mutation.Version(); ok {
-		_spec.SetField(source.FieldVersion, field.TypeInt64, value)
-	}
-	if value, ok := _u.mutation.AddedVersion(); ok {
-		_spec.AddField(source.FieldVersion, field.TypeInt64, value)
-	}
-	if _u.mutation.VersionCleared() {
-		_spec.ClearField(source.FieldVersion, field.TypeInt64)
-	}
 	_spec.AddModifiers(_u.modifiers...)
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -435,92 +288,65 @@ type SourceUpdateOne struct {
 	modifiers []func(*sql.UpdateBuilder)
 }
 
-// SetFileVersionID sets the "file_version_id" field.
-func (_u *SourceUpdateOne) SetFileVersionID(v int64) *SourceUpdateOne {
-	_u.mutation.ResetFileVersionID()
-	_u.mutation.SetFileVersionID(v)
+// SetPageID sets the "page_id" field.
+func (_u *SourceUpdateOne) SetPageID(v int64) *SourceUpdateOne {
+	_u.mutation.ResetPageID()
+	_u.mutation.SetPageID(v)
 	return _u
 }
 
-// SetNillableFileVersionID sets the "file_version_id" field if the given value is not nil.
-func (_u *SourceUpdateOne) SetNillableFileVersionID(v *int64) *SourceUpdateOne {
+// SetNillablePageID sets the "page_id" field if the given value is not nil.
+func (_u *SourceUpdateOne) SetNillablePageID(v *int64) *SourceUpdateOne {
 	if v != nil {
-		_u.SetFileVersionID(*v)
+		_u.SetPageID(*v)
 	}
 	return _u
 }
 
-// AddFileVersionID adds value to the "file_version_id" field.
-func (_u *SourceUpdateOne) AddFileVersionID(v int64) *SourceUpdateOne {
-	_u.mutation.AddFileVersionID(v)
+// AddPageID adds value to the "page_id" field.
+func (_u *SourceUpdateOne) AddPageID(v int64) *SourceUpdateOne {
+	_u.mutation.AddPageID(v)
 	return _u
 }
 
-// SetProjectID sets the "project_id" field.
-func (_u *SourceUpdateOne) SetProjectID(v int64) *SourceUpdateOne {
-	_u.mutation.ResetProjectID()
-	_u.mutation.SetProjectID(v)
+// SetOrder sets the "order" field.
+func (_u *SourceUpdateOne) SetOrder(v int64) *SourceUpdateOne {
+	_u.mutation.ResetOrder()
+	_u.mutation.SetOrder(v)
 	return _u
 }
 
-// SetNillableProjectID sets the "project_id" field if the given value is not nil.
-func (_u *SourceUpdateOne) SetNillableProjectID(v *int64) *SourceUpdateOne {
+// SetNillableOrder sets the "order" field if the given value is not nil.
+func (_u *SourceUpdateOne) SetNillableOrder(v *int64) *SourceUpdateOne {
 	if v != nil {
-		_u.SetProjectID(*v)
+		_u.SetOrder(*v)
 	}
 	return _u
 }
 
-// AddProjectID adds value to the "project_id" field.
-func (_u *SourceUpdateOne) AddProjectID(v int64) *SourceUpdateOne {
-	_u.mutation.AddProjectID(v)
+// AddOrder adds value to the "order" field.
+func (_u *SourceUpdateOne) AddOrder(v int64) *SourceUpdateOne {
+	_u.mutation.AddOrder(v)
 	return _u
 }
 
-// SetOrderKey sets the "order_key" field.
-func (_u *SourceUpdateOne) SetOrderKey(v int64) *SourceUpdateOne {
-	_u.mutation.ResetOrderKey()
-	_u.mutation.SetOrderKey(v)
+// SetRaw sets the "raw" field.
+func (_u *SourceUpdateOne) SetRaw(v string) *SourceUpdateOne {
+	_u.mutation.SetRaw(v)
 	return _u
 }
 
-// SetNillableOrderKey sets the "order_key" field if the given value is not nil.
-func (_u *SourceUpdateOne) SetNillableOrderKey(v *int64) *SourceUpdateOne {
+// SetNillableRaw sets the "raw" field if the given value is not nil.
+func (_u *SourceUpdateOne) SetNillableRaw(v *string) *SourceUpdateOne {
 	if v != nil {
-		_u.SetOrderKey(*v)
+		_u.SetRaw(*v)
 	}
 	return _u
 }
 
-// AddOrderKey adds value to the "order_key" field.
-func (_u *SourceUpdateOne) AddOrderKey(v int64) *SourceUpdateOne {
-	_u.mutation.AddOrderKey(v)
-	return _u
-}
-
-// ClearOrderKey clears the value of the "order_key" field.
-func (_u *SourceUpdateOne) ClearOrderKey() *SourceUpdateOne {
-	_u.mutation.ClearOrderKey()
-	return _u
-}
-
-// SetContent sets the "content" field.
-func (_u *SourceUpdateOne) SetContent(v string) *SourceUpdateOne {
-	_u.mutation.SetContent(v)
-	return _u
-}
-
-// SetNillableContent sets the "content" field if the given value is not nil.
-func (_u *SourceUpdateOne) SetNillableContent(v *string) *SourceUpdateOne {
-	if v != nil {
-		_u.SetContent(*v)
-	}
-	return _u
-}
-
-// ClearContent clears the value of the "content" field.
-func (_u *SourceUpdateOne) ClearContent() *SourceUpdateOne {
-	_u.mutation.ClearContent()
+// ClearRaw clears the value of the "raw" field.
+func (_u *SourceUpdateOne) ClearRaw() *SourceUpdateOne {
+	_u.mutation.ClearRaw()
 	return _u
 }
 
@@ -598,100 +424,6 @@ func (_u *SourceUpdateOne) ClearPositionType() *SourceUpdateOne {
 	return _u
 }
 
-// SetRequirement sets the "requirement" field.
-func (_u *SourceUpdateOne) SetRequirement(v string) *SourceUpdateOne {
-	_u.mutation.SetRequirement(v)
-	return _u
-}
-
-// SetNillableRequirement sets the "requirement" field if the given value is not nil.
-func (_u *SourceUpdateOne) SetNillableRequirement(v *string) *SourceUpdateOne {
-	if v != nil {
-		_u.SetRequirement(*v)
-	}
-	return _u
-}
-
-// ClearRequirement clears the value of the "requirement" field.
-func (_u *SourceUpdateOne) ClearRequirement() *SourceUpdateOne {
-	_u.mutation.ClearRequirement()
-	return _u
-}
-
-// SetArchived sets the "archived" field.
-func (_u *SourceUpdateOne) SetArchived(v bool) *SourceUpdateOne {
-	_u.mutation.SetArchived(v)
-	return _u
-}
-
-// SetNillableArchived sets the "archived" field if the given value is not nil.
-func (_u *SourceUpdateOne) SetNillableArchived(v *bool) *SourceUpdateOne {
-	if v != nil {
-		_u.SetArchived(*v)
-	}
-	return _u
-}
-
-// ClearArchived clears the value of the "archived" field.
-func (_u *SourceUpdateOne) ClearArchived() *SourceUpdateOne {
-	_u.mutation.ClearArchived()
-	return _u
-}
-
-// SetTextVersion sets the "text_version" field.
-func (_u *SourceUpdateOne) SetTextVersion(v int64) *SourceUpdateOne {
-	_u.mutation.ResetTextVersion()
-	_u.mutation.SetTextVersion(v)
-	return _u
-}
-
-// SetNillableTextVersion sets the "text_version" field if the given value is not nil.
-func (_u *SourceUpdateOne) SetNillableTextVersion(v *int64) *SourceUpdateOne {
-	if v != nil {
-		_u.SetTextVersion(*v)
-	}
-	return _u
-}
-
-// AddTextVersion adds value to the "text_version" field.
-func (_u *SourceUpdateOne) AddTextVersion(v int64) *SourceUpdateOne {
-	_u.mutation.AddTextVersion(v)
-	return _u
-}
-
-// ClearTextVersion clears the value of the "text_version" field.
-func (_u *SourceUpdateOne) ClearTextVersion() *SourceUpdateOne {
-	_u.mutation.ClearTextVersion()
-	return _u
-}
-
-// SetVersion sets the "version" field.
-func (_u *SourceUpdateOne) SetVersion(v int64) *SourceUpdateOne {
-	_u.mutation.ResetVersion()
-	_u.mutation.SetVersion(v)
-	return _u
-}
-
-// SetNillableVersion sets the "version" field if the given value is not nil.
-func (_u *SourceUpdateOne) SetNillableVersion(v *int64) *SourceUpdateOne {
-	if v != nil {
-		_u.SetVersion(*v)
-	}
-	return _u
-}
-
-// AddVersion adds value to the "version" field.
-func (_u *SourceUpdateOne) AddVersion(v int64) *SourceUpdateOne {
-	_u.mutation.AddVersion(v)
-	return _u
-}
-
-// ClearVersion clears the value of the "version" field.
-func (_u *SourceUpdateOne) ClearVersion() *SourceUpdateOne {
-	_u.mutation.ClearVersion()
-	return _u
-}
-
 // Mutation returns the SourceMutation object of the builder.
 func (_u *SourceUpdateOne) Mutation() *SourceMutation {
 	return _u.mutation
@@ -737,6 +469,16 @@ func (_u *SourceUpdateOne) ExecX(ctx context.Context) {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *SourceUpdateOne) check() error {
+	if v, ok := _u.mutation.Order(); ok {
+		if err := source.OrderValidator(v); err != nil {
+			return &ValidationError{Name: "order", err: fmt.Errorf(`ent: validator failed for field "Source.order": %w`, err)}
+		}
+	}
+	return nil
+}
+
 // Modify adds a statement modifier for attaching custom logic to the UPDATE statement.
 func (_u *SourceUpdateOne) Modify(modifiers ...func(u *sql.UpdateBuilder)) *SourceUpdateOne {
 	_u.modifiers = append(_u.modifiers, modifiers...)
@@ -744,6 +486,9 @@ func (_u *SourceUpdateOne) Modify(modifiers ...func(u *sql.UpdateBuilder)) *Sour
 }
 
 func (_u *SourceUpdateOne) sqlSave(ctx context.Context) (_node *Source, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(source.Table, source.Columns, sqlgraph.NewFieldSpec(source.FieldID, field.TypeInt64))
 	id, ok := _u.mutation.ID()
 	if !ok {
@@ -769,32 +514,23 @@ func (_u *SourceUpdateOne) sqlSave(ctx context.Context) (_node *Source, err erro
 			}
 		}
 	}
-	if value, ok := _u.mutation.FileVersionID(); ok {
-		_spec.SetField(source.FieldFileVersionID, field.TypeInt64, value)
+	if value, ok := _u.mutation.PageID(); ok {
+		_spec.SetField(source.FieldPageID, field.TypeInt64, value)
 	}
-	if value, ok := _u.mutation.AddedFileVersionID(); ok {
-		_spec.AddField(source.FieldFileVersionID, field.TypeInt64, value)
+	if value, ok := _u.mutation.AddedPageID(); ok {
+		_spec.AddField(source.FieldPageID, field.TypeInt64, value)
 	}
-	if value, ok := _u.mutation.ProjectID(); ok {
-		_spec.SetField(source.FieldProjectID, field.TypeInt64, value)
+	if value, ok := _u.mutation.Order(); ok {
+		_spec.SetField(source.FieldOrder, field.TypeInt64, value)
 	}
-	if value, ok := _u.mutation.AddedProjectID(); ok {
-		_spec.AddField(source.FieldProjectID, field.TypeInt64, value)
+	if value, ok := _u.mutation.AddedOrder(); ok {
+		_spec.AddField(source.FieldOrder, field.TypeInt64, value)
 	}
-	if value, ok := _u.mutation.OrderKey(); ok {
-		_spec.SetField(source.FieldOrderKey, field.TypeInt64, value)
+	if value, ok := _u.mutation.Raw(); ok {
+		_spec.SetField(source.FieldRaw, field.TypeString, value)
 	}
-	if value, ok := _u.mutation.AddedOrderKey(); ok {
-		_spec.AddField(source.FieldOrderKey, field.TypeInt64, value)
-	}
-	if _u.mutation.OrderKeyCleared() {
-		_spec.ClearField(source.FieldOrderKey, field.TypeInt64)
-	}
-	if value, ok := _u.mutation.Content(); ok {
-		_spec.SetField(source.FieldContent, field.TypeString, value)
-	}
-	if _u.mutation.ContentCleared() {
-		_spec.ClearField(source.FieldContent, field.TypeString)
+	if _u.mutation.RawCleared() {
+		_spec.ClearField(source.FieldRaw, field.TypeString)
 	}
 	if value, ok := _u.mutation.X(); ok {
 		_spec.SetField(source.FieldX, field.TypeFloat64, value)
@@ -819,36 +555,6 @@ func (_u *SourceUpdateOne) sqlSave(ctx context.Context) (_node *Source, err erro
 	}
 	if _u.mutation.PositionTypeCleared() {
 		_spec.ClearField(source.FieldPositionType, field.TypeString)
-	}
-	if value, ok := _u.mutation.Requirement(); ok {
-		_spec.SetField(source.FieldRequirement, field.TypeString, value)
-	}
-	if _u.mutation.RequirementCleared() {
-		_spec.ClearField(source.FieldRequirement, field.TypeString)
-	}
-	if value, ok := _u.mutation.Archived(); ok {
-		_spec.SetField(source.FieldArchived, field.TypeBool, value)
-	}
-	if _u.mutation.ArchivedCleared() {
-		_spec.ClearField(source.FieldArchived, field.TypeBool)
-	}
-	if value, ok := _u.mutation.TextVersion(); ok {
-		_spec.SetField(source.FieldTextVersion, field.TypeInt64, value)
-	}
-	if value, ok := _u.mutation.AddedTextVersion(); ok {
-		_spec.AddField(source.FieldTextVersion, field.TypeInt64, value)
-	}
-	if _u.mutation.TextVersionCleared() {
-		_spec.ClearField(source.FieldTextVersion, field.TypeInt64)
-	}
-	if value, ok := _u.mutation.Version(); ok {
-		_spec.SetField(source.FieldVersion, field.TypeInt64, value)
-	}
-	if value, ok := _u.mutation.AddedVersion(); ok {
-		_spec.AddField(source.FieldVersion, field.TypeInt64, value)
-	}
-	if _u.mutation.VersionCleared() {
-		_spec.ClearField(source.FieldVersion, field.TypeInt64)
 	}
 	_spec.AddModifiers(_u.modifiers...)
 	_node = &Source{config: _u.config}

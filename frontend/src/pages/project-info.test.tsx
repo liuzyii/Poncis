@@ -19,15 +19,13 @@ vi.mock("../lib/queries", async importOriginal => ({
 
 const detail: ProjectDetail = {
   project: { id: "101", team_id: "102", project_set_id: "103", name: "第 01 话", description: "翻译说明",
-    source_language: "ja", tags: ["连载"], status: "active", created_at: "2026-10-10T12:00:00Z", version: 7 },
+    source_language: "ja", status: "active", created_at: "2026-10-10T12:00:00Z", version: 7 },
   project_set: { id: "103", team_id: "102", name: "东京故事", description: "作品说明",
     source_language: "ja", target_language: "zh-TW", version: 2 },
-  targets: [{ id: "104", project_id: "101", language_code: "zh-TW", description: "", version: 1 }],
   permissions: ["project.read", "project.manage"],
 };
 const statistics: ProjectStatistics = {
-  page_count: 18, source_count: 146, translated_count: 140, selected_count: 136,
-  source_characters: 1234, translation_characters: 2345, storage_bytes: 3 * 1024 * 1024,
+  page_count: 18, source_count: 146, translated_count: 140, proofread_count: 136, source_characters: 1234, translation_characters: 2345, storage_bytes: 3 * 1024 * 1024,
   unmeasured_assets: 0,
 };
 
@@ -54,8 +52,8 @@ function setup(initial = detail, page: "info" | "files" | "chapters" = "info", i
   client.setQueryData(["project", "101"], initial);
   if (page === "info" && initialStatistics !== null) client.setQueryData(["project-statistics", "101"], initialStatistics);
   if (page === "files") {
-    client.setQueryData(["files", "101"], []);
-    client.setQueryData(["progress", "101", "104"], { required_count: 0, translated_count: 0, selected_count: 0 });
+    client.setQueryData(["pages", "101"], []);
+    client.setQueryData(["progress", "101"], { required_count: 0, translated_count: 0, proofread_count: 0 });
   }
   if (page === "chapters") {
     useWorkspace.getState().setActiveTeam("102");
@@ -114,7 +112,7 @@ it("links directly to the overview for all readers and displays the inherited ta
   expect(fetch).not.toHaveBeenCalled();
 });
 
-it("creates a chapter with fixed disabled language selectors inherited from its work", async () => {
+it("creates a chapter with inherited languages and no editable language selectors", async () => {
   const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (path, options) => {
     if (path === "/api/projects" && options?.method === "POST") return new Response(JSON.stringify({ ...detail.project, name: "第 02 话" }));
     if (String(path).startsWith("/api/projects?")) return new Response("[]");
@@ -124,38 +122,30 @@ it("creates a chapter with fixed disabled language selectors inherited from its 
   expect(screen.getAllByRole("tab").map(tab => tab.textContent)).toEqual(["全部", "进行中", "已完成", "已归档"]);
   fireEvent.click(screen.getByRole("button", { name: "新建项目" }));
   const form = within(screen.getByRole("dialog", { name: "新建项目" }));
-  const source = form.getByRole("combobox", { name: "原文语言" }) as HTMLButtonElement;
-  const target = form.getByRole("combobox", { name: "译文语言" }) as HTMLButtonElement;
-  expect(source.disabled).toBe(true);
-  expect(target.disabled).toBe(true);
-  expect(source.textContent).toBe("日语");
-  expect(target.textContent).toBe("繁体中文");
-  await userEvent.click(source);
-  await userEvent.click(target);
-  expect(screen.queryByRole("listbox")).toBeNull();
+  expect(form.getByText(/东京故事.*日语\s*→\s*繁体中文/)).toBeTruthy();
+  expect(form.queryByRole("combobox", { name: "原文语言" })).toBeNull();
+  expect(form.queryByRole("combobox", { name: "译文语言" })).toBeNull();
   expect(form.queryByRole("textbox", { name: /原文语言|译文语言/ })).toBeNull();
   fireEvent.change(form.getByRole("textbox", { name: "项目名称" }), { target: { value: "第 02 话" } });
   fireEvent.click(form.getByRole("button", { name: "创建项目" }));
   await waitFor(() => expect(fetch.mock.calls.filter(([, options]) => options?.method === "POST")).toHaveLength(1));
   const [, options] = fetch.mock.calls.find(([, options]) => options?.method === "POST")!;
   expect(JSON.parse(options!.body as string)).toEqual({
-    name: "第 02 话", team_id: "102", project_set_id: "103", source_language: "ja", description: "", tags: [],
+    name: "第 02 话", team_id: "102", project_set_id: "103", source_language: "ja", description: "",
   });
 });
 
 it("shows metadata read-only without project management permission", async () => {
   const fetch = mockReads();
   setup({ ...detail, permissions: ["project.read"] });
-  const name = screen.getByRole("textbox", { name: "项目名称" }) as HTMLInputElement;
-  expect(name.value).toBe(detail.project.name);
-  expect(name.matches(":disabled")).toBe(true);
-  const status = screen.getByRole("combobox", { name: "项目状态" });
-  expect(status.matches(":disabled")).toBe(true);
-  await userEvent.click(status);
-  expect(screen.queryByRole("listbox")).toBeNull();
+  const section = within(screen.getByRole("region", { name: "基本信息" }));
+  expect(section.getByText(detail.project.name)).toBeTruthy();
+  expect(section.getByText(detail.project.description)).toBeTruthy();
+  expect(section.getByText("进行中")).toBeTruthy();
+  expect(screen.queryByRole("textbox", { name: "项目名称" })).toBeNull();
+  expect(screen.queryByRole("combobox", { name: "项目状态" })).toBeNull();
   expect(screen.queryByRole("button", { name: "保存信息" })).toBeNull();
-  fireEvent.submit(name.closest("form")!);
-  await act(async () => {});
+  expect(screen.queryByRole("dialog")).toBeNull();
   expect(writes(fetch)).toHaveLength(0);
   const work = screen.getByRole("complementary");
   expect(within(work).getByText("日语 → 繁体中文")).toBeTruthy();
@@ -165,7 +155,7 @@ it("shows metadata read-only without project management permission", async () =>
 });
 
 it("saves metadata with the draft's original version and uses the receipt as the new baseline", async () => {
-  const updated = { ...detail.project, name: "新的话名", description: "新的说明", status: "archived", tags: ["短篇", "已完成"], version: 8 };
+  const updated = { ...detail.project, name: "新的话名", description: "新的说明", status: "archived", version: 8 };
   const fetch = mockReads();
   fetch.mockImplementation(async (_path, options) => new Response(JSON.stringify(
     options?.method === "PATCH" ? updated : detail,
@@ -181,34 +171,17 @@ it("saves metadata with the draft's original version and uses the receipt as the
   expect(within(states).getAllByRole("option").map(option => option.textContent)).toEqual(["进行中", "已完成", "已归档"]);
   await userEvent.keyboard("{End}{Enter}");
   expect(state.textContent).toBe("已归档");
-  fireEvent.change(screen.getByRole("textbox", { name: /^标签/ }), { target: { value: " 短篇，已完成 " } });
   expect(screen.queryByRole("checkbox", { name: "在列表中收起" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "保存信息" }));
   await waitFor(() => expect(client.getQueryData<ProjectDetail>(["project", "101"])?.project).toEqual(updated));
   expect(writes(fetch)).toHaveLength(1);
   expect(writes(fetch)[0][0]).toBe("/api/projects/101");
   expect(JSON.parse(writes(fetch)[0][1]!.body as string)).toEqual({
-    name: updated.name, description: updated.description, status: "archived", tags: updated.tags, expected_version: 7,
+    name: updated.name, description: updated.description, status: "archived", expected_version: 7,
   });
   expect((screen.getByRole("textbox", { name: "项目名称" }) as HTMLInputElement).value).toBe(updated.name);
   expect((screen.getByRole("button", { name: "保存信息" }) as HTMLButtonElement).disabled).toBe(true);
   expect(screen.queryByRole("dialog")).toBeNull();
-});
-
-it("accepts Unicode tags up to 100 characters and preserves an oversized draft", async () => {
-  const fetch = mockReads();
-  setup();
-  const tags = screen.getByRole("textbox", { name: /^标签/ }) as HTMLInputElement;
-  fireEvent.change(tags, { target: { value: "🙂".repeat(100) } });
-  expect(screen.queryByText("单个标签最多 100 个字符。")).toBeNull();
-  expect((screen.getByRole("button", { name: "保存信息" }) as HTMLButtonElement).disabled).toBe(false);
-  fireEvent.change(tags, { target: { value: "字".repeat(101) } });
-  expect(screen.getByText("单个标签最多 100 个字符。")).toBeTruthy();
-  expect((screen.getByRole("button", { name: "保存信息" }) as HTMLButtonElement).disabled).toBe(true);
-  fireEvent.submit(tags.closest("form")!);
-  await act(async () => {});
-  expect(writes(fetch)).toHaveLength(0);
-  expect(tags.value).toBe("字".repeat(101));
 });
 
 it("accepts a 200-character emoji name and prevents an oversized metadata submission", async () => {
@@ -305,7 +278,6 @@ it("loads project statistics independently and displays counts, non-whitespace c
   expect(await section.findByText("1,234")).toBeTruthy();
   expect(section.getByText("2,345")).toBeTruthy();
   for (const value of ["18", "146", "140", "136", "3 MiB"]) expect(section.getByText(value)).toBeTruthy();
-  expect(section.getByText("字数不含空白；存储按已记录的上传文件大小统计，包含历史版本。")).toBeTruthy();
   expect(client.getQueryData(["project-statistics", "101"])).toEqual(statistics);
   expect(fetch.mock.calls.map(([path]) => path)).toEqual(["/api/projects/101/statistics"]);
   expect(writes(fetch)).toHaveLength(0);
@@ -313,8 +285,7 @@ it("loads project statistics independently and displays counts, non-whitespace c
 
 it("keeps zero statistics visible and distinguishes unrecorded storage from empty storage", () => {
   const empty: ProjectStatistics = {
-    page_count: 0, source_count: 0, translated_count: 0, selected_count: 0,
-    source_characters: 0, translation_characters: 0, storage_bytes: 0, unmeasured_assets: 0,
+    page_count: 0, source_count: 0, translated_count: 0, proofread_count: 0, source_characters: 0, translation_characters: 0, storage_bytes: 0, unmeasured_assets: 0,
   };
   setup(detail, "info", empty);
   const section = within(screen.getByRole("region", { name: "项目统计" }));

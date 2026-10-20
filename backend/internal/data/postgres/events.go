@@ -9,10 +9,7 @@ import (
 
 	"poncis/backend/internal/biz"
 
-	entsql "entgo.io/ent/dialect/sql"
 	"github.com/jackc/pgx/v5/pgxpool"
-
-	"poncis/backend/internal/data/ent/outbox"
 )
 
 // Event is one project-scoped invalidation delivered to connected clients.
@@ -100,57 +97,5 @@ func waitEventRetry(ctx context.Context) bool {
 		return false
 	case <-timer.C:
 		return true
-	}
-}
-
-// DispatchEvents publishes the pending outbox rows and stamps them as dispatched.
-func DispatchEvents(ctx context.Context, pool *pgxpool.Pool) error {
-	return InTx(ctx, pool, func(tx Tx) error {
-		pending, err := ORM(tx).Outbox.Query().
-			Where(outbox.DispatchedAtIsNil()).
-			Order(outbox.ByID(entsql.OrderAsc())).
-			Limit(100).
-			ForUpdate(entsql.WithLockAction(entsql.SkipLocked)).
-			All(ctx)
-		if err != nil {
-			return err
-		}
-		if len(pending) == 0 {
-			return nil
-		}
-		ids := make([]int64, 0, len(pending))
-		for _, row := range pending {
-			raw, e := json.Marshal(Event{ProjectID: row.ProjectID, ObjectID: row.ObjectID, Kind: row.Kind})
-			if e != nil {
-				return e
-			}
-			// Notifying listeners is the PostgreSQL protocol and stays on the driver.
-			if _, e = tx.Exec(ctx, `SELECT pg_notify('poncis_events',$1)`, string(raw)); e != nil {
-				return e
-			}
-			ids = append(ids, row.ID)
-		}
-		// One generated update stamps the batch with the database clock.
-		_, err = ORM(tx).Outbox.Update().
-			Where(outbox.IDIn(ids...), outbox.DispatchedAtIsNil()).
-			Modify(func(u *entsql.UpdateBuilder) { u.Set(outbox.FieldDispatchedAt, entsql.Expr("now()")) }).
-			Save(ctx)
-		return err
-	})
-}
-
-// EventDispatcher publishes pending events on a short interval until the context ends.
-func EventDispatcher(ctx context.Context, pool *pgxpool.Pool) {
-	ticker := time.NewTicker(500 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			if err := DispatchEvents(ctx, pool); err != nil && ctx.Err() == nil {
-				slog.Warn("notification dispatch failed", "error", err)
-			}
-		}
 	}
 }

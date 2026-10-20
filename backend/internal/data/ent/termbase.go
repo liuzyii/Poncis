@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"poncis/backend/internal/data/ent/termbase"
 	"strings"
-	"time"
 
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
@@ -19,8 +18,6 @@ type TermBase struct {
 	ID int64 `json:"id,omitempty"`
 	// ProjectSetID holds the value of the "project_set_id" field.
 	ProjectSetID int64 `json:"project_set_id,omitempty"`
-	// EditTime holds the value of the "edit_time" field.
-	EditTime time.Time `json:"edit_time,omitempty"`
 	// Version holds the value of the "version" field.
 	Version      int64 `json:"version,omitempty"`
 	selectValues sql.SelectValues
@@ -33,8 +30,6 @@ func (*TermBase) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case termbase.FieldID, termbase.FieldProjectSetID, termbase.FieldVersion:
 			values[i] = new(sql.NullInt64)
-		case termbase.FieldEditTime:
-			values[i] = new(sql.NullTime)
 		default:
 			values[i] = new(sql.UnknownType)
 		}
@@ -61,12 +56,6 @@ func (_m *TermBase) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field project_set_id", values[i])
 			} else if value.Valid {
 				_m.ProjectSetID = value.Int64
-			}
-		case termbase.FieldEditTime:
-			if value, ok := values[i].(*sql.NullTime); !ok {
-				return fmt.Errorf("unexpected type %T for field edit_time", values[i])
-			} else if value.Valid {
-				_m.EditTime = value.Time
 			}
 		case termbase.FieldVersion:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
@@ -112,9 +101,6 @@ func (_m *TermBase) String() string {
 	builder.WriteString(fmt.Sprintf("id=%v, ", _m.ID))
 	builder.WriteString("project_set_id=")
 	builder.WriteString(fmt.Sprintf("%v", _m.ProjectSetID))
-	builder.WriteString(", ")
-	builder.WriteString("edit_time=")
-	builder.WriteString(_m.EditTime.Format(time.ANSIC))
 	builder.WriteString(", ")
 	builder.WriteString("version=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Version))

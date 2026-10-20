@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,6 +19,84 @@ import (
 
 	"poncis/backend/internal/biz/delivery"
 )
+
+func TestOSSConnectTimeoutDoesNotLimitResponseOrBodyTransfer(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Both the response headers and the body take longer than connection setup.
+		time.Sleep(100 * time.Millisecond)
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		time.Sleep(100 * time.Millisecond)
+		_, _ = io.WriteString(w, "original image")
+	}))
+	defer server.Close()
+	cfg := isolatedOSSConfig()
+	cfg.OSSEndpoint, cfg.ConnectTimeout = server.URL, 30*time.Millisecond
+	// Trust only the isolated server while the adapter clones its transport.
+	base := http.DefaultTransport
+	trusted := base.(*http.Transport).Clone()
+	trusted.TLSClientConfig = server.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
+	http.DefaultTransport = trusted
+	store, err := NewOSS(cfg)
+	http.DefaultTransport = base
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	result, err := store.client.GetObject(ctx, &oss.GetObjectRequest{Bucket: oss.Ptr(cfg.OSSBucket), Key: oss.Ptr("original.jpg")}, func(options *oss.Options) {
+		options.RetryMaxAttempts = oss.Ptr(1)
+	})
+	if err != nil {
+		t.Fatal("slow response headers were limited by the connection timeout", err)
+	}
+	defer result.Body.Close()
+	body, err := io.ReadAll(result.Body)
+	if err != nil || string(body) != "original image" {
+		t.Fatal("slow body was limited by the connection timeout", string(body), err)
+	}
+}
+
+func TestOSSConfiguredTimeoutBoundsTLSSetup(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	release := make(chan struct{})
+	defer close(release)
+	go func() {
+		conn, err := listener.Accept()
+		if err == nil {
+			defer conn.Close()
+			<-release
+		}
+	}()
+	cfg := isolatedOSSConfig()
+	cfg.OSSEndpoint, cfg.ConnectTimeout = "https://"+listener.Addr().String(), 30*time.Millisecond
+	store, err := NewOSS(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	_, err = store.client.GetBucketInfo(ctx, &oss.GetBucketInfoRequest{Bucket: oss.Ptr(cfg.OSSBucket)}, func(options *oss.Options) {
+		options.RetryMaxAttempts = oss.Ptr(1)
+	})
+	if err == nil || !strings.Contains(err.Error(), "TLS handshake timeout") {
+		t.Fatal("SDK did not use the configured connection timeout", err)
+	}
+}
+
+func TestOSSRejectsInvalidConnectionTimeout(t *testing.T) {
+	for _, timeout := range []time.Duration{0, -time.Second} {
+		cfg := isolatedOSSConfig()
+		cfg.ConnectTimeout = timeout
+		if _, err := NewOSS(cfg); err == nil {
+			t.Fatal("invalid connection timeout silently accepted", timeout)
+		}
+	}
+}
 
 func TestOSSPutRequiresNeverVersionedBucketAndNoHiddenRetry(t *testing.T) {
 	for _, status := range []string{"", "Enabled", "Suspended", "Unexpected", "wrong-name", "missing-name"} {
@@ -104,7 +184,7 @@ func TestOSSPutUsesConfiguredBucketAndImmutablePath(t *testing.T) {
 }
 
 func isolatedOSSConfig() Config {
-	return Config{OSSRegion: "cn-chengdu", OSSEndpoint: "https://oss-cn-chengdu.aliyuncs.com", OSSBucket: "isolated-bucket", OSSKeyID: "isolated-key", OSSKeySecret: "isolated-secret"}
+	return Config{ConnectTimeout: 5 * time.Second, OSSRegion: "cn-chengdu", OSSEndpoint: "https://oss-cn-chengdu.aliyuncs.com", OSSBucket: "isolated-bucket", OSSKeyID: "isolated-key", OSSKeySecret: "isolated-secret"}
 }
 
 func TestOSSReadSigningUsesPublicOrCustomOrigin(t *testing.T) {

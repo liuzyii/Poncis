@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"mime"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -36,8 +37,16 @@ func NewOSS(cfg Config) (*OSSStore, error) {
 	if err != nil || endpoint.Scheme != "https" || endpoint.Host == "" || endpoint.User != nil || endpoint.RawQuery != "" || endpoint.Fragment != "" || strings.Trim(endpoint.Path, "/") != "" {
 		return nil, &biz.Error{Code: biz.CodeInvalid, Message: "OSS_ENDPOINT must use HTTPS"}
 	}
+	if cfg.ConnectTimeout <= 0 {
+		return nil, &biz.Error{Code: biz.CodeInvalid, Message: "Storage connection timeout must be positive"}
+	}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.DialContext = (&net.Dialer{Timeout: cfg.ConnectTimeout}).DialContext
+	transport.TLSHandshakeTimeout = cfg.ConnectTimeout
 	creds := credentials.NewStaticCredentialsProvider(cfg.OSSKeyID, cfg.OSSKeySecret, cfg.OSSToken)
-	sdk := oss.LoadDefaultConfig().WithRegion(cfg.OSSRegion).WithEndpoint(cfg.OSSEndpoint).WithCredentialsProvider(creds).WithProxyFromEnvironment(true).WithHttpClient(&http.Client{Timeout: 60 * time.Second})
+	// A custom client bypasses the SDK's independent read/write timeout. The caller's
+	// context owns response and transfer duration; only connection setup is bounded here.
+	sdk := oss.LoadDefaultConfig().WithRegion(cfg.OSSRegion).WithEndpoint(cfg.OSSEndpoint).WithCredentialsProvider(creds).WithHttpClient(&http.Client{Transport: transport})
 	s := &OSSStore{cfg: cfg, client: oss.NewClient(sdk)}
 	s.signer, s.management = s.client, s.client
 	signCfg := sdk.Copy()

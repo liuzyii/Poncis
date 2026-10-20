@@ -17,24 +17,31 @@ import (
 	"unicode/utf8"
 
 	"poncis/backend/internal/biz"
+	"poncis/backend/internal/biz/tasks"
 )
 
 type ExportTask struct {
-	ID              int64
-	ProjectID       int64
-	TargetID        int64
-	ScopeFileID     *int64
+	tasks.Base
+	ScopePageID     *int64
 	Mode            string
 	Format          string
-	Status          string
 	ArtifactAssetID *int64
-	CreatedBy       int64
-	Error           *string
-	RequestKey      string
-	CreatedAt       time.Time
 }
+
+func (t ExportTask) Metadata() tasks.Metadata {
+	t.Base.Kind = tasks.KindExport
+	return t.Base
+}
+
+func (t ExportTask) Actions(ctx tasks.ActionContext) tasks.Actions {
+	p := ctx.Access.Projects[t.ProjectID]
+	return t.Base.Evaluate(ctx, p.Read && p.Export, p.Read && p.Export)
+}
+
+var _ tasks.Task = ExportTask{}
+
 type ExportInput struct {
-	ScopeFileID *int64 `json:"scope_file_id,omitempty,string"`
+	ScopePageID *int64 `json:"scope_page_id,omitempty,string"`
 	Mode        string `json:"mode"`
 	Format      string `json:"format"`
 }
@@ -51,8 +58,8 @@ type ExportSource struct {
 	Y            *float64 `json:"y"`
 	PositionType *string  `json:"position_type"`
 }
-type ExportFile struct {
-	FileID      int64          `json:"file_id,string"`
+type ExportPage struct {
+	PageID      int64          `json:"page_id,string"`
 	DisplayName string         `json:"display_name,omitempty"`
 	Path        string         `json:"path"`
 	Kind        string         `json:"kind"`
@@ -61,18 +68,13 @@ type ExportFile struct {
 	Sources     []ExportSource `json:"sources"`
 }
 type SnapshotProject struct {
-	ID                int64    `json:"id,string"`
-	Name              string   `json:"name"`
-	Description       string   `json:"description"`
-	SourceLanguage    string   `json:"source_language"`
-	SourceTitle       string   `json:"source_title"`
-	TargetTitle       string   `json:"target_title"`
-	CollectionLabel   string   `json:"collection_label"`
-	Tags              []string `json:"tags"`
-	Status            string   `json:"status"`
-	TargetID          int64    `json:"target_id,string"`
-	TargetLanguage    string   `json:"target_language"`
-	TargetDescription string   `json:"target_description"`
+	ID              int64  `json:"id,string"`
+	Name            string `json:"name"`
+	Description     string `json:"description"`
+	SourceLanguage  string `json:"source_language"`
+	CollectionLabel string `json:"collection_label"`
+	Status          string `json:"status"`
+	TargetLanguage  string `json:"target_language"`
 }
 type Snapshot struct {
 	ID        int64           `json:"id,string"`
@@ -80,7 +82,7 @@ type Snapshot struct {
 	Project   SnapshotProject `json:"project"`
 	Mode      string          `json:"mode"`
 	CreatedAt time.Time       `json:"created_at"`
-	Files     []ExportFile    `json:"files"`
+	Pages     []ExportPage    `json:"pages"`
 	Warnings  []Warning       `json:"warnings"`
 	// Output keeps the accepted task's path even if the configured output prefix changes later.
 	Output *ObjectRef `json:"output,omitempty"`
@@ -91,17 +93,18 @@ type ExportRecord struct {
 }
 type Artifact struct {
 	Name        string
-	DisplayName string
 	ContentType string
 	Checksum    string
 	Size        int64
 	Location    ObjectRef
 }
 type ExportWriter interface {
+	tasks.Recorder
 	AssetReader
-	Operation(context.Context, int64, int64, string, ExportInput, func() (int64, error)) (int64, error)
 	Freeze(context.Context, int64, ExportInput) (Snapshot, error)
-	CreateExport(context.Context, int64, int64, string, ExportInput, Snapshot) (ExportTask, error)
+	CreateExport(context.Context, int64, int64, ExportInput, Snapshot) (ExportTask, error)
+	// RetryExport admits an independent attempt and queues it in this transaction.
+	RetryExport(context.Context, ExportRecord, int64, Snapshot) (ExportTask, error)
 	EnqueueExport(context.Context, int64) error
 	EnqueueExportCleanup(context.Context, int64, ObjectRef) error
 	LockExport(context.Context, int64) (ExportRecord, error)
@@ -136,6 +139,9 @@ type ArtifactBuffer interface {
 
 type ArtifactBufferFactory func() (ArtifactBuffer, error)
 
+// ErrExportYield means another execution still owns this project/format slot.
+var ErrExportYield = errors.New("export execution slot is busy")
+
 const exportStorageUnavailable = "导出存储服务尚未配置，请联系管理员检查存储配置后重试。"
 
 // ExportStore exposes packaging originals, publishing an artifact and removing its physical object.
@@ -143,6 +149,7 @@ type ExportStore interface {
 	Open(context.Context, ObjectRef) (io.ReadCloser, error)
 	Stat(context.Context, ObjectRef) (ObjectMetadata, error)
 	Put(context.Context, ObjectRef, io.Reader, PutMetadata) (ObjectMetadata, error)
+	// Delete succeeds when the object is already absent.
 	Delete(context.Context, ObjectRef) error
 }
 
@@ -154,9 +161,8 @@ func NewExportService(repository ExportRepository, store ExportStore, buffer Art
 	return &ExportService{repository: repository, store: store, buffer: buffer, options: options}, nil
 }
 
-// Create accepts one export request and answers with the task identifier. Freezing, the task row and
-// the queue job all belong to one transaction, and the request is idempotent per key.
-func (s *ExportService) Create(ctx context.Context, actor biz.Actor, projectID int64, key string, in ExportInput) (int64, error) {
+// Create validates an export and records its options/output binding. Content is read at execution.
+func (s *ExportService) Create(ctx context.Context, actor biz.Actor, projectID int64, in ExportInput) (int64, error) {
 	if s.store == nil {
 		return 0, &biz.Error{Code: biz.CodeUnavailable, Message: exportStorageUnavailable}
 	}
@@ -166,46 +172,71 @@ func (s *ExportService) Create(ctx context.Context, actor biz.Actor, projectID i
 	}
 	var taskID int64
 	err = s.repository.WithinExport(ctx, actor.ID, func(w ExportWriter) error {
-		result, err := w.Operation(ctx, projectID, actor.ID, key, normalized, func() (int64, error) {
-			snapshot, err := w.Freeze(ctx, projectID, normalized)
-			if err != nil {
-				return 0, err
-			}
-			snapshot.CreatedAt = time.Now().UTC()
-			extension := ".txt"
-			if normalized.Format == "zip" {
-				extension = ".zip"
-			}
-			output := NewObjectRef(s.options.OutputPrefix, extension)
-			snapshot.Output = &output
-			prepared, err := prepareSnapshot(snapshot, normalized.Format)
-			if err != nil {
-				return 0, err
-			}
-			task, err := w.CreateExport(ctx, projectID, actor.ID, key, normalized, prepared)
-			if err != nil {
-				return 0, err
-			}
-			if err = w.EnqueueExport(ctx, task.ID); err != nil {
-				return 0, err
-			}
-			return task.ID, nil
-		})
+		snapshot, err := w.Freeze(ctx, projectID, normalized)
 		if err != nil {
 			return err
 		}
-		taskID = result
+		snapshot.CreatedAt = time.Now().UTC()
+		extension := ".txt"
+		if normalized.Format == "zip" {
+			extension = ".zip"
+		}
+		output := NewObjectRef(s.options.OutputPrefix, extension)
+		snapshot.Output = &output
+		prepared, err := prepareSnapshot(snapshot, normalized.Format)
+		if err != nil {
+			return err
+		}
+		task, err := w.CreateExport(ctx, projectID, actor.ID, normalized, prepared)
+		if err != nil {
+			return err
+		}
+		if err = w.EnqueueExport(ctx, task.ID); err != nil {
+			return err
+		}
+		taskID = task.ID
 		return nil
 	})
-	if err != nil {
-		return 0, err
-	}
-	return taskID, nil
+	return taskID, err
 }
 
-// Get reads one task with its frozen snapshot.
+// Get reads task metadata and its output binding; generated content is not retained in the record.
 func (s *ExportService) Get(ctx context.Context, id int64) (ExportRecord, error) {
 	return s.repository.Export(ctx, id)
+}
+
+// Retry copies the operation and target to a new task. Execution reads current saved content;
+// independent output paths ensure cleanup from A cannot remove B.
+func (s *ExportService) Retry(ctx context.Context, actor biz.Actor, id int64) (ExportTask, error) {
+	if s.store == nil {
+		return ExportTask{}, &biz.Error{Code: biz.CodeUnavailable, Message: exportStorageUnavailable}
+	}
+	var value ExportTask
+	err := s.repository.WithinExport(ctx, actor.ID, func(w ExportWriter) error {
+		original, err := w.LockExport(ctx, id)
+		if err != nil {
+			return err
+		}
+		if err := original.Task.CheckRetry(actor); err != nil {
+			return err
+		}
+		snapshot, err := w.Freeze(ctx, original.Task.ProjectID, ExportInput{ScopePageID: original.Task.ScopePageID, Mode: original.Task.Mode, Format: original.Task.Format})
+		if err != nil {
+			return err
+		}
+		extension := ".txt"
+		if original.Task.Format == "zip" {
+			extension = ".zip"
+		}
+		output := NewObjectRef(s.options.OutputPrefix, extension)
+		snapshot.Output = &output
+		value, err = w.RetryExport(ctx, original, actor.ID, snapshot)
+		if err != nil {
+			return err
+		}
+		return nil
+	})
+	return value, err
 }
 
 func (s *ExportService) List(ctx context.Context, query ExportListQuery) (biz.PageResult[ExportListItem], error) {
@@ -216,30 +247,6 @@ func (s *ExportService) List(ctx context.Context, query ExportListQuery) (biz.Pa
 		return biz.PageResult[ExportListItem]{}, &biz.Error{Code: biz.CodeInvalid, Message: "A valid export scope is required"}
 	}
 	return s.repository.ListExports(ctx, query)
-}
-
-// Remove retains the completed task's history while retiring its downloadable artifact.
-func (s *ExportService) Remove(ctx context.Context, actor biz.Actor, id int64) error {
-	record, err := s.repository.Export(ctx, id)
-	if err != nil {
-		return err
-	}
-	return s.repository.WithinExport(ctx, actor.ID, func(w ExportWriter) error {
-		if err := w.LockProject(ctx, record.Task.ProjectID); err != nil {
-			return err
-		}
-		current, err := w.LockExport(ctx, id)
-		if err != nil {
-			return err
-		}
-		if current.Task.CreatedBy != actor.ID && !actor.Admin {
-			return &biz.Error{Code: biz.CodeForbidden, Message: "Permission denied"}
-		}
-		if current.Task.Status != "succeeded" {
-			return &biz.Error{Code: biz.CodeConflict, Message: "Export is not completed"}
-		}
-		return w.RemoveExportArtifact(ctx, current.Task)
-	})
 }
 
 // Cancel stops one task. Only its creator, or an administrator, may cancel it personally.
@@ -253,15 +260,8 @@ func (s *ExportService) Cancel(ctx context.Context, actor biz.Actor, id int64) (
 			return err
 		}
 		current := record.Task
-		if current.CreatedBy != actor.ID && !actor.Admin {
-			return &biz.Error{Code: biz.CodeForbidden, Message: "Permission denied"}
-		}
-		if current.Status == "cancelled" {
-			value = current
-			return nil
-		}
-		if current.Status != "queued" && current.Status != "running" {
-			return &biz.Error{Code: biz.CodeConflict, Message: "Export is already finished"}
+		if err := current.CheckCancel(actor); err != nil {
+			return err
 		}
 		location, err := s.outputLocation(record)
 		if err != nil {
@@ -307,7 +307,7 @@ func (s *ExportService) run(ctx context.Context, id int64) error {
 		defer cancel()
 		// Commit can have succeeded even when the connection lost its response.
 		current, readErr := s.repository.Export(receiptCtx, id)
-		if readErr == nil && current.Task.Status == "succeeded" {
+		if readErr == nil && current.Task.Status == tasks.StatusSucceeded {
 			return nil
 		}
 		if err := s.repository.FailExport(receiptCtx, id, code, location); err != nil {
@@ -318,7 +318,11 @@ func (s *ExportService) run(ctx context.Context, id int64) error {
 	if locationErr != nil {
 		return fail("snapshot_invalid", locationErr)
 	}
-	// A snapshot freezes content and versions, but never freezes permission to read an original.
+	// The in-memory snapshot was read when execution started; it is never stored in PG.
+	snapshot, err = prepareSnapshot(snapshot, task.Format)
+	if err != nil {
+		return fail("input_invalid", err)
+	}
 	if err := checkOriginalAccess(ctx, s.repository, snapshot, task.Format); err != nil {
 		return fail("image_unavailable", err)
 	}
@@ -367,13 +371,12 @@ func (s *ExportService) run(ctx context.Context, id int64) error {
 	name := exportFileName(snapshot.Project, ext)
 	artifact := Artifact{
 		Name:        name,
-		DisplayName: biz.FileDisplayName(name, "attachment"),
 		ContentType: contentType,
 		Checksum:    checksum,
 		Size:        size,
 		Location:    location,
 	}
-	err = s.repository.WithinExport(ctx, task.CreatedBy, func(w ExportWriter) error {
+	err = s.repository.WithinExport(ctx, task.InitiatedBy, func(w ExportWriter) error {
 		if err := w.LockProject(ctx, task.ProjectID); err != nil {
 			return err
 		}
@@ -382,10 +385,10 @@ func (s *ExportService) run(ctx context.Context, id int64) error {
 			return err
 		}
 		// A cancelled or finished task is never overwritten by a late success.
-		if current.Task.Status == "succeeded" {
+		if current.Task.Status == tasks.StatusSucceeded {
 			return nil
 		}
-		if current.Task.Status == "cancelled" || current.Task.Status == "failed" {
+		if current.Task.Status == tasks.StatusCancelled || current.Task.Status == tasks.StatusFailed {
 			return w.EnqueueExportCleanup(ctx, id, location)
 		}
 		if err = checkOriginalAccess(ctx, w, snapshot, task.Format); err != nil {
@@ -423,10 +426,10 @@ func (s *ExportService) Cleanup(ctx context.Context, id int64, location ObjectRe
 			return err
 		}
 		if err == nil {
-			if record.Task.Status == "queued" || record.Task.Status == "running" {
+			if record.Task.Status == tasks.StatusQueued || record.Task.Status == tasks.StatusRunning {
 				return nil
 			}
-			if record.Task.Status == "succeeded" {
+			if record.Task.Status == tasks.StatusSucceeded {
 				if record.Task.ArtifactAssetID == nil {
 					return nil
 				}
@@ -439,13 +442,6 @@ func (s *ExportService) Cleanup(ctx context.Context, id int64, location ObjectRe
 				}
 				location = artifact.Location
 			}
-		}
-		_, err = s.store.Stat(ctx, location)
-		if errors.Is(err, ErrObjectMissing) {
-			return nil
-		}
-		if err != nil {
-			return err
 		}
 		return s.store.Delete(ctx, location)
 	})
@@ -497,7 +493,7 @@ func (s *ExportService) build(ctx context.Context, snapshot Snapshot, format str
 	if err = writeBytes("project.json", meta); err != nil {
 		return "", err
 	}
-	for _, file := range snapshot.Files {
+	for _, file := range snapshot.Pages {
 		if err = ctx.Err(); err != nil {
 			return "", err
 		}
@@ -548,7 +544,7 @@ func checkOriginalAccess(ctx context.Context, reader AssetReader, snapshot Snaps
 	if format != "zip" {
 		return nil
 	}
-	for _, file := range snapshot.Files {
+	for _, file := range snapshot.Pages {
 		_, purpose, label := exportOriginalKind(file.Kind)
 		if purpose == "" || (file.Kind == "text" && file.AssetID == nil && file.ObjectRef == nil) {
 			continue
@@ -591,10 +587,10 @@ func prepareSnapshot(snapshot Snapshot, format string) (Snapshot, error) {
 	if snapshot.Warnings == nil {
 		snapshot.Warnings = []Warning{}
 	}
-	snapshot.Files = append([]ExportFile{}, snapshot.Files...)
+	snapshot.Pages = append([]ExportPage{}, snapshot.Pages...)
 	reserved := map[string]bool{}
-	for i := range snapshot.Files {
-		file := &snapshot.Files[i]
+	for i := range snapshot.Pages {
+		file := &snapshot.Pages[i]
 		if format == "labelplus" && file.Kind != "image" {
 			continue
 		}
@@ -602,8 +598,8 @@ func prepareSnapshot(snapshot Snapshot, format string) (Snapshot, error) {
 		reserved[file.Path] = true
 	}
 	used := map[string]bool{}
-	for i := range snapshot.Files {
-		file := &snapshot.Files[i]
+	for i := range snapshot.Pages {
+		file := &snapshot.Pages[i]
 		if format == "labelplus" && file.Kind != "image" {
 			continue
 		}
@@ -619,7 +615,7 @@ func prepareSnapshot(snapshot Snapshot, format string) (Snapshot, error) {
 			}
 		}
 		used[file.Path] = true
-		if format == "zip" && file.ObjectRef == nil && (file.Kind == "image" || file.Kind == "attachment" || file.AssetID != nil) {
+		if format == "zip" && file.ObjectRef == nil && (file.Kind == "image" || file.AssetID != nil) {
 			return Snapshot{}, &biz.Error{Code: biz.CodeConflict, Reason: biz.ReasonExportOriginalUnavailable, Message: missingExportOriginal(*file)}
 		}
 		for sourceIndex, source := range file.Sources {
@@ -667,11 +663,11 @@ func exportPath(value string) string {
 	return strings.Join(clean, "/")
 }
 
-func exportPageLabel(file ExportFile) string {
+func exportPageLabel(file ExportPage) string {
 	if strings.TrimSpace(file.DisplayName) != "" {
 		return file.DisplayName
 	}
-	return biz.FileDisplayName(path.Base(file.Path), file.Kind)
+	return biz.FileDisplayName(path.Base(file.Path))
 }
 
 func exportOriginalKind(kind string) (directory, purpose, label string) {
@@ -680,13 +676,11 @@ func exportOriginalKind(kind string) (directory, purpose, label string) {
 		return "images", "source_image", "原图"
 	case "text":
 		return "originals", "source_text", "原始文本"
-	case "attachment":
-		return "attachments", "attachment", "附件"
 	}
 	return "", "", ""
 }
 
-func missingExportOriginal(file ExportFile) string {
+func missingExportOriginal(file ExportPage) string {
 	if file.Kind == "image" {
 		return fmt.Sprintf("页面“%s”缺少原图存储位置，无法打包 zip。请核验原图或更换图片后重试，也可选择 txt（LabelPlus）仅导出译文。", exportPageLabel(file))
 	}
@@ -702,7 +696,7 @@ func normalizeExport(in ExportInput) (ExportInput, error) {
 	if in.Format == "" {
 		in.Format = "labelplus"
 	}
-	if in.Mode != "draft" && in.Mode != "selected_only" {
+	if in.Mode != "draft" && in.Mode != "proofread_only" {
 		return ExportInput{}, &biz.Error{Code: biz.CodeInvalid, Message: "译文来源无效，请选择“已保存”或“已校对”。"}
 	}
 	if in.Format != "labelplus" && in.Format != "zip" {
@@ -720,7 +714,7 @@ func WriteLabelplus(out io.Writer, snapshot Snapshot) error {
 	if _, err := io.WriteString(out, "1,0\r\n-\r\n框内\r\n框外\r\n-\r\n可使用 LabelPlus Photoshop 脚本导入 psd 中\r\n"); err != nil {
 		return err
 	}
-	for _, file := range snapshot.Files {
+	for _, file := range snapshot.Pages {
 		if file.Kind != "image" {
 			continue
 		}
@@ -789,7 +783,7 @@ func (r exportReader) Read(buffer []byte) (int, error) {
 // projectJSON reports the frozen project and target metadata for the artifact.
 func projectJSON(s Snapshot, format string) ([]byte, error) {
 	images, required, translated := 0, 0, 0
-	for _, file := range s.Files {
+	for _, file := range s.Pages {
 		if file.Kind == "image" {
 			images++
 		}
@@ -807,18 +801,11 @@ func projectJSON(s Snapshot, format string) ([]byte, error) {
 	if s.Project.TargetLanguage != "" {
 		languages = append(languages, s.Project.TargetLanguage)
 	}
-	tags := s.Project.Tags
-	if tags == nil {
-		tags = []string{}
-	}
 	return json.MarshalIndent(map[string]any{
 		"name":             s.Project.Name,
 		"intro":            s.Project.Description,
 		"source_language":  s.Project.SourceLanguage,
-		"source_title":     s.Project.SourceTitle,
-		"target_title":     s.Project.TargetTitle,
 		"collection_label": s.Project.CollectionLabel,
-		"tags":             tags,
 		"status":           s.Project.Status,
 		"create_time":      s.CreatedAt.UTC().Format(time.RFC3339),
 		"target_languages": languages,
@@ -839,14 +826,14 @@ func exportErrors(s Snapshot) []byte {
 		return nil
 	}
 	paths := map[int64]string{}
-	for _, file := range s.Files {
+	for _, file := range s.Pages {
 		for _, src := range file.Sources {
 			paths[src.SourceID] = file.Path
 		}
 	}
 	var out bytes.Buffer
-	fmt.Fprintf(&out, "Project Name: %s\r\nProject ID:   %d\r\nTarget ID:    %d\r\nOutput ID:    %d\r\n",
-		s.Project.Name, s.Project.ID, s.Project.TargetID, s.ID)
+	fmt.Fprintf(&out, "Project Name: %s\r\nProject ID:   %d\r\nOutput ID:    %d\r\n",
+		s.Project.Name, s.Project.ID, s.ID)
 	out.WriteString("------------------------\r\n")
 	for _, w := range s.Warnings {
 		if p := paths[w.SourceID]; p != "" {
@@ -868,7 +855,7 @@ func exportFileName(project SnapshotProject, ext string) string {
 	}
 	name := safeFileName(strings.Join(parts, " - "))
 	if name == "" {
-		name = "export"
+		name = tasks.KindExport
 	}
 	return name + ext
 }
@@ -888,4 +875,27 @@ func safeFileName(value string) string {
 		out = strings.TrimSpace(string([]rune(out)[:120]))
 	}
 	return out
+}
+
+// SettleFailure uses a fresh execution connection after queue recovery is exhausted.
+// State and cleanup scheduling commit together; finished receipts keep their state.
+func (s *ExportService) SettleFailure(ctx context.Context, id int64) error {
+	return s.repository.WithinExportExecution(ctx, id, func(repository ExportRepository) error {
+		record, err := repository.Export(ctx, id)
+		var failure *biz.Error
+		if errors.As(err, &failure) && failure.Code == biz.CodeNotFound {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if record.Task.Status == tasks.StatusSucceeded {
+			return nil
+		}
+		location := ObjectRef{}
+		if record.Snapshot.Output != nil {
+			location = *record.Snapshot.Output
+		}
+		return repository.FailExport(ctx, id, "delivery_exhausted", location)
+	})
 }

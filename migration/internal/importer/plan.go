@@ -25,10 +25,6 @@ type row struct {
 	// MappingID overrides Values["id"] for archive tables with a differently named primary key.
 	MappingID int64
 }
-type update struct {
-	SQL  string
-	Args []any
-}
 type metadataRow struct {
 	Table  string
 	Values map[string]any
@@ -37,7 +33,6 @@ type Plan struct {
 	Manifest        Manifest
 	Report          Report
 	rows            []row
-	updates         []update
 	metadata        []metadataRow
 	ids             map[string]int64
 	existing        map[string]bool
@@ -196,7 +191,7 @@ func (p *Plan) apply(ctx context.Context, dryRun bool) error {
 		}
 		queue := func(label, sql string, args ...any) { batch.Queue(sql, args...); labels = append(labels, label) }
 		mappingRows := make([]int, 0, len(p.rows))
-		historyRows := map[string][]int{}
+		savedRows := map[string][]int{}
 		for i, r := range p.rows {
 			if r.Existing {
 				continue
@@ -205,8 +200,8 @@ func (p *Plan) apply(ctx context.Context, dryRun bool) error {
 			label := r.Model + "/" + r.OldID
 			if !r.MappingOnly {
 				switch r.Table {
-				case "source_history", "translation_history", "term_history":
-					historyRows[r.Table] = append(historyRows[r.Table], i)
+				case "translation", "proof":
+					savedRows[r.Table] = append(savedRows[r.Table], i)
 					continue
 				}
 				columns := make([]string, 0, len(r.Values))
@@ -223,21 +218,14 @@ func (p *Plan) apply(ctx context.Context, dryRun bool) error {
 					quoted[i] = pgx.Identifier{key}.Sanitize()
 				}
 				sql := `INSERT INTO ` + importTable(r.Table).Sanitize() + ` (` + strings.Join(quoted, ",") + `) VALUES (` + strings.Join(places, ",") + ")"
-				// Chapter creation supplies an empty target identity. Replace it with the stable legacy identity before importing any translation references.
-				if r.Table == "targets" {
-					sql += ` ON CONFLICT(project_id) DO UPDATE SET id=excluded.id,description=excluded.description`
-				}
 				queue(label, sql, args...)
-				if r.Table == "projects" {
-					for _, tag := range stringsOf(p.index["Project"][r.OldID]["tags"]) {
-						if strings.TrimSpace(tag) != "" {
-							queue(label, `INSERT INTO project_tags(project_id,tag) VALUES($1,$2) ON CONFLICT DO NOTHING`, r.Values["id"], tag)
-						}
-					}
+				if r.Table == "project_set" {
+					// Keep the required shared base in the same transaction as its work.
+					queue(label, `INSERT INTO app.term_base(project_set_id) VALUES($1)`, r.Values["id"])
 				}
-				if r.Table == "roles" {
+				if r.Table == "role" {
 					for _, permission := range p.rolePermissions[r.Values["id"].(int64)] {
-						queue(label, `INSERT INTO role_permissions(role_id,permission) VALUES($1,$2) ON CONFLICT DO NOTHING`, r.Values["id"], permission)
+						queue(label, `INSERT INTO role_permission(role_id,permission) VALUES($1,$2) ON CONFLICT DO NOTHING`, r.Values["id"], permission)
 					}
 				}
 			}
@@ -250,10 +238,9 @@ func (p *Plan) apply(ctx context.Context, dryRun bool) error {
 		if e := flush(); e != nil {
 			return e
 		}
-		// Histories depend on current rows, and no current row depends on history.
-		// Keep foreign keys and retention triggers active during each COPY.
-		for _, table := range []string{"source_history", "translation_history", "term_history"} {
-			if err := p.copyHistory(ctx, tx, table, historyRows[table]); err != nil {
+		// Saved texts depend on already inserted sources. Keep all constraints active.
+		for _, table := range []string{"translation", "proof"} {
+			if err := p.copyRows(ctx, tx, table, savedRows[table]); err != nil {
 				return err
 			}
 		}
@@ -278,8 +265,6 @@ func (p *Plan) apply(ctx context.Context, dryRun bool) error {
 			switch evidence.Table {
 			case "asset_origins":
 				queue("asset provenance", `INSERT INTO import_meta.asset_origins(asset_id,legacy_md5) VALUES($1,$2) ON CONFLICT(asset_id) DO NOTHING`, evidence.Values["asset_id"], evidence.Values["legacy_md5"])
-			case "translation_history_origins":
-				queue("history provenance", `INSERT INTO import_meta.translation_history_origins(history_id,migration_ref) VALUES($1,$2) ON CONFLICT(history_id) DO NOTHING`, evidence.Values["history_id"], evidence.Values["migration_ref"])
 			default:
 				return fmt.Errorf("unsupported metadata table %s", evidence.Table)
 			}
@@ -292,23 +277,12 @@ func (p *Plan) apply(ctx context.Context, dryRun bool) error {
 		if err := flush(); err != nil {
 			return err
 		}
-		for _, u := range p.updates {
-			queue("reference updates", u.SQL, u.Args...)
-			if batch.Len() >= 512 {
-				if e := flush(); e != nil {
-					return e
-				}
-			}
-		}
-		if e := flush(); e != nil {
-			return e
-		}
 		projectIDs := make([]int64, 0, len(p.data["Project"]))
 		teamIDs := make([]int64, 0, len(p.data["Team"]))
 		for _, row := range p.rows {
-			if row.Table == "projects" {
+			if row.Table == "project" {
 				projectIDs = append(projectIDs, row.Values["id"].(int64))
-			} else if row.Table == "teams" {
+			} else if row.Table == "team" {
 				teamIDs = append(teamIDs, row.Values["id"].(int64))
 			}
 		}
@@ -332,7 +306,7 @@ func (p *Plan) apply(ctx context.Context, dryRun bool) error {
 	return err
 }
 
-func (p *Plan) copyHistory(ctx context.Context, tx pgx.Tx, table string, rows []int) error {
+func (p *Plan) copyRows(ctx context.Context, tx pgx.Tx, table string, rows []int) error {
 	type group struct {
 		columns []string
 		rows    []int
@@ -354,8 +328,7 @@ func (p *Plan) copyHistory(ctx context.Context, tx pgx.Tx, table string, rows []
 		}
 		groups[i].rows = append(groups[i].rows, index)
 	}
-	// Equal column sets preserve omitted defaults such as recorded_at. Retention
-	// keeps the highest five preallocated IDs, regardless of the group order.
+	// Equal column sets preserve defaults, while explicit nil instants stay NULL.
 	for _, g := range groups {
 		_, err := tx.CopyFrom(ctx, importTable(table), g.columns, pgx.CopyFromSlice(len(g.rows), func(i int) ([]any, error) {
 			values := p.rows[g.rows[i]].Values
@@ -393,7 +366,7 @@ func (p *Plan) user(old, fallback string) any {
 	key := "User/" + old + "/user"
 	if _, ok := p.ids[key]; !ok {
 		d := Document{"_id": old, "placeholder": true}
-		p.add("User", d, "user", "users", map[string]any{"name": "历史缺失成员", "email": "placeholder-" + strconv.FormatInt(p.id("User", old, "user"), 10) + "@invalid.local", "password_hash": "", "password_scheme": "unknown", "needs_reset": true, "disabled": true, "is_placeholder": true})
+		p.add("User", d, "user", "usr", map[string]any{"name": "历史缺失成员", "email": "placeholder-" + strconv.FormatInt(p.id("User", old, "user"), 10) + "@invalid.local", "password_hash": "", "password_scheme": "unknown", "needs_reset": true, "disabled": true, "is_placeholder": true})
 		p.issue("User", old, "user", "Disabled placeholder preserves missing attribution", false)
 	}
 	return p.id("User", old, "user")
@@ -403,6 +376,14 @@ func (p *Plan) optionalUser(old string) any {
 		return nil
 	}
 	return p.user(old, old)
+}
+
+// knownUser never fabricates a save author when the source account is absent.
+func (p *Plan) knownUser(old string) any {
+	if _, ok := p.index["User"][old]; !ok {
+		return nil
+	}
+	return p.id("User", old, "user")
 }
 
 // A legacy document has no reliable historical rename ledger. Capture the name
@@ -443,7 +424,7 @@ func (p *Plan) accounts() {
 			hash = ""
 			p.issue("User", id, "password_hash", "Account requires a password reset; original hash remains only in the private archive", false)
 		}
-		p.add("User", d, "user", "users", map[string]any{"name": text(d["name"]), "email": email, "password_hash": hash, "password_scheme": scheme, "needs_reset": reset, "disabled": boolean(d["banned"]), "admin": boolean(d["admin"])})
+		p.add("User", d, "user", "usr", map[string]any{"name": text(d["name"]), "email": email, "password_hash": hash, "password_scheme": scheme, "needs_reset": reset, "disabled": boolean(d["banned"]), "admin": boolean(d["admin"])})
 	}
 }
 
@@ -456,15 +437,18 @@ func passwordScheme(hash string) string {
 }
 func (p *Plan) organization() {
 	for _, d := range p.data["Team"] {
-		p.add("Team", d, "team", "teams", map[string]any{"name": text(d["name"]), "description": text(d["intro"])})
+		p.add("Team", d, "team", "team", map[string]any{"name": text(d["name"]), "description": text(d["intro"])})
 	}
 	type pair struct{ Source, Target string }
 	targetByProject := map[string]Document{}
 	pairs := map[string]pair{}
 	for _, d := range p.data["Target"] {
 		chapter := text(d["project"])
-		if _, ok := targetByProject[chapter]; ok {
-			p.issue("Project", chapter, "targets", "Multiple target identities require a lossless chapter split before import", true)
+		if previous, ok := targetByProject[chapter]; ok {
+			if !strings.EqualFold(p.language(previous["language"]), p.language(d["language"])) {
+				p.issue("Project", chapter, "target", "Multiple target languages require a lossless chapter split before import", true)
+			}
+			continue
 		}
 		targetByProject[chapter] = d
 	}
@@ -510,7 +494,7 @@ func (p *Plan) organization() {
 			if v.Source == "" || v.Target == "" || strings.EqualFold(v.Source, v.Target) {
 				p.issue("ProjectSet", old, "languages", "Invalid work language pair", true)
 			}
-			p.add("ProjectSet", d, kind, "project_sets", map[string]any{"team_id": p.ref("Team", text(d["team"]), "team"), "name": name, "description": text(d["intro"]), "source_language": v.Source, "target_language": v.Target})
+			p.add("ProjectSet", d, kind, "project_set", map[string]any{"team_id": p.ref("Team", text(d["team"]), "team"), "name": name, "description": text(d["intro"]), "source_language": v.Source, "target_language": v.Target})
 			for _, chapter := range p.data["Project"] {
 				chapterOld := text(chapter["_id"])
 				if text(chapter["project_set"]) == old && pairs[chapterOld] == v {
@@ -535,14 +519,11 @@ func (p *Plan) organization() {
 			p.issue("Project", old, "project_set", "Missing work or team mismatch", true)
 		}
 		// The backup's creation time is restored when it has one; otherwise the database default applies.
-		fields := map[string]any{"project_set_id": setForChapter[old], "name": text(d["name"]), "description": text(d["intro"]), "source_title": text(d["source_name"]), "target_title": text(d["target_name"]), "status": status}
+		fields := map[string]any{"project_set_id": setForChapter[old], "name": text(d["name"]), "description": text(d["intro"]), "status": status}
 		if created := timestamp(d["create_time"]); created != nil {
 			fields["created_at"] = created
 		}
-		p.add("Project", d, "project", "projects", fields)
-	}
-	for _, d := range p.data["Target"] {
-		p.add("Target", d, "target", "targets", map[string]any{"project_id": p.ref("Project", text(d["project"]), "project"), "description": text(d["intro"])})
+		p.add("Project", d, "project", "project", fields)
 	}
 }
 
@@ -594,7 +575,7 @@ func (p *Plan) rolesAndMemberships() {
 				p.issue(model, id, "user", "Disabled or missing member archived without granting access", false)
 				continue
 			}
-			p.add(model, d, "membership", "memberships", map[string]any{"user_id": p.ref("User", oldUser, "user"), scope + "_id": p.ref(kind, group, scope), "role_id": p.id(roleModel, roleID, cloneKind)})
+			p.add(model, d, "membership", "membership", map[string]any{"user_id": p.ref("User", oldUser, "user"), scope + "_id": p.ref(kind, group, scope), "role_id": p.id(roleModel, roleID, cloneKind)})
 		}
 	}
 }
@@ -684,7 +665,7 @@ func (p *Plan) addRole(kind, group string, role Document) {
 			p.issue(roleModel, roleID, "permissions", "Unknown or out-of-scope target capability "+capability, true)
 		}
 	}
-	fields := map[string]any{"scope": scope, scope + "_id": p.ref(kind, group, scope), "name": text(role["_name"]), "management_level": number(role["level"])}
+	fields := map[string]any{scope + "_id": p.ref(kind, group, scope), "name": text(role["_name"]), "management_level": number(role["level"])}
 	p.rolePermissions[p.id(roleModel, roleID, cloneKind)] = perms
 	if boolean(role["system"]) {
 		code := text(role["system_code"])
@@ -698,7 +679,7 @@ func (p *Plan) addRole(kind, group string, role Document) {
 			fields["template_code"] = code
 		}
 	}
-	p.add(roleModel, role, cloneKind, "roles", fields)
+	p.add(roleModel, role, cloneKind, "role", fields)
 }
 
 var knownProjectCapabilities = []string{"project.read", "project.manage", "members.manage", "file.read", "file.edit", "source.edit", "translation.edit", "comment.edit_own", "comment.edit_others", "translation.select", "translation.prefill", "file.export"}

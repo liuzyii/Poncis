@@ -1,16 +1,88 @@
 package bootstrap
 
 import (
+	"go/ast"
 	"go/parser"
 	"go/token"
 	"io/fs"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
 )
 
-// Keep the four dependency boundaries together; each has its own allowed imports.
+// Query text belongs to Ent's builders. The initialization DDL is embedded from
+// db, while LISTEN is a fixed PostgreSQL subscription command, not a data query.
+func TestDataQueriesUseEntBuilders(t *testing.T) {
+	statement := regexp.MustCompile(`(?i)^(SELECT\s|INSERT\s+INTO\s|UPDATE\s|DELETE\s+FROM\s|WITH\s+\w+\s+AS\s*\(|FROM\s|WHERE\s|ORDER\s+BY\s|GROUP\s+BY\s|FOR\s+UPDATE\b|SET\s+TRANSACTION\b)`)
+	err := filepath.WalkDir("../data", func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.IsDir() {
+			if entry.Name() == "ent" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		positions := token.NewFileSet()
+		file, err := parser.ParseFile(positions, path, nil, 0)
+		if err != nil {
+			return err
+		}
+		builderNames := map[string]bool{}
+		for _, imported := range file.Imports {
+			dependency, err := strconv.Unquote(imported.Path.Value)
+			if err != nil {
+				return err
+			}
+			if dependency == "entgo.io/ent/dialect/sql" {
+				name := "sql"
+				if imported.Name != nil {
+					name = imported.Name.Name
+				}
+				builderNames[name] = true
+			}
+		}
+		expressions := filepath.ToSlash(path) == "../data/postgres/query.go"
+		ast.Inspect(file, func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.BasicLit:
+				if node.Kind == token.STRING {
+					value, err := strconv.Unquote(node.Value)
+					if err == nil && statement.MatchString(strings.TrimSpace(value)) {
+						t.Errorf("%s contains handwritten query text", positions.Position(node.Pos()))
+					}
+				}
+			case *ast.CallExpr:
+				selector, ok := node.Fun.(*ast.SelectorExpr)
+				if !ok {
+					break
+				}
+				if name, ok := selector.X.(*ast.Ident); ok && builderNames[name.Name] {
+					switch selector.Sel.Name {
+					case "Raw", "Expr", "ExprP":
+						t.Errorf("%s uses a free-form SQL expression", positions.Position(node.Pos()))
+					}
+				}
+				if !expressions && len(builderNames) > 0 && selector.Sel.Name == "WriteString" {
+					t.Errorf("%s assembles SQL tokens outside the restricted expression builder", positions.Position(node.Pos()))
+				}
+			}
+			return true
+		})
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Keep dependency boundaries together; each has its own allowed imports.
 func TestArchitectureDependencyBoundaries(t *testing.T) {
 	const business = "poncis/backend/internal/biz"
 	for _, boundary := range []struct {
@@ -21,7 +93,7 @@ func TestArchitectureDependencyBoundaries(t *testing.T) {
 			if strings.HasPrefix(dependency, "poncis/") {
 				return dependency != business && !strings.HasPrefix(dependency, business+"/")
 			}
-			for _, prefix := range []string{"database/", "entgo.io/", "github.com/jackc/", "github.com/riverqueue/", "github.com/aliyun/"} {
+			for _, prefix := range []string{"database/", "entgo.io/", "github.com/jackc/", "github.com/riverqueue/", "github.com/redis/", "github.com/aliyun/"} {
 				if strings.HasPrefix(dependency, prefix) {
 					return true
 				}
@@ -36,16 +108,20 @@ func TestArchitectureDependencyBoundaries(t *testing.T) {
 				}
 				return false
 			}
-			// This in-process synchronization primitive performs no infrastructure I/O.
-			if dependency == "golang.org/x/sync/singleflight" {
-				return false
-			}
 			return strings.HasPrefix(dependency, "poncis/") || strings.Contains(dependency, ".") ||
 				dependency == "net/http" || strings.HasPrefix(dependency, "database/") ||
 				dependency == "os" || strings.HasPrefix(dependency, "os/") || dependency == "path/filepath"
 		}},
 		{"configuration", "../conf", func(_ string, dependency string) bool {
 			return strings.HasPrefix(dependency, "poncis/") || strings.Contains(dependency, ".")
+		}},
+		{"data", "../data", func(_ string, dependency string) bool {
+			if !strings.HasPrefix(dependency, "poncis/") {
+				return false
+			}
+			return dependency != business && !strings.HasPrefix(dependency, business+"/") &&
+				dependency != "poncis/backend/internal/data" && !strings.HasPrefix(dependency, "poncis/backend/internal/data/") &&
+				dependency != "poncis/backend/db"
 		}},
 		{"entrypoint", "../../cmd", func(_ string, dependency string) bool {
 			for _, prefix := range []string{"poncis/backend/internal/data", "poncis/backend/internal/api", "github.com/", "entgo.io/", "database/"} {

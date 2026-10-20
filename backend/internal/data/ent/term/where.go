@@ -4,7 +4,6 @@ package term
 
 import (
 	"poncis/backend/internal/data/ent/predicate"
-	"time"
 
 	"entgo.io/ent/dialect/sql"
 )
@@ -74,28 +73,28 @@ func Tip(v string) predicate.Term {
 	return predicate.Term(sql.FieldEQ(FieldTip, v))
 }
 
-// Origin applies equality check predicate on the "origin" field. It's identical to OriginEQ.
-func Origin(v int) predicate.Term {
-	return predicate.Term(sql.FieldEQ(FieldOrigin, v))
+// Type applies equality check predicate on the "type" field. It's identical to TypeEQ.
+func Type(v int) predicate.Term {
+	return predicate.Term(sql.FieldEQ(FieldType, v))
 }
 
-// LastEditorName applies equality check predicate on the "last_editor_name" field. It's identical to LastEditorNameEQ.
-func LastEditorName(v string) predicate.Term {
-	return predicate.Term(sql.FieldEQ(FieldLastEditorName, v))
+// SourceProjectName applies equality check predicate on the "source_project_name" field. It's identical to SourceProjectNameEQ.
+func SourceProjectName(v string) predicate.Term {
+	return predicate.Term(sql.FieldEQ(FieldSourceProjectName, v))
 }
 
-// EditTime applies equality check predicate on the "edit_time" field. It's identical to EditTimeEQ.
-func EditTime(v time.Time) predicate.Term {
-	return predicate.Term(sql.FieldEQ(FieldEditTime, v))
+// CreatedBy applies equality check predicate on the "created_by" field. It's identical to CreatedByEQ.
+func CreatedBy(v int64) predicate.Term {
+	return predicate.Term(sql.FieldEQ(FieldCreatedBy, v))
 }
 
-// Version applies equality check predicate on the "version" field. It's identical to VersionEQ.
-func Version(v int64) predicate.Term {
-	return predicate.Term(sql.FieldEQ(FieldVersion, v))
+// CreatorName applies equality check predicate on the "creator_name" field. It's identical to CreatorNameEQ.
+func CreatorName(v string) predicate.Term {
+	return predicate.Term(sql.FieldEQ(FieldCreatorName, v))
 }
 
 // CreatedAt applies equality check predicate on the "created_at" field. It's identical to CreatedAtEQ.
-func CreatedAt(v time.Time) predicate.Term {
+func CreatedAt(v int64) predicate.Term {
 	return predicate.Term(sql.FieldEQ(FieldCreatedAt, v))
 }
 
@@ -344,258 +343,283 @@ func TipContainsFold(v string) predicate.Term {
 	return predicate.Term(sql.FieldContainsFold(FieldTip, v))
 }
 
-// OriginEQ applies the EQ predicate on the "origin" field.
-func OriginEQ(v int) predicate.Term {
-	return predicate.Term(sql.FieldEQ(FieldOrigin, v))
+// TypeEQ applies the EQ predicate on the "type" field.
+func TypeEQ(v int) predicate.Term {
+	return predicate.Term(sql.FieldEQ(FieldType, v))
 }
 
-// OriginNEQ applies the NEQ predicate on the "origin" field.
-func OriginNEQ(v int) predicate.Term {
-	return predicate.Term(sql.FieldNEQ(FieldOrigin, v))
+// TypeNEQ applies the NEQ predicate on the "type" field.
+func TypeNEQ(v int) predicate.Term {
+	return predicate.Term(sql.FieldNEQ(FieldType, v))
 }
 
-// OriginIn applies the In predicate on the "origin" field.
-func OriginIn(vs ...int) predicate.Term {
-	return predicate.Term(sql.FieldIn(FieldOrigin, vs...))
+// TypeIn applies the In predicate on the "type" field.
+func TypeIn(vs ...int) predicate.Term {
+	return predicate.Term(sql.FieldIn(FieldType, vs...))
 }
 
-// OriginNotIn applies the NotIn predicate on the "origin" field.
-func OriginNotIn(vs ...int) predicate.Term {
-	return predicate.Term(sql.FieldNotIn(FieldOrigin, vs...))
+// TypeNotIn applies the NotIn predicate on the "type" field.
+func TypeNotIn(vs ...int) predicate.Term {
+	return predicate.Term(sql.FieldNotIn(FieldType, vs...))
 }
 
-// OriginGT applies the GT predicate on the "origin" field.
-func OriginGT(v int) predicate.Term {
-	return predicate.Term(sql.FieldGT(FieldOrigin, v))
+// TypeGT applies the GT predicate on the "type" field.
+func TypeGT(v int) predicate.Term {
+	return predicate.Term(sql.FieldGT(FieldType, v))
 }
 
-// OriginGTE applies the GTE predicate on the "origin" field.
-func OriginGTE(v int) predicate.Term {
-	return predicate.Term(sql.FieldGTE(FieldOrigin, v))
+// TypeGTE applies the GTE predicate on the "type" field.
+func TypeGTE(v int) predicate.Term {
+	return predicate.Term(sql.FieldGTE(FieldType, v))
 }
 
-// OriginLT applies the LT predicate on the "origin" field.
-func OriginLT(v int) predicate.Term {
-	return predicate.Term(sql.FieldLT(FieldOrigin, v))
+// TypeLT applies the LT predicate on the "type" field.
+func TypeLT(v int) predicate.Term {
+	return predicate.Term(sql.FieldLT(FieldType, v))
 }
 
-// OriginLTE applies the LTE predicate on the "origin" field.
-func OriginLTE(v int) predicate.Term {
-	return predicate.Term(sql.FieldLTE(FieldOrigin, v))
+// TypeLTE applies the LTE predicate on the "type" field.
+func TypeLTE(v int) predicate.Term {
+	return predicate.Term(sql.FieldLTE(FieldType, v))
 }
 
-// OriginIsNil applies the IsNil predicate on the "origin" field.
-func OriginIsNil() predicate.Term {
-	return predicate.Term(sql.FieldIsNull(FieldOrigin))
+// SourceProjectNameEQ applies the EQ predicate on the "source_project_name" field.
+func SourceProjectNameEQ(v string) predicate.Term {
+	return predicate.Term(sql.FieldEQ(FieldSourceProjectName, v))
 }
 
-// OriginNotNil applies the NotNil predicate on the "origin" field.
-func OriginNotNil() predicate.Term {
-	return predicate.Term(sql.FieldNotNull(FieldOrigin))
+// SourceProjectNameNEQ applies the NEQ predicate on the "source_project_name" field.
+func SourceProjectNameNEQ(v string) predicate.Term {
+	return predicate.Term(sql.FieldNEQ(FieldSourceProjectName, v))
 }
 
-// LastEditorNameEQ applies the EQ predicate on the "last_editor_name" field.
-func LastEditorNameEQ(v string) predicate.Term {
-	return predicate.Term(sql.FieldEQ(FieldLastEditorName, v))
+// SourceProjectNameIn applies the In predicate on the "source_project_name" field.
+func SourceProjectNameIn(vs ...string) predicate.Term {
+	return predicate.Term(sql.FieldIn(FieldSourceProjectName, vs...))
 }
 
-// LastEditorNameNEQ applies the NEQ predicate on the "last_editor_name" field.
-func LastEditorNameNEQ(v string) predicate.Term {
-	return predicate.Term(sql.FieldNEQ(FieldLastEditorName, v))
+// SourceProjectNameNotIn applies the NotIn predicate on the "source_project_name" field.
+func SourceProjectNameNotIn(vs ...string) predicate.Term {
+	return predicate.Term(sql.FieldNotIn(FieldSourceProjectName, vs...))
 }
 
-// LastEditorNameIn applies the In predicate on the "last_editor_name" field.
-func LastEditorNameIn(vs ...string) predicate.Term {
-	return predicate.Term(sql.FieldIn(FieldLastEditorName, vs...))
+// SourceProjectNameGT applies the GT predicate on the "source_project_name" field.
+func SourceProjectNameGT(v string) predicate.Term {
+	return predicate.Term(sql.FieldGT(FieldSourceProjectName, v))
 }
 
-// LastEditorNameNotIn applies the NotIn predicate on the "last_editor_name" field.
-func LastEditorNameNotIn(vs ...string) predicate.Term {
-	return predicate.Term(sql.FieldNotIn(FieldLastEditorName, vs...))
+// SourceProjectNameGTE applies the GTE predicate on the "source_project_name" field.
+func SourceProjectNameGTE(v string) predicate.Term {
+	return predicate.Term(sql.FieldGTE(FieldSourceProjectName, v))
 }
 
-// LastEditorNameGT applies the GT predicate on the "last_editor_name" field.
-func LastEditorNameGT(v string) predicate.Term {
-	return predicate.Term(sql.FieldGT(FieldLastEditorName, v))
+// SourceProjectNameLT applies the LT predicate on the "source_project_name" field.
+func SourceProjectNameLT(v string) predicate.Term {
+	return predicate.Term(sql.FieldLT(FieldSourceProjectName, v))
 }
 
-// LastEditorNameGTE applies the GTE predicate on the "last_editor_name" field.
-func LastEditorNameGTE(v string) predicate.Term {
-	return predicate.Term(sql.FieldGTE(FieldLastEditorName, v))
+// SourceProjectNameLTE applies the LTE predicate on the "source_project_name" field.
+func SourceProjectNameLTE(v string) predicate.Term {
+	return predicate.Term(sql.FieldLTE(FieldSourceProjectName, v))
 }
 
-// LastEditorNameLT applies the LT predicate on the "last_editor_name" field.
-func LastEditorNameLT(v string) predicate.Term {
-	return predicate.Term(sql.FieldLT(FieldLastEditorName, v))
+// SourceProjectNameContains applies the Contains predicate on the "source_project_name" field.
+func SourceProjectNameContains(v string) predicate.Term {
+	return predicate.Term(sql.FieldContains(FieldSourceProjectName, v))
 }
 
-// LastEditorNameLTE applies the LTE predicate on the "last_editor_name" field.
-func LastEditorNameLTE(v string) predicate.Term {
-	return predicate.Term(sql.FieldLTE(FieldLastEditorName, v))
+// SourceProjectNameHasPrefix applies the HasPrefix predicate on the "source_project_name" field.
+func SourceProjectNameHasPrefix(v string) predicate.Term {
+	return predicate.Term(sql.FieldHasPrefix(FieldSourceProjectName, v))
 }
 
-// LastEditorNameContains applies the Contains predicate on the "last_editor_name" field.
-func LastEditorNameContains(v string) predicate.Term {
-	return predicate.Term(sql.FieldContains(FieldLastEditorName, v))
+// SourceProjectNameHasSuffix applies the HasSuffix predicate on the "source_project_name" field.
+func SourceProjectNameHasSuffix(v string) predicate.Term {
+	return predicate.Term(sql.FieldHasSuffix(FieldSourceProjectName, v))
 }
 
-// LastEditorNameHasPrefix applies the HasPrefix predicate on the "last_editor_name" field.
-func LastEditorNameHasPrefix(v string) predicate.Term {
-	return predicate.Term(sql.FieldHasPrefix(FieldLastEditorName, v))
+// SourceProjectNameIsNil applies the IsNil predicate on the "source_project_name" field.
+func SourceProjectNameIsNil() predicate.Term {
+	return predicate.Term(sql.FieldIsNull(FieldSourceProjectName))
 }
 
-// LastEditorNameHasSuffix applies the HasSuffix predicate on the "last_editor_name" field.
-func LastEditorNameHasSuffix(v string) predicate.Term {
-	return predicate.Term(sql.FieldHasSuffix(FieldLastEditorName, v))
+// SourceProjectNameNotNil applies the NotNil predicate on the "source_project_name" field.
+func SourceProjectNameNotNil() predicate.Term {
+	return predicate.Term(sql.FieldNotNull(FieldSourceProjectName))
 }
 
-// LastEditorNameEqualFold applies the EqualFold predicate on the "last_editor_name" field.
-func LastEditorNameEqualFold(v string) predicate.Term {
-	return predicate.Term(sql.FieldEqualFold(FieldLastEditorName, v))
+// SourceProjectNameEqualFold applies the EqualFold predicate on the "source_project_name" field.
+func SourceProjectNameEqualFold(v string) predicate.Term {
+	return predicate.Term(sql.FieldEqualFold(FieldSourceProjectName, v))
 }
 
-// LastEditorNameContainsFold applies the ContainsFold predicate on the "last_editor_name" field.
-func LastEditorNameContainsFold(v string) predicate.Term {
-	return predicate.Term(sql.FieldContainsFold(FieldLastEditorName, v))
+// SourceProjectNameContainsFold applies the ContainsFold predicate on the "source_project_name" field.
+func SourceProjectNameContainsFold(v string) predicate.Term {
+	return predicate.Term(sql.FieldContainsFold(FieldSourceProjectName, v))
 }
 
-// EditTimeEQ applies the EQ predicate on the "edit_time" field.
-func EditTimeEQ(v time.Time) predicate.Term {
-	return predicate.Term(sql.FieldEQ(FieldEditTime, v))
+// CreatedByEQ applies the EQ predicate on the "created_by" field.
+func CreatedByEQ(v int64) predicate.Term {
+	return predicate.Term(sql.FieldEQ(FieldCreatedBy, v))
 }
 
-// EditTimeNEQ applies the NEQ predicate on the "edit_time" field.
-func EditTimeNEQ(v time.Time) predicate.Term {
-	return predicate.Term(sql.FieldNEQ(FieldEditTime, v))
+// CreatedByNEQ applies the NEQ predicate on the "created_by" field.
+func CreatedByNEQ(v int64) predicate.Term {
+	return predicate.Term(sql.FieldNEQ(FieldCreatedBy, v))
 }
 
-// EditTimeIn applies the In predicate on the "edit_time" field.
-func EditTimeIn(vs ...time.Time) predicate.Term {
-	return predicate.Term(sql.FieldIn(FieldEditTime, vs...))
+// CreatedByIn applies the In predicate on the "created_by" field.
+func CreatedByIn(vs ...int64) predicate.Term {
+	return predicate.Term(sql.FieldIn(FieldCreatedBy, vs...))
 }
 
-// EditTimeNotIn applies the NotIn predicate on the "edit_time" field.
-func EditTimeNotIn(vs ...time.Time) predicate.Term {
-	return predicate.Term(sql.FieldNotIn(FieldEditTime, vs...))
+// CreatedByNotIn applies the NotIn predicate on the "created_by" field.
+func CreatedByNotIn(vs ...int64) predicate.Term {
+	return predicate.Term(sql.FieldNotIn(FieldCreatedBy, vs...))
 }
 
-// EditTimeGT applies the GT predicate on the "edit_time" field.
-func EditTimeGT(v time.Time) predicate.Term {
-	return predicate.Term(sql.FieldGT(FieldEditTime, v))
+// CreatedByGT applies the GT predicate on the "created_by" field.
+func CreatedByGT(v int64) predicate.Term {
+	return predicate.Term(sql.FieldGT(FieldCreatedBy, v))
 }
 
-// EditTimeGTE applies the GTE predicate on the "edit_time" field.
-func EditTimeGTE(v time.Time) predicate.Term {
-	return predicate.Term(sql.FieldGTE(FieldEditTime, v))
+// CreatedByGTE applies the GTE predicate on the "created_by" field.
+func CreatedByGTE(v int64) predicate.Term {
+	return predicate.Term(sql.FieldGTE(FieldCreatedBy, v))
 }
 
-// EditTimeLT applies the LT predicate on the "edit_time" field.
-func EditTimeLT(v time.Time) predicate.Term {
-	return predicate.Term(sql.FieldLT(FieldEditTime, v))
+// CreatedByLT applies the LT predicate on the "created_by" field.
+func CreatedByLT(v int64) predicate.Term {
+	return predicate.Term(sql.FieldLT(FieldCreatedBy, v))
 }
 
-// EditTimeLTE applies the LTE predicate on the "edit_time" field.
-func EditTimeLTE(v time.Time) predicate.Term {
-	return predicate.Term(sql.FieldLTE(FieldEditTime, v))
+// CreatedByLTE applies the LTE predicate on the "created_by" field.
+func CreatedByLTE(v int64) predicate.Term {
+	return predicate.Term(sql.FieldLTE(FieldCreatedBy, v))
 }
 
-// EditTimeIsNil applies the IsNil predicate on the "edit_time" field.
-func EditTimeIsNil() predicate.Term {
-	return predicate.Term(sql.FieldIsNull(FieldEditTime))
+// CreatedByIsNil applies the IsNil predicate on the "created_by" field.
+func CreatedByIsNil() predicate.Term {
+	return predicate.Term(sql.FieldIsNull(FieldCreatedBy))
 }
 
-// EditTimeNotNil applies the NotNil predicate on the "edit_time" field.
-func EditTimeNotNil() predicate.Term {
-	return predicate.Term(sql.FieldNotNull(FieldEditTime))
+// CreatedByNotNil applies the NotNil predicate on the "created_by" field.
+func CreatedByNotNil() predicate.Term {
+	return predicate.Term(sql.FieldNotNull(FieldCreatedBy))
 }
 
-// VersionEQ applies the EQ predicate on the "version" field.
-func VersionEQ(v int64) predicate.Term {
-	return predicate.Term(sql.FieldEQ(FieldVersion, v))
+// CreatorNameEQ applies the EQ predicate on the "creator_name" field.
+func CreatorNameEQ(v string) predicate.Term {
+	return predicate.Term(sql.FieldEQ(FieldCreatorName, v))
 }
 
-// VersionNEQ applies the NEQ predicate on the "version" field.
-func VersionNEQ(v int64) predicate.Term {
-	return predicate.Term(sql.FieldNEQ(FieldVersion, v))
+// CreatorNameNEQ applies the NEQ predicate on the "creator_name" field.
+func CreatorNameNEQ(v string) predicate.Term {
+	return predicate.Term(sql.FieldNEQ(FieldCreatorName, v))
 }
 
-// VersionIn applies the In predicate on the "version" field.
-func VersionIn(vs ...int64) predicate.Term {
-	return predicate.Term(sql.FieldIn(FieldVersion, vs...))
+// CreatorNameIn applies the In predicate on the "creator_name" field.
+func CreatorNameIn(vs ...string) predicate.Term {
+	return predicate.Term(sql.FieldIn(FieldCreatorName, vs...))
 }
 
-// VersionNotIn applies the NotIn predicate on the "version" field.
-func VersionNotIn(vs ...int64) predicate.Term {
-	return predicate.Term(sql.FieldNotIn(FieldVersion, vs...))
+// CreatorNameNotIn applies the NotIn predicate on the "creator_name" field.
+func CreatorNameNotIn(vs ...string) predicate.Term {
+	return predicate.Term(sql.FieldNotIn(FieldCreatorName, vs...))
 }
 
-// VersionGT applies the GT predicate on the "version" field.
-func VersionGT(v int64) predicate.Term {
-	return predicate.Term(sql.FieldGT(FieldVersion, v))
+// CreatorNameGT applies the GT predicate on the "creator_name" field.
+func CreatorNameGT(v string) predicate.Term {
+	return predicate.Term(sql.FieldGT(FieldCreatorName, v))
 }
 
-// VersionGTE applies the GTE predicate on the "version" field.
-func VersionGTE(v int64) predicate.Term {
-	return predicate.Term(sql.FieldGTE(FieldVersion, v))
+// CreatorNameGTE applies the GTE predicate on the "creator_name" field.
+func CreatorNameGTE(v string) predicate.Term {
+	return predicate.Term(sql.FieldGTE(FieldCreatorName, v))
 }
 
-// VersionLT applies the LT predicate on the "version" field.
-func VersionLT(v int64) predicate.Term {
-	return predicate.Term(sql.FieldLT(FieldVersion, v))
+// CreatorNameLT applies the LT predicate on the "creator_name" field.
+func CreatorNameLT(v string) predicate.Term {
+	return predicate.Term(sql.FieldLT(FieldCreatorName, v))
 }
 
-// VersionLTE applies the LTE predicate on the "version" field.
-func VersionLTE(v int64) predicate.Term {
-	return predicate.Term(sql.FieldLTE(FieldVersion, v))
+// CreatorNameLTE applies the LTE predicate on the "creator_name" field.
+func CreatorNameLTE(v string) predicate.Term {
+	return predicate.Term(sql.FieldLTE(FieldCreatorName, v))
 }
 
-// VersionIsNil applies the IsNil predicate on the "version" field.
-func VersionIsNil() predicate.Term {
-	return predicate.Term(sql.FieldIsNull(FieldVersion))
+// CreatorNameContains applies the Contains predicate on the "creator_name" field.
+func CreatorNameContains(v string) predicate.Term {
+	return predicate.Term(sql.FieldContains(FieldCreatorName, v))
 }
 
-// VersionNotNil applies the NotNil predicate on the "version" field.
-func VersionNotNil() predicate.Term {
-	return predicate.Term(sql.FieldNotNull(FieldVersion))
+// CreatorNameHasPrefix applies the HasPrefix predicate on the "creator_name" field.
+func CreatorNameHasPrefix(v string) predicate.Term {
+	return predicate.Term(sql.FieldHasPrefix(FieldCreatorName, v))
+}
+
+// CreatorNameHasSuffix applies the HasSuffix predicate on the "creator_name" field.
+func CreatorNameHasSuffix(v string) predicate.Term {
+	return predicate.Term(sql.FieldHasSuffix(FieldCreatorName, v))
+}
+
+// CreatorNameIsNil applies the IsNil predicate on the "creator_name" field.
+func CreatorNameIsNil() predicate.Term {
+	return predicate.Term(sql.FieldIsNull(FieldCreatorName))
+}
+
+// CreatorNameNotNil applies the NotNil predicate on the "creator_name" field.
+func CreatorNameNotNil() predicate.Term {
+	return predicate.Term(sql.FieldNotNull(FieldCreatorName))
+}
+
+// CreatorNameEqualFold applies the EqualFold predicate on the "creator_name" field.
+func CreatorNameEqualFold(v string) predicate.Term {
+	return predicate.Term(sql.FieldEqualFold(FieldCreatorName, v))
+}
+
+// CreatorNameContainsFold applies the ContainsFold predicate on the "creator_name" field.
+func CreatorNameContainsFold(v string) predicate.Term {
+	return predicate.Term(sql.FieldContainsFold(FieldCreatorName, v))
 }
 
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.
-func CreatedAtEQ(v time.Time) predicate.Term {
+func CreatedAtEQ(v int64) predicate.Term {
 	return predicate.Term(sql.FieldEQ(FieldCreatedAt, v))
 }
 
 // CreatedAtNEQ applies the NEQ predicate on the "created_at" field.
-func CreatedAtNEQ(v time.Time) predicate.Term {
+func CreatedAtNEQ(v int64) predicate.Term {
 	return predicate.Term(sql.FieldNEQ(FieldCreatedAt, v))
 }
 
 // CreatedAtIn applies the In predicate on the "created_at" field.
-func CreatedAtIn(vs ...time.Time) predicate.Term {
+func CreatedAtIn(vs ...int64) predicate.Term {
 	return predicate.Term(sql.FieldIn(FieldCreatedAt, vs...))
 }
 
 // CreatedAtNotIn applies the NotIn predicate on the "created_at" field.
-func CreatedAtNotIn(vs ...time.Time) predicate.Term {
+func CreatedAtNotIn(vs ...int64) predicate.Term {
 	return predicate.Term(sql.FieldNotIn(FieldCreatedAt, vs...))
 }
 
 // CreatedAtGT applies the GT predicate on the "created_at" field.
-func CreatedAtGT(v time.Time) predicate.Term {
+func CreatedAtGT(v int64) predicate.Term {
 	return predicate.Term(sql.FieldGT(FieldCreatedAt, v))
 }
 
 // CreatedAtGTE applies the GTE predicate on the "created_at" field.
-func CreatedAtGTE(v time.Time) predicate.Term {
+func CreatedAtGTE(v int64) predicate.Term {
 	return predicate.Term(sql.FieldGTE(FieldCreatedAt, v))
 }
 
 // CreatedAtLT applies the LT predicate on the "created_at" field.
-func CreatedAtLT(v time.Time) predicate.Term {
+func CreatedAtLT(v int64) predicate.Term {
 	return predicate.Term(sql.FieldLT(FieldCreatedAt, v))
 }
 
 // CreatedAtLTE applies the LTE predicate on the "created_at" field.
-func CreatedAtLTE(v time.Time) predicate.Term {
+func CreatedAtLTE(v int64) predicate.Term {
 	return predicate.Term(sql.FieldLTE(FieldCreatedAt, v))
 }
 

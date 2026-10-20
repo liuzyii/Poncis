@@ -29,18 +29,14 @@ func (f checkModel) CheckText(ctx context.Context, in TextCheckInput) ([]TextChe
 }
 
 func savedCheckSnapshot() CheckSnapshot {
-	versionID := int64(12)
 	return CheckSnapshot{
-		Page: editing.PageState{
-			FileState: editing.FileState{File: editing.File{ID: 11, ProjectID: 10, Kind: "image", ActiveVersionID: &versionID}},
-			Version:   editing.FileVersion{ID: versionID, FileID: 11, ProjectID: 10},
-		},
+		Page:            editing.PageState{Page: editing.Page{ID: 11, ProjectID: 10, Kind: "image"}},
 		LanguagePair:    LanguagePair{ProjectID: 10, Source: "ja", Target: "zh-CN"},
 		TermBaseID:      20,
 		TermBaseVersion: 4,
-		Lines: []CheckLine{{SourceID: 9007199254740993, SourceTextVersion: 2, Source: "Tokyo",
-			TranslationID: 31, TranslationVersion: 5, TranslationSourceTextVersion: 2, Target: "东惊"}},
-		Terms: []TermReference{{ID: 21, Source: "Tokyo", Target: "东京", Version: 3}},
+		Lines: []CheckLine{{SourceID: 9007199254740993, Source: "Tokyo",
+			TranslationID: 31, Target: "东惊"}},
+		Terms: []TermReference{{Source: "Tokyo", Target: "东京", Type: 999}},
 	}
 }
 
@@ -56,7 +52,7 @@ func TestTextCheckReportsSuggestionsWithoutChangingSavedText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	report, err := service.Check(context.Background(), CheckRequest{FileID: 11, FileVersionID: 12, TargetID: 13})
+	report, err := service.Check(context.Background(), CheckRequest{PageID: 11})
 	if err != nil || report.TermBaseID != 20 || report.TermBaseVersion != 4 || report.Metadata.Model != "synthetic" || len(report.Findings) != 1 || report.Findings[0].Replacement != "东京" || report.Lines[0] != before {
 		t.Fatalf("incorrect immutable check report: %+v, %v", report, err)
 	}
@@ -70,14 +66,13 @@ func TestTextCheckSkipsMissingBlankAndStaleTranslationsWithoutCallingModel(t *te
 	snapshot.Lines = []CheckLine{
 		{SourceID: 1},
 		{SourceID: 2, TranslationID: 22, Target: " \t"},
-		{SourceID: 3, TranslationID: 23, SourceTextVersion: 2, TranslationSourceTextVersion: 1, Target: "旧稿"},
 	}
 	service, err := NewCheckService(&checkRepository{snapshot: snapshot}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	report, err := service.Check(context.Background(), CheckRequest{FileID: 11, FileVersionID: 12, TargetID: 13})
-	if err != nil || report.Lines == nil || len(report.Lines) != 0 || report.Findings == nil || len(report.Findings) != 0 || report.Skipped != (CheckSkipped{Missing: 1, Blank: 1, Stale: 1}) {
+	report, err := service.Check(context.Background(), CheckRequest{PageID: 11})
+	if err != nil || report.Lines == nil || len(report.Lines) != 0 || report.Findings == nil || len(report.Findings) != 0 || report.Skipped != (CheckSkipped{Missing: 1, Blank: 1}) {
 		t.Fatalf("ineligible text was inspected or empty report was lost: %+v, %v", report, err)
 	}
 }
@@ -88,12 +83,9 @@ func TestTextCheckRejectsUnwritablePageAndBadScopeBeforeInference(t *testing.T) 
 		change func(*CheckSnapshot)
 		code   biz.Code
 	}{
-		{"historical", func(s *CheckSnapshot) { s.Page.File.ActiveVersionID = new(int64(14)) }, biz.CodeConflict},
-		{"archived", func(s *CheckSnapshot) { s.Page.File.Archived = true }, biz.CodeConflict},
-		{"archived ancestor", func(s *CheckSnapshot) { s.Page.AncestorsArchived = true }, biz.CodeConflict},
-		{"no text", func(s *CheckSnapshot) { s.Page.Version.NoText = true }, biz.CodeConflict},
-		{"attachment", func(s *CheckSnapshot) { s.Page.File.Kind = "attachment" }, biz.CodeInvalid},
-		{"other file", func(s *CheckSnapshot) { s.Page.File.ID = 15 }, biz.CodeInvalid},
+		{"archived project", func(s *CheckSnapshot) { s.Page.ProjectArchived = true }, biz.CodeConflict},
+		{"folder", func(s *CheckSnapshot) { s.Page.Page.Kind = "folder" }, biz.CodeInvalid},
+		{"other file", func(s *CheckSnapshot) { s.Page.Page.ID = 15 }, biz.CodeInvalid},
 		{"other project", func(s *CheckSnapshot) { s.LanguagePair.ProjectID = 15 }, biz.CodeInvalid},
 	} {
 		t.Run(row.name, func(t *testing.T) {
@@ -106,7 +98,7 @@ func TestTextCheckRejectsUnwritablePageAndBadScopeBeforeInference(t *testing.T) 
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = service.Check(context.Background(), CheckRequest{FileID: 11, FileVersionID: 12, TargetID: 13})
+			_, err = service.Check(context.Background(), CheckRequest{PageID: 11})
 			var failure *biz.Error
 			if !errors.As(err, &failure) || failure.Code != row.code {
 				t.Fatalf("wanted %s, got %v", row.code, err)
@@ -125,7 +117,7 @@ func TestTextCheckRejectsUnwritablePageAndBadScopeBeforeInference(t *testing.T) 
 
 func TestTextCheckKeepsOnlyEvidenceAndLeavesRepeatedFragmentForManualEditing(t *testing.T) {
 	lines := []CheckLine{{SourceID: 1, Source: "Tokyo", Target: "东惊很热闹"}, {SourceID: 2, Target: "东惊，东惊"}, {SourceID: 3, Target: strings.Repeat("a", 99999) + "x"}}
-	terms := []TermReference{{Source: "Tokyo", Target: "东京"}}
+	terms := []TermReference{{Source: "Tokyo", Target: "东京", Type: 999}}
 	valid := TextCheckFinding{SourceID: 1, Kind: "term", Before: "东惊", After: "东京", Reason: "术语一致性"}
 	duplicate := valid
 	duplicate.Reason = "同样的修正但理由不同"
@@ -197,11 +189,11 @@ func TestTextCheckTermsFollowTheBankInsteadOfTheTargetWritingSystem(t *testing.T
 	snapshot := savedCheckSnapshot()
 	snapshot.LanguagePair.Target = "zh-TW"
 	snapshot.Lines = []CheckLine{
-		{SourceID: 1, Source: "私たちは 新婚夫婦 だったな「シド」", Target: "我們是『新婚夫妇』。错", TranslationID: 31, SourceTextVersion: 2, TranslationSourceTextVersion: 2},
-		{SourceID: 2, Source: "新婚夫婦", Target: "新婚夫婦", TranslationID: 32, SourceTextVersion: 2, TranslationSourceTextVersion: 2},
-		{SourceID: 3, Source: "別の台詞", Target: "东惊", TranslationID: 33, SourceTextVersion: 2, TranslationSourceTextVersion: 2},
+		{SourceID: 1, Source: "私たちは 新婚夫婦 だったな「シド」", Target: "我們是『新婚夫妇』。错", TranslationID: 31},
+		{SourceID: 2, Source: "新婚夫婦", Target: "新婚夫婦", TranslationID: 32},
+		{SourceID: 3, Source: "別の台詞", Target: "东惊", TranslationID: 33},
 	}
-	snapshot.Terms = []TermReference{{Source: "新婚夫婦", Target: "新婚夫妇"}, {Source: "Tokyo", Target: "东京"}}
+	snapshot.Terms = []TermReference{{Source: "新婚夫婦", Target: "新婚夫妇", Type: 999}, {Source: "Tokyo", Target: "东京", Type: 999}}
 	service, err := NewCheckService(&checkRepository{snapshot: snapshot}, checkModel(func(context.Context, TextCheckInput) ([]TextCheckFinding, ModelMetadata, error) {
 		return []TextCheckFinding{
 			{SourceID: 1, Kind: "term", Before: "新婚夫妇", After: "新婚夫婦", Reason: "目标语言是繁体"},
@@ -216,7 +208,7 @@ func TestTextCheckTermsFollowTheBankInsteadOfTheTargetWritingSystem(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	report, err := service.Check(context.Background(), CheckRequest{FileID: 11, FileVersionID: 12, TargetID: 13})
+	report, err := service.Check(context.Background(), CheckRequest{PageID: 11})
 	if err != nil || report.Filtered != 4 || len(report.Findings) != 3 {
 		t.Fatalf("incorrect authoritative terminology filtering: %+v, %v", report, err)
 	}
@@ -244,7 +236,7 @@ func TestTextCheckRestoresTermsInsideCompositeNamesAndDrafts(t *testing.T) {
 		t.Run(row.name, func(t *testing.T) {
 			snapshot := savedCheckSnapshot()
 			snapshot.Lines[0].Source, snapshot.Lines[0].Target = "シド・クラフトの最終推理", "席德·克萊夫"
-			snapshot.Terms = []TermReference{{Source: "シド", Target: "席德"}}
+			snapshot.Terms = []TermReference{{Source: "シド", Target: "席德", Type: 999}}
 			service, err := NewCheckService(&checkRepository{snapshot: snapshot}, checkModel(func(_ context.Context, input TextCheckInput) ([]TextCheckFinding, ModelMetadata, error) {
 				if input.Lines[0].Target != row.target {
 					t.Fatal("name correction inspected saved text instead of the live draft")
@@ -254,7 +246,7 @@ func TestTextCheckRestoresTermsInsideCompositeNamesAndDrafts(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			report, err := service.Check(context.Background(), CheckRequest{FileID: 11, FileVersionID: 12, TargetID: 13, Drafts: []CheckDraft{{SourceID: snapshot.Lines[0].SourceID, Target: &row.target}}})
+			report, err := service.Check(context.Background(), CheckRequest{PageID: 11, Drafts: []CheckDraft{{SourceID: snapshot.Lines[0].SourceID, Target: &row.target}}})
 			if err != nil || report.Filtered != 0 || len(report.Findings) != 1 || report.Findings[0].Replacement != row.replacement {
 				t.Fatalf("legitimate name correction was lost or ambiguous text replaced: %+v, %v", report, err)
 			}
@@ -282,7 +274,7 @@ func TestTextCheckTermCorrectionCannotRewriteTextOutsideTheRecoveredTerm(t *test
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			findings := []TextCheckFinding{{SourceID: 1, Kind: "term", Before: row.before, After: row.after, Reason: "不能仅因结果含有席德就通过"}}
-			kept, filtered, err := checkFindings(findings, []CheckLine{{SourceID: 1, Source: "シド・クラフト", Target: row.target}}, []TermReference{{Source: "シド", Target: "席德"}})
+			kept, filtered, err := checkFindings(findings, []CheckLine{{SourceID: 1, Source: "シド・クラフト", Target: row.target}}, []TermReference{{Source: "シド", Target: "席德", Type: 999}})
 			if err != nil || filtered != 1 || len(kept) != 0 {
 				t.Fatalf("unrelated rewrite survived the terminology boundary: %+v, %d, %v", kept, filtered, err)
 			}
@@ -297,10 +289,10 @@ func TestTextCheckProtectsCorrectTermsBeyondTheModelGlossaryBudget(t *testing.T)
 	for i := 0; i < 8; i++ {
 		word := fmt.Sprintf("語%d", i)
 		source = append(source, word)
-		snapshot.Terms = append(snapshot.Terms, TermReference{Source: word, Target: fmt.Sprintf("词%d", i), Tip: strings.Repeat("a", 4050)})
+		snapshot.Terms = append(snapshot.Terms, TermReference{Source: word, Target: fmt.Sprintf("词%d", i), Tip: strings.Repeat("a", 4050), Type: 999})
 	}
 	source = append(source, "新婚夫婦")
-	snapshot.Terms = append(snapshot.Terms, TermReference{Source: "新婚夫婦", Target: "新婚夫妇", Tip: strings.Repeat("a", 1000)})
+	snapshot.Terms = append(snapshot.Terms, TermReference{Source: "新婚夫婦", Target: "新婚夫妇", Tip: strings.Repeat("a", 1000), Type: 999})
 	snapshot.Lines[0].Source, snapshot.Lines[0].Target = strings.Join(source, " "), "新婚夫妇"
 	service, err := NewCheckService(&checkRepository{snapshot: snapshot}, checkModel(func(_ context.Context, input TextCheckInput) ([]TextCheckFinding, ModelMetadata, error) {
 		if len(input.Terms) != 8 {
@@ -311,7 +303,7 @@ func TestTextCheckProtectsCorrectTermsBeyondTheModelGlossaryBudget(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	report, err := service.Check(context.Background(), CheckRequest{FileID: 11, FileVersionID: 12, TargetID: 13})
+	report, err := service.Check(context.Background(), CheckRequest{PageID: 11})
 	if err != nil || !report.GlossaryTruncated || report.Filtered != 1 || len(report.Findings) != 0 {
 		t.Fatalf("truncated glossary weakened authoritative protection: %+v, %v", report, err)
 	}
@@ -320,7 +312,7 @@ func TestTextCheckProtectsCorrectTermsBeyondTheModelGlossaryBudget(t *testing.T)
 func TestTextCheckProtectsEveryCorrectOccurrenceOfAnAmbiguousFragment(t *testing.T) {
 	lines := []CheckLine{{SourceID: 1, Source: "Tokyo", Target: "东惊，东京"}}
 	findings := []TextCheckFinding{{SourceID: 1, Kind: "typo", Before: "东", After: "冬", Reason: "第一次不是术语但第二次已正确"}}
-	kept, filtered, err := checkFindings(findings, lines, []TermReference{{Source: "Tokyo", Target: "东京"}})
+	kept, filtered, err := checkFindings(findings, lines, []TermReference{{Source: "Tokyo", Target: "东京", Type: 999}})
 	if err != nil || filtered != 1 || len(kept) != 0 {
 		t.Fatalf("ambiguous fragment could damage an already-correct term: %+v, %d, %v", kept, filtered, err)
 	}
@@ -328,7 +320,7 @@ func TestTextCheckProtectsEveryCorrectOccurrenceOfAnAmbiguousFragment(t *testing
 
 func TestTextCheckUsesUnsavedDraftsAndReturnsTheirSavedBaseline(t *testing.T) {
 	snapshot := savedCheckSnapshot()
-	snapshot.Terms = []TermReference{{Source: "新婚夫婦", Target: "新婚夫妇"}}
+	snapshot.Terms = []TermReference{{Source: "新婚夫婦", Target: "新婚夫妇", Type: 999}}
 	before := snapshot.Lines[0]
 	source, target := "私たちは新婚夫婦", "我們是新婚夫婦"
 	repository := &checkRepository{snapshot: snapshot}
@@ -341,12 +333,12 @@ func TestTextCheckUsesUnsavedDraftsAndReturnsTheirSavedBaseline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	report, err := service.Check(context.Background(), CheckRequest{FileID: 11, FileVersionID: 12, TargetID: 13, Drafts: []CheckDraft{{SourceID: before.SourceID, Source: &source, Target: &target}}})
+	report, err := service.Check(context.Background(), CheckRequest{PageID: 11, Drafts: []CheckDraft{{SourceID: before.SourceID, Source: &source, Target: &target}}})
 	if err != nil || len(report.Lines) != 1 || len(report.Findings) != 1 || report.Findings[0].Replacement != "我們是新婚夫妇" {
 		t.Fatalf("draft check failed: %+v, %v", report, err)
 	}
 	line := report.Lines[0]
-	if line.Source != before.Source || line.Target != before.Target || line.SourceTextVersion != before.SourceTextVersion || line.TranslationVersion != before.TranslationVersion || line.CheckedSource == nil || *line.CheckedSource != source || line.CheckedTarget == nil || *line.CheckedTarget != target {
+	if line.Source != before.Source || line.Target != before.Target || line.CheckedSource == nil || *line.CheckedSource != source || line.CheckedTarget == nil || *line.CheckedTarget != target {
 		t.Fatalf("report lost the baseline or checked draft: %+v", line)
 	}
 	source, target = "later source draft", "later translation draft"
@@ -355,7 +347,32 @@ func TestTextCheckUsesUnsavedDraftsAndReturnsTheirSavedBaseline(t *testing.T) {
 	}
 }
 
-func TestTextCheckTargetDraftCanSupplyMissingAndStaleTranslations(t *testing.T) {
+func TestTextCheckUsesExtractedSourceContextWithoutChangingTheSavedSourceOrTranslation(t *testing.T) {
+	snapshot := savedCheckSnapshot()
+	snapshot.Lines[0].Source, snapshot.Lines[0].Target = "", "我不想数……"
+	snapshot.Terms = nil
+	before := snapshot.Lines[0]
+	extracted := "負けたくない……"
+	service, err := NewCheckService(&checkRepository{snapshot: snapshot}, checkModel(func(_ context.Context, input TextCheckInput) ([]TextCheckFinding, ModelMetadata, error) {
+		if len(input.Lines) != 1 || input.Lines[0].Source != extracted || input.Lines[0].Target != before.Target {
+			t.Fatalf("extracted source context did not reach the checker: %+v", input)
+		}
+		return []TextCheckFinding{{SourceID: before.SourceID, Kind: "typo", Before: "数", After: "输", Reason: "原文表达不想输，用字与原意不符"}}, ModelMetadata{}, nil
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	report, err := service.Check(context.Background(), CheckRequest{PageID: 11, Drafts: []CheckDraft{{SourceID: before.SourceID, Source: &extracted}}})
+	if err != nil || len(report.Findings) != 1 || report.Findings[0].Replacement != "我不想输……" {
+		t.Fatalf("source-supported wrong-character suggestion was lost: %+v, %v", report, err)
+	}
+	line := report.Lines[0]
+	if line.Source != "" || line.Target != before.Target || line.CheckedSource == nil || *line.CheckedSource != extracted || line.CheckedTarget != nil {
+		t.Fatalf("extracted context replaced the persisted baseline: %+v", line)
+	}
+}
+
+func TestTextCheckTargetDraftCanSupplyMissingTranslations(t *testing.T) {
 	for _, row := range []struct {
 		name    string
 		change  func(*CheckLine)
@@ -363,10 +380,8 @@ func TestTextCheckTargetDraftCanSupplyMissingAndStaleTranslations(t *testing.T) 
 		checked bool
 		skipped CheckSkipped
 	}{
-		{"missing translation with target draft", func(line *CheckLine) { line.TranslationID, line.TranslationVersion, line.Target = 0, 0, "" }, CheckDraft{Target: new("东惊")}, true, CheckSkipped{}},
-		{"stale translation with target draft", func(line *CheckLine) { line.TranslationSourceTextVersion = 1 }, CheckDraft{Target: new("东惊")}, true, CheckSkipped{}},
+		{"missing translation with target draft", func(line *CheckLine) { line.TranslationID, line.Target = 0, "" }, CheckDraft{Target: new("东惊")}, true, CheckSkipped{}},
 		{"missing translation with source draft only", func(line *CheckLine) { line.TranslationID = 0 }, CheckDraft{Source: new("Tokyo")}, false, CheckSkipped{Missing: 1}},
-		{"stale translation with source draft only", func(line *CheckLine) { line.TranslationSourceTextVersion = 1 }, CheckDraft{Source: new("Tokyo")}, false, CheckSkipped{Stale: 1}},
 		{"cleared target draft", func(*CheckLine) {}, CheckDraft{Target: new("")}, false, CheckSkipped{Blank: 1}},
 		{"cleared source draft", func(*CheckLine) {}, CheckDraft{Source: new("")}, true, CheckSkipped{}},
 	} {
@@ -385,11 +400,11 @@ func TestTextCheckTargetDraftCanSupplyMissingAndStaleTranslations(t *testing.T) 
 			if err != nil {
 				t.Fatal(err)
 			}
-			report, err := service.Check(context.Background(), CheckRequest{FileID: 11, FileVersionID: 12, TargetID: 13, Drafts: []CheckDraft{row.draft}})
+			report, err := service.Check(context.Background(), CheckRequest{PageID: 11, Drafts: []CheckDraft{row.draft}})
 			if err != nil || (calls == 1) != row.checked || report.Skipped != row.skipped {
 				t.Fatalf("incorrect draft eligibility: calls=%d, report=%+v, %v", calls, report, err)
 			}
-			if row.checked && (len(report.Lines) != 1 || report.Lines[0].TranslationID != snapshot.Lines[0].TranslationID || report.Lines[0].TranslationVersion != snapshot.Lines[0].TranslationVersion) {
+			if row.checked && (len(report.Lines) != 1 || report.Lines[0].TranslationID != snapshot.Lines[0].TranslationID) {
 				t.Fatal("missing/stale draft fabricated a persisted translation")
 			}
 		})
@@ -419,7 +434,7 @@ func TestTextCheckRejectsInvalidDraftsBeforeInference(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = service.Check(context.Background(), CheckRequest{FileID: 11, FileVersionID: 12, TargetID: 13, Drafts: row.drafts})
+			_, err = service.Check(context.Background(), CheckRequest{PageID: 11, Drafts: row.drafts})
 			var failure *biz.Error
 			if !errors.As(err, &failure) || failure.Code != biz.CodeInvalid {
 				t.Fatalf("invalid draft not rejected: %v", err)
@@ -430,7 +445,7 @@ func TestTextCheckRejectsInvalidDraftsBeforeInference(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = service.Check(context.Background(), CheckRequest{FileID: 11, FileVersionID: 12, TargetID: 13, Drafts: []CheckDraft{{SourceID: id, Source: new(strings.Repeat("a", MaxReferenceBytes))}}})
+	_, err = service.Check(context.Background(), CheckRequest{PageID: 11, Drafts: []CheckDraft{{SourceID: id, Source: new(strings.Repeat("a", MaxReferenceBytes))}}})
 	var failure *biz.Error
 	if !errors.As(err, &failure) || failure.Code != biz.CodeInvalid {
 		t.Fatal("effective source and saved target exceeded the combined text budget")
@@ -440,11 +455,11 @@ func TestTextCheckRejectsInvalidDraftsBeforeInference(t *testing.T) {
 func TestTextCheckPrioritizesRelevantTermsBeforeGlossaryBudget(t *testing.T) {
 	terms := make([]TermReference, 501)
 	for i := range terms {
-		terms[i] = TermReference{ID: int64(i + 1), Source: "unrelated", Target: "无关"}
+		terms[i] = TermReference{Source: "unrelated", Target: "无关", Type: 999}
 	}
-	terms = append(terms, TermReference{ID: 502, Source: "Tokyo", Target: "东京"})
+	terms = append(terms, TermReference{Source: "Tokyo", Target: "东京", Type: 999})
 	kept, truncated := checkTerms(terms, []CheckLine{{Source: "Tokyo", Target: "东惊"}})
-	if truncated || len(kept) != 1 || kept[0].ID != 502 {
+	if truncated || len(kept) != 1 || kept[0].Source != "Tokyo" || kept[0].Target != "东京" {
 		t.Fatal("unrelated terms displaced the page's real terminology")
 	}
 	for i := range terms {
@@ -463,7 +478,7 @@ func TestTextCheckCancellationAndModelFailuresPreserveTheirBoundaries(t *testing
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = service.Check(context.Background(), CheckRequest{FileID: 11, FileVersionID: 12, TargetID: 13})
+		_, err = service.Check(context.Background(), CheckRequest{PageID: 11})
 		if !errors.Is(err, modelErr) {
 			t.Fatalf("model failure lost its cause: %v", err)
 		}
@@ -482,7 +497,7 @@ func TestTextCheckCancellationAndModelFailuresPreserveTheirBoundaries(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = service.Check(context.Background(), CheckRequest{FileID: 11, FileVersionID: 12, TargetID: 13})
+	_, err = service.Check(context.Background(), CheckRequest{PageID: 11})
 	var failure *biz.Error
 	if !errors.As(err, &failure) || failure.Code != biz.CodeInvalid {
 		t.Fatal("oversized prose was truncated or sent")

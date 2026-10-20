@@ -11,29 +11,21 @@ import (
 type Asset struct{ ent.Schema }
 
 func (Asset) Annotations() []schema.Annotation {
-	return []schema.Annotation{entsql.Annotation{Table: "assets"}}
+	return []schema.Annotation{entsql.Annotation{Table: "asset"}}
 }
 
 func (Asset) Fields() []ent.Field {
 	return []ent.Field{
 		field.Int64("id").Positive().Immutable(),
-		field.Int64("project_id").Optional().Nillable(),
-		field.Int64("team_id").Optional().Nillable(),
-		field.Int64("user_id").Optional().Nillable(),
+		field.Int64("project_id"),
 		field.String("purpose"),
 		field.String("name"),
-		field.String("display_name"),
 		field.String("path").Immutable(),
 		field.Int64("size_bytes").Optional().Nillable(),
 		field.String("content_type").Optional().Nillable(),
-		field.Int("width").Optional().Nillable(),
-		field.Int("height").Optional().Nillable(),
 		field.String("checksum").Optional().Nillable(),
 		field.String("status"),
 		field.String("access_state").Optional(),
-		field.String("unavailable_reason").Optional().Nillable(),
-		field.String("retention").Optional(),
-		field.Time("created_at").Optional(),
 		field.String("operation_key").Optional().Nillable(),
 	}
 }

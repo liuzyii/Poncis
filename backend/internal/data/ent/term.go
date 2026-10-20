@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"poncis/backend/internal/data/ent/term"
 	"strings"
-	"time"
 
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
@@ -25,16 +24,16 @@ type Term struct {
 	Target string `json:"target,omitempty"`
 	// Tip holds the value of the "tip" field.
 	Tip string `json:"tip,omitempty"`
-	// Origin holds the value of the "origin" field.
-	Origin int `json:"origin,omitempty"`
-	// LastEditorName holds the value of the "last_editor_name" field.
-	LastEditorName string `json:"last_editor_name,omitempty"`
-	// EditTime holds the value of the "edit_time" field.
-	EditTime time.Time `json:"edit_time,omitempty"`
-	// Version holds the value of the "version" field.
-	Version int64 `json:"version,omitempty"`
+	// Type holds the value of the "type" field.
+	Type int `json:"type,omitempty"`
+	// SourceProjectName holds the value of the "source_project_name" field.
+	SourceProjectName string `json:"source_project_name,omitempty"`
+	// CreatedBy holds the value of the "created_by" field.
+	CreatedBy *int64 `json:"created_by,omitempty"`
+	// CreatorName holds the value of the "creator_name" field.
+	CreatorName string `json:"creator_name,omitempty"`
 	// CreatedAt holds the value of the "created_at" field.
-	CreatedAt    time.Time `json:"created_at,omitempty"`
+	CreatedAt    int64 `json:"created_at,omitempty"`
 	selectValues sql.SelectValues
 }
 
@@ -43,12 +42,10 @@ func (*Term) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case term.FieldID, term.FieldTermBaseID, term.FieldOrigin, term.FieldVersion:
+		case term.FieldID, term.FieldTermBaseID, term.FieldType, term.FieldCreatedBy, term.FieldCreatedAt:
 			values[i] = new(sql.NullInt64)
-		case term.FieldSource, term.FieldTarget, term.FieldTip, term.FieldLastEditorName:
+		case term.FieldSource, term.FieldTarget, term.FieldTip, term.FieldSourceProjectName, term.FieldCreatorName:
 			values[i] = new(sql.NullString)
-		case term.FieldEditTime, term.FieldCreatedAt:
-			values[i] = new(sql.NullTime)
 		default:
 			values[i] = new(sql.UnknownType)
 		}
@@ -94,35 +91,36 @@ func (_m *Term) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.Tip = value.String
 			}
-		case term.FieldOrigin:
+		case term.FieldType:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
-				return fmt.Errorf("unexpected type %T for field origin", values[i])
+				return fmt.Errorf("unexpected type %T for field type", values[i])
 			} else if value.Valid {
-				_m.Origin = int(value.Int64)
+				_m.Type = int(value.Int64)
 			}
-		case term.FieldLastEditorName:
+		case term.FieldSourceProjectName:
 			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field last_editor_name", values[i])
+				return fmt.Errorf("unexpected type %T for field source_project_name", values[i])
 			} else if value.Valid {
-				_m.LastEditorName = value.String
+				_m.SourceProjectName = value.String
 			}
-		case term.FieldEditTime:
-			if value, ok := values[i].(*sql.NullTime); !ok {
-				return fmt.Errorf("unexpected type %T for field edit_time", values[i])
-			} else if value.Valid {
-				_m.EditTime = value.Time
-			}
-		case term.FieldVersion:
+		case term.FieldCreatedBy:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
-				return fmt.Errorf("unexpected type %T for field version", values[i])
+				return fmt.Errorf("unexpected type %T for field created_by", values[i])
 			} else if value.Valid {
-				_m.Version = value.Int64
+				_m.CreatedBy = new(int64)
+				*_m.CreatedBy = value.Int64
+			}
+		case term.FieldCreatorName:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field creator_name", values[i])
+			} else if value.Valid {
+				_m.CreatorName = value.String
 			}
 		case term.FieldCreatedAt:
-			if value, ok := values[i].(*sql.NullTime); !ok {
+			if value, ok := values[i].(*sql.NullInt64); !ok {
 				return fmt.Errorf("unexpected type %T for field created_at", values[i])
 			} else if value.Valid {
-				_m.CreatedAt = value.Time
+				_m.CreatedAt = value.Int64
 			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
@@ -172,20 +170,22 @@ func (_m *Term) String() string {
 	builder.WriteString("tip=")
 	builder.WriteString(_m.Tip)
 	builder.WriteString(", ")
-	builder.WriteString("origin=")
-	builder.WriteString(fmt.Sprintf("%v", _m.Origin))
+	builder.WriteString("type=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Type))
 	builder.WriteString(", ")
-	builder.WriteString("last_editor_name=")
-	builder.WriteString(_m.LastEditorName)
+	builder.WriteString("source_project_name=")
+	builder.WriteString(_m.SourceProjectName)
 	builder.WriteString(", ")
-	builder.WriteString("edit_time=")
-	builder.WriteString(_m.EditTime.Format(time.ANSIC))
+	if v := _m.CreatedBy; v != nil {
+		builder.WriteString("created_by=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
+	}
 	builder.WriteString(", ")
-	builder.WriteString("version=")
-	builder.WriteString(fmt.Sprintf("%v", _m.Version))
+	builder.WriteString("creator_name=")
+	builder.WriteString(_m.CreatorName)
 	builder.WriteString(", ")
 	builder.WriteString("created_at=")
-	builder.WriteString(_m.CreatedAt.Format(time.ANSIC))
+	builder.WriteString(fmt.Sprintf("%v", _m.CreatedAt))
 	builder.WriteByte(')')
 	return builder.String()
 }

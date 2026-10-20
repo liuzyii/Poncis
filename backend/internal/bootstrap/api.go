@@ -1,7 +1,6 @@
 package bootstrap
 
 import (
-	"context"
 	"net/http"
 
 	"poncis/backend/internal/api"
@@ -10,7 +9,6 @@ import (
 	bizproject "poncis/backend/internal/biz/project"
 	"poncis/backend/internal/biz/terminology"
 	"poncis/backend/internal/data"
-	"poncis/backend/internal/data/postgres"
 )
 
 func (r *Runtime) API() (*api.API, error) {
@@ -36,7 +34,7 @@ func (r *Runtime) API() (*api.API, error) {
 	if err != nil {
 		return nil, err
 	}
-	identity, err := NewIdentity(r.db, []byte(r.config.SessionSecret))
+	identity, err := NewIdentity(r.db, []byte(r.config.SessionSecret), r.memory)
 	if err != nil {
 		return nil, err
 	}
@@ -108,8 +106,8 @@ func (r *Runtime) API() (*api.API, error) {
 		localReader = handler
 	}
 	return api.New(api.Config{PublicURL: r.config.PublicURL, UploadLimit: r.config.UploadLimit}, api.Dependencies{
-		Automation: r.automation, TermExtraction: r.termExtraction, TextChecks: r.textChecks, DeliveryAssets: r.assets, DeliveryExports: r.exports, Events: r.events,
-		Ready: func(ctx context.Context) error { return postgres.Ready(ctx, r.db, r.config.DBSchema) }, LocalRead: localReader,
+		Automation: r.automation, TermExtraction: r.termExtraction, TermTasks: r.termTasks, Tasks: r.tasks, TextChecks: r.textChecks, DeliveryAssets: r.assets, DeliveryExports: r.exports, Events: r.events, PrefillResults: r.prefillResults, AnalysisResults: r.analysisResults,
+		Ready: r.Ready, LocalRead: localReader,
 		Editing: editingService, Documents: documentService, Access: accessService, Identity: identity, Terms: termService, Teams: teamService, Management: managementService, ManagementCommands: managementCommands, Projects: projectService, ProjectConfig: projectConfig, ProjectCreation: projectCreation, Requests: requestService, RequestCommands: requestCommands,
 	})
 }

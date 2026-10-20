@@ -11,13 +11,13 @@ import (
 type ProjectUserEdit struct{ ent.View }
 
 func (ProjectUserEdit) Annotations() []schema.Annotation {
-	return []schema.Annotation{entsql.Annotation{Table: "project_user_edits"}}
+	return []schema.Annotation{entsql.Annotation{Table: "project_user_edit"}}
 }
 
 func (ProjectUserEdit) Fields() []ent.Field {
 	return []ent.Field{
 		field.Int64("user_id"),
 		field.Int64("project_id"),
-		field.Time("last_edited_at"),
+		field.Int64("last_edited_at"),
 	}
 }

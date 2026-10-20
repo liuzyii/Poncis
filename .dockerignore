@@ -13,7 +13,7 @@
 !frontend/public/**
 !deploy/
 !deploy/nginx/
-!deploy/nginx/production.conf
+!deploy/nginx/nginx.conf
 # Keep credentials and local files excluded even inside allowed source paths.
 private/
 docs/

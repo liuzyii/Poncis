@@ -5,11 +5,14 @@ package postgres
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/url"
 	"strconv"
 	"time"
 
+	"entgo.io/ent/dialect"
+	entsql "entgo.io/ent/dialect/sql"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -26,6 +29,7 @@ type Options struct {
 	Schema         string
 	SSLMode        string
 	MaxConnections int32
+	// MaxConnections mirrors PG_MAX_CONNECTIONS; it is not a per-service allocation.
 	// InitUser and InitPassword belong to the owning role that initializes an empty schema.
 	InitUser     string
 	InitPassword string
@@ -52,9 +56,7 @@ type DBTX interface {
 // NextID reserves an ID when a physical object key or frozen snapshot needs it before insertion.
 // Ordinary Ent inserts let the column default allocate it.
 func NextID(ctx context.Context, db DBTX) (int64, error) {
-	var id int64
-	err := db.QueryRow(ctx, `SELECT nextval('app.object_id_seq')`).Scan(&id)
-	return id, err
+	return Eval[int64](ctx, db, Call(NextValue, "app.object_id_seq"))
 }
 func ValidID(id int64) bool { return id > 0 }
 func One[T any](ctx context.Context, db DBTX, query string, args ...any) (T, error) {
@@ -88,16 +90,6 @@ func InTx(ctx context.Context, db TxBeginner, fn func(Tx) error) error {
 	return tx.Commit(ctx)
 }
 
-// BindEditActor sets transaction-local attribution after identity and permission checks.
-// A pooled read never sets persistent connection state; rollback also rolls back activity.
-func BindEditActor(ctx context.Context, db Tx, userID int64) error {
-	if !ValidID(userID) {
-		return errors.New("valid editing actor required")
-	}
-	_, err := db.Exec(ctx, `SELECT set_config('app.edit_actor_id',$1,true)`, strconv.FormatInt(userID, 10))
-	return err
-}
-
 // OpenInit opens a pool as the initialization role, which owns the schema. Without a separate
 // role the runtime role would create and therefore own the tables it is supposed to be
 // restricted from rewriting; that is refused rather than hidden.
@@ -117,7 +109,7 @@ func Open(ctx context.Context, c Options) (*pgxpool.Pool, error) {
 	query := url.Values{}
 	mode := c.SSLMode
 	if mode == "" {
-		mode = "prefer"
+		return nil, errors.New("DB_SSLMODE must be explicit")
 	}
 	query.Set("sslmode", mode)
 	address.RawQuery = query.Encode()
@@ -130,6 +122,10 @@ func Open(ctx context.Context, c Options) (*pgxpool.Pool, error) {
 	cfg.ConnConfig.RuntimeParams["statement_timeout"] = "30000"
 	cfg.ConnConfig.RuntimeParams["idle_in_transaction_session_timeout"] = "30000"
 	cfg.MaxConns = c.MaxConnections
+	// Grow only on demand. Both services share the instance's PostgreSQL limit;
+	// neither reserves a private quota or sizes itself from worker concurrency.
+	cfg.MinConns = 0
+	cfg.MinIdleConns = 0
 	cfg.MaxConnIdleTime = 5 * time.Minute
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
@@ -138,6 +134,24 @@ func Open(ctx context.Context, c Options) (*pgxpool.Pool, error) {
 	if err = pool.Ping(ctx); err != nil {
 		pool.Close()
 		return nil, err
+	}
+	// A pool setting cannot configure PostgreSQL itself. Refuse a stale container
+	// or external instance rather than claiming that the declared total is active.
+	setting, err := EntOne[struct{ Setting string }](ctx, pool,
+		entsql.Dialect(dialect.Postgres).Select("setting").
+			From(entsql.Table("pg_settings").Schema("pg_catalog")).
+			Where(entsql.EQ("name", "max_connections")))
+	actual, parseErr := strconv.ParseInt(setting.Setting, 10, 32)
+	if err != nil || parseErr != nil {
+		pool.Close()
+		if err != nil {
+			return nil, err
+		}
+		return nil, errors.New("could not read PostgreSQL max_connections")
+	}
+	if actual != int64(c.MaxConnections) {
+		pool.Close()
+		return nil, fmt.Errorf("PG_MAX_CONNECTIONS=%d differs from PostgreSQL max_connections=%d; apply the instance configuration first", c.MaxConnections, actual)
 	}
 	return pool, nil
 }

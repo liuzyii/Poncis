@@ -11,7 +11,7 @@ import (
 type MembershipRequest struct{ ent.Schema }
 
 func (MembershipRequest) Annotations() []schema.Annotation {
-	return []schema.Annotation{entsql.Annotation{Table: "membership_requests"}}
+	return []schema.Annotation{entsql.Annotation{Table: "membership_request"}}
 }
 
 func (MembershipRequest) Fields() []ent.Field {
@@ -21,13 +21,11 @@ func (MembershipRequest) Fields() []ent.Field {
 		field.Int64("team_id").Positive(),
 		field.Int64("user_id"),
 		field.Int64("created_by"),
-		field.String("creator_name_snapshot").Default("").Immutable(),
 		field.Int64("role_id").Optional().Nillable(),
 		field.String("status").Optional(),
 		field.Int64("version").Optional(),
-		field.Time("created_at").Optional(),
-		field.Time("expires_at"),
-		field.Int64("decided_by").Optional().Nillable(),
-		field.Time("decided_at").Optional().Nillable(),
+		field.Int64("created_at").Optional(),
+		field.Int64("expires_at"),
+		field.Int64("decided_at").Optional().Nillable(),
 	}
 }

@@ -14,15 +14,20 @@ import (
 	"poncis/backend/internal/biz/iam"
 )
 
-func TestOriginalProofreadingAndRestoreRoutesKeepThePublicContract(t *testing.T) {
+func TestSavedTranslationListKeepsThePublicContract(t *testing.T) {
 	gin.SetMode(gin.ReleaseMode)
 	const source int64 = 2440836320
 	const translation int64 = 2491169177
-	const history = "2524724415"
 	const account int64 = 2524724415
+	author := int64(1216469057)
 	repo := &commandRepository{
-		page: editing.SourcePage{Source: editing.Source{ID: source, ProjectID: 4106060478, FileVersionID: 2170419830, Content: "original", Version: 1, TextVersion: 1, Requirement: "required"}, Kind: "image", CurrentVersion: true},
-		pair: editing.Pair{Source: editing.SourceState{ID: source, ProjectID: 4106060478, TextVersion: 1, CurrentVersion: true}, TargetProjectID: 4106060478, Exists: true, Current: editing.Translation{ID: translation, Content: "translation", ContributorID: 1216469057, Version: 1, SourceTextVersion: 1}},
+		page: editing.SourcePage{Source: editing.Source{ID: source, ProjectID: 4106060478, PageID: 2170419830, Raw: "original", Requirement: "required"}, Kind: "image"},
+		pair: editing.Pair{Source: editing.SourceState{ID: source, ProjectID: 4106060478, PageID: 2170419830}, Exists: true,
+			Current: editing.Translation{ID: translation, SourceID: source, Content: "translation", CreatedBy: &author}},
+		records: []editing.Translation{
+			{ID: translation, SourceID: source, Content: "translation", CreatedBy: &author},
+			{ID: translation - 1, SourceID: source, Content: "older translation", CreatedBy: &author},
+		},
 	}
 	service, err := editing.NewService(repo)
 	if err != nil {
@@ -32,81 +37,128 @@ func TestOriginalProofreadingAndRestoreRoutesKeepThePublicContract(t *testing.T)
 	router := gin.New()
 	group := router.Group("/api", func(c *gin.Context) { c.Set("actor", iam.Account{ID: account}); c.Next() })
 	a.registerEditing(group)
-	request := func(method string, path string, body string) *httptest.ResponseRecorder {
+	request := func(method string, path string) *httptest.ResponseRecorder {
 		t.Helper()
 		recorder := httptest.NewRecorder()
-		req := httptest.NewRequest(method, path, strings.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-		router.ServeHTTP(recorder, req)
+		router.ServeHTTP(recorder, httptest.NewRequest(method, path, nil))
 		return recorder
 	}
-	for _, body := range []string{`{}`, `{"expected_version":null}`, `{"expected_version":0}`, `{"expected_version":1,"actor_id":"forged"}`, `{"expected_version":1,"line_break_after":true}`} {
-		if response := request(http.MethodPatch, "/api/sources/"+strconv.FormatInt(source, 10), body); response.Code != 400 {
-			t.Fatalf("invalid original patch returned %d: %s", response.Code, response.Body.String())
+	// The normal frontend save is POST /projects/:id/edits. These retired single-entry reads and
+	// writes had no production consumer, so their handlers are gone.
+	for _, retired := range []struct {
+		method string
+		path   string
+	}{
+		{http.MethodGet, "/api/sources/" + strconv.FormatInt(source, 10)},
+		{http.MethodPatch, "/api/sources/" + strconv.FormatInt(source, 10)},
+		{http.MethodPut, "/api/sources/" + strconv.FormatInt(source, 10) + "/translation"},
+		{http.MethodGet, "/api/translations/" + strconv.FormatInt(translation, 10)},
+		{http.MethodPatch, "/api/translations/" + strconv.FormatInt(translation, 10)},
+		{http.MethodGet, "/api/sources/" + strconv.FormatInt(source, 10) + "/proof"},
+		{http.MethodPut, "/api/sources/" + strconv.FormatInt(source, 10) + "/proof"},
+		{http.MethodGet, "/api/proofs/" + strconv.FormatInt(translation, 10)},
+		{http.MethodGet, "/api/translations/" + strconv.FormatInt(translation, 10) + "/history"},
+		{http.MethodPost, "/api/translations/" + strconv.FormatInt(translation, 10) + "/restore"},
+		{http.MethodGet, "/api/proofs/" + strconv.FormatInt(translation, 10) + "/history"},
+		{http.MethodPost, "/api/proofs/" + strconv.FormatInt(translation, 10) + "/restore"},
+		{http.MethodGet, "/api/sources/" + strconv.FormatInt(source, 10) + "/history"},
+		{http.MethodGet, "/api/translations/" + strconv.FormatInt(translation, 10) + "/selection"},
+		{http.MethodGet, "/api/sources/" + strconv.FormatInt(source, 10) + "/translation/confirm"},
+	} {
+		if response := request(retired.method, retired.path); response.Code != 404 {
+			t.Fatalf("removed route remained registered: %s %s %d", retired.method, retired.path, response.Code)
 		}
 	}
-	response := request(http.MethodPatch, "/api/sources/"+strconv.FormatInt(source, 10), `{"expected_version":1,"content":"new original\nsecond line","clear_position":true}`)
+	response := request(http.MethodGet, "/api/sources/"+strconv.FormatInt(source, 10)+"/translations")
 	if response.Code != 200 {
-		t.Fatalf("original edit returned %d: %s", response.Code, response.Body.String())
+		t.Fatalf("saved-record query failed: %d %s", response.Code, response.Body.String())
 	}
-	var original map[string]any
-	if err := json.Unmarshal(response.Body.Bytes(), &original); err != nil {
-		t.Fatal(err)
-	}
-	for _, field := range []string{"id", "file_version_id", "order_key", "content", "x", "y", "position_type", "requirement", "archived", "text_version", "version"} {
-		if _, ok := original[field]; !ok {
-			t.Fatalf("missing source JSON field %s", field)
-		}
-	}
-	if original["x"] != nil || original["y"] != nil || original["version"] != float64(2) || original["text_version"] != float64(2) {
-		t.Fatal("original DTO changed version/null contract")
-	}
-	if original["content"] != "new original\nsecond line" {
-		t.Fatal("original edit changed the user's line breaks")
-	}
-	if _, exists := original["line_break_after"]; exists {
-		t.Fatal("removed line-break control leaked into the response")
-	}
-	if response := request(http.MethodPatch, "/api/sources/"+strconv.FormatInt(source, 10), `{"expected_version":1,"content":"stale"}`); response.Code != 409 {
-		t.Fatal("stale original patch was not a conflict")
-	}
-	for _, body := range []string{`{}`, `{"expected_version":null}`, `{"expected_version":0}`, `{"expected_version":-1}`} {
-		if response := request(http.MethodPut, "/api/translations/"+strconv.FormatInt(translation, 10)+"/selection", body); response.Code != 400 {
-			t.Fatalf("invalid proofreading version returned %d", response.Code)
-		}
-	}
-	if response := request(http.MethodPut, "/api/translations/"+strconv.FormatInt(translation, 10)+"/selection", `{"expected_version":1}`); response.Code != 200 || !repo.pair.Current.Selected || repo.pair.Current.SelectorID == nil || *repo.pair.Current.SelectorID != account {
-		t.Fatalf("confirmation identity/route failed: %d %s", response.Code, response.Body.String())
-	}
-	if response := request(http.MethodDelete, "/api/translations/"+strconv.FormatInt(translation, 10)+"/selection", `{"expected_version":1}`); response.Code != 409 || !repo.pair.Current.Selected {
-		t.Fatal("stale cancellation changed current confirmation")
-	}
-	if response := request(http.MethodDelete, "/api/translations/"+strconv.FormatInt(translation, 10)+"/selection", `{"expected_version":2}`); response.Code != 200 || repo.pair.Current.Selected || repo.pair.Current.SelectorID != nil {
-		t.Fatal("DELETE did not withdraw confirmation")
-	}
-	response = request(http.MethodPost, "/api/translations/"+strconv.FormatInt(translation, 10)+"/restore", `{"history_id":"`+history+`"}`)
-	if response.Code != 200 || repo.pair.Current.ID != translation || repo.pair.Current.ContributorID != 1216469057 || repo.pair.Current.Content != "historical text" || repo.pair.Current.Version != 4 || repo.pair.Current.UpdatedBy == nil || *repo.pair.Current.UpdatedBy != account {
-		t.Fatalf("human restore changed shared identity or failed to advance history: %d %s", response.Code, response.Body.String())
-	}
-	if response := request(http.MethodGet, "/api/sources/"+strconv.FormatInt(source, 10), ""); response.Code != 200 || !strings.Contains(response.Body.String(), "new original") {
-		t.Fatal("original GET did not use the new reader")
-	}
-	if response := request(http.MethodGet, "/api/translations/"+strconv.FormatInt(translation, 10), ""); response.Code != 200 || !strings.Contains(response.Body.String(), "historical text") {
-		t.Fatal("translation GET did not use the new reader")
-	}
-	for _, path := range []string{"/api/sources/" + strconv.FormatInt(source, 10) + "/history", "/api/translations/" + strconv.FormatInt(translation, 10) + "/history"} {
-		if response := request(http.MethodGet, path, ""); response.Code != 200 || strings.TrimSpace(response.Body.String()) != "[]" {
-			t.Fatalf("empty history changed public array contract: %d %s", response.Code, response.Body.String())
-		}
-	}
-	if response := request(http.MethodGet, "/api/sources/"+strconv.FormatInt(source, 10)+"/translations", ""); response.Code != 400 {
-		t.Fatal("missing target query accepted")
-	}
-	if response := request(http.MethodGet, "/api/sources/"+strconv.FormatInt(source, 10)+"/translations?target_id="+history, ""); response.Code != 200 {
-		t.Fatal("shared translation query failed")
+	var records []map[string]any
+	if err := json.Unmarshal(response.Body.Bytes(), &records); err != nil || len(records) != 2 || records[0]["content"] != "translation" {
+		t.Fatalf("saved records lost their order or content: %s", response.Body.String())
 	}
 	repo.pair.Exists = false
-	if response := request(http.MethodGet, "/api/sources/"+strconv.FormatInt(source, 10)+"/translations?target_id="+history, ""); response.Code != 200 || strings.TrimSpace(response.Body.String()) != "[]" {
-		t.Fatal("missing current text became null or a fake translation")
+	repo.records = nil
+	if response := request(http.MethodGet, "/api/sources/"+strconv.FormatInt(source, 10)+"/translations"); response.Code != 200 || strings.TrimSpace(response.Body.String()) != "[]" {
+		t.Fatal("missing saved texts became null or a fake translation")
+	}
+}
+
+func TestProofRoutesAppendRetainedRecords(t *testing.T) {
+	gin.SetMode(gin.ReleaseMode)
+	const source int64 = 2440836321
+	const proofID int64 = 99
+	const project int64 = 4106060478
+	const account int64 = 2524724415
+	author := int64(77)
+	repo := &commandRepository{
+		page:  editing.SourcePage{Source: editing.Source{ID: source, ProjectID: project, PageID: 1, Raw: "original", Requirement: "required"}, Kind: "image"},
+		proof: editing.ProofPair{Source: editing.SourceState{ID: source, ProjectID: project}, Exists: true, Current: editing.Proof{ID: proofID, ProjectID: project, SourceID: source, Content: "old proof", CreatedBy: &author}},
+		proofs: []editing.Proof{
+			{ID: proofID, ProjectID: project, SourceID: source, Content: "old proof", CreatedBy: &author},
+			{ID: 98, ProjectID: project, SourceID: source, Content: "earlier proof", CreatedBy: &author},
+		},
+	}
+	service, err := editing.NewService(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &API{Dependencies: Dependencies{Editing: service}}
+	router := gin.New()
+	group := router.Group("/api", func(c *gin.Context) { c.Set("actor", iam.Account{ID: account}); c.Next() })
+	a.registerProofs(group)
+	request := func(method string, path string) *httptest.ResponseRecorder {
+		t.Helper()
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, httptest.NewRequest(method, path, nil))
+		return recorder
+	}
+	for _, retired := range []struct {
+		method string
+		path   string
+	}{
+		{http.MethodGet, "/api/sources/" + strconv.FormatInt(source, 10) + "/proof"},
+		{http.MethodPut, "/api/sources/" + strconv.FormatInt(source, 10) + "/proof"},
+		{http.MethodGet, "/api/proofs/" + strconv.FormatInt(proofID, 10)},
+		{http.MethodGet, "/api/proofs/" + strconv.FormatInt(proofID, 10) + "/history"},
+		{http.MethodPost, "/api/proofs/" + strconv.FormatInt(proofID, 10) + "/restore"},
+	} {
+		if response := request(retired.method, retired.path); response.Code != 404 {
+			t.Fatalf("removed proof route remained registered: %s %s %d", retired.method, retired.path, response.Code)
+		}
+	}
+	response := request(http.MethodGet, "/api/sources/"+strconv.FormatInt(source, 10)+"/proofs")
+	if response.Code != 200 || !strings.Contains(response.Body.String(), "old proof") || !strings.Contains(response.Body.String(), "earlier proof") {
+		t.Fatalf("retained proof records were not listed: %d %s", response.Code, response.Body.String())
+	}
+	response = request(http.MethodPost, "/api/sources/"+strconv.FormatInt(source, 10)+"/proofs/98/restore")
+	if response.Code != 200 {
+		t.Fatalf("proof restore failed: %d %s", response.Code, response.Body.String())
+	}
+	var saved map[string]any
+	if err := json.Unmarshal(response.Body.Bytes(), &saved); err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{"id", "project_id", "source_id", "content", "created_by", "creator_name", "created_at"} {
+		if _, ok := saved[field]; !ok {
+			t.Fatalf("missing saved-proof JSON field %s", field)
+		}
+	}
+	for _, removed := range []string{"contributor_id", "updated_by", "updated_at", "proof_id", "editor_name", "occurred_at", "recorded_at"} {
+		if _, ok := saved[removed]; ok {
+			t.Fatalf("removed proof field exposed: %s", removed)
+		}
+	}
+	if saved["project_id"] != strconv.FormatInt(project, 10) || saved["content"] != "earlier proof" || saved["created_by"] != strconv.FormatInt(account, 10) {
+		t.Fatal("proof identity or attribution changed", saved)
+	}
+	if len(repo.proofs) != 3 || repo.proofs[0].Content != "earlier proof" || repo.proofs[0].CreatedBy == nil || *repo.proofs[0].CreatedBy != account {
+		t.Fatalf("proof restore must append a newly attributed record: %+v", repo.proofs)
+	}
+	if response := request(http.MethodPost, "/api/sources/"+strconv.FormatInt(source, 10)+"/proofs/0/restore"); response.Code != 400 {
+		t.Fatal("missing record id accepted for proof restore")
+	}
+	if response := request(http.MethodPost, "/api/sources/"+strconv.FormatInt(source, 10)+"/proofs/777777/restore"); response.Code != 404 {
+		t.Fatalf("unknown proof record accepted: %d %s", response.Code, response.Body.String())
 	}
 }

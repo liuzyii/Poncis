@@ -10,6 +10,9 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
+	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -37,6 +40,7 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: cfg.LogLevel})))
 	switch args[0] {
 	case "healthcheck":
 		return healthcheck(ctx, cfg, args[1:])
@@ -71,6 +75,7 @@ func healthcheck(ctx context.Context, cfg conf.Config, args []string) error {
 	f := flags("healthcheck")
 	address := f.String("url", "http://localhost:8080/readyz", "server readiness URL")
 	age := f.Duration("max-heartbeat-age", 60*time.Second, "worker heartbeat maximum age")
+	pidFile := f.String("pid-file", "", "optional managed worker instance record")
 	if err := f.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -78,6 +83,18 @@ func healthcheck(ctx context.Context, cfg conf.Config, args []string) error {
 		return errors.New("healthcheck takes only flags and requires a positive heartbeat age")
 	}
 	if args[0] == "worker" {
+		if *pidFile != "" {
+			raw, err := os.ReadFile(*pidFile)
+			fields := strings.Fields(string(raw))
+			if err != nil || len(fields) != 4 || fields[3] != "worker" {
+				return errors.New("invalid managed worker record")
+			}
+			pid, err := strconv.Atoi(fields[0])
+			if err != nil {
+				return err
+			}
+			return bootstrap.CheckHeartbeat(cfg.HeartbeatFile, *age, bootstrap.Heartbeat{PID: pid, Started: fields[1], Boot: fields[2]})
+		}
 		return bootstrap.CheckHeartbeat(cfg.HeartbeatFile, *age)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, *address, nil)
@@ -183,10 +200,14 @@ func serveHTTP(ctx context.Context, runtime *bootstrap.Runtime, listen string) e
 	if err != nil {
 		return err
 	}
-	// Keep notifications available while active HTTP requests drain during shutdown.
+	// Keep listeners alive until HTTP and hijacked WebSockets have drained.
 	eventsCtx, eventStop := context.WithCancel(context.Background())
-	defer eventStop()
-	go runtime.ServeEvents(eventsCtx)
+	var listeners sync.WaitGroup
+	for _, serve := range []func(context.Context){runtime.ServeEvents, runtime.ServeResults} {
+		listeners.Add(1)
+		go func() { defer listeners.Done(); serve(eventsCtx) }()
+	}
+	defer func() { httpAPI.CloseStreams(); eventStop(); listeners.Wait() }()
 	server := &http.Server{Addr: listen, Handler: httpAPI.Handler(), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 * 1024}
 	defer func() { _ = server.Close() }()
 	done := make(chan error, 1)
@@ -201,6 +222,7 @@ func serveHTTP(ctx context.Context, runtime *bootstrap.Runtime, listen string) e
 	case <-ctx.Done():
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 		defer cancel()
+		httpAPI.CloseStreams()
 		return server.Shutdown(shutdownCtx)
 	}
 }

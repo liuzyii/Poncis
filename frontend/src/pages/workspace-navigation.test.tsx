@@ -11,13 +11,14 @@ const fixtures=vi.hoisted(()=>({
 }));
 vi.mock("../lib/queries",()=>({useProjectSet:()=>({isSuccess:true,data:{project_set:fixtures.sets[0],permissions:fixtures.permissions}}),useProjectSets:()=>({data:fixtures.sets}),useProjects:()=>({data:fixtures.projects}),useMyTeam:()=>({data:{id:"team"}}),useProject:()=>({data:{targets:[]}})}));
 vi.mock("@tanstack/react-router",()=>({useParams:()=>({projectSetId:"work"}),useSearch:()=>({}),useNavigate:()=>vi.fn(),Link:({to,params,children,...props}:any)=><a href={Object.entries(params||{}).reduce((url,[key,value])=>url.replace(`$${key}`,String(value)),to)} {...props}>{children}</a>}));
-vi.mock("../components/term-tables",()=>({useTermBases:()=>({isSuccess:true,data:{id:"series",project_set_id:"work",source_language:"ja",target_language:"zh-TW"}}),TermForm:()=>null,TermRows:()=>null,ExtractTermsButton:()=>null}));
+vi.mock("../lib/term-queries",()=>({useTermBase:()=>({isSuccess:true,data:{id:"series",project_set_id:"work",source_language:"ja",target_language:"zh-TW"}}),refreshTermQueries:vi.fn()}));
 vi.mock("../lib/api",()=>({listAll:async()=>[],api:vi.fn()}));
 function mount(content:React.ReactNode){render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}>{content}</QueryClientProvider>)}
 beforeEach(() => { fixtures.permissions = []; });
 
 it("opens chapters under their work and finds a chapter inside a collapsed work",()=>{
  mount(<ProjectSetsPage/>);
+ fireEvent.click(screen.getByRole("button",{name:"展开东京故事"}));
  expect(screen.getByRole("link",{name:"第01话"}).getAttribute("href")).toBe("/projects/chapter-one");
  fireEvent.click(screen.getByRole("button",{name:"收起东京故事"}));
  expect(screen.queryByRole("link",{name:"第01话"})).toBeNull();
@@ -29,7 +30,7 @@ it("opens chapters under their work and finds a chapter inside a collapsed work"
 
 it("opens one work's terms inside the work without a table selector or chapter hierarchy",async()=>{
  mount(<TermTablesPage/>);
- expect(await screen.findByText("东京故事")).toBeTruthy();
+ expect(await screen.findByText(/东京故事/)).toBeTruthy();
  const back=screen.getByRole("link",{name:/返回项目集|东京故事|项目集/});
  expect(back.getAttribute("href")).toBe("/project-sets/work");
  expect(screen.queryByRole("navigation",{name:"术语库列表"})).toBeNull();

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"poncis/backend/internal/data/ent/asset"
 	"poncis/backend/internal/data/ent/predicate"
-	"time"
 
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
@@ -50,66 +49,6 @@ func (_u *AssetUpdate) AddProjectID(v int64) *AssetUpdate {
 	return _u
 }
 
-// ClearProjectID clears the value of the "project_id" field.
-func (_u *AssetUpdate) ClearProjectID() *AssetUpdate {
-	_u.mutation.ClearProjectID()
-	return _u
-}
-
-// SetTeamID sets the "team_id" field.
-func (_u *AssetUpdate) SetTeamID(v int64) *AssetUpdate {
-	_u.mutation.ResetTeamID()
-	_u.mutation.SetTeamID(v)
-	return _u
-}
-
-// SetNillableTeamID sets the "team_id" field if the given value is not nil.
-func (_u *AssetUpdate) SetNillableTeamID(v *int64) *AssetUpdate {
-	if v != nil {
-		_u.SetTeamID(*v)
-	}
-	return _u
-}
-
-// AddTeamID adds value to the "team_id" field.
-func (_u *AssetUpdate) AddTeamID(v int64) *AssetUpdate {
-	_u.mutation.AddTeamID(v)
-	return _u
-}
-
-// ClearTeamID clears the value of the "team_id" field.
-func (_u *AssetUpdate) ClearTeamID() *AssetUpdate {
-	_u.mutation.ClearTeamID()
-	return _u
-}
-
-// SetUserID sets the "user_id" field.
-func (_u *AssetUpdate) SetUserID(v int64) *AssetUpdate {
-	_u.mutation.ResetUserID()
-	_u.mutation.SetUserID(v)
-	return _u
-}
-
-// SetNillableUserID sets the "user_id" field if the given value is not nil.
-func (_u *AssetUpdate) SetNillableUserID(v *int64) *AssetUpdate {
-	if v != nil {
-		_u.SetUserID(*v)
-	}
-	return _u
-}
-
-// AddUserID adds value to the "user_id" field.
-func (_u *AssetUpdate) AddUserID(v int64) *AssetUpdate {
-	_u.mutation.AddUserID(v)
-	return _u
-}
-
-// ClearUserID clears the value of the "user_id" field.
-func (_u *AssetUpdate) ClearUserID() *AssetUpdate {
-	_u.mutation.ClearUserID()
-	return _u
-}
-
 // SetPurpose sets the "purpose" field.
 func (_u *AssetUpdate) SetPurpose(v string) *AssetUpdate {
 	_u.mutation.SetPurpose(v)
@@ -134,20 +73,6 @@ func (_u *AssetUpdate) SetName(v string) *AssetUpdate {
 func (_u *AssetUpdate) SetNillableName(v *string) *AssetUpdate {
 	if v != nil {
 		_u.SetName(*v)
-	}
-	return _u
-}
-
-// SetDisplayName sets the "display_name" field.
-func (_u *AssetUpdate) SetDisplayName(v string) *AssetUpdate {
-	_u.mutation.SetDisplayName(v)
-	return _u
-}
-
-// SetNillableDisplayName sets the "display_name" field if the given value is not nil.
-func (_u *AssetUpdate) SetNillableDisplayName(v *string) *AssetUpdate {
-	if v != nil {
-		_u.SetDisplayName(*v)
 	}
 	return _u
 }
@@ -196,60 +121,6 @@ func (_u *AssetUpdate) SetNillableContentType(v *string) *AssetUpdate {
 // ClearContentType clears the value of the "content_type" field.
 func (_u *AssetUpdate) ClearContentType() *AssetUpdate {
 	_u.mutation.ClearContentType()
-	return _u
-}
-
-// SetWidth sets the "width" field.
-func (_u *AssetUpdate) SetWidth(v int) *AssetUpdate {
-	_u.mutation.ResetWidth()
-	_u.mutation.SetWidth(v)
-	return _u
-}
-
-// SetNillableWidth sets the "width" field if the given value is not nil.
-func (_u *AssetUpdate) SetNillableWidth(v *int) *AssetUpdate {
-	if v != nil {
-		_u.SetWidth(*v)
-	}
-	return _u
-}
-
-// AddWidth adds value to the "width" field.
-func (_u *AssetUpdate) AddWidth(v int) *AssetUpdate {
-	_u.mutation.AddWidth(v)
-	return _u
-}
-
-// ClearWidth clears the value of the "width" field.
-func (_u *AssetUpdate) ClearWidth() *AssetUpdate {
-	_u.mutation.ClearWidth()
-	return _u
-}
-
-// SetHeight sets the "height" field.
-func (_u *AssetUpdate) SetHeight(v int) *AssetUpdate {
-	_u.mutation.ResetHeight()
-	_u.mutation.SetHeight(v)
-	return _u
-}
-
-// SetNillableHeight sets the "height" field if the given value is not nil.
-func (_u *AssetUpdate) SetNillableHeight(v *int) *AssetUpdate {
-	if v != nil {
-		_u.SetHeight(*v)
-	}
-	return _u
-}
-
-// AddHeight adds value to the "height" field.
-func (_u *AssetUpdate) AddHeight(v int) *AssetUpdate {
-	_u.mutation.AddHeight(v)
-	return _u
-}
-
-// ClearHeight clears the value of the "height" field.
-func (_u *AssetUpdate) ClearHeight() *AssetUpdate {
-	_u.mutation.ClearHeight()
 	return _u
 }
 
@@ -304,66 +175,6 @@ func (_u *AssetUpdate) SetNillableAccessState(v *string) *AssetUpdate {
 // ClearAccessState clears the value of the "access_state" field.
 func (_u *AssetUpdate) ClearAccessState() *AssetUpdate {
 	_u.mutation.ClearAccessState()
-	return _u
-}
-
-// SetUnavailableReason sets the "unavailable_reason" field.
-func (_u *AssetUpdate) SetUnavailableReason(v string) *AssetUpdate {
-	_u.mutation.SetUnavailableReason(v)
-	return _u
-}
-
-// SetNillableUnavailableReason sets the "unavailable_reason" field if the given value is not nil.
-func (_u *AssetUpdate) SetNillableUnavailableReason(v *string) *AssetUpdate {
-	if v != nil {
-		_u.SetUnavailableReason(*v)
-	}
-	return _u
-}
-
-// ClearUnavailableReason clears the value of the "unavailable_reason" field.
-func (_u *AssetUpdate) ClearUnavailableReason() *AssetUpdate {
-	_u.mutation.ClearUnavailableReason()
-	return _u
-}
-
-// SetRetention sets the "retention" field.
-func (_u *AssetUpdate) SetRetention(v string) *AssetUpdate {
-	_u.mutation.SetRetention(v)
-	return _u
-}
-
-// SetNillableRetention sets the "retention" field if the given value is not nil.
-func (_u *AssetUpdate) SetNillableRetention(v *string) *AssetUpdate {
-	if v != nil {
-		_u.SetRetention(*v)
-	}
-	return _u
-}
-
-// ClearRetention clears the value of the "retention" field.
-func (_u *AssetUpdate) ClearRetention() *AssetUpdate {
-	_u.mutation.ClearRetention()
-	return _u
-}
-
-// SetCreatedAt sets the "created_at" field.
-func (_u *AssetUpdate) SetCreatedAt(v time.Time) *AssetUpdate {
-	_u.mutation.SetCreatedAt(v)
-	return _u
-}
-
-// SetNillableCreatedAt sets the "created_at" field if the given value is not nil.
-func (_u *AssetUpdate) SetNillableCreatedAt(v *time.Time) *AssetUpdate {
-	if v != nil {
-		_u.SetCreatedAt(*v)
-	}
-	return _u
-}
-
-// ClearCreatedAt clears the value of the "created_at" field.
-func (_u *AssetUpdate) ClearCreatedAt() *AssetUpdate {
-	_u.mutation.ClearCreatedAt()
 	return _u
 }
 
@@ -440,35 +251,11 @@ func (_u *AssetUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if value, ok := _u.mutation.AddedProjectID(); ok {
 		_spec.AddField(asset.FieldProjectID, field.TypeInt64, value)
 	}
-	if _u.mutation.ProjectIDCleared() {
-		_spec.ClearField(asset.FieldProjectID, field.TypeInt64)
-	}
-	if value, ok := _u.mutation.TeamID(); ok {
-		_spec.SetField(asset.FieldTeamID, field.TypeInt64, value)
-	}
-	if value, ok := _u.mutation.AddedTeamID(); ok {
-		_spec.AddField(asset.FieldTeamID, field.TypeInt64, value)
-	}
-	if _u.mutation.TeamIDCleared() {
-		_spec.ClearField(asset.FieldTeamID, field.TypeInt64)
-	}
-	if value, ok := _u.mutation.UserID(); ok {
-		_spec.SetField(asset.FieldUserID, field.TypeInt64, value)
-	}
-	if value, ok := _u.mutation.AddedUserID(); ok {
-		_spec.AddField(asset.FieldUserID, field.TypeInt64, value)
-	}
-	if _u.mutation.UserIDCleared() {
-		_spec.ClearField(asset.FieldUserID, field.TypeInt64)
-	}
 	if value, ok := _u.mutation.Purpose(); ok {
 		_spec.SetField(asset.FieldPurpose, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.Name(); ok {
 		_spec.SetField(asset.FieldName, field.TypeString, value)
-	}
-	if value, ok := _u.mutation.DisplayName(); ok {
-		_spec.SetField(asset.FieldDisplayName, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.SizeBytes(); ok {
 		_spec.SetField(asset.FieldSizeBytes, field.TypeInt64, value)
@@ -485,24 +272,6 @@ func (_u *AssetUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if _u.mutation.ContentTypeCleared() {
 		_spec.ClearField(asset.FieldContentType, field.TypeString)
 	}
-	if value, ok := _u.mutation.Width(); ok {
-		_spec.SetField(asset.FieldWidth, field.TypeInt, value)
-	}
-	if value, ok := _u.mutation.AddedWidth(); ok {
-		_spec.AddField(asset.FieldWidth, field.TypeInt, value)
-	}
-	if _u.mutation.WidthCleared() {
-		_spec.ClearField(asset.FieldWidth, field.TypeInt)
-	}
-	if value, ok := _u.mutation.Height(); ok {
-		_spec.SetField(asset.FieldHeight, field.TypeInt, value)
-	}
-	if value, ok := _u.mutation.AddedHeight(); ok {
-		_spec.AddField(asset.FieldHeight, field.TypeInt, value)
-	}
-	if _u.mutation.HeightCleared() {
-		_spec.ClearField(asset.FieldHeight, field.TypeInt)
-	}
 	if value, ok := _u.mutation.Checksum(); ok {
 		_spec.SetField(asset.FieldChecksum, field.TypeString, value)
 	}
@@ -517,24 +286,6 @@ func (_u *AssetUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.AccessStateCleared() {
 		_spec.ClearField(asset.FieldAccessState, field.TypeString)
-	}
-	if value, ok := _u.mutation.UnavailableReason(); ok {
-		_spec.SetField(asset.FieldUnavailableReason, field.TypeString, value)
-	}
-	if _u.mutation.UnavailableReasonCleared() {
-		_spec.ClearField(asset.FieldUnavailableReason, field.TypeString)
-	}
-	if value, ok := _u.mutation.Retention(); ok {
-		_spec.SetField(asset.FieldRetention, field.TypeString, value)
-	}
-	if _u.mutation.RetentionCleared() {
-		_spec.ClearField(asset.FieldRetention, field.TypeString)
-	}
-	if value, ok := _u.mutation.CreatedAt(); ok {
-		_spec.SetField(asset.FieldCreatedAt, field.TypeTime, value)
-	}
-	if _u.mutation.CreatedAtCleared() {
-		_spec.ClearField(asset.FieldCreatedAt, field.TypeTime)
 	}
 	if value, ok := _u.mutation.OperationKey(); ok {
 		_spec.SetField(asset.FieldOperationKey, field.TypeString, value)
@@ -585,66 +336,6 @@ func (_u *AssetUpdateOne) AddProjectID(v int64) *AssetUpdateOne {
 	return _u
 }
 
-// ClearProjectID clears the value of the "project_id" field.
-func (_u *AssetUpdateOne) ClearProjectID() *AssetUpdateOne {
-	_u.mutation.ClearProjectID()
-	return _u
-}
-
-// SetTeamID sets the "team_id" field.
-func (_u *AssetUpdateOne) SetTeamID(v int64) *AssetUpdateOne {
-	_u.mutation.ResetTeamID()
-	_u.mutation.SetTeamID(v)
-	return _u
-}
-
-// SetNillableTeamID sets the "team_id" field if the given value is not nil.
-func (_u *AssetUpdateOne) SetNillableTeamID(v *int64) *AssetUpdateOne {
-	if v != nil {
-		_u.SetTeamID(*v)
-	}
-	return _u
-}
-
-// AddTeamID adds value to the "team_id" field.
-func (_u *AssetUpdateOne) AddTeamID(v int64) *AssetUpdateOne {
-	_u.mutation.AddTeamID(v)
-	return _u
-}
-
-// ClearTeamID clears the value of the "team_id" field.
-func (_u *AssetUpdateOne) ClearTeamID() *AssetUpdateOne {
-	_u.mutation.ClearTeamID()
-	return _u
-}
-
-// SetUserID sets the "user_id" field.
-func (_u *AssetUpdateOne) SetUserID(v int64) *AssetUpdateOne {
-	_u.mutation.ResetUserID()
-	_u.mutation.SetUserID(v)
-	return _u
-}
-
-// SetNillableUserID sets the "user_id" field if the given value is not nil.
-func (_u *AssetUpdateOne) SetNillableUserID(v *int64) *AssetUpdateOne {
-	if v != nil {
-		_u.SetUserID(*v)
-	}
-	return _u
-}
-
-// AddUserID adds value to the "user_id" field.
-func (_u *AssetUpdateOne) AddUserID(v int64) *AssetUpdateOne {
-	_u.mutation.AddUserID(v)
-	return _u
-}
-
-// ClearUserID clears the value of the "user_id" field.
-func (_u *AssetUpdateOne) ClearUserID() *AssetUpdateOne {
-	_u.mutation.ClearUserID()
-	return _u
-}
-
 // SetPurpose sets the "purpose" field.
 func (_u *AssetUpdateOne) SetPurpose(v string) *AssetUpdateOne {
 	_u.mutation.SetPurpose(v)
@@ -669,20 +360,6 @@ func (_u *AssetUpdateOne) SetName(v string) *AssetUpdateOne {
 func (_u *AssetUpdateOne) SetNillableName(v *string) *AssetUpdateOne {
 	if v != nil {
 		_u.SetName(*v)
-	}
-	return _u
-}
-
-// SetDisplayName sets the "display_name" field.
-func (_u *AssetUpdateOne) SetDisplayName(v string) *AssetUpdateOne {
-	_u.mutation.SetDisplayName(v)
-	return _u
-}
-
-// SetNillableDisplayName sets the "display_name" field if the given value is not nil.
-func (_u *AssetUpdateOne) SetNillableDisplayName(v *string) *AssetUpdateOne {
-	if v != nil {
-		_u.SetDisplayName(*v)
 	}
 	return _u
 }
@@ -731,60 +408,6 @@ func (_u *AssetUpdateOne) SetNillableContentType(v *string) *AssetUpdateOne {
 // ClearContentType clears the value of the "content_type" field.
 func (_u *AssetUpdateOne) ClearContentType() *AssetUpdateOne {
 	_u.mutation.ClearContentType()
-	return _u
-}
-
-// SetWidth sets the "width" field.
-func (_u *AssetUpdateOne) SetWidth(v int) *AssetUpdateOne {
-	_u.mutation.ResetWidth()
-	_u.mutation.SetWidth(v)
-	return _u
-}
-
-// SetNillableWidth sets the "width" field if the given value is not nil.
-func (_u *AssetUpdateOne) SetNillableWidth(v *int) *AssetUpdateOne {
-	if v != nil {
-		_u.SetWidth(*v)
-	}
-	return _u
-}
-
-// AddWidth adds value to the "width" field.
-func (_u *AssetUpdateOne) AddWidth(v int) *AssetUpdateOne {
-	_u.mutation.AddWidth(v)
-	return _u
-}
-
-// ClearWidth clears the value of the "width" field.
-func (_u *AssetUpdateOne) ClearWidth() *AssetUpdateOne {
-	_u.mutation.ClearWidth()
-	return _u
-}
-
-// SetHeight sets the "height" field.
-func (_u *AssetUpdateOne) SetHeight(v int) *AssetUpdateOne {
-	_u.mutation.ResetHeight()
-	_u.mutation.SetHeight(v)
-	return _u
-}
-
-// SetNillableHeight sets the "height" field if the given value is not nil.
-func (_u *AssetUpdateOne) SetNillableHeight(v *int) *AssetUpdateOne {
-	if v != nil {
-		_u.SetHeight(*v)
-	}
-	return _u
-}
-
-// AddHeight adds value to the "height" field.
-func (_u *AssetUpdateOne) AddHeight(v int) *AssetUpdateOne {
-	_u.mutation.AddHeight(v)
-	return _u
-}
-
-// ClearHeight clears the value of the "height" field.
-func (_u *AssetUpdateOne) ClearHeight() *AssetUpdateOne {
-	_u.mutation.ClearHeight()
 	return _u
 }
 
@@ -839,66 +462,6 @@ func (_u *AssetUpdateOne) SetNillableAccessState(v *string) *AssetUpdateOne {
 // ClearAccessState clears the value of the "access_state" field.
 func (_u *AssetUpdateOne) ClearAccessState() *AssetUpdateOne {
 	_u.mutation.ClearAccessState()
-	return _u
-}
-
-// SetUnavailableReason sets the "unavailable_reason" field.
-func (_u *AssetUpdateOne) SetUnavailableReason(v string) *AssetUpdateOne {
-	_u.mutation.SetUnavailableReason(v)
-	return _u
-}
-
-// SetNillableUnavailableReason sets the "unavailable_reason" field if the given value is not nil.
-func (_u *AssetUpdateOne) SetNillableUnavailableReason(v *string) *AssetUpdateOne {
-	if v != nil {
-		_u.SetUnavailableReason(*v)
-	}
-	return _u
-}
-
-// ClearUnavailableReason clears the value of the "unavailable_reason" field.
-func (_u *AssetUpdateOne) ClearUnavailableReason() *AssetUpdateOne {
-	_u.mutation.ClearUnavailableReason()
-	return _u
-}
-
-// SetRetention sets the "retention" field.
-func (_u *AssetUpdateOne) SetRetention(v string) *AssetUpdateOne {
-	_u.mutation.SetRetention(v)
-	return _u
-}
-
-// SetNillableRetention sets the "retention" field if the given value is not nil.
-func (_u *AssetUpdateOne) SetNillableRetention(v *string) *AssetUpdateOne {
-	if v != nil {
-		_u.SetRetention(*v)
-	}
-	return _u
-}
-
-// ClearRetention clears the value of the "retention" field.
-func (_u *AssetUpdateOne) ClearRetention() *AssetUpdateOne {
-	_u.mutation.ClearRetention()
-	return _u
-}
-
-// SetCreatedAt sets the "created_at" field.
-func (_u *AssetUpdateOne) SetCreatedAt(v time.Time) *AssetUpdateOne {
-	_u.mutation.SetCreatedAt(v)
-	return _u
-}
-
-// SetNillableCreatedAt sets the "created_at" field if the given value is not nil.
-func (_u *AssetUpdateOne) SetNillableCreatedAt(v *time.Time) *AssetUpdateOne {
-	if v != nil {
-		_u.SetCreatedAt(*v)
-	}
-	return _u
-}
-
-// ClearCreatedAt clears the value of the "created_at" field.
-func (_u *AssetUpdateOne) ClearCreatedAt() *AssetUpdateOne {
-	_u.mutation.ClearCreatedAt()
 	return _u
 }
 
@@ -1005,35 +568,11 @@ func (_u *AssetUpdateOne) sqlSave(ctx context.Context) (_node *Asset, err error)
 	if value, ok := _u.mutation.AddedProjectID(); ok {
 		_spec.AddField(asset.FieldProjectID, field.TypeInt64, value)
 	}
-	if _u.mutation.ProjectIDCleared() {
-		_spec.ClearField(asset.FieldProjectID, field.TypeInt64)
-	}
-	if value, ok := _u.mutation.TeamID(); ok {
-		_spec.SetField(asset.FieldTeamID, field.TypeInt64, value)
-	}
-	if value, ok := _u.mutation.AddedTeamID(); ok {
-		_spec.AddField(asset.FieldTeamID, field.TypeInt64, value)
-	}
-	if _u.mutation.TeamIDCleared() {
-		_spec.ClearField(asset.FieldTeamID, field.TypeInt64)
-	}
-	if value, ok := _u.mutation.UserID(); ok {
-		_spec.SetField(asset.FieldUserID, field.TypeInt64, value)
-	}
-	if value, ok := _u.mutation.AddedUserID(); ok {
-		_spec.AddField(asset.FieldUserID, field.TypeInt64, value)
-	}
-	if _u.mutation.UserIDCleared() {
-		_spec.ClearField(asset.FieldUserID, field.TypeInt64)
-	}
 	if value, ok := _u.mutation.Purpose(); ok {
 		_spec.SetField(asset.FieldPurpose, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.Name(); ok {
 		_spec.SetField(asset.FieldName, field.TypeString, value)
-	}
-	if value, ok := _u.mutation.DisplayName(); ok {
-		_spec.SetField(asset.FieldDisplayName, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.SizeBytes(); ok {
 		_spec.SetField(asset.FieldSizeBytes, field.TypeInt64, value)
@@ -1050,24 +589,6 @@ func (_u *AssetUpdateOne) sqlSave(ctx context.Context) (_node *Asset, err error)
 	if _u.mutation.ContentTypeCleared() {
 		_spec.ClearField(asset.FieldContentType, field.TypeString)
 	}
-	if value, ok := _u.mutation.Width(); ok {
-		_spec.SetField(asset.FieldWidth, field.TypeInt, value)
-	}
-	if value, ok := _u.mutation.AddedWidth(); ok {
-		_spec.AddField(asset.FieldWidth, field.TypeInt, value)
-	}
-	if _u.mutation.WidthCleared() {
-		_spec.ClearField(asset.FieldWidth, field.TypeInt)
-	}
-	if value, ok := _u.mutation.Height(); ok {
-		_spec.SetField(asset.FieldHeight, field.TypeInt, value)
-	}
-	if value, ok := _u.mutation.AddedHeight(); ok {
-		_spec.AddField(asset.FieldHeight, field.TypeInt, value)
-	}
-	if _u.mutation.HeightCleared() {
-		_spec.ClearField(asset.FieldHeight, field.TypeInt)
-	}
 	if value, ok := _u.mutation.Checksum(); ok {
 		_spec.SetField(asset.FieldChecksum, field.TypeString, value)
 	}
@@ -1082,24 +603,6 @@ func (_u *AssetUpdateOne) sqlSave(ctx context.Context) (_node *Asset, err error)
 	}
 	if _u.mutation.AccessStateCleared() {
 		_spec.ClearField(asset.FieldAccessState, field.TypeString)
-	}
-	if value, ok := _u.mutation.UnavailableReason(); ok {
-		_spec.SetField(asset.FieldUnavailableReason, field.TypeString, value)
-	}
-	if _u.mutation.UnavailableReasonCleared() {
-		_spec.ClearField(asset.FieldUnavailableReason, field.TypeString)
-	}
-	if value, ok := _u.mutation.Retention(); ok {
-		_spec.SetField(asset.FieldRetention, field.TypeString, value)
-	}
-	if _u.mutation.RetentionCleared() {
-		_spec.ClearField(asset.FieldRetention, field.TypeString)
-	}
-	if value, ok := _u.mutation.CreatedAt(); ok {
-		_spec.SetField(asset.FieldCreatedAt, field.TypeTime, value)
-	}
-	if _u.mutation.CreatedAtCleared() {
-		_spec.ClearField(asset.FieldCreatedAt, field.TypeTime)
 	}
 	if value, ok := _u.mutation.OperationKey(); ok {
 		_spec.SetField(asset.FieldOperationKey, field.TypeString, value)

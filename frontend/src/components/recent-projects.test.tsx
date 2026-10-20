@@ -4,7 +4,7 @@ import { RecentProjects, latestProjects, recentProjectLimit } from "./recent-pro
 import type { RecentProject } from "../lib/types";
 
 const project = (id: string, last_edited_at: string, status = "active"): RecentProject => ({
- id,name:id,team_id:"team",description:"",source_language:"ja",tags:[],version:1,
+ id,name:id,team_id:"team",description:"",source_language:"ja",version:1,
  project_set_name:"作品",created_at:"2030-01-01T00:00:00Z",last_edited_at,status,
 });
 vi.mock("@tanstack/react-router",()=>({Link:({children,params,...props}:any)=><a {...props} href={`/projects/${params.projectId}`}>{children}</a>}));

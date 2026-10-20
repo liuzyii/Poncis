@@ -3,17 +3,23 @@ import { act, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { useCollaboration } from "./queries";
-import { useWorkspace } from "./store";
+import { sourceDraftKey, useWorkspace } from "./store";
+import { receiveAutomationResult } from "./automation-drafts";
+import type { AnalysisTask, PageDetail, Source } from "./types";
 
 class Socket {
   static instances: Socket[] = [];
   onopen?: () => void;
-  onmessage?: () => void;
+  onmessage?: (event?: { data: string }) => void;
   onclose?: (event: { code: number }) => void;
   onerror?: () => void;
   constructor() { Socket.instances.push(this); }
   close() { this.onclose?.({ code: 1000 }); }
 }
+
+const notification = (kind: string) => ({
+  data: JSON.stringify({ project_id: "chapter", object_id: "1", kind }),
+});
 
 function setup() {
   vi.useFakeTimers();
@@ -24,7 +30,7 @@ function setup() {
   const refresh = vi.spyOn(client, "invalidateQueries").mockResolvedValue();
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
   const hook = renderHook(() => useCollaboration("chapter"), { wrapper });
-  return { ...hook, refresh, socket: Socket.instances.at(-1)! };
+  return { ...hook, client, refresh, socket: Socket.instances.at(-1)! };
 }
 
 afterEach(() => {
@@ -37,17 +43,70 @@ afterEach(() => {
 
 it("coalesces a batch of collaboration events without cancelling active reads or polling tasks", async () => {
   const { refresh, socket } = setup();
-  act(() => { socket.onopen?.(); for (let n = 0; n < 20; n++) socket.onmessage?.(); });
+  act(() => {
+    socket.onopen?.();
+    // Real project events, including the task kinds emitted by prefill/analysis/export.
+    for (let n = 0; n < 20; n++) socket.onmessage?.(notification(["page", "prefill", "analysis", "export"][n % 4]));
+  });
   expect(refresh).not.toHaveBeenCalled();
   await act(async () => vi.advanceTimersByTimeAsync(80));
   expect(refresh).toHaveBeenCalledTimes(1);
   expect(refresh.mock.calls[0][1]).toEqual({ cancelRefetch: false });
   const predicate = refresh.mock.calls[0][0]!.predicate!;
-  expect(predicate({ queryKey: ["task", "prefill", "1"] } as never)).toBe(false);
+  expect(predicate({ queryKey: ["task-runs", "account", "team", 1] } as never)).toBe(false);
+  expect(predicate({ queryKey: ["task-run-detail", "account", "team", 1] } as never)).toBe(false);
+  expect(predicate({ queryKey: ["task-result-discovery", "account", "team", 1] } as never)).toBe(false);
+  expect(predicate({ queryKey: ["task-output", "account", "team", 1, "prefill", "1"] } as never)).toBe(false);
   expect(predicate({ queryKey: ["me"] } as never)).toBe(false);
   expect(predicate({ queryKey: ["asset-url", "image", "cover"] } as never)).toBe(false);
   expect(predicate({ queryKey: ["asset-ratio", "image"] } as never)).toBe(false);
   expect(predicate({ queryKey: ["progress", "chapter"] } as never)).toBe(true);
+});
+it("refreshes content for a task notification instead of dropping the event", async () => {
+  const { refresh, socket } = setup();
+  act(() => socket.onmessage?.(notification("prefill")));
+  await act(async () => vi.advanceTimersByTimeAsync(80));
+  expect(refresh).toHaveBeenCalledTimes(1);
+  const predicate = refresh.mock.calls[0][0]!.predicate!;
+  expect(predicate({ queryKey: ["task-runs", "account", "team", 1] } as never)).toBe(false);
+  expect(predicate({ queryKey: ["progress", "chapter"] } as never)).toBe(true);
+});
+
+it("defers an early websocket result so the initiating HTTP command keeps its overwrite choice", async () => {
+  const { client, socket } = setup();
+  vi.useRealTimers();
+  useWorkspace.setState({ draftHydrationReady: true });
+  const source: Source = { id: "source", page_id: "page", raw: "已有原文", x: 0.2, y: 0.3, position_type: "inside", order: 1 };
+  const detail: PageDetail = {
+    page: { id: "page", project_id: "chapter", name: "page.jpg", display_name: "本页", kind: "image", order_key: 1, asset_id: "asset" },
+    sources: [source],
+  };
+  const task: AnalysisTask = {
+    id: "task", queued_at: "2026-10-19T00:00:00Z", project_id: "chapter", page_id: "page", status: "succeeded",
+    captured_sources: [source], result: { items: [{ item_key: "source", source_id: "source", order: 1, content: "重新提取的原文", x:0.2,y:0.3,position_type:"inside", translation: "" }] },
+  };
+  const sent = { actorId: "account", teamId: "team-one", identity: useWorkspace.getState().identityVersion, projectId: "chapter", pageId: "page" };
+  const context = { userId: sent.actorId, teamId: sent.teamId, identityVersion: sent.identity, projectId: sent.projectId };
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify(detail)));
+  client.setQueryData(["page", "page"], detail);
+  let finish!: () => void;
+  const mutation = client.getMutationCache().build(client, {
+    mutationKey: ["page-automation", "analysis"],
+    mutationFn: async (_input: typeof sent) => {
+      await new Promise<void>(resolve => { finish = resolve; });
+      return receiveAutomationResult(client, "analysis", task, context, { overwrite: true, drafts: {} });
+    },
+  });
+  const work = mutation.execute(sent);
+  await act(async () => {});
+  expect(finish).toBeDefined();
+  await act(async () => { socket.onmessage?.({ data: JSON.stringify({ kind: "analysis_result", project_id: "chapter", object_id: task.id, task }) }); });
+  expect(fetch).not.toHaveBeenCalled();
+  expect(useWorkspace.getState().receivedResults).toEqual({});
+  expect(useWorkspace.getState().drafts).toEqual({});
+  await act(async () => { finish(); expect(await work).toBe(1); });
+  expect(useWorkspace.getState().drafts[sourceDraftKey(source.id, sent.actorId)]).toEqual({ content: "重新提取的原文" });
+  expect(useWorkspace.getState().receivedResults["account:team-one:analysis:task:2026-10-19T00:00:00Z"]).toEqual({ received: true });
 });
 
 it("queues one final read for changes that arrive during a refresh", async () => {

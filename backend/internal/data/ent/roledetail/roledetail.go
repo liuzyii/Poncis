@@ -28,7 +28,7 @@ const (
 	// FieldPermissions holds the string denoting the permissions field in the database.
 	FieldPermissions = "permissions"
 	// Table holds the table name of the roledetail in the database.
-	Table = "role_details"
+	Table = "role_detail"
 )
 
 // Columns holds all SQL columns for roledetail fields.

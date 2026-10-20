@@ -1,5 +1,7 @@
 package storage
 
+import "time"
+
 // Config contains only the transport settings needed by object-store adapters.
 type Config struct {
 	StorageProvider string
@@ -17,4 +19,5 @@ type Config struct {
 	CDNKey          string
 	ProbeKey        string
 	OSSViaCDN       bool
+	ConnectTimeout  time.Duration
 }

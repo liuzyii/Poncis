@@ -1,8 +1,19 @@
 export interface TextLine {
   content: string;
-  order_key: number;
-  requirement: "required" | "separator";
+  order: number;
 }
+
+export type SourceRequirement = "required" | "separator";
+
+/**
+ * requirement is no longer stored by the source DTO: a text page's blank line is a separator,
+ * while every image entry (even one without recognized text) still expects a translation.
+ * Whitespace matches Go's unicode.IsSpace exactly; FEFF is not whitespace.
+ */
+const goWhitespace = /[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]/g;
+
+export const sourceRequirement = (raw: string, kind?: string): SourceRequirement =>
+  kind === "text" && !raw.replace(goWhitespace, "") ? "separator" : "required";
 
 export const maxContentCharacters = 1000;
 
@@ -23,10 +34,9 @@ export function validateContentLength(content: string, label = "正文") {
 // Keep each original line ending in its content, without a phantom trailing row.
 export function splitText(text: string): TextLine[] {
   const lines = text.match(/[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+$/g) || [];
-  return lines.map((content, order_key) => ({
+  return lines.map((content, index) => ({
     content,
-    order_key,
-    requirement: content.trim() ? "required" : "separator",
+    order: index + 1,
   }));
 }
 

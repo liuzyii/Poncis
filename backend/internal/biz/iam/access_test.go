@@ -15,13 +15,13 @@ type accessFixture struct {
 }
 
 func TestCapabilityPublishesOneAuthorizedSnapshot(t *testing.T) {
-	fixture := &accessFixture{value: GrantSnapshot{Team: Grant{Exists: true, Active: true, Permissions: []string{ReadProject, ReadFile}}}}
+	fixture := &accessFixture{value: GrantSnapshot{Team: Grant{Exists: true, Active: true, Permissions: []string{ReadProject, ReadPage}}}}
 	service, err := NewAccessService(fixture)
 	if err != nil {
 		t.Fatal(err)
 	}
 	value, err := service.Capability(context.Background(), biz.Actor{ID: 719708611}, Scope{Kind: "project", ID: 703916114}, ReadProject)
-	if err != nil || fixture.reads != 1 || !slices.Equal(value.Permissions, []string{ReadProject, ReadFile}) || value.ManagementLevel != 0 {
+	if err != nil || fixture.reads != 1 || !slices.Equal(value.Permissions, []string{ReadProject, ReadPage}) || value.ManagementLevel != 0 {
 		t.Fatal("team reading did not publish its inherited permissions", err)
 	}
 	value, err = service.Capability(context.Background(), biz.Actor{Admin: true}, Scope{Kind: "team", ID: 2734521612}, ReadProject)
@@ -52,8 +52,8 @@ func TestExplicitTeamMembershipAndFileCapabilityUseOneSnapshot(t *testing.T) {
 	if err := service.RequireTeamMember(context.Background(), actor, teamScope, ""); err != nil || fixture.reads != 1 {
 		t.Fatal("team member incorrectly needs project translation permission", err)
 	}
-	fixture.value = GrantSnapshot{Team: Grant{Exists: true, Active: true, Permissions: []string{ReadFile}}}
-	if err := service.RequireTeamMember(context.Background(), actor, projectScope, ReadFile); err != nil || fixture.reads != 2 {
+	fixture.value = GrantSnapshot{Team: Grant{Exists: true, Active: true, Permissions: []string{ReadPage}}}
+	if err := service.RequireTeamMember(context.Background(), actor, projectScope, ReadPage); err != nil || fixture.reads != 2 {
 		t.Fatal("file membership repeated snapshot or denied", err)
 	}
 	fixture.value.Team.Active = false
@@ -65,8 +65,8 @@ func TestExplicitTeamMembershipAndFileCapabilityUseOneSnapshot(t *testing.T) {
 	if err := service.RequireTeamMember(context.Background(), actor, projectScope, ""); !errors.As(err, &failure) || failure.Code != biz.CodeForbidden {
 		t.Fatal("revoked project override retained a membership-only entry", err)
 	}
-	fixture.value = GrantSnapshot{Direct: Grant{Exists: true, Active: true, Permissions: []string{ReadFile}}}
-	if err := service.RequireTeamMember(context.Background(), actor, projectScope, ReadFile); !errors.As(err, &failure) || failure.Code != biz.CodeForbidden {
+	fixture.value = GrantSnapshot{Direct: Grant{Exists: true, Active: true, Permissions: []string{ReadPage}}}
+	if err := service.RequireTeamMember(context.Background(), actor, projectScope, ReadPage); !errors.As(err, &failure) || failure.Code != biz.CodeForbidden {
 		t.Fatal("project-only member acquired work glossary access", err)
 	}
 	before := fixture.reads
@@ -97,17 +97,17 @@ func TestGrantRulesRequireActiveTeamAndRespectProjectOverrides(t *testing.T) {
 		{"explicit role", GrantSnapshot{Direct: Grant{Exists: true, Active: true, Permissions: []string{EditSource}, Level: 50}, Team: team}, true, false, 50},
 		{"revoked explicit role blocks team administration and reading", GrantSnapshot{Direct: Grant{Exists: true, Active: false}, Team: team}, false, false, 0},
 		{"empty explicit role blocks inheritance", GrantSnapshot{Direct: Grant{Exists: true, Active: true}, Team: team}, false, false, 0},
-		{"team translator", GrantSnapshot{Team: Grant{Exists: true, Active: true, Permissions: []string{ReadFile, EditSource, EditTranslation, CreateProject}, Level: 200}}, true, true, 200},
-		{"team read only", GrantSnapshot{Team: Grant{Exists: true, Active: true, Permissions: []string{ReadFile}}}, false, true, 0},
+		{"team translator", GrantSnapshot{Team: Grant{Exists: true, Active: true, Permissions: []string{ReadPage, EditSource, EditTranslation, CreateProject}, Level: 200}}, true, true, 200},
+		{"team read only", GrantSnapshot{Team: Grant{Exists: true, Active: true, Permissions: []string{ReadPage}}}, false, true, 0},
 		{"revoked team", GrantSnapshot{Team: Grant{Exists: true, Active: false, Permissions: DefaultPermissions("team")}}, false, false, 0},
-		{"revoked team blocks explicit role", GrantSnapshot{Team: Grant{Exists: true}, Direct: Grant{Exists: true, Active: true, Permissions: []string{EditSource, ReadFile}, Level: 200}}, false, false, 0},
-		{"no team blocks explicit role", GrantSnapshot{Direct: Grant{Exists: true, Active: true, Permissions: []string{EditSource, ReadFile}, Level: 200}}, false, false, 0},
+		{"revoked team blocks explicit role", GrantSnapshot{Team: Grant{Exists: true}, Direct: Grant{Exists: true, Active: true, Permissions: []string{EditSource, ReadPage}, Level: 200}}, false, false, 0},
+		{"no team blocks explicit role", GrantSnapshot{Direct: Grant{Exists: true, Active: true, Permissions: []string{EditSource, ReadPage}, Level: 200}}, false, false, 0},
 		{"no membership", GrantSnapshot{}, false, false, 0},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			_, level := tc.snapshot.Permissions(project)
-			if level != tc.level || tc.snapshot.Allows(project, EditSource) != tc.write || tc.snapshot.Allows(project, ReadFile) != tc.read || tc.snapshot.Allows(project, CreateProject) {
+			if level != tc.level || tc.snapshot.Allows(project, EditSource) != tc.write || tc.snapshot.Allows(project, ReadPage) != tc.read || tc.snapshot.Allows(project, CreateProject) {
 				t.Fatalf("project role inheritance changed: %+v", tc.snapshot)
 			}
 		})
@@ -160,7 +160,7 @@ func TestAuthorizationReadsOnceAndObservesTheNextRequestRevocation(t *testing.T)
 
 func TestAuthorizedAndGrantorCapabilitiesKeepTheirAuthoritativeSnapshotIndependent(t *testing.T) {
 	scope := Scope{Kind: "team", ID: 10}
-	grants := GrantSnapshot{Direct: Grant{Exists: true, Active: true, Level: 400, Permissions: []string{ReadFile, ManageMembers}}, Team: Grant{Exists: true, Active: true}}
+	grants := GrantSnapshot{Direct: Grant{Exists: true, Active: true, Level: 400, Permissions: []string{ReadPage, ManageMembers}}, Team: Grant{Exists: true, Active: true}}
 	fixture := &accessFixture{value: grants}
 	service, err := NewAccessService(fixture)
 	if err != nil {
@@ -178,12 +178,12 @@ func TestAuthorizedAndGrantorCapabilitiesKeepTheirAuthoritativeSnapshotIndepende
 	for _, publishedScope := range []Scope{scope, {Kind: "project", ID: 30}} {
 		permissions, _ := grants.Permissions(publishedScope)
 		permissions[0] = EditSource
-		if grants.Allows(publishedScope, EditSource) || !grants.Allows(publishedScope, ReadFile) {
+		if grants.Allows(publishedScope, EditSource) || !grants.Allows(publishedScope, ReadPage) {
 			t.Fatal("published permissions rewrote their authoritative grant", publishedScope)
 		}
 	}
 	capabilities.Permissions[0], inviter.Permissions[1] = EditSource, EditTranslation
-	if !grants.Allows(scope, ReadFile) || !grants.Allows(scope, ManageMembers) || grants.Allows(scope, EditSource) || grants.Allows(scope, EditTranslation) {
+	if !grants.Allows(scope, ReadPage) || !grants.Allows(scope, ManageMembers) || grants.Allows(scope, EditSource) || grants.Allows(scope, EditTranslation) {
 		t.Fatal("published capabilities rewrote their authoritative grant")
 	}
 	grantor.Grants.Direct.Active = false
@@ -231,9 +231,9 @@ func TestTeamAdministrationPublishesOnlyItsStoredStandardCapabilities(t *testing
 	if !(GrantSnapshot{Team: minimal}).Allows(Scope{Kind: "project", ID: 30}, EditTranslation) || (GrantSnapshot{Team: minimal}).Allows(Scope{Kind: "project", ID: 30}, ManageMembers) {
 		t.Fatal("project did not inherit the exact standard team capability")
 	}
-	reader := GrantSnapshot{Direct: Grant{Exists: true, Active: true, Permissions: []string{ReadProject, ReadFile}}}
+	reader := GrantSnapshot{Direct: Grant{Exists: true, Active: true, Permissions: []string{ReadProject, ReadPage}}}
 	permissions, _ := reader.Permissions(teamScope)
-	if !slices.Equal(permissions, []string{ReadProject, ReadFile}) || reader.Allows(teamScope, EditTranslation) {
+	if !slices.Equal(permissions, []string{ReadProject, ReadPage}) || reader.Allows(teamScope, EditTranslation) {
 		t.Fatal("team reading gained delegatable editing permissions")
 	}
 }

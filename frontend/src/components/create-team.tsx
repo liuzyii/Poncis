@@ -3,8 +3,11 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import type { Team } from "../lib/types";
 import { useWorkspace } from "../lib/store";
+import { useCommandContext, type CommandContext } from "../lib/command-context";
 import { Button, Dialog, ErrorNotice, Field, useNotice } from "./ui";
 import { CharacterInput, CharacterTextarea } from "./character-input";
+
+type CreateTeamInput = CommandContext & { name: string; description: string };
 
 export function CreateTeamDialog({
   open,
@@ -18,14 +21,18 @@ export function CreateTeamDialog({
   const client = useQueryClient(),
     notice = useNotice(),
     userId = useWorkspace(state => state.user?.id);
+  const { context, isCurrent, isSameActor } = useCommandContext([]);
   const create = useMutation({
-    mutationFn: (_actorId: string | undefined) =>
-      api<Team>("/teams", { method: "POST", body: { name, description } }),
-    onSuccess: (team, actorId) => {
-      if (useWorkspace.getState().user?.id !== actorId) return;
-      useWorkspace.getState().setActiveTeam(team.id);
+    mutationFn: (sent: CreateTeamInput) =>
+      api<Team>("/teams", { method: "POST", body: { name: sent.name, description: sent.description } }),
+    onSuccess: (team, sent) => {
+      // The team list belongs to the original session; refresh it there.
+      if (!isSameActor(sent)) return;
       void client.invalidateQueries({ queryKey: ["teams"] });
       void client.invalidateQueries({queryKey:["my-team"]});
+      // Switching the active team and closing the dialog is a current-interface action.
+      if (!isCurrent(sent)) return;
+      useWorkspace.getState().setActiveTeam(team.id);
       onOpenChange(false);
       setName("");
       setDescription("");
@@ -36,7 +43,7 @@ export function CreateTeamDialog({
     setName("");
     setDescription("");
     create.reset();
-  }, [userId, create.reset]);
+  }, [userId, context.identity, create.reset]);
   return (
     <Dialog
       open={open}
@@ -47,7 +54,7 @@ export function CreateTeamDialog({
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (!create.isPending&&name.trim()&&e.currentTarget.reportValidity()) create.mutate(useWorkspace.getState().user?.id);
+          if (!create.isPending&&name.trim()&&e.currentTarget.reportValidity()) create.mutate({ ...context, name, description });
         }}
       >
         <Field label="团队名称">
@@ -75,7 +82,7 @@ export function CreateTeamDialog({
         <ErrorNotice error={create.error} />
         <div className="dialog-footer">
           <Button type="button" variant="ghost" disabled={create.isPending} onClick={()=>onOpenChange(false)}>取消</Button>
-          <Button busy={create.isPending} type="submit">
+          <Button busy={create.isPending} type="submit" variant="primary">
             新建团队
           </Button>
         </div>

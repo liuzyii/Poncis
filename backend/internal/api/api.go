@@ -4,8 +4,11 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"runtime/debug"
+	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -16,15 +19,21 @@ import (
 	"poncis/backend/internal/biz/editing"
 	biziam "poncis/backend/internal/biz/iam"
 	bizproject "poncis/backend/internal/biz/project"
+	"poncis/backend/internal/biz/tasks"
 	"poncis/backend/internal/biz/terminology"
 )
 
 type API struct {
 	Dependencies
-	Config       Config
-	Engine       *gin.Engine
-	loginLimiter *rate.Limiter
-	loginSlots   chan struct{}
+	Config        Config
+	Engine        *gin.Engine
+	loginLimiter  *rate.Limiter
+	loginSlots    chan struct{}
+	streamContext context.Context
+	stopStreams   context.CancelFunc
+	streamMu      sync.Mutex
+	streamWG      sync.WaitGroup
+	closing       bool
 }
 
 type endpoint func(*gin.Context) (any, error)
@@ -33,6 +42,8 @@ type endpoint func(*gin.Context) (any, error)
 type Dependencies struct {
 	Automation         *automation.Service
 	TermExtraction     *automation.TermExtractionService
+	TermTasks          *automation.TermTaskService
+	Tasks              *tasks.Service
 	TextChecks         *automation.CheckService
 	Editing            *editing.Service
 	Documents          *editing.DocumentService
@@ -50,22 +61,22 @@ type Dependencies struct {
 	Requests           *biziam.RequestService
 	RequestCommands    *biziam.RequestCommandService
 	Events             EventSource
+	PrefillResults     PrefillResultSource
+	AnalysisResults    AnalysisResultSource
 	Ready              Readiness
 	LocalRead          http.Handler
 }
 
 func New(cfg Config, d Dependencies) (*API, error) {
-	if d.Automation == nil || d.TermExtraction == nil || d.TextChecks == nil || d.Editing == nil || d.Documents == nil || d.DeliveryAssets == nil || d.DeliveryExports == nil || d.Access == nil || d.Identity == nil || d.Terms == nil || d.Teams == nil || d.Management == nil || d.ManagementCommands == nil || d.Projects == nil || d.ProjectConfig == nil || d.ProjectCreation == nil || d.Requests == nil || d.RequestCommands == nil || d.Events == nil || d.Ready == nil || d.LocalRead == nil {
+	if d.Automation == nil || d.TermExtraction == nil || d.TermTasks == nil || d.Tasks == nil || d.TextChecks == nil || d.Editing == nil || d.Documents == nil || d.DeliveryAssets == nil || d.DeliveryExports == nil || d.Access == nil || d.Identity == nil || d.Terms == nil || d.Teams == nil || d.Management == nil || d.ManagementCommands == nil || d.Projects == nil || d.ProjectConfig == nil || d.ProjectCreation == nil || d.Requests == nil || d.RequestCommands == nil || d.Events == nil || d.Ready == nil || d.LocalRead == nil {
 		return nil, errors.New("HTTP service dependencies are required")
 	}
 	gin.SetMode(gin.ReleaseMode)
 	a := &API{Dependencies: d, Config: cfg, Engine: gin.New(),
 		loginLimiter: rate.NewLimiter(20, 40), loginSlots: make(chan struct{}, 8)}
+	a.streamContext, a.stopStreams = context.WithCancel(context.Background())
 	_ = a.Engine.SetTrustedProxies(nil)
-	a.Engine.Use(gin.CustomRecovery(func(c *gin.Context, _ any) {
-		slog.Error("HTTP handler panic", "method", c.Request.Method, "path", c.FullPath())
-		c.AbortWithStatusJSON(500, gin.H{"error": gin.H{"code": "internal_error", "message": "Internal server error"}})
-	}), a.security())
+	a.Engine.Use(recovery(), a.security())
 	a.Engine.GET("/livez", func(c *gin.Context) { c.JSON(200, gin.H{"status": "ok"}) })
 	a.Engine.GET("/readyz", func(c *gin.Context) {
 		ctx, cancel := context.WithTimeout(c.Request.Context(), 3*time.Second)
@@ -93,11 +104,39 @@ func New(cfg Config, d Dependencies) (*API, error) {
 	a.registerProjectConfig(authed)
 	a.registerProjectCreation(authed)
 	a.registerEditing(authed)
+	a.registerProofs(authed)
 	a.registerTerminology(authed)
 	a.registerDeliveryDomain(authed)
 	a.registerAutomation(authed)
+	a.registerTasks(authed)
 	a.registerTextChecks(authed)
 	a.registerEvents()
 	return a, nil
 }
 func (a *API) Handler() http.Handler { return a.Engine }
+
+// HTTP Shutdown does not drain hijacked WebSocket connections.
+func (a *API) CloseStreams() {
+	a.streamMu.Lock()
+	a.closing = true
+	a.stopStreams()
+	a.streamMu.Unlock()
+	a.streamWG.Wait()
+}
+
+// recovery disables Gin's own panic logger, which dumps the panic value and
+// request details. Gin still aborts broken connections before calling the
+// handler, so those requests never receive a 500 response.
+func recovery() gin.HandlerFunc {
+	return gin.CustomRecoveryWithWriter(nil, logRecoveredPanic)
+}
+
+func logRecoveredPanic(c *gin.Context, recovered any) {
+	slog.ErrorContext(c.Request.Context(), "HTTP handler panic",
+		"method", c.Request.Method,
+		"path", c.FullPath(),
+		"panic_type", fmt.Sprintf("%T", recovered),
+		"stack", string(debug.Stack()),
+	)
+	c.AbortWithStatusJSON(500, gin.H{"error": gin.H{"code": "internal_error", "message": "Internal server error"}})
+}

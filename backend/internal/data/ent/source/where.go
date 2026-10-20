@@ -53,24 +53,19 @@ func IDLTE(id int64) predicate.Source {
 	return predicate.Source(sql.FieldLTE(FieldID, id))
 }
 
-// FileVersionID applies equality check predicate on the "file_version_id" field. It's identical to FileVersionIDEQ.
-func FileVersionID(v int64) predicate.Source {
-	return predicate.Source(sql.FieldEQ(FieldFileVersionID, v))
+// PageID applies equality check predicate on the "page_id" field. It's identical to PageIDEQ.
+func PageID(v int64) predicate.Source {
+	return predicate.Source(sql.FieldEQ(FieldPageID, v))
 }
 
-// ProjectID applies equality check predicate on the "project_id" field. It's identical to ProjectIDEQ.
-func ProjectID(v int64) predicate.Source {
-	return predicate.Source(sql.FieldEQ(FieldProjectID, v))
+// Order applies equality check predicate on the "order" field. It's identical to OrderEQ.
+func Order(v int64) predicate.Source {
+	return predicate.Source(sql.FieldEQ(FieldOrder, v))
 }
 
-// OrderKey applies equality check predicate on the "order_key" field. It's identical to OrderKeyEQ.
-func OrderKey(v int64) predicate.Source {
-	return predicate.Source(sql.FieldEQ(FieldOrderKey, v))
-}
-
-// Content applies equality check predicate on the "content" field. It's identical to ContentEQ.
-func Content(v string) predicate.Source {
-	return predicate.Source(sql.FieldEQ(FieldContent, v))
+// Raw applies equality check predicate on the "raw" field. It's identical to RawEQ.
+func Raw(v string) predicate.Source {
+	return predicate.Source(sql.FieldEQ(FieldRaw, v))
 }
 
 // X applies equality check predicate on the "x" field. It's identical to XEQ.
@@ -88,229 +83,159 @@ func PositionType(v string) predicate.Source {
 	return predicate.Source(sql.FieldEQ(FieldPositionType, v))
 }
 
-// Requirement applies equality check predicate on the "requirement" field. It's identical to RequirementEQ.
-func Requirement(v string) predicate.Source {
-	return predicate.Source(sql.FieldEQ(FieldRequirement, v))
+// PageIDEQ applies the EQ predicate on the "page_id" field.
+func PageIDEQ(v int64) predicate.Source {
+	return predicate.Source(sql.FieldEQ(FieldPageID, v))
 }
 
-// Archived applies equality check predicate on the "archived" field. It's identical to ArchivedEQ.
-func Archived(v bool) predicate.Source {
-	return predicate.Source(sql.FieldEQ(FieldArchived, v))
+// PageIDNEQ applies the NEQ predicate on the "page_id" field.
+func PageIDNEQ(v int64) predicate.Source {
+	return predicate.Source(sql.FieldNEQ(FieldPageID, v))
 }
 
-// TextVersion applies equality check predicate on the "text_version" field. It's identical to TextVersionEQ.
-func TextVersion(v int64) predicate.Source {
-	return predicate.Source(sql.FieldEQ(FieldTextVersion, v))
+// PageIDIn applies the In predicate on the "page_id" field.
+func PageIDIn(vs ...int64) predicate.Source {
+	return predicate.Source(sql.FieldIn(FieldPageID, vs...))
 }
 
-// Version applies equality check predicate on the "version" field. It's identical to VersionEQ.
-func Version(v int64) predicate.Source {
-	return predicate.Source(sql.FieldEQ(FieldVersion, v))
+// PageIDNotIn applies the NotIn predicate on the "page_id" field.
+func PageIDNotIn(vs ...int64) predicate.Source {
+	return predicate.Source(sql.FieldNotIn(FieldPageID, vs...))
 }
 
-// FileVersionIDEQ applies the EQ predicate on the "file_version_id" field.
-func FileVersionIDEQ(v int64) predicate.Source {
-	return predicate.Source(sql.FieldEQ(FieldFileVersionID, v))
+// PageIDGT applies the GT predicate on the "page_id" field.
+func PageIDGT(v int64) predicate.Source {
+	return predicate.Source(sql.FieldGT(FieldPageID, v))
 }
 
-// FileVersionIDNEQ applies the NEQ predicate on the "file_version_id" field.
-func FileVersionIDNEQ(v int64) predicate.Source {
-	return predicate.Source(sql.FieldNEQ(FieldFileVersionID, v))
+// PageIDGTE applies the GTE predicate on the "page_id" field.
+func PageIDGTE(v int64) predicate.Source {
+	return predicate.Source(sql.FieldGTE(FieldPageID, v))
 }
 
-// FileVersionIDIn applies the In predicate on the "file_version_id" field.
-func FileVersionIDIn(vs ...int64) predicate.Source {
-	return predicate.Source(sql.FieldIn(FieldFileVersionID, vs...))
+// PageIDLT applies the LT predicate on the "page_id" field.
+func PageIDLT(v int64) predicate.Source {
+	return predicate.Source(sql.FieldLT(FieldPageID, v))
 }
 
-// FileVersionIDNotIn applies the NotIn predicate on the "file_version_id" field.
-func FileVersionIDNotIn(vs ...int64) predicate.Source {
-	return predicate.Source(sql.FieldNotIn(FieldFileVersionID, vs...))
+// PageIDLTE applies the LTE predicate on the "page_id" field.
+func PageIDLTE(v int64) predicate.Source {
+	return predicate.Source(sql.FieldLTE(FieldPageID, v))
 }
 
-// FileVersionIDGT applies the GT predicate on the "file_version_id" field.
-func FileVersionIDGT(v int64) predicate.Source {
-	return predicate.Source(sql.FieldGT(FieldFileVersionID, v))
+// OrderEQ applies the EQ predicate on the "order" field.
+func OrderEQ(v int64) predicate.Source {
+	return predicate.Source(sql.FieldEQ(FieldOrder, v))
 }
 
-// FileVersionIDGTE applies the GTE predicate on the "file_version_id" field.
-func FileVersionIDGTE(v int64) predicate.Source {
-	return predicate.Source(sql.FieldGTE(FieldFileVersionID, v))
+// OrderNEQ applies the NEQ predicate on the "order" field.
+func OrderNEQ(v int64) predicate.Source {
+	return predicate.Source(sql.FieldNEQ(FieldOrder, v))
 }
 
-// FileVersionIDLT applies the LT predicate on the "file_version_id" field.
-func FileVersionIDLT(v int64) predicate.Source {
-	return predicate.Source(sql.FieldLT(FieldFileVersionID, v))
+// OrderIn applies the In predicate on the "order" field.
+func OrderIn(vs ...int64) predicate.Source {
+	return predicate.Source(sql.FieldIn(FieldOrder, vs...))
 }
 
-// FileVersionIDLTE applies the LTE predicate on the "file_version_id" field.
-func FileVersionIDLTE(v int64) predicate.Source {
-	return predicate.Source(sql.FieldLTE(FieldFileVersionID, v))
+// OrderNotIn applies the NotIn predicate on the "order" field.
+func OrderNotIn(vs ...int64) predicate.Source {
+	return predicate.Source(sql.FieldNotIn(FieldOrder, vs...))
 }
 
-// ProjectIDEQ applies the EQ predicate on the "project_id" field.
-func ProjectIDEQ(v int64) predicate.Source {
-	return predicate.Source(sql.FieldEQ(FieldProjectID, v))
+// OrderGT applies the GT predicate on the "order" field.
+func OrderGT(v int64) predicate.Source {
+	return predicate.Source(sql.FieldGT(FieldOrder, v))
 }
 
-// ProjectIDNEQ applies the NEQ predicate on the "project_id" field.
-func ProjectIDNEQ(v int64) predicate.Source {
-	return predicate.Source(sql.FieldNEQ(FieldProjectID, v))
+// OrderGTE applies the GTE predicate on the "order" field.
+func OrderGTE(v int64) predicate.Source {
+	return predicate.Source(sql.FieldGTE(FieldOrder, v))
 }
 
-// ProjectIDIn applies the In predicate on the "project_id" field.
-func ProjectIDIn(vs ...int64) predicate.Source {
-	return predicate.Source(sql.FieldIn(FieldProjectID, vs...))
+// OrderLT applies the LT predicate on the "order" field.
+func OrderLT(v int64) predicate.Source {
+	return predicate.Source(sql.FieldLT(FieldOrder, v))
 }
 
-// ProjectIDNotIn applies the NotIn predicate on the "project_id" field.
-func ProjectIDNotIn(vs ...int64) predicate.Source {
-	return predicate.Source(sql.FieldNotIn(FieldProjectID, vs...))
+// OrderLTE applies the LTE predicate on the "order" field.
+func OrderLTE(v int64) predicate.Source {
+	return predicate.Source(sql.FieldLTE(FieldOrder, v))
 }
 
-// ProjectIDGT applies the GT predicate on the "project_id" field.
-func ProjectIDGT(v int64) predicate.Source {
-	return predicate.Source(sql.FieldGT(FieldProjectID, v))
+// RawEQ applies the EQ predicate on the "raw" field.
+func RawEQ(v string) predicate.Source {
+	return predicate.Source(sql.FieldEQ(FieldRaw, v))
 }
 
-// ProjectIDGTE applies the GTE predicate on the "project_id" field.
-func ProjectIDGTE(v int64) predicate.Source {
-	return predicate.Source(sql.FieldGTE(FieldProjectID, v))
+// RawNEQ applies the NEQ predicate on the "raw" field.
+func RawNEQ(v string) predicate.Source {
+	return predicate.Source(sql.FieldNEQ(FieldRaw, v))
 }
 
-// ProjectIDLT applies the LT predicate on the "project_id" field.
-func ProjectIDLT(v int64) predicate.Source {
-	return predicate.Source(sql.FieldLT(FieldProjectID, v))
+// RawIn applies the In predicate on the "raw" field.
+func RawIn(vs ...string) predicate.Source {
+	return predicate.Source(sql.FieldIn(FieldRaw, vs...))
 }
 
-// ProjectIDLTE applies the LTE predicate on the "project_id" field.
-func ProjectIDLTE(v int64) predicate.Source {
-	return predicate.Source(sql.FieldLTE(FieldProjectID, v))
+// RawNotIn applies the NotIn predicate on the "raw" field.
+func RawNotIn(vs ...string) predicate.Source {
+	return predicate.Source(sql.FieldNotIn(FieldRaw, vs...))
 }
 
-// OrderKeyEQ applies the EQ predicate on the "order_key" field.
-func OrderKeyEQ(v int64) predicate.Source {
-	return predicate.Source(sql.FieldEQ(FieldOrderKey, v))
+// RawGT applies the GT predicate on the "raw" field.
+func RawGT(v string) predicate.Source {
+	return predicate.Source(sql.FieldGT(FieldRaw, v))
 }
 
-// OrderKeyNEQ applies the NEQ predicate on the "order_key" field.
-func OrderKeyNEQ(v int64) predicate.Source {
-	return predicate.Source(sql.FieldNEQ(FieldOrderKey, v))
+// RawGTE applies the GTE predicate on the "raw" field.
+func RawGTE(v string) predicate.Source {
+	return predicate.Source(sql.FieldGTE(FieldRaw, v))
 }
 
-// OrderKeyIn applies the In predicate on the "order_key" field.
-func OrderKeyIn(vs ...int64) predicate.Source {
-	return predicate.Source(sql.FieldIn(FieldOrderKey, vs...))
+// RawLT applies the LT predicate on the "raw" field.
+func RawLT(v string) predicate.Source {
+	return predicate.Source(sql.FieldLT(FieldRaw, v))
 }
 
-// OrderKeyNotIn applies the NotIn predicate on the "order_key" field.
-func OrderKeyNotIn(vs ...int64) predicate.Source {
-	return predicate.Source(sql.FieldNotIn(FieldOrderKey, vs...))
+// RawLTE applies the LTE predicate on the "raw" field.
+func RawLTE(v string) predicate.Source {
+	return predicate.Source(sql.FieldLTE(FieldRaw, v))
 }
 
-// OrderKeyGT applies the GT predicate on the "order_key" field.
-func OrderKeyGT(v int64) predicate.Source {
-	return predicate.Source(sql.FieldGT(FieldOrderKey, v))
+// RawContains applies the Contains predicate on the "raw" field.
+func RawContains(v string) predicate.Source {
+	return predicate.Source(sql.FieldContains(FieldRaw, v))
 }
 
-// OrderKeyGTE applies the GTE predicate on the "order_key" field.
-func OrderKeyGTE(v int64) predicate.Source {
-	return predicate.Source(sql.FieldGTE(FieldOrderKey, v))
+// RawHasPrefix applies the HasPrefix predicate on the "raw" field.
+func RawHasPrefix(v string) predicate.Source {
+	return predicate.Source(sql.FieldHasPrefix(FieldRaw, v))
 }
 
-// OrderKeyLT applies the LT predicate on the "order_key" field.
-func OrderKeyLT(v int64) predicate.Source {
-	return predicate.Source(sql.FieldLT(FieldOrderKey, v))
+// RawHasSuffix applies the HasSuffix predicate on the "raw" field.
+func RawHasSuffix(v string) predicate.Source {
+	return predicate.Source(sql.FieldHasSuffix(FieldRaw, v))
 }
 
-// OrderKeyLTE applies the LTE predicate on the "order_key" field.
-func OrderKeyLTE(v int64) predicate.Source {
-	return predicate.Source(sql.FieldLTE(FieldOrderKey, v))
+// RawIsNil applies the IsNil predicate on the "raw" field.
+func RawIsNil() predicate.Source {
+	return predicate.Source(sql.FieldIsNull(FieldRaw))
 }
 
-// OrderKeyIsNil applies the IsNil predicate on the "order_key" field.
-func OrderKeyIsNil() predicate.Source {
-	return predicate.Source(sql.FieldIsNull(FieldOrderKey))
+// RawNotNil applies the NotNil predicate on the "raw" field.
+func RawNotNil() predicate.Source {
+	return predicate.Source(sql.FieldNotNull(FieldRaw))
 }
 
-// OrderKeyNotNil applies the NotNil predicate on the "order_key" field.
-func OrderKeyNotNil() predicate.Source {
-	return predicate.Source(sql.FieldNotNull(FieldOrderKey))
+// RawEqualFold applies the EqualFold predicate on the "raw" field.
+func RawEqualFold(v string) predicate.Source {
+	return predicate.Source(sql.FieldEqualFold(FieldRaw, v))
 }
 
-// ContentEQ applies the EQ predicate on the "content" field.
-func ContentEQ(v string) predicate.Source {
-	return predicate.Source(sql.FieldEQ(FieldContent, v))
-}
-
-// ContentNEQ applies the NEQ predicate on the "content" field.
-func ContentNEQ(v string) predicate.Source {
-	return predicate.Source(sql.FieldNEQ(FieldContent, v))
-}
-
-// ContentIn applies the In predicate on the "content" field.
-func ContentIn(vs ...string) predicate.Source {
-	return predicate.Source(sql.FieldIn(FieldContent, vs...))
-}
-
-// ContentNotIn applies the NotIn predicate on the "content" field.
-func ContentNotIn(vs ...string) predicate.Source {
-	return predicate.Source(sql.FieldNotIn(FieldContent, vs...))
-}
-
-// ContentGT applies the GT predicate on the "content" field.
-func ContentGT(v string) predicate.Source {
-	return predicate.Source(sql.FieldGT(FieldContent, v))
-}
-
-// ContentGTE applies the GTE predicate on the "content" field.
-func ContentGTE(v string) predicate.Source {
-	return predicate.Source(sql.FieldGTE(FieldContent, v))
-}
-
-// ContentLT applies the LT predicate on the "content" field.
-func ContentLT(v string) predicate.Source {
-	return predicate.Source(sql.FieldLT(FieldContent, v))
-}
-
-// ContentLTE applies the LTE predicate on the "content" field.
-func ContentLTE(v string) predicate.Source {
-	return predicate.Source(sql.FieldLTE(FieldContent, v))
-}
-
-// ContentContains applies the Contains predicate on the "content" field.
-func ContentContains(v string) predicate.Source {
-	return predicate.Source(sql.FieldContains(FieldContent, v))
-}
-
-// ContentHasPrefix applies the HasPrefix predicate on the "content" field.
-func ContentHasPrefix(v string) predicate.Source {
-	return predicate.Source(sql.FieldHasPrefix(FieldContent, v))
-}
-
-// ContentHasSuffix applies the HasSuffix predicate on the "content" field.
-func ContentHasSuffix(v string) predicate.Source {
-	return predicate.Source(sql.FieldHasSuffix(FieldContent, v))
-}
-
-// ContentIsNil applies the IsNil predicate on the "content" field.
-func ContentIsNil() predicate.Source {
-	return predicate.Source(sql.FieldIsNull(FieldContent))
-}
-
-// ContentNotNil applies the NotNil predicate on the "content" field.
-func ContentNotNil() predicate.Source {
-	return predicate.Source(sql.FieldNotNull(FieldContent))
-}
-
-// ContentEqualFold applies the EqualFold predicate on the "content" field.
-func ContentEqualFold(v string) predicate.Source {
-	return predicate.Source(sql.FieldEqualFold(FieldContent, v))
-}
-
-// ContentContainsFold applies the ContainsFold predicate on the "content" field.
-func ContentContainsFold(v string) predicate.Source {
-	return predicate.Source(sql.FieldContainsFold(FieldContent, v))
+// RawContainsFold applies the ContainsFold predicate on the "raw" field.
+func RawContainsFold(v string) predicate.Source {
+	return predicate.Source(sql.FieldContainsFold(FieldRaw, v))
 }
 
 // XEQ applies the EQ predicate on the "x" field.
@@ -486,201 +411,6 @@ func PositionTypeEqualFold(v string) predicate.Source {
 // PositionTypeContainsFold applies the ContainsFold predicate on the "position_type" field.
 func PositionTypeContainsFold(v string) predicate.Source {
 	return predicate.Source(sql.FieldContainsFold(FieldPositionType, v))
-}
-
-// RequirementEQ applies the EQ predicate on the "requirement" field.
-func RequirementEQ(v string) predicate.Source {
-	return predicate.Source(sql.FieldEQ(FieldRequirement, v))
-}
-
-// RequirementNEQ applies the NEQ predicate on the "requirement" field.
-func RequirementNEQ(v string) predicate.Source {
-	return predicate.Source(sql.FieldNEQ(FieldRequirement, v))
-}
-
-// RequirementIn applies the In predicate on the "requirement" field.
-func RequirementIn(vs ...string) predicate.Source {
-	return predicate.Source(sql.FieldIn(FieldRequirement, vs...))
-}
-
-// RequirementNotIn applies the NotIn predicate on the "requirement" field.
-func RequirementNotIn(vs ...string) predicate.Source {
-	return predicate.Source(sql.FieldNotIn(FieldRequirement, vs...))
-}
-
-// RequirementGT applies the GT predicate on the "requirement" field.
-func RequirementGT(v string) predicate.Source {
-	return predicate.Source(sql.FieldGT(FieldRequirement, v))
-}
-
-// RequirementGTE applies the GTE predicate on the "requirement" field.
-func RequirementGTE(v string) predicate.Source {
-	return predicate.Source(sql.FieldGTE(FieldRequirement, v))
-}
-
-// RequirementLT applies the LT predicate on the "requirement" field.
-func RequirementLT(v string) predicate.Source {
-	return predicate.Source(sql.FieldLT(FieldRequirement, v))
-}
-
-// RequirementLTE applies the LTE predicate on the "requirement" field.
-func RequirementLTE(v string) predicate.Source {
-	return predicate.Source(sql.FieldLTE(FieldRequirement, v))
-}
-
-// RequirementContains applies the Contains predicate on the "requirement" field.
-func RequirementContains(v string) predicate.Source {
-	return predicate.Source(sql.FieldContains(FieldRequirement, v))
-}
-
-// RequirementHasPrefix applies the HasPrefix predicate on the "requirement" field.
-func RequirementHasPrefix(v string) predicate.Source {
-	return predicate.Source(sql.FieldHasPrefix(FieldRequirement, v))
-}
-
-// RequirementHasSuffix applies the HasSuffix predicate on the "requirement" field.
-func RequirementHasSuffix(v string) predicate.Source {
-	return predicate.Source(sql.FieldHasSuffix(FieldRequirement, v))
-}
-
-// RequirementIsNil applies the IsNil predicate on the "requirement" field.
-func RequirementIsNil() predicate.Source {
-	return predicate.Source(sql.FieldIsNull(FieldRequirement))
-}
-
-// RequirementNotNil applies the NotNil predicate on the "requirement" field.
-func RequirementNotNil() predicate.Source {
-	return predicate.Source(sql.FieldNotNull(FieldRequirement))
-}
-
-// RequirementEqualFold applies the EqualFold predicate on the "requirement" field.
-func RequirementEqualFold(v string) predicate.Source {
-	return predicate.Source(sql.FieldEqualFold(FieldRequirement, v))
-}
-
-// RequirementContainsFold applies the ContainsFold predicate on the "requirement" field.
-func RequirementContainsFold(v string) predicate.Source {
-	return predicate.Source(sql.FieldContainsFold(FieldRequirement, v))
-}
-
-// ArchivedEQ applies the EQ predicate on the "archived" field.
-func ArchivedEQ(v bool) predicate.Source {
-	return predicate.Source(sql.FieldEQ(FieldArchived, v))
-}
-
-// ArchivedNEQ applies the NEQ predicate on the "archived" field.
-func ArchivedNEQ(v bool) predicate.Source {
-	return predicate.Source(sql.FieldNEQ(FieldArchived, v))
-}
-
-// ArchivedIsNil applies the IsNil predicate on the "archived" field.
-func ArchivedIsNil() predicate.Source {
-	return predicate.Source(sql.FieldIsNull(FieldArchived))
-}
-
-// ArchivedNotNil applies the NotNil predicate on the "archived" field.
-func ArchivedNotNil() predicate.Source {
-	return predicate.Source(sql.FieldNotNull(FieldArchived))
-}
-
-// TextVersionEQ applies the EQ predicate on the "text_version" field.
-func TextVersionEQ(v int64) predicate.Source {
-	return predicate.Source(sql.FieldEQ(FieldTextVersion, v))
-}
-
-// TextVersionNEQ applies the NEQ predicate on the "text_version" field.
-func TextVersionNEQ(v int64) predicate.Source {
-	return predicate.Source(sql.FieldNEQ(FieldTextVersion, v))
-}
-
-// TextVersionIn applies the In predicate on the "text_version" field.
-func TextVersionIn(vs ...int64) predicate.Source {
-	return predicate.Source(sql.FieldIn(FieldTextVersion, vs...))
-}
-
-// TextVersionNotIn applies the NotIn predicate on the "text_version" field.
-func TextVersionNotIn(vs ...int64) predicate.Source {
-	return predicate.Source(sql.FieldNotIn(FieldTextVersion, vs...))
-}
-
-// TextVersionGT applies the GT predicate on the "text_version" field.
-func TextVersionGT(v int64) predicate.Source {
-	return predicate.Source(sql.FieldGT(FieldTextVersion, v))
-}
-
-// TextVersionGTE applies the GTE predicate on the "text_version" field.
-func TextVersionGTE(v int64) predicate.Source {
-	return predicate.Source(sql.FieldGTE(FieldTextVersion, v))
-}
-
-// TextVersionLT applies the LT predicate on the "text_version" field.
-func TextVersionLT(v int64) predicate.Source {
-	return predicate.Source(sql.FieldLT(FieldTextVersion, v))
-}
-
-// TextVersionLTE applies the LTE predicate on the "text_version" field.
-func TextVersionLTE(v int64) predicate.Source {
-	return predicate.Source(sql.FieldLTE(FieldTextVersion, v))
-}
-
-// TextVersionIsNil applies the IsNil predicate on the "text_version" field.
-func TextVersionIsNil() predicate.Source {
-	return predicate.Source(sql.FieldIsNull(FieldTextVersion))
-}
-
-// TextVersionNotNil applies the NotNil predicate on the "text_version" field.
-func TextVersionNotNil() predicate.Source {
-	return predicate.Source(sql.FieldNotNull(FieldTextVersion))
-}
-
-// VersionEQ applies the EQ predicate on the "version" field.
-func VersionEQ(v int64) predicate.Source {
-	return predicate.Source(sql.FieldEQ(FieldVersion, v))
-}
-
-// VersionNEQ applies the NEQ predicate on the "version" field.
-func VersionNEQ(v int64) predicate.Source {
-	return predicate.Source(sql.FieldNEQ(FieldVersion, v))
-}
-
-// VersionIn applies the In predicate on the "version" field.
-func VersionIn(vs ...int64) predicate.Source {
-	return predicate.Source(sql.FieldIn(FieldVersion, vs...))
-}
-
-// VersionNotIn applies the NotIn predicate on the "version" field.
-func VersionNotIn(vs ...int64) predicate.Source {
-	return predicate.Source(sql.FieldNotIn(FieldVersion, vs...))
-}
-
-// VersionGT applies the GT predicate on the "version" field.
-func VersionGT(v int64) predicate.Source {
-	return predicate.Source(sql.FieldGT(FieldVersion, v))
-}
-
-// VersionGTE applies the GTE predicate on the "version" field.
-func VersionGTE(v int64) predicate.Source {
-	return predicate.Source(sql.FieldGTE(FieldVersion, v))
-}
-
-// VersionLT applies the LT predicate on the "version" field.
-func VersionLT(v int64) predicate.Source {
-	return predicate.Source(sql.FieldLT(FieldVersion, v))
-}
-
-// VersionLTE applies the LTE predicate on the "version" field.
-func VersionLTE(v int64) predicate.Source {
-	return predicate.Source(sql.FieldLTE(FieldVersion, v))
-}
-
-// VersionIsNil applies the IsNil predicate on the "version" field.
-func VersionIsNil() predicate.Source {
-	return predicate.Source(sql.FieldIsNull(FieldVersion))
-}
-
-// VersionNotNil applies the NotNil predicate on the "version" field.
-func VersionNotNil() predicate.Source {
-	return predicate.Source(sql.FieldNotNull(FieldVersion))
 }
 
 // And groups predicates with the AND operator between them.

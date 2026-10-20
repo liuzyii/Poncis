@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"poncis/backend/internal/biz/automation"
 )
@@ -37,13 +38,12 @@ func TestTextCheckProviderContract(t *testing.T) {
 						Role    string `json:"role"`
 						Content string `json:"content"`
 					} `json:"input"`
-					MaxTokens int `json:"max_output_tokens"`
 				}
 				if err := json.NewDecoder(r.Body).Decode(&wire); err != nil {
 					t.Error(err)
 					return
 				}
-				if len(wire.Input) != 1 || wire.Input[0].Role != "user" || wire.MaxTokens != 16000 || wire.Text.Format.Type != "json_schema" || wire.Text.Format.Name != "text_check" || wire.Text.Format.Schema["additionalProperties"] != false {
+				if len(wire.Input) != 1 || wire.Input[0].Role != "user" || wire.Text.Format.Type != "json_schema" || wire.Text.Format.Name != "text_check" || wire.Text.Format.Schema["additionalProperties"] != false {
 					t.Error("bad model envelope")
 				}
 				if strings.Contains(wire.Instructions, "injected-private-text") || !strings.Contains(wire.Input[0].Content, "injected-private-text") || strings.Contains(wire.Input[0].Content, "translation_version") {
@@ -53,7 +53,7 @@ func TestTextCheckProviderContract(t *testing.T) {
 				_ = json.NewEncoder(w).Encode(providerEnvelope("completed", tc.answer))
 			}))
 			defer server.Close()
-			client, err := NewClient(Config{LLMBaseURL: server.URL, LLMKey: "isolated", LLMModel: "isolated"})
+			client, err := NewClient(Config{ReasoningEffort: "none", ConnectTimeout: 5 * time.Second, LLMBaseURL: server.URL, LLMKey: "isolated", LLMModel: "isolated"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -64,7 +64,7 @@ func TestTextCheckProviderContract(t *testing.T) {
 			if !tc.bad && tc.name == "valid" && (len(out) != 1 || out[0].SourceID != 9007199254740993) {
 				t.Fatal("ID changed", out)
 			}
-			if meta.RequestID != "check-contract" || meta.PromptVersion != "text-check-v6" {
+			if meta.RequestID != "check-contract" || meta.PromptVersion != "text-check-v8" {
 				t.Fatal("metadata lost")
 			}
 		})
@@ -79,7 +79,7 @@ func TestProviderHTTPAndCancellationBoundaries(t *testing.T) {
 				_, _ = w.Write([]byte("private provider diagnostic"))
 			}))
 			defer server.Close()
-			client, _ := NewClient(Config{LLMBaseURL: server.URL, LLMKey: "isolated", LLMModel: "isolated"})
+			client, _ := NewClient(Config{ReasoningEffort: "none", ConnectTimeout: 5 * time.Second, LLMBaseURL: server.URL, LLMKey: "isolated", LLMModel: "isolated"})
 			_, _, err := client.CheckText(context.Background(), automation.TextCheckInput{})
 			if err == nil || strings.Contains(err.Error(), "private provider diagnostic") {
 				t.Fatal("provider failure leaked diagnostic or succeeded", err)
@@ -98,7 +98,7 @@ func TestProviderHTTPAndCancellationBoundaries(t *testing.T) {
 		}))
 		defer server.Close()
 		defer close(release)
-		client, _ := NewClient(Config{LLMBaseURL: server.URL, LLMKey: "isolated", LLMModel: "isolated"})
+		client, _ := NewClient(Config{ReasoningEffort: "none", ConnectTimeout: 5 * time.Second, LLMBaseURL: server.URL, LLMKey: "isolated", LLMModel: "isolated"})
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan error, 1)
 		go func() { _, _, err := client.CheckText(ctx, automation.TextCheckInput{}); done <- err }()

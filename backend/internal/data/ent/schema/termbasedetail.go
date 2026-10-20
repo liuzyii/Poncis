@@ -11,7 +11,7 @@ import (
 type TermBaseDetail struct{ ent.View }
 
 func (TermBaseDetail) Annotations() []schema.Annotation {
-	return []schema.Annotation{entsql.Annotation{Table: "term_base_details"}}
+	return []schema.Annotation{entsql.Annotation{Table: "term_base_detail"}}
 }
 
 func (TermBaseDetail) Fields() []ent.Field {
@@ -20,7 +20,6 @@ func (TermBaseDetail) Fields() []ent.Field {
 		field.Int64("project_set_id"),
 		field.String("source_language"),
 		field.String("target_language"),
-		field.Time("edit_time"),
 		field.Int64("version"),
 	}
 }

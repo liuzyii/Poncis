@@ -5,10 +5,12 @@ import (
 	"errors"
 	"os"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"poncis/backend/internal/biz"
@@ -17,10 +19,29 @@ import (
 	"poncis/backend/internal/data/ent/membershiprequestdetail"
 	"poncis/backend/internal/data/ent/projectdetail"
 	"poncis/backend/internal/data/ent/roledetail"
-	"poncis/backend/internal/data/ent/targetdetail"
 	"poncis/backend/internal/data/ent/termbasedetail"
 	"poncis/backend/internal/data/postgres"
+
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/riverdriver/riverpgxv5"
+	"poncis/backend/internal/biz/automation"
+	"poncis/backend/internal/biz/tasks"
 )
+
+// seedWork inserts one project set and its mandatory unnamed term base in one transaction, so
+// the deferred "exactly one term base" guard sees a complete work at commit.
+func seedWork(t *testing.T, ctx context.Context, pool *pgxpool.Pool, setID, teamID int64, name, source, target string) {
+	t.Helper()
+	if err := postgres.InTx(ctx, pool, func(tx postgres.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO app.project_set(id,team_id,name,source_language,target_language) VALUES($1,$2,$3,$4,$5)`, setID, teamID, name, source, target); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO app.term_base(id,project_set_id) VALUES($1,$2)`, fixtureID(), setID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
 
 var fixtureSequence atomic.Int64
 
@@ -68,33 +89,33 @@ func TestSharedTranslationPostgresAtomicity(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	first, second, team, set, project, otherProject, file, version, source := fixtureID(), fixtureID(), fixtureID(), fixtureID(), fixtureID(), fixtureID(), fixtureID(), fixtureID(), fixtureID()
-	exec(`INSERT INTO users(id,name,email,password_hash) VALUES($1,'first','first@example.invalid','synthetic'),($2,'second','second@example.invalid','synthetic')`, first, second)
-	exec(`INSERT INTO teams(id,name) VALUES($1,'test team')`, team)
-	exec(`INSERT INTO project_sets(id,team_id,name,source_language,target_language) VALUES($1,$2,'test work','ja','zh-CN')`, set, team)
-	exec(`INSERT INTO projects(id,project_set_id,name) VALUES($1,$3,'test chapter'),($2,$3,'other chapter')`, project, otherProject, set)
-	var target, otherTarget int64
-	if err := pool.QueryRow(ctx, `SELECT id FROM targets WHERE project_id=$1`, project).Scan(&target); err != nil {
+	first, second, team, set, project, otherProject, pageID, source := fixtureID(), fixtureID(), fixtureID(), fixtureID(), fixtureID(), fixtureID(), fixtureID(), fixtureID()
+	exec(`INSERT INTO usr(id,name,email,password_hash) VALUES($1,'first','first@example.invalid','synthetic'),($2,'second','second@example.invalid','synthetic')`, first, second)
+	exec(`INSERT INTO team(id,name) VALUES($1,'test team')`, team)
+	if err := postgres.InTx(ctx, pool, func(tx postgres.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO project_set(id,team_id,name,source_language,target_language) VALUES($1,$2,'test work','ja','zh-CN')`, set, team); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO app.term_base(id,project_set_id) VALUES($1,$2)`, fixtureID(), set)
+		return err
+	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := pool.QueryRow(ctx, `SELECT id FROM targets WHERE project_id=$1`, otherProject).Scan(&otherTarget); err != nil {
-		t.Fatal(err)
-	}
-	exec(`INSERT INTO files(id,project_id,name,display_name,kind) VALUES($1,$2,'page.jpg','page','image')`, file, project)
-	exec(`INSERT INTO file_versions(id,file_id,project_id,version_no) VALUES($1,$2,$3,1)`, version, file, project)
-	exec(`UPDATE files SET active_version_id=$1 WHERE id=$2`, version, file)
-	exec(`INSERT INTO sources(id,file_version_id,project_id,content) VALUES($1,$2,$3,'原文')`, source, version, project)
+	exec(`INSERT INTO project(id,project_set_id,name) VALUES($1,$3,'test chapter'),($2,$3,'other chapter')`, project, otherProject, set)
+	exec(`INSERT INTO page(id,project_id,name,display_name,kind) VALUES($1,$2,'page.jpg','page','image')`, pageID, project)
+	exec(`INSERT INTO source(id,page_id,"order",raw) VALUES($1,$2,1,'原文')`, source, pageID)
 	if err := postgres.Initialize(ctx, pool, postgres.Options{Schema: "app"}); err != nil {
 		t.Fatalf("repeated initialization: %v", err)
 	}
 	var retained int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM sources WHERE id=$1`, source).Scan(&retained); err != nil || retained != 1 {
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM source WHERE id=$1`, source).Scan(&retained); err != nil || retained != 1 {
 		t.Fatal("repeated initialization changed existing data")
 	}
 	if err := postgres.Ready(ctx, pool, "app"); err != nil {
 		t.Fatalf("initialized schema not ready: %v", err)
 	}
-	t.Run("view-nullability", func(t *testing.T) { verifyViewNullability(t, ctx, pool, first, second, team, set, project, target) })
+	t.Run("view-nullability", func(t *testing.T) { verifyViewNullability(t, ctx, pool, first, second, team, set, project) })
+	t.Run("atomic-save", func(t *testing.T) { verifyAtomicSavedPages(t, ctx, pool, first, set) })
 	repo, err := NewEditingRepository(pool)
 	if err != nil {
 		t.Fatal(err)
@@ -105,78 +126,71 @@ func TestSharedTranslationPostgresAtomicity(t *testing.T) {
 	}
 	save := func(actor int64, content string) editing.Translation {
 		t.Helper()
-		value, err := service.SaveTranslation(ctx, biz.Actor{ID: actor}, editing.SaveTranslationCommand{SourceID: source, TargetID: target, Content: content})
+		value, err := saveTestTranslation(t, ctx, service, biz.Actor{ID: actor}, project, pageID, source, content)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return value
 	}
 	created := save(first, "first text")
-	if created.ID == 0 || created.Version != 1 || created.CreatedAt == nil || created.UpdatedAt == nil {
-		t.Fatalf("database defaults missing: %+v", created)
+	if created.ID == 0 || created.CreatedAt == nil || created.CreatedBy == nil || *created.CreatedBy != first || created.ProjectID != project || created.CreatorName != "first" {
+		t.Fatalf("database defaults or attribution missing: %+v", created)
 	}
-	exec(`UPDATE translations SET selected=true,selector_id=$2,selected_at=now() WHERE id=$1`, created.ID, first)
+	// An unchanged text keeps the current record; a later change appends a new record.
 	same := save(second, "first text")
-	if same.ID != created.ID || same.Version != 2 || !same.Selected || same.SelectorID == nil {
-		t.Fatalf("identical save lost current identity/proofreading: %+v", same)
+	if same.ID != created.ID || same.Content != "first text" {
+		t.Fatalf("identical save appended instead of keeping the current record: %+v", same)
 	}
-	changed, err := service.EditTranslation(ctx, biz.Actor{ID: second}, editing.EditTranslationCommand{ID: created.ID, Content: "changed text"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if changed.Version != 3 || changed.Selected || changed.SelectorID != nil || changed.ContributorID != first || changed.UpdatedBy == nil || *changed.UpdatedBy != second {
-		t.Fatalf("incorrect shared edit: %+v", changed)
-	}
-	exec(`UPDATE translations SET selected=true,selector_id=$2,selected_at=now() WHERE id=$1`, created.ID, first)
-	exec(`UPDATE sources SET text_version=text_version+1 WHERE id=$1`, source)
-	newOriginal := save(second, "changed text")
-	if newOriginal.Selected || newOriginal.SourceTextVersion != 2 || newOriginal.Version != 4 {
-		t.Fatalf("changed original kept stale proofreading: %+v", newOriginal)
+	changed := save(second, "changed text")
+	if changed.ID == created.ID || changed.CreatedBy == nil || *changed.CreatedBy != second || changed.Content != "changed text" || changed.ProjectID != project {
+		t.Fatalf("incorrect appended edit: %+v", changed)
 	}
 	cleared := save(second, "")
-	if cleared.Content != "" || cleared.Version != 5 {
-		t.Fatalf("clear rejected or became another row: %+v", cleared)
+	if cleared.Content != "" || cleared.ID == changed.ID {
+		t.Fatalf("clear rejected or reused a record: %+v", cleared)
 	}
-	counts := func() (int, int, int) {
+	records, err := service.Translations(ctx, source)
+	if err != nil || len(records) != 3 || records[0].ID != cleared.ID || records[1].ID != changed.ID || records[2].ID != created.ID {
+		t.Fatalf("saved records are not newest first: %+v %v", records, err)
+	}
+	counts := func() int {
 		t.Helper()
-		var current, history, notifications int
-		if err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM translations WHERE source_id=$1),(SELECT count(*) FROM translation_history WHERE translation_id=$2),(SELECT count(*) FROM outbox WHERE object_id=$2)`, source, created.ID).Scan(&current, &history, &notifications); err != nil {
+		var rows int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM translation WHERE source_id=$1`, source).Scan(&rows); err != nil {
 			t.Fatal(err)
 		}
-		return current, history, notifications
+		return rows
 	}
-	if current, history, notifications := counts(); current != 1 || history != 5 || notifications != 5 {
-		t.Fatalf("current/history/outbox = %d/%d/%d", current, history, notifications)
+	if rows := counts(); rows != 3 {
+		t.Fatalf("saved records = %d, want 3", rows)
 	}
 	var credited int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM project_user_edits WHERE project_id=$1 AND user_id=ANY($2::bigint[])`, project, []int64{first, second}).Scan(&credited); err != nil || credited != 2 {
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM project_user_edit WHERE project_id=$1 AND user_id=ANY($2::bigint[])`, project, []int64{first, second}).Scan(&credited); err != nil || credited != 2 {
 		t.Fatalf("recent editing attribution missing: %d, %v", credited, err)
 	}
-	_, err = service.SaveTranslation(ctx, biz.Actor{ID: second}, editing.SaveTranslationCommand{SourceID: source, TargetID: otherTarget, Content: "foreign target"})
-	var failure *biz.Error
-	if !errors.As(err, &failure) || failure.Code != biz.CodeInvalid {
-		t.Fatalf("foreign target accepted or misclassified: %v", err)
-	}
-	exec(`CREATE FUNCTION app.test_reject_translation_history() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.content='__reject_history__' THEN RAISE EXCEPTION 'synthetic history failure' USING ERRCODE='23514'; END IF; RETURN NEW; END $$`)
-	exec(`CREATE TRIGGER test_reject_history BEFORE INSERT ON translation_history FOR EACH ROW EXECUTE FUNCTION app.test_reject_translation_history()`)
-	_, err = service.EditTranslation(ctx, biz.Actor{ID: first}, editing.EditTranslationCommand{ID: created.ID, Content: "__reject_history__"})
+	// The appended record, its attribution and its publish are one transaction: a rejected insert
+	// leaves no record at all.
+	exec(`CREATE FUNCTION app.test_reject_translation_write() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.content='__reject_write__' THEN RAISE EXCEPTION 'synthetic write failure' USING ERRCODE='23514'; END IF; RETURN NEW; END $$`)
+	exec(`CREATE TRIGGER test_reject_translation BEFORE INSERT ON translation FOR EACH ROW EXECUTE FUNCTION app.test_reject_translation_write()`)
+	_, err = saveTestTranslation(t, ctx, service, biz.Actor{ID: first}, project, pageID, source, "__reject_write__")
 	if err == nil {
-		t.Fatal("history failure did not abort the transaction")
+		t.Fatal("rejected save did not abort the transaction")
 	}
+	exec(`DROP TRIGGER test_reject_translation ON translation`)
+	exec(`DROP FUNCTION app.test_reject_translation_write()`)
 	var body string
-	var revision int64
-	if err := pool.QueryRow(ctx, `SELECT content,version FROM translations WHERE id=$1`, created.ID).Scan(&body, &revision); err != nil {
+	if err := pool.QueryRow(ctx, `SELECT content FROM translation WHERE id=$1`, created.ID).Scan(&body); err != nil {
 		t.Fatal(err)
 	}
-	if body != "" || revision != 5 {
-		t.Fatal("current text leaked from a failed transaction")
+	if body != "first text" {
+		t.Fatal("a saved record was rewritten by the failed transaction")
 	}
-	if current, history, notifications := counts(); current != 1 || history != 5 || notifications != 5 {
-		t.Fatal("failed transaction left history or notifications")
+	if rows := counts(); rows != 3 {
+		t.Fatal("failed transaction left a saved record")
 	}
-	// Two first writers must create one shared row rather than competing contributor rows.
+	// Two concurrent first writers append one record each, and the newest record stays current.
 	concurrentSource := fixtureID()
-	exec(`INSERT INTO sources(id,file_version_id,project_id,content) VALUES($1,$2,$3,'another original')`, concurrentSource, version, project)
+	exec(`INSERT INTO source(id,page_id,"order",raw) VALUES($1,$2,2,'another original')`, concurrentSource, pageID)
 	type saveResult struct {
 		value editing.Translation
 		err   error
@@ -201,36 +215,49 @@ func TestSharedTranslationPostgresAtomicity(t *testing.T) {
 	for _, byline := range []int64{first, second} {
 		go func(actor int64) {
 			<-startSaves
-			value, err := parallelService.SaveTranslation(ctx, biz.Actor{ID: actor}, editing.SaveTranslationCommand{SourceID: concurrentSource, TargetID: target, Content: strconv.FormatInt(actor, 10)})
+			result, err := parallelService.Save(ctx, biz.Actor{ID: actor}, editing.SaveCommand{
+				ProjectID: project,
+				Pages: []editing.PageEdits{{PageID: pageID, Entries: []editing.EntryEdits{{
+					SourceID: concurrentSource, Translation: &editing.TranslationEdit{Content: strconv.FormatInt(actor, 10)},
+				}}}},
+			})
+			var value editing.Translation
+			if err == nil {
+				value = result.Pages[0].Translations[0]
+			}
 			results <- saveResult{value, err}
 		}(byline)
 	}
 	close(startSaves)
-	var last editing.Translation
 	for i := 0; i < 2; i++ {
 		result := <-results
 		if result.err != nil {
 			t.Fatal(result.err)
 		}
-		if result.value.Version > last.Version {
-			last = result.value
+		if result.value.ID == 0 || result.value.CreatedBy == nil || result.value.Content != strconv.FormatInt(*result.value.CreatedBy, 10) {
+			t.Fatalf("concurrent save lost its record or byline: %+v", result.value)
 		}
 	}
 	var concurrentRows int
-	if err := pool.QueryRow(ctx, `SELECT count(*),max(content) FROM translations WHERE source_id=$1`, concurrentSource).Scan(&concurrentRows, &body); err != nil {
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM translation WHERE source_id=$1`, concurrentSource).Scan(&concurrentRows); err != nil {
 		t.Fatal(err)
 	}
-	if concurrentRows != 1 || last.Version != 2 || body != last.Content {
-		t.Fatal("concurrent saves did not retain exactly the last shared current text")
+	if concurrentRows != 2 {
+		t.Fatal("concurrent saves did not append one record each")
 	}
-	t.Run("original-proofreading-and-restore", func(t *testing.T) { verifyOriginalEditing(t, ctx, pool, service, first, second, project, target) })
-	t.Run("source-insertion-and-moving", func(t *testing.T) { verifySourceOrdering(t, ctx, pool, service, first, project, target) })
+	concurrent, err := service.Translations(ctx, concurrentSource)
+	if err != nil || len(concurrent) != 2 || concurrent[0].ID <= concurrent[1].ID || concurrent[0].CreatedBy == nil || concurrent[0].Content != strconv.FormatInt(*concurrent[0].CreatedBy, 10) {
+		t.Fatalf("the newest saved record is not the current value: %+v %v", concurrent, err)
+	}
+	t.Run("translation-and-proof", func(t *testing.T) { verifyOriginalEditing(t, ctx, pool, service, first, second, project) })
+	t.Run("source-insertion-and-moving", func(t *testing.T) { verifySourceOrdering(t, ctx, pool, service, first, project, 0) })
+	t.Run("page-commands", func(t *testing.T) { verifyPageCommands(t, ctx, pool, first, team) })
 	t.Run("entry-grants-and-isolation", func(t *testing.T) {
 		verifyAccessGrants(t, ctx, pool, first, second, team, set, project, source, created.ID)
 	})
-	exec(`UPDATE files SET active_version_id=NULL WHERE id=$1`, file)
 	t.Run("accounts-and-sessions", func(t *testing.T) { verifyIdentitySessions(t, ctx, pool) })
 	t.Run("shared-work-terminology", func(t *testing.T) { verifyTerminology(t, ctx, pool) })
+	t.Run("terms-input-proof", func(t *testing.T) { verifyTermInputIndependentProof(t, ctx, pool, first) })
 	t.Run("teams-and-default-roles", func(t *testing.T) { verifyTeams(t, ctx, pool, first) })
 	t.Run("scoped-management-commands", func(t *testing.T) { verifyManagementCommands(t, ctx, pool, first, second) })
 	t.Run("project-visibility-and-personal-recent", func(t *testing.T) { verifyProjectRead(t, ctx, pool, first, second) })
@@ -238,13 +265,70 @@ func TestSharedTranslationPostgresAtomicity(t *testing.T) {
 	t.Run("join-settings-and-request-inbox", func(t *testing.T) { verifyRequestRead(t, ctx, pool, first, second) })
 	t.Run("invitation-and-application-lifecycle", func(t *testing.T) { verifyRequestCommands(t, ctx, pool) })
 	t.Run("complete-project-writes", func(t *testing.T) { verifyProjectCommands(t, ctx, pool, first, team) })
-	t.Run("complete-document-lifecycle", func(t *testing.T) { verifyDocuments(t, ctx, pool, first, otherProject, otherTarget) })
+	t.Run("complete-document-lifecycle", func(t *testing.T) { verifyDocuments(t, ctx, pool, first, otherProject) })
 	t.Run("complete-delivery-lifecycle", func(t *testing.T) { verifyDelivery(t, ctx, pool, first, second, set) })
-	t.Run("upload-and-export-admission", func(t *testing.T) { verifyUploadExportAdmission(t, ctx, pool, first, second, set) })
 	t.Run("editing-history-retention", func(t *testing.T) { verifyEditingHistorySnapshotsAndRetention(t, ctx, pool) })
-	_, err = service.SaveTranslation(ctx, biz.Actor{ID: first}, editing.SaveTranslationCommand{SourceID: source, TargetID: target, Content: "historical page"})
-	if !errors.As(err, &failure) || failure.Code != biz.CodeConflict {
-		t.Fatalf("historical page writable: %v", err)
+	t.Run("work-run-records", func(t *testing.T) { verifyWorkRunRecords(t, ctx, pool, first, set) })
+	t.Run("work-run-controls", func(t *testing.T) {
+		verifyWorkRunControls(t, ctx, pool, tasks.Access{Actor: biz.Actor{ID: first, Admin: true}, TeamID: team,
+			Projects: map[int64]tasks.Permissions{project: {Read: true, Source: true, Translation: true, Prefill: true, Manage: true, Export: true}}}, project, pageID)
+	})
+	t.Run("work-run-visibility", func(t *testing.T) { verifyWorkRunVisibility(t, ctx, pool) })
+	t.Run("work-run-target-existence", func(t *testing.T) { verifyWorkTargetExistence(t, ctx, pool) })
+	t.Run("task-lifecycle-clock", func(t *testing.T) { verifyTaskLifecycleClock(t, ctx, pool, first, project) })
+	t.Run("task-execution-lock-scope", func(t *testing.T) { verifyTaskExecutionLockScope(t, ctx, pool) })
+	t.Run("terms-task-lifecycle", func(t *testing.T) { verifyTermTaskLifecycle(t, ctx, pool, first) })
+	t.Run("terms-project-set-exclusive", func(t *testing.T) { verifyTermProjectSetExclusive(t, ctx, pool, first) })
+	t.Run("terms-cancel-remaining-pages", func(t *testing.T) { verifyTermCancelRemaining(t, ctx, pool, first) })
+	t.Run("terms-delete-queued-jobs", func(t *testing.T) { verifyTermDeleteQueuedJobs(t, ctx, pool, first) })
+	t.Run("terms-redis-receipts", func(t *testing.T) { verifyTermRedisReceipts(t, ctx, pool, first) })
+	t.Run("terms-retry-controls", func(t *testing.T) { verifyTermRetryControls(t, ctx, pool, first) })
+	t.Run("page-read-snapshot", func(t *testing.T) { verifyPageReadSnapshot(t, ctx, pool, project) })
+	t.Run("export-execution-capacity", func(t *testing.T) { verifyExportExecutionCapacity(t, ctx, pool) })
+	t.Run("configured-connection-limit", func(t *testing.T) { verifyConfiguredConnectionLimit(t, ctx, pool) })
+}
+
+func verifyConfiguredConnectionLimit(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
+	t.Helper()
+	var maximum int32
+	if err := pool.QueryRow(ctx, `SELECT setting::integer FROM pg_settings WHERE name='max_connections'`).Scan(&maximum); err != nil {
+		t.Fatal(err)
+	}
+	connection := pool.Config().ConnConfig
+	options := postgres.Options{Host: connection.Host, Port: connection.Port, Name: connection.Database,
+		User: connection.User, Password: connection.Password, Schema: "app", SSLMode: "disable", MaxConnections: maximum}
+	options.MaxConnections = maximum - 1
+	if wrong, err := postgres.Open(ctx, options); err == nil {
+		wrong.Close()
+		t.Fatal("declared instance limit was silently accepted despite mismatch")
+	} else if !strings.Contains(err.Error(), "PG_MAX_CONNECTIONS") {
+		t.Fatal(err)
+	}
+	options.MaxConnections = maximum
+	elastic, err := postgres.Open(ctx, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer elastic.Close()
+	actual := elastic.Config()
+	if actual.MaxConns != maximum || actual.MinConns != 0 || actual.MinIdleConns != 0 {
+		t.Fatal("connection configuration was rewritten")
+	}
+	held := make([]*pgxpool.Conn, 0, 8)
+	defer func() {
+		for _, conn := range held {
+			conn.Release()
+		}
+	}()
+	for range 8 {
+		conn, err := elastic.Acquire(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		held = append(held, conn)
+	}
+	if elastic.Stat().AcquiredConns() != 8 {
+		t.Fatal("native pool did not grow on demand")
 	}
 }
 
@@ -279,11 +363,11 @@ func verifyAccessGrants(t *testing.T, ctx context.Context, pool *pgxpool.Pool, f
 		t.Fatal("unknown resource did not report not found")
 	}
 	teamRole, teamMember := fixtureID(), fixtureID()
-	exec(`INSERT INTO roles(id,scope,team_id,name,management_level) VALUES($1,'team',$2,'project administrator',400)`, teamRole, team)
+	exec(`INSERT INTO role(id,team_id,name,management_level) VALUES($1,$2,'project administrator',400)`, teamRole, team)
 	for _, permission := range biziam.DefaultPermissions("team") {
-		exec(`INSERT INTO role_permissions(role_id,permission) VALUES($1,$2)`, teamRole, permission)
+		exec(`INSERT INTO role_permission(role_id,permission) VALUES($1,$2)`, teamRole, permission)
 	}
-	exec(`INSERT INTO memberships(id,user_id,team_id,role_id) VALUES($1,$2,$3,$4)`, teamMember, first, team, teamRole)
+	exec(`INSERT INTO membership(id,user_id,team_id,role_id) VALUES($1,$2,$3,$4)`, teamMember, first, team, teamRole)
 	chapter := biziam.Scope{Kind: "project", ID: project}
 	actor := biz.Actor{ID: first}
 	permissions, level, err := service.Permissions(ctx, actor, chapter)
@@ -296,66 +380,70 @@ func verifyAccessGrants(t *testing.T, ctx context.Context, pool *pgxpool.Pool, f
 	if err := service.Authorize(ctx, biz.Actor{ID: second}, chapter, biziam.EditSource); !errors.As(err, &failure) || failure.Code != biz.CodeForbidden {
 		t.Fatal("another account inherited the grant")
 	}
-	exec(`UPDATE memberships SET active=false WHERE id=$1`, teamMember)
+	exec(`UPDATE membership SET active=false WHERE id=$1`, teamMember)
 	if err := service.Authorize(ctx, actor, chapter, biziam.EditSource); !errors.As(err, &failure) || failure.Code != biz.CodeForbidden {
 		t.Fatal("revoked team grant remained cached")
 	}
-	exec(`UPDATE memberships SET active=true WHERE id=$1`, teamMember)
+	exec(`UPDATE membership SET active=true WHERE id=$1`, teamMember)
 	projectRole, projectMember := fixtureID(), fixtureID()
-	exec(`INSERT INTO roles(id,scope,project_id,name,management_level) VALUES($1,'project',$2,'translator',50)`, projectRole, project)
-	exec(`INSERT INTO role_permissions(role_id,permission) VALUES($1,$2)`, projectRole, biziam.EditTranslation)
-	exec(`INSERT INTO memberships(id,user_id,project_id,role_id,active) VALUES($1,$2,$3,$4,false)`, projectMember, first, project, projectRole)
+	exec(`INSERT INTO role(id,project_id,name,management_level) VALUES($1,$2,'translator',50)`, projectRole, project)
+	exec(`INSERT INTO role_permission(role_id,permission) VALUES($1,$2)`, projectRole, biziam.EditTranslation)
+	exec(`INSERT INTO membership(id,user_id,project_id,role_id,active) VALUES($1,$2,$3,$4,false)`, projectMember, first, project, projectRole)
 	if err := service.Authorize(ctx, actor, chapter, biziam.EditSource); !errors.As(err, &failure) || failure.Code != biz.CodeForbidden {
 		t.Fatal("inactive explicit role fell back to project administration")
 	}
-	if err := service.Authorize(ctx, actor, chapter, biziam.ReadFile); !errors.As(err, &failure) || failure.Code != biz.CodeForbidden {
-		t.Fatal("inactive explicit role retained team file visibility")
+	if err := service.Authorize(ctx, actor, chapter, biziam.ReadPage); !errors.As(err, &failure) || failure.Code != biz.CodeForbidden {
+		t.Fatal("inactive explicit role retained team page visibility")
 	}
-	exec(`UPDATE memberships SET active=true WHERE id=$1`, projectMember)
+	exec(`UPDATE membership SET active=true WHERE id=$1`, projectMember)
 	if err := service.Authorize(ctx, actor, chapter, biziam.EditTranslation); err != nil {
 		t.Fatal(err)
 	}
 	if err := service.Authorize(ctx, actor, chapter, biziam.EditSource); !errors.As(err, &failure) || failure.Code != biz.CodeForbidden {
 		t.Fatal("explicit translator role gained source editing")
 	}
-	exec(`UPDATE memberships SET active=false WHERE id=$1`, teamMember)
+	exec(`UPDATE membership SET active=false WHERE id=$1`, teamMember)
 	if err := service.Authorize(ctx, actor, chapter, biziam.EditTranslation); !errors.As(err, &failure) || failure.Code != biz.CodeForbidden {
 		t.Fatal("revoked team retained active project override")
 	}
-	exec(`UPDATE memberships SET active=true WHERE id=$1`, teamMember)
+	exec(`UPDATE membership SET active=true WHERE id=$1`, teamMember)
 	foreignTeam, foreignSet, foreignProject := fixtureID(), fixtureID(), fixtureID()
-	exec(`INSERT INTO teams(id,name) VALUES($1,'foreign team')`, foreignTeam)
-	exec(`INSERT INTO project_sets(id,team_id,name,source_language,target_language) VALUES($1,$2,'foreign work','ja','zh-CN')`, foreignSet, foreignTeam)
-	exec(`INSERT INTO projects(id,project_set_id,name) VALUES($1,$2,'foreign chapter')`, foreignProject, foreignSet)
-	if err := service.Authorize(ctx, actor, biziam.Scope{Kind: "project", ID: foreignProject}, biziam.ReadFile); !errors.As(err, &failure) || failure.Code != biz.CodeForbidden {
+	exec(`INSERT INTO team(id,name) VALUES($1,'foreign team')`, foreignTeam)
+	if err := postgres.InTx(ctx, pool, func(tx postgres.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO project_set(id,team_id,name,source_language,target_language) VALUES($1,$2,'foreign work','ja','zh-CN')`, foreignSet, foreignTeam); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO app.term_base(id,project_set_id) VALUES($1,$2)`, fixtureID(), foreignSet)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	exec(`INSERT INTO project(id,project_set_id,name) VALUES($1,$2,'foreign chapter')`, foreignProject, foreignSet)
+	if err := service.Authorize(ctx, actor, biziam.Scope{Kind: "project", ID: foreignProject}, biziam.ReadPage); !errors.As(err, &failure) || failure.Code != biz.CodeForbidden {
 		t.Fatal("team grant leaked to another team")
 	}
 }
 
-func verifyViewNullability(t *testing.T, ctx context.Context, pool *pgxpool.Pool, first int64, second int64, team int64, set int64, project int64, target int64) {
+func verifyViewNullability(t *testing.T, ctx context.Context, pool *pgxpool.Pool, first int64, second int64, team int64, set int64, project int64) {
 	t.Helper()
 	client := postgres.ORM(pool)
 	chapter, err := client.ProjectDetail.Query().Where(projectdetail.IDEQ(project)).Only(ctx)
-	if err != nil || chapter.Name != "test chapter" || chapter.TeamID != team || chapter.ProjectSetID != set || chapter.SourceLanguage != "ja" || chapter.CreatedAt.IsZero() || len(chapter.Tags) != 0 || chapter.SourceTitle != nil || chapter.TargetTitle != nil {
+	if err != nil || chapter.Name != "test chapter" || chapter.TeamID != team || chapter.ProjectSetID != set || chapter.SourceLanguage != "ja" || chapter.CreatedAt == 0 {
 		t.Fatalf("project view required/optional mapping: %+v %v", chapter, err)
 	}
-	language, err := client.TargetDetail.Query().Where(targetdetail.IDEQ(target)).Only(ctx)
-	if err != nil || language.ProjectID != project || language.LanguageCode != "zh-CN" || language.Version != 1 {
-		t.Fatalf("target view mapping: %+v %v", language, err)
-	}
 	base, err := client.TermBaseDetail.Query().Where(termbasedetail.ProjectSetIDEQ(set)).Only(ctx)
-	if err != nil || base.ProjectSetID != set || base.SourceLanguage != "ja" || base.TargetLanguage != "zh-CN" || base.EditTime.IsZero() || base.Version != 1 {
+	if err != nil || base.ProjectSetID != set || base.SourceLanguage != "ja" || base.TargetLanguage != "zh-CN" || base.Version != 1 {
 		t.Fatalf("term base view mapping: %+v %v", base, err)
 	}
 	role, request := fixtureID(), fixtureID()
-	if _, err := pool.Exec(ctx, `INSERT INTO roles(id,scope,team_id,name,management_level) VALUES($1,'team',$2,'reader',100)`, role, team); err != nil {
+	if _, err := pool.Exec(ctx, `INSERT INTO role(id,team_id,name,management_level) VALUES($1,$2,'reader',100)`, role, team); err != nil {
 		t.Fatal(err)
 	}
 	grant, err := client.RoleDetail.Query().Where(roledetail.IDEQ(role)).Only(ctx)
 	if err != nil || grant.Scope != "team" || grant.Name != "reader" || grant.ManagementLevel != 100 || grant.Version != 1 || len(grant.Permissions) != 0 || grant.ProjectID != nil || grant.TemplateCode != nil {
 		t.Fatalf("role view mapping: %+v %v", grant, err)
 	}
-	if _, err := pool.Exec(ctx, `INSERT INTO membership_requests(id,kind,team_id,user_id,created_by,expires_at,status,decided_by,decided_at) VALUES($1,'invitation',$2,$3,$4,now()+interval '1 hour','rejected',$3,now())`, request, team, second, first); err != nil {
+	if _, err := pool.Exec(ctx, `INSERT INTO membership_request(id,kind,team_id,user_id,created_by,expires_at,status,decided_at) VALUES($1,'invitation',$2,$3,$4,app.now_ms()+3600000,'rejected',app.now_ms())`, request, team, second, first); err != nil {
 		t.Fatal(err)
 	}
 	invitation, err := client.MembershipRequestDetail.Query().Where(membershiprequestdetail.IDEQ(request)).Only(ctx)
@@ -364,192 +452,390 @@ func verifyViewNullability(t *testing.T, ctx context.Context, pool *pgxpool.Pool
 	}
 }
 
-func verifyOriginalEditing(t *testing.T, ctx context.Context, pool *pgxpool.Pool, service *editing.Service, first int64, second int64, project int64, target int64) {
+func verifyOriginalEditing(t *testing.T, ctx context.Context, pool *pgxpool.Pool, service *editing.Service, first int64, second int64, project int64) {
 	t.Helper()
-	exec := func(query string, args ...any) {
-		t.Helper()
-		if _, err := pool.Exec(ctx, query, args...); err != nil {
-			t.Fatal(err)
-		}
+	pageID := fixtureID()
+	if _, err := pool.Exec(ctx, `INSERT INTO page(id,project_id,name,display_name,kind) VALUES($1,$2,'proof.txt','proof','text')`, pageID, project); err != nil {
+		t.Fatal(err)
 	}
-	page, version := fixtureID(), fixtureID()
-	ids := []int64{fixtureID(), fixtureID(), fixtureID()}
-	exec(`INSERT INTO files(id,project_id,name,display_name,kind) VALUES($1,$2,'closure.jpg','closure','image')`, page, project)
-	exec(`INSERT INTO file_versions(id,file_id,project_id,version_no) VALUES($1,$2,$3,1)`, version, page, project)
-	exec(`UPDATE files SET active_version_id=$1 WHERE id=$2`, version, page)
-	for i, id := range ids {
-		exec(`INSERT INTO sources(id,file_version_id,project_id,content,order_key,x,y) VALUES($1,$2,$3,'original',$4,0.2,0.3)`, id, version, project, (i+1)*10)
+	documents, err := editing.NewDocumentService(mustEditingRepository(t, pool))
+	if err != nil {
+		t.Fatal(err)
 	}
 	actor := biz.Actor{ID: second}
-	current, err := service.SaveTranslation(ctx, biz.Actor{ID: first}, editing.SaveTranslationCommand{SourceID: ids[1], TargetID: target, Content: "translated"})
+	original, err := documents.AddSource(ctx, actor, editing.SourceDraft{PageID: pageID, Source: editing.Source{Raw: "原文", Order: 1}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	var historyID int64
-	if err := pool.QueryRow(ctx, `SELECT id FROM translation_history WHERE translation_id=$1`, current.ID).Scan(&historyID); err != nil {
+	translated, err := saveTestTranslation(t, ctx, service, biz.Actor{ID: first}, project, pageID, original.ID, "translated")
+	if err != nil {
 		t.Fatal(err)
 	}
-	confirmed, err := service.Proofread(ctx, actor, editing.ProofreadCommand{ID: current.ID, Selected: true, ExpectedVersion: 1})
-	if err != nil || !confirmed.Selected || confirmed.Version != 2 || confirmed.SelectorID == nil || *confirmed.SelectorID != second || confirmed.SelectedAt == nil || confirmed.UpdatedBy == nil || *confirmed.UpdatedBy != first || !confirmed.UpdatedAt.Equal(*current.UpdatedAt) {
-		t.Fatalf("confirmation metadata changed: %+v %v", confirmed, err)
+	proof, err := saveTestProof(t, ctx, service, actor, project, pageID, original.ID, "proofed")
+	if err != nil || proof.Content != "proofed" || proof.CreatedBy == nil || *proof.CreatedBy != second {
+		t.Fatal("proof save", proof, err)
 	}
-	patch := func(expected int64, in editing.SourcePatch) editing.Source {
+	proofs, err := service.Proofs(ctx, original.ID)
+	if err != nil || len(proofs) != 1 || proofs[0].ID != proof.ID {
+		t.Fatal("proof read", proofs, err)
+	}
+	translations, err := service.Translations(ctx, original.ID)
+	stored, found := savedTranslationByID(translations, translated.ID)
+	if err != nil || !found || stored.Content != "translated" {
+		t.Fatal("proof save overwrote translation", stored, err)
+	}
+	body := "new original"
+	changed, err := saveTestSource(t, ctx, service, actor, project, pageID, original.ID, editing.SourcePatch{Raw: &body})
+	if err != nil || changed.Raw != body {
+		t.Fatal("raw edit", changed, err)
+	}
+	still, found := savedProofByID(proofs, proof.ID)
+	if !found || still.Content != "proofed" {
+		t.Fatal("raw edit changed independent proof", still)
+	}
+}
+
+func mustEditingRepository(t *testing.T, pool *pgxpool.Pool) *EditingRepository {
+	t.Helper()
+	repo, err := NewEditingRepository(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return repo
+}
+
+// savedTranslationByID and savedProofByID pick one record from the retained list, matching the
+// list reads that replaced the removed single-record repository reads.
+func savedTranslationByID(values []editing.Translation, id int64) (editing.Translation, bool) {
+	for _, value := range values {
+		if value.ID == id {
+			return value, true
+		}
+	}
+	return editing.Translation{}, false
+}
+
+func savedProofByID(values []editing.Proof, id int64) (editing.Proof, bool) {
+	for _, value := range values {
+		if value.ID == id {
+			return value, true
+		}
+	}
+	return editing.Proof{}, false
+}
+
+// saveTestEntry runs one entry through the unified editing save command, so tests keep exercising
+// the same production path that replaced the removed single-record write facades.
+func saveTestEntry(t *testing.T, ctx context.Context, service *editing.Service, actor biz.Actor, projectID, pageID int64, entry editing.EntryEdits) (editing.SavedPage, error) {
+	t.Helper()
+	result, err := service.Save(ctx, actor, editing.SaveCommand{
+		ProjectID: projectID,
+		Pages:     []editing.PageEdits{{PageID: pageID, Entries: []editing.EntryEdits{entry}}},
+	})
+	if err != nil {
+		return editing.SavedPage{}, err
+	}
+	if len(result.Pages) != 1 {
+		t.Fatalf("save returned %d pages", len(result.Pages))
+	}
+	return result.Pages[0], nil
+}
+
+func saveTestTranslation(t *testing.T, ctx context.Context, service *editing.Service, actor biz.Actor, projectID, pageID, sourceID int64, content string) (editing.Translation, error) {
+	t.Helper()
+	saved, err := saveTestEntry(t, ctx, service, actor, projectID, pageID, editing.EntryEdits{
+		SourceID: sourceID, Translation: &editing.TranslationEdit{Content: content},
+	})
+	if err != nil {
+		return editing.Translation{}, err
+	}
+	return saved.Translations[0], nil
+}
+
+func saveTestProof(t *testing.T, ctx context.Context, service *editing.Service, actor biz.Actor, projectID, pageID, sourceID int64, content string) (editing.Proof, error) {
+	t.Helper()
+	saved, err := saveTestEntry(t, ctx, service, actor, projectID, pageID, editing.EntryEdits{
+		SourceID: sourceID, Proof: &editing.ProofEdit{Content: content},
+	})
+	if err != nil {
+		return editing.Proof{}, err
+	}
+	return saved.Proofs[0], nil
+}
+
+func saveTestSource(t *testing.T, ctx context.Context, service *editing.Service, actor biz.Actor, projectID, pageID, sourceID int64, patch editing.SourcePatch) (editing.Source, error) {
+	t.Helper()
+	saved, err := saveTestEntry(t, ctx, service, actor, projectID, pageID, editing.EntryEdits{SourceID: sourceID, Source: &patch})
+	if err != nil {
+		return editing.Source{}, err
+	}
+	for _, value := range saved.Sources {
+		if value.ID == sourceID {
+			return value, nil
+		}
+	}
+	t.Fatalf("saved page does not contain source %d", sourceID)
+	return editing.Source{}, nil
+}
+
+func termFixture(t *testing.T, ctx context.Context, pool *pgxpool.Pool, actorID int64) (int64, int64, int64, *river.Client[pgx.Tx], *pgxpool.Pool) {
+	t.Helper()
+	set, team, project := fixtureID(), fixtureID(), fixtureID()
+	exec := func(q string, args ...any) {
 		t.Helper()
-		in.ExpectedVersion = expected
-		value, err := service.EditSource(ctx, actor, editing.EditSourceCommand{ID: ids[1], Patch: in})
+		if _, err := pool.Exec(ctx, q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO app.team(id,name) VALUES($1,'term team')`, team)
+	if err := postgres.InTx(ctx, pool, func(tx postgres.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO app.project_set(id,team_id,name,source_language,target_language) VALUES($1,$2,'term work','ja','zh-CN')`, set, team); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO app.term_base(id,project_set_id) VALUES($1,$2)`, fixtureID(), set)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	exec(`INSERT INTO app.project(id,project_set_id,name) VALUES($1,$2,'term chapter')`, project, set)
+	queue, err := river.NewClient(riverpgxv5.New(pool), &river.Config{Schema: "app"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := pool.Config().Copy()
+	if cfg.MaxConns < 4 {
+		cfg.MaxConns = 4
+	}
+	termPool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return set, team, project, queue, termPool
+}
+
+func termGroup(t *testing.T, ctx context.Context, pool *pgxpool.Pool, actorID, set, project int64, statuses ...string) int64 {
+	t.Helper()
+	children := make([]int64, len(statuses))
+	for i := range children {
+		children[i] = fixtureID()
+	}
+	var groupID int64
+	err := postgres.InTx(ctx, pool, func(tx postgres.Tx) error {
+		var err error
+		targets := make([]tasks.Target, len(children))
+		for i, id := range children {
+			targets[i] = tasks.Target{TaskID: id, ProjectID: project}
+		}
+		groupID, err = recordWorkRun(ctx, tx, tasks.Record{Kind: "terms", Scope: "project_set", ProjectSetID: set, ActorID: actorID, Targets: targets})
 		if err != nil {
-			t.Fatal(err)
+			return err
 		}
-		return value
-	}
-	body := "original"
-	same := patch(1, editing.SourcePatch{Content: &body})
-	if same.Version != 2 || same.TextVersion != 1 {
-		t.Fatal("identical original advanced text version")
-	}
-	clear := patch(2, editing.SourcePatch{ClearPosition: true})
-	if clear.Version != 3 || clear.X != nil || clear.Y != nil || clear.TextVersion != 1 {
-		t.Fatal("marker clear did not preserve text version/nulls")
-	}
-	var selected bool
-	var translationVersion int64
-	if err := pool.QueryRow(ctx, `SELECT selected,version FROM translations WHERE id=$1`, current.ID).Scan(&selected, &translationVersion); err != nil || !selected || translationVersion != 2 {
-		t.Fatal("original no-op/marker change invalidated proofreading")
-	}
-	body = "new original"
-	changed := patch(3, editing.SourcePatch{Content: &body})
-	if changed.Version != 4 || changed.TextVersion != 2 {
-		t.Fatal("original text change did not advance correct versions")
-	}
-	var selector *int64
-	var selectedAt *time.Time
-	var originalVersion int64
-	if err := pool.QueryRow(ctx, `SELECT selected,version,selector_id,selected_at,source_text_version FROM translations WHERE id=$1`, current.ID).Scan(&selected, &translationVersion, &selector, &selectedAt, &originalVersion); err != nil || selected || translationVersion != 3 || selector != nil || selectedAt != nil || originalVersion != 1 {
-		t.Fatal("changed original did not invalidate current proofreading without falsifying its original version")
-	}
-	restored, err := service.RestoreTranslation(ctx, actor, editing.RestoreTranslationCommand{ID: current.ID, HistoryID: historyID})
-	if err != nil || restored.ID != current.ID || restored.Content != "translated" || restored.ContributorID != first || restored.SourceTextVersion != 2 || restored.Version != 4 || restored.Selected {
-		t.Fatalf("history restore did not reuse current human save: %+v %v", restored, err)
-	}
-	_, err = service.RestoreTranslation(ctx, actor, editing.RestoreTranslationCommand{ID: current.ID, HistoryID: fixtureID()})
-	var business *biz.Error
-	if !errors.As(err, &business) || business.Code != biz.CodeNotFound {
-		t.Fatalf("unknown history accepted: %v", err)
-	}
-	var foreignHistory int64
-	if err := pool.QueryRow(ctx, `SELECT id FROM translation_history WHERE translation_id<>$1 LIMIT 1`, current.ID).Scan(&foreignHistory); err != nil {
-		t.Fatal(err)
-	}
-	_, err = service.RestoreTranslation(ctx, actor, editing.RestoreTranslationCommand{ID: current.ID, HistoryID: foreignHistory})
-	if !errors.As(err, &business) || business.Code != biz.CodeNotFound {
-		t.Fatalf("another translation's history accepted: %v", err)
-	}
-	_, err = service.Proofread(ctx, actor, editing.ProofreadCommand{ID: current.ID, Selected: true, ExpectedVersion: 3})
-	if !errors.As(err, &business) || business.Code != biz.CodeConflict {
-		t.Fatalf("stale confirmation accepted: %v", err)
-	}
-	_, err = service.Proofread(ctx, actor, editing.ProofreadCommand{ID: current.ID, Selected: true, ExpectedVersion: 4})
+		for i, id := range children {
+			if _, err = tx.Exec(ctx, `INSERT INTO app.task(id,status,queued_at,started_at,finished_at,run_id)
+ VALUES($1,$2,app.now_ms(),
+ CASE WHEN $2='running' THEN app.now_ms() END,
+ CASE WHEN $2 IN ('succeeded','failed','cancelled') THEN app.now_ms() END,$3)`, id, statuses[i], groupID); err != nil {
+				return err
+			}
+			if _, err = tx.Exec(ctx, `INSERT INTO app.task_item(run_id,task_id,ordinal,project_id,display_name) VALUES($1,$2,$3,$4,'chapter')`, groupID, id, i, project); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	cancelled, err := service.Proofread(ctx, actor, editing.ProofreadCommand{ID: current.ID, Selected: false, ExpectedVersion: 5})
-	if err != nil || cancelled.Selected || cancelled.SelectorID != nil || cancelled.SelectedAt != nil || cancelled.Version != 6 {
-		t.Fatal("confirmation cancellation did not clear metadata")
-	}
-	archive := true
-	removed := patch(4, editing.SourcePatch{Archived: &archive})
-	if !removed.Archived || removed.Version != 5 {
-		t.Fatal("original deletion failed")
-	}
-	rows, err := pool.Query(ctx, `SELECT id,order_key,version FROM sources WHERE file_version_id=$1 AND NOT archived ORDER BY order_key,id`, version)
+	return groupID
+}
+
+func verifyTermTaskLifecycle(t *testing.T, ctx context.Context, pool *pgxpool.Pool, actorID int64) {
+	t.Helper()
+	set, _, project, queue, termPool := termFixture(t, ctx, pool, actorID)
+	t.Cleanup(termPool.Close)
+	groupID := termGroup(t, ctx, pool, actorID, set, project, "queued")
+	repo, err := NewTermTaskRepository(termPool, queue, termResultFixture(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	index := 0
-	for rows.Next() {
+	err = repo.Within(ctx, actorID, func(w automation.TermTaskWriter) error {
+		group, err := w.LockGroup(ctx, groupID)
+		if err != nil || group.ProjectSetID != set {
+			t.Fatalf("term group read %+v %v", group, err)
+		}
+		if err = w.QueueTermGroup(ctx, groupID); err != nil {
+			return err
+		}
+		_, tasksInGroup, err := repo.Group(ctx, groupID)
+		if err != nil || len(tasksInGroup) != 1 {
+			t.Fatalf("term group children %v %v", tasksInGroup, err)
+		}
+		task, err := w.LockTermTask(ctx, tasksInGroup[0].ID)
+		if err != nil {
+			return err
+		}
+		claimed, err := w.ClaimTermTask(ctx, task)
+		if err != nil || claimed.Status != "running" {
+			t.Fatalf("claim %+v %v", claimed, err)
+		}
+		result := &automation.TermExtractionResult{BaseID: 1}
+		if err = w.FinishTermTask(ctx, claimed, result, ""); err != nil {
+			return err
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, tasksInGroup, err := repo.Group(ctx, groupID); err != nil || len(tasksInGroup) != 1 || tasksInGroup[0].Status != "succeeded" || tasksInGroup[0].Result == nil {
+		t.Fatalf("term lifecycle did not finish: %+v %v", tasksInGroup, err)
+	}
+	var pending int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM app.task WHERE run_id=$1 AND status IN ('queued','running')`, groupID).Scan(&pending); err != nil || pending != 0 {
+		t.Fatalf("term group left active tasks after finish: %d %v", pending, err)
+	}
+}
+
+func verifyTermProjectSetExclusive(t *testing.T, ctx context.Context, pool *pgxpool.Pool, actorID int64) {
+	t.Helper()
+	set, _, project, queue, termPool := termFixture(t, ctx, pool, actorID)
+	emptyGroup := func() int64 {
+		t.Helper()
 		var id int64
-		var order, revision int64
-		if err := rows.Scan(&id, &order, &revision); err != nil {
+		if err := postgres.InTx(ctx, pool, func(tx postgres.Tx) error {
+			var err error
+			id, err = recordWorkRun(ctx, tx, tasks.Record{Kind: "terms", Scope: "project_set", ProjectSetID: set, ActorID: actorID,
+				Targets: []tasks.Target{{TaskID: fixtureID(), ProjectID: project}}})
+			return err
+		}); err != nil {
 			t.Fatal(err)
 		}
-		expectedID := ids[0]
-		if index == 1 {
-			expectedID = ids[2]
+		return id
+	}
+	first, second := emptyGroup(), emptyGroup()
+	repo, err := NewTermTaskRepository(termPool, queue, termResultFixture(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var nested error
+	err = repo.Execution(ctx, first, func(inner automation.TermTaskRepository) error {
+		nested = repo.Execution(ctx, second, func(automation.TermTaskRepository) error { return nil })
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if nested != automation.ErrTermTaskYield {
+		t.Fatalf("same project set acquired twice: %v", nested)
+	}
+}
+
+func verifyTermCancelRemaining(t *testing.T, ctx context.Context, pool *pgxpool.Pool, actorID int64) {
+	t.Helper()
+	set, team, project, _, _ := termFixture(t, ctx, pool, actorID)
+	groupID := termGroup(t, ctx, pool, actorID, set, project, "queued", "running", "succeeded")
+	repo, err := NewTaskRepository(pool, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	access := tasks.Access{Actor: biz.Actor{ID: actorID}, TeamID: team,
+		Projects: map[int64]tasks.Permissions{project: {Read: true, Manage: true}}}
+	if err = repo.CancelGroup(ctx, access, groupID); err != nil {
+		t.Fatal(err)
+	}
+	var queued, running, succeeded int
+	if err = pool.QueryRow(ctx, `SELECT count(*) FILTER(WHERE status='queued'),count(*) FILTER(WHERE status='running'),count(*) FILTER(WHERE status='succeeded')
+ FROM app.task WHERE run_id=$1`, groupID).Scan(&queued, &running, &succeeded); err != nil {
+		t.Fatal(err)
+	}
+	if queued != 0 || running != 0 || succeeded != 1 {
+		t.Fatalf("cancel left unfinished pages: %d/%d/%d", queued, running, succeeded)
+	}
+	var cancelled bool
+	if err = pool.QueryRow(ctx, `SELECT cancelled FROM app.work_run WHERE id=$1`, groupID).Scan(&cancelled); err != nil || !cancelled {
+		t.Fatalf("term group cancel state %v %v", cancelled, err)
+	}
+}
+
+func verifyTermDeleteQueuedJobs(t *testing.T, ctx context.Context, pool *pgxpool.Pool, actorID int64) {
+	t.Helper()
+	set, team, project, queue, termPool := termFixture(t, ctx, pool, actorID)
+	defer termPool.Close()
+	groupID := termGroup(t, ctx, pool, actorID, set, project, "queued")
+	termRepo, err := NewTermTaskRepository(termPool, queue, termResultFixture(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = termRepo.Within(ctx, actorID, func(w automation.TermTaskWriter) error {
+		return w.QueueTermGroup(ctx, groupID)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	repo, err := NewTaskRepository(pool, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var admitted int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM app.river_job WHERE kind='term_tasks' AND (args->>'group_id')::bigint=$1`, groupID).Scan(&admitted); err != nil || admitted != 1 {
+		t.Fatal("missing actual queued term job", admitted, err)
+	}
+	access := tasks.Access{Actor: biz.Actor{ID: actorID}, TeamID: team,
+		Projects: map[int64]tasks.Permissions{project: {Read: true, Manage: true}}}
+	if err = repo.DeleteGroup(ctx, access, groupID); err != nil {
+		t.Fatal(err)
+	}
+	var groups, tasksLeft, jobs int
+	if err = pool.QueryRow(ctx, `SELECT
+ (SELECT count(*) FROM app.work_run WHERE id=$1),
+ (SELECT count(*) FROM app.task WHERE run_id=$1),
+ (SELECT count(*) FROM app.river_job WHERE kind='term_tasks' AND (args->>'group_id')::bigint=$1)`,
+		groupID).Scan(&groups, &tasksLeft, &jobs); err != nil {
+		t.Fatal(err)
+	}
+	if groups != 0 || tasksLeft != 0 || jobs != 0 {
+		t.Fatalf("term group delete left rows/jobs: %d/%d/%d", groups, tasksLeft, jobs)
+	}
+}
+
+func verifyTermRetryControls(t *testing.T, ctx context.Context, pool *pgxpool.Pool, actorID int64) {
+	t.Helper()
+	set, team, project, _, termPool := termFixture(t, ctx, pool, actorID)
+	defer termPool.Close()
+	group := termGroup(t, ctx, pool, actorID, set, project, "failed", "running")
+	repo, _ := NewTaskRepository(pool, nil)
+	access := tasks.Access{Actor: biz.Actor{ID: actorID}, TeamID: team, Projects: map[int64]tasks.Permissions{project: {Read: true, Manage: true}}}
+	detail, err := repo.Detail(ctx, access, group, tasks.Filter{})
+	if err != nil || detail.Group.CanRetry {
+		t.Fatal("active terminology group offered retry", detail, err)
+	}
+	for _, item := range detail.Items {
+		if item.CanRetry {
+			t.Fatal("active terminology child offered retry", item)
 		}
-		if index > 1 || id != expectedID || order != int64(index+1) || revision != 2 {
-			t.Fatal("remaining originals did not close numbering gap")
-		}
-		index++
 	}
-	rowErr := rows.Err()
-	rows.Close()
-	if rowErr != nil || index != 2 {
-		t.Fatal("renumbering row set incomplete")
+	if _, err = pool.Exec(ctx, `UPDATE app.task SET status='succeeded',finished_at=app.now_ms() WHERE run_id=$1 AND status='running'`, group); err != nil {
+		t.Fatal(err)
 	}
-	var sourceSet int64
-	var sourceHistory int
-	var sourceNotifications int
-	if err := pool.QueryRow(ctx, `SELECT source_set_version,(SELECT count(*) FROM source_history WHERE source_id=ANY($2::bigint[])),(SELECT count(*) FROM outbox WHERE object_id=$3) FROM file_versions WHERE id=$1`, version, ids, ids[1]).Scan(&sourceSet, &sourceHistory, &sourceNotifications); err != nil || sourceSet != 2 || sourceHistory != 6 || sourceNotifications != 4 {
-		t.Fatalf("structure/history/outbox mismatch: %d/%d/%d %v", sourceSet, sourceHistory, sourceNotifications, err)
+	detail, err = repo.Detail(ctx, access, group, tasks.Filter{})
+	if err != nil || !detail.Group.CanRetry {
+		t.Fatal("finished terminology group lost retry", detail, err)
 	}
-	// Reject the dependent translation history AFTER original and source history have been written.
-	// The complete editing aggregate must roll back, including its marker and versions.
-	exec(`UPDATE translations SET content='__reject_history__',selected=true,selector_id=$2,selected_at=now() WHERE id=$1`, current.ID, first)
-	archive = false
-	body = "must roll back"
-	_, err = service.EditSource(ctx, actor, editing.EditSourceCommand{ID: ids[1], Patch: editing.SourcePatch{ExpectedVersion: 5, Content: &body, Archived: &archive}})
-	if err == nil {
-		t.Fatal("dependent history failure was swallowed")
-	}
-	var storedBody string
-	var archived bool
-	var storedVersion int64
-	if err := pool.QueryRow(ctx, `SELECT content,archived,version FROM sources WHERE id=$1`, ids[1]).Scan(&storedBody, &archived, &storedVersion); err != nil || storedBody != "new original" || !archived || storedVersion != 5 {
-		t.Fatal("failed original edit leaked current row")
-	}
-	if err := pool.QueryRow(ctx, `SELECT selected,version FROM translations WHERE id=$1`, current.ID).Scan(&selected, &translationVersion); err != nil || !selected || translationVersion != 6 {
-		t.Fatal("failed original edit leaked proofreading")
-	}
-	if err := pool.QueryRow(ctx, `SELECT source_set_version,(SELECT count(*) FROM source_history WHERE source_id=ANY($2::bigint[])),(SELECT count(*) FROM outbox WHERE object_id=$3) FROM file_versions WHERE id=$1`, version, ids, ids[1]).Scan(&sourceSet, &sourceHistory, &sourceNotifications); err != nil || sourceSet != 2 || sourceHistory != 6 || sourceNotifications != 4 {
-		t.Fatal("failed original edit leaked structure/history/outbox")
-	}
-	// Read projections must remain useful after archival and must retain real history attribution.
-	readOriginal, err := service.Source(ctx, ids[1])
-	if err != nil || !readOriginal.Archived || readOriginal.Content != "new original" || readOriginal.Version != 5 {
-		t.Fatalf("archived original became unreadable: %+v %v", readOriginal, err)
-	}
-	readCurrent, err := service.Translation(ctx, current.ID)
-	if err != nil || readCurrent.ID != current.ID || readCurrent.ContributorID != first {
-		t.Fatalf("shared translation read lost identity: %+v %v", readCurrent, err)
-	}
-	values, err := service.Translations(ctx, ids[1], target)
-	if err != nil || len(values) != 1 || values[0].ID != current.ID {
-		t.Fatalf("shared current read became member candidates: %v %v", values, err)
-	}
-	originalHistory, err := service.SourceHistory(ctx, ids[1])
-	if err != nil || len(originalHistory) != 4 {
-		t.Fatalf("original history read incomplete: %d %v", len(originalHistory), err)
-	}
-	for _, entry := range originalHistory {
-		if entry.EditorName != "second" || entry.OccurredAt == nil || entry.RecordedAt.IsZero() {
-			t.Fatal("original history fabricated or lost actual attribution/time")
+	found := false
+	for _, item := range detail.Items {
+		if item.Status == "failed" {
+			found = item.CanRetry
 		}
 	}
-	textHistory, err := service.TranslationHistory(ctx, current.ID)
-	if err != nil || len(textHistory) != 5 {
-		t.Fatalf("translation history read incomplete: %d %v", len(textHistory), err)
+	if !found {
+		t.Fatal("failed child lost retry after group finished")
 	}
-	for i, entry := range textHistory {
-		if entry.TranslationID != current.ID || entry.EditorName != "second" || entry.OccurredAt == nil || entry.TranslationVersion == nil || *entry.TranslationVersion != int64(i+2) {
-			t.Fatal("translation history order/metadata changed")
-		}
+}
+
+func termResultFixture(t *testing.T) *TaskResults[automation.TermTask] {
+	t.Helper()
+	value, err := NewTermResults(resultTestStore(t), 10*time.Minute)
+	if err != nil {
+		t.Fatal(err)
 	}
-	_, err = service.SourceHistory(ctx, fixtureID())
-	if !errors.As(err, &business) || business.Code != biz.CodeNotFound {
-		t.Fatalf("unknown original history became empty success: %v", err)
-	}
-	_, err = service.TranslationHistory(ctx, fixtureID())
-	if !errors.As(err, &business) || business.Code != biz.CodeNotFound {
-		t.Fatalf("unknown translation history became empty success: %v", err)
-	}
+	return value
 }

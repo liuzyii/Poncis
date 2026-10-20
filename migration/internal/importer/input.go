@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -20,7 +21,7 @@ import (
 //go:embed legacy-field-mapping.csv
 var mappingFiles embed.FS
 
-const MappingVersion = "v0.18"
+const MappingVersion = "v0.32"
 
 type Document map[string]any
 type Dataset map[string][]Document
@@ -221,32 +222,38 @@ func floating(v any) *float64 {
 	if e != nil || !(n >= 0 && n <= 1) {
 		return nil
 	}
+	n = math.Round(n*10000) / 10000
 	return &n
 }
-func timestamp(v any) *time.Time {
+
+// timestamp maps a known legacy instant to Unix milliseconds. A nil remains
+// unknown; zero is the valid epoch and must never be treated as missing.
+func timestamp(v any) any {
 	if m, ok := v.(map[string]any); ok {
 		if raw, ok := m["$date"]; ok {
-			if s, ok := raw.(string); ok {
-				t, e := time.Parse(time.RFC3339Nano, s)
-				if e == nil {
-					return &t
-				}
-			}
 			if m, ok := raw.(map[string]any); ok {
-				if raw, ok := m["$numberLong"]; ok {
-					n, e := strconv.ParseInt(text(raw), 10, 64)
-					if e == nil {
-						t := time.UnixMilli(n).UTC()
-						return &t
+				if millis, ok := m["$numberLong"]; ok {
+					n, err := strconv.ParseInt(text(millis), 10, 64)
+					if err == nil {
+						return n
 					}
+					return nil
 				}
 			}
+			if n, ok := raw.(json.Number); ok {
+				value, err := n.Int64()
+				if err == nil {
+					return value
+				}
+				return nil
+			}
+			return timestamp(raw)
 		}
 	}
-	if s, ok := v.(string); ok {
-		t, e := time.Parse(time.RFC3339Nano, s)
-		if e == nil {
-			return &t
+	if value, ok := v.(string); ok {
+		instant, err := time.Parse(time.RFC3339Nano, value)
+		if err == nil {
+			return instant.UnixMilli()
 		}
 	}
 	return nil
@@ -261,12 +268,5 @@ func values(v any) []any {
 		return a
 	}
 	return nil
-}
-func stringsOf(v any) []string {
-	out := []string{}
-	for _, x := range values(v) {
-		out = append(out, text(x))
-	}
-	return out
 }
 func validEmail(s string) bool { return strings.Contains(s, "@") && len(s) < 255 }

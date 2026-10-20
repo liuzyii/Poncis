@@ -3,10 +3,14 @@ package data
 import (
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
+	"net"
 	"time"
 
 	"poncis/backend/internal/biz"
 	"poncis/backend/internal/biz/automation"
+	"poncis/backend/internal/biz/tasks"
 
 	"github.com/riverqueue/river"
 )
@@ -15,134 +19,171 @@ type PrefillArgs struct {
 	TaskID int64 `json:"task_id,string"`
 }
 
-func (PrefillArgs) Kind() string { return "prefill" }
+// All task kinds share the engine concurrency budget.
+const PrefillQueue = river.QueueDefault
+
+func (PrefillArgs) InsertOpts() river.InsertOpts { return river.InsertOpts{Queue: PrefillQueue} }
+
+func (PrefillArgs) Kind() string { return tasks.KindPrefill }
 
 type PrefillWorker struct {
 	river.WorkerDefaults[PrefillArgs]
 	Service *automation.Service
+	Results *PrefillResults
 }
 
+func (*PrefillWorker) Timeout(*river.Job[PrefillArgs]) time.Duration { return batchPageBudget }
 func (w *PrefillWorker) Work(ctx context.Context, job *river.Job[PrefillArgs]) error {
-	return finishRemovedTask(w.Service.Run(ctx, job.Args.TaskID), func() error {
-		_, err := w.Service.Get(ctx, job.Args.TaskID)
-		return err
-	})
+	var err error
+	if job.Attempt > 1 {
+		err = w.Service.RecoverInterruptedPrefill(ctx, job.Args.TaskID)
+	}
+	if err == nil && w.Results != nil {
+		var current automation.PrefillTask
+		current, err = w.Service.Get(ctx, job.Args.TaskID)
+		if err == nil {
+			err = w.Results.BeginDelivery(ctx, current)
+		}
+	}
+	if err == nil {
+		var value automation.PrefillTask
+		value, err = w.Service.ExecutePrefill(ctx, job.Args.TaskID)
+		if err == nil && w.Results != nil {
+			if value.Status == tasks.StatusFailed || value.Status == tasks.StatusCancelled {
+				_ = w.Results.DiscardPending(ctx, value.ID, value.InitiatedBy)
+			} else if value.Scope != "page" {
+				if publishErr := w.Results.Publish(ctx, value); publishErr != nil {
+					slog.WarnContext(ctx, "result notification failed", "task_id", value.ID)
+				}
+			}
+		}
+	}
+	return finishAutomationExecution(ctx, job.Args.TaskID, err, job.Attempt >= job.MaxAttempts,
+		func() (string, error) {
+			task, err := w.Service.Get(ctx, job.Args.TaskID)
+			if err == nil && w.Results != nil && (task.Status == tasks.StatusFailed || task.Status == tasks.StatusCancelled) {
+				_ = w.Results.DiscardPending(ctx, task.ID, task.InitiatedBy)
+			}
+			return task.Status, err
+		},
+		func() error { return w.Service.SettlePrefillFailure(ctx, job.Args.TaskID) })
 }
 
 type AnalysisArgs struct {
 	TaskID int64 `json:"task_id,string"`
 }
 
-func (AnalysisArgs) Kind() string { return "analysis" }
+func (AnalysisArgs) Kind() string { return tasks.KindAnalysis }
+
+// Analysis shares the one page-automation queue with prefill, including its concurrency budget.
+func (AnalysisArgs) InsertOpts() river.InsertOpts { return river.InsertOpts{Queue: PrefillQueue} }
 
 type AnalysisWorker struct {
 	river.WorkerDefaults[AnalysisArgs]
 	Service *automation.Service
+	// Results shares disposable bodies with the HTTP service through Redis.
+	Results *TaskResults[automation.AnalysisTask]
 }
+
+// A page may spend up to three minutes reading the image and three minutes in inference.
+// Leave time for the short result transaction instead of inheriting River's five-minute limit.
+func (*AnalysisWorker) Timeout(*river.Job[AnalysisArgs]) time.Duration { return batchPageBudget }
 
 func (w *AnalysisWorker) Work(ctx context.Context, job *river.Job[AnalysisArgs]) error {
-	return finishRemovedTask(w.Service.RunAnalysis(ctx, job.Args.TaskID), func() error {
-		_, err := w.Service.GetAnalysis(ctx, job.Args.TaskID)
-		return err
-	})
-}
-
-type AnalysisBatchArgs struct {
-	TaskIDs []int64 `json:"task_ids"`
-}
-
-func (AnalysisBatchArgs) Kind() string { return "analysis_batch" }
-
-type AnalysisBatchWorker struct {
-	river.WorkerDefaults[AnalysisBatchArgs]
-	Service *automation.Service
-}
-
-// A finite slice lets River recover a crashed process. The batch yields between pages and
-// resumes its persisted receipts, so this does not impose a whole-chapter duration limit.
-const (
-	batchTimeout = 10 * time.Minute
-	// OSS can attempt three 60s reads; the model has a 3min deadline. Leave room to commit.
-	batchPageBudget = 7 * time.Minute
-)
-
-func (*AnalysisBatchWorker) Timeout(*river.Job[AnalysisBatchArgs]) time.Duration { return batchTimeout }
-
-func (w *AnalysisBatchWorker) Work(ctx context.Context, job *river.Job[AnalysisBatchArgs]) error {
-	return runTaskBatch(ctx, job.Args.TaskIDs, func(ctx context.Context, id int64) (string, error) {
-		call, err := w.Service.GetAnalysis(ctx, id)
-		return call.Status, err
-	}, w.Service.RunAnalysis)
-}
-
-type PrefillBatchArgs struct {
-	TaskIDs []int64 `json:"task_ids"`
-}
-
-func (PrefillBatchArgs) Kind() string { return "prefill_batch" }
-
-type PrefillBatchWorker struct {
-	river.WorkerDefaults[PrefillBatchArgs]
-	Service *automation.Service
-}
-
-func (*PrefillBatchWorker) Timeout(*river.Job[PrefillBatchArgs]) time.Duration { return batchTimeout }
-
-func (w *PrefillBatchWorker) Work(ctx context.Context, job *river.Job[PrefillBatchArgs]) error {
-	return runTaskBatch(ctx, job.Args.TaskIDs, func(ctx context.Context, id int64) (string, error) {
-		call, err := w.Service.Get(ctx, id)
-		return call.Status, err
-	}, w.Service.Run)
-}
-
-// Each persisted receipt is read before its turn. Terminal calls never run again when a batch
-// resumes; ordinary paid failures do not block the next page. Unrecorded infrastructure failures
-// return to River so unfinished calls can resume, while cancellation stops immediately.
-func runTaskBatch(ctx context.Context, ids []int64, status func(context.Context, int64) (string, error), run func(context.Context, int64) error) error {
-	terminal := func(value string) bool {
-		return value == "awaiting_save" || value == "succeeded" || value == "failed" || value == "cancelled"
+	var err error
+	if job.Attempt > 1 {
+		err = w.Service.RecoverInterruptedAnalysis(ctx, job.Args.TaskID)
 	}
-	missing := func(err error) bool {
-		var failure *biz.Error
-		return errors.As(err, &failure) && failure.Code == biz.CodeNotFound
+	if err == nil && w.Results != nil {
+		// Reserve the short window between a committed success and its in-memory publication.
+		var current automation.AnalysisTask
+		current, err = w.Service.GetAnalysis(ctx, job.Args.TaskID)
+		if err == nil {
+			err = w.Results.BeginDelivery(ctx, current)
+		}
 	}
-	for _, id := range ids {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		value, err := status(ctx, id)
-		if missing(err) {
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		if terminal(value) {
-			continue
-		}
-		// Do not start another paid page close to this job's deadline. Snoozing keeps the
-		// same durable batch and does not consume a recovery attempt.
-		if deadline, bounded := ctx.Deadline(); bounded && time.Until(deadline) < batchPageBudget {
-			return river.JobSnooze(0)
-		}
-		err = run(ctx, id)
-		if cancelled := ctx.Err(); cancelled != nil {
-			return cancelled
-		}
-		if err != nil {
-			value, readErr := status(ctx, id)
-			if missing(readErr) {
-				continue
-			}
-			if readErr != nil {
-				return readErr
-			}
-			if !terminal(value) {
-				return err
+	if err == nil {
+		// ExecuteAnalysis returns the page result from this invocation for in-memory delivery.
+		var value automation.AnalysisTask
+		value, err = w.Service.ExecuteAnalysis(ctx, job.Args.TaskID)
+		if err == nil && w.Results != nil {
+			if value.Status == tasks.StatusFailed || value.Status == tasks.StatusCancelled {
+				_ = w.Results.DiscardPending(ctx, value.ID, value.InitiatedBy)
+			} else if value.Scope != "page" {
+				if publishErr := w.Results.Publish(ctx, value); publishErr != nil {
+					slog.WarnContext(ctx, "result notification failed", "task_id", value.ID)
+				}
 			}
 		}
 	}
-	return nil
+	return finishAutomationExecution(ctx, job.Args.TaskID, err, job.Attempt >= job.MaxAttempts,
+		func() (string, error) {
+			task, err := w.Service.GetAnalysis(ctx, job.Args.TaskID)
+			if err == nil && w.Results != nil && (task.Status == tasks.StatusFailed || task.Status == tasks.StatusCancelled) {
+				_ = w.Results.DiscardPending(ctx, task.ID, task.InitiatedBy)
+			}
+			return task.Status, err
+		},
+		func() error { return w.Service.SettleAnalysisFailure(ctx, job.Args.TaskID) })
+}
+
+// A recorded model failure is a finished queue delivery. Only unfinished infrastructure errors
+// may be delivered again; exhaustion also closes their business receipt.
+func finishAutomationExecution(ctx context.Context, id int64, cause error, final bool, read func() (string, error), settle func() error) error {
+	if cause == nil {
+		return nil
+	}
+	status, err := read()
+	var failure *biz.Error
+	if errors.As(err, &failure) && failure.Code == biz.CodeNotFound {
+		return nil
+	}
+	if err == nil && (status == tasks.StatusFailed || status == tasks.StatusCancelled || status == tasks.StatusSucceeded) {
+		// The business failure path already logged a real failure once; a cancelled or succeeded
+		// receipt is not a failure at all. Never log the same terminal failure again here.
+		return nil
+	}
+	// The receipt is still open, or its status could not be read: the business failure path did
+	// not record this execution, so keep the infrastructure diagnosis.
+	label, diagnosis := status, cause
+	if err != nil {
+		label, diagnosis = "unknown", errors.Join(cause, err)
+	}
+	if final {
+		if settleErr := settle(); settleErr != nil {
+			logBatchFailure(ctx, id, label, errors.Join(diagnosis, settleErr))
+			return errors.Join(cause, settleErr)
+		}
+	}
+	logBatchFailure(ctx, id, label, diagnosis)
+	return cause
+}
+
+// Image reads and inference each have finite provider deadlines; allow the result transaction too.
+const batchPageBudget = 7 * time.Minute
+
+// Keep useful failure diagnostics without provider messages, signed URLs or user content.
+func logBatchFailure(ctx context.Context, id int64, status string, err error) {
+	category := "other"
+	var failure *biz.Error
+	var network net.Error
+	attributes := []any{"task_id", id, "status", status, "error_type", fmt.Sprintf("%T", err)}
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		category = "timeout"
+	case errors.Is(err, context.Canceled):
+		category = tasks.StatusCancelled
+	case errors.As(err, &failure):
+		category = "business"
+		attributes = append(attributes, "code", string(failure.Code))
+	case errors.As(err, &network):
+		category = "transport"
+		if network.Timeout() {
+			category = "timeout"
+		}
+	}
+	attributes = append(attributes, "error_class", category)
+	slog.WarnContext(ctx, "Automation page execution failed", attributes...)
 }
 
 // A deleted page can remove a task while its worker is outside a transaction. That job is done;

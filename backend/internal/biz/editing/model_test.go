@@ -4,82 +4,57 @@ import (
 	"errors"
 	"strings"
 	"testing"
-	"time"
 
 	"poncis/backend/internal/biz"
 )
 
-func TestHumanSaveKeepsOneSharedCurrentText(t *testing.T) {
-	by, first, old := int64(2105479234), int64(3826485738), int64(3268137618)
-	when := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+func TestHumanSaveAppendsNewRecordAndKeepsTheSavedSnapshot(t *testing.T) {
+	author := int64(3826485738)
 	base := Pair{
-		Source:   SourceState{ID: 466561496, ProjectID: 4106060478, TextVersion: 3, CurrentVersion: true},
-		TargetID: 845187144, TargetProjectID: 4106060478, Exists: true,
-		Current: Translation{ID: 3419592236, ProjectID: 4106060478, SourceID: 466561496, TargetID: 845187144,
-			ContributorID: first, Content: "旧译文", Selected: true, SelectorID: &by, SelectedAt: &when,
-			SourceTextVersion: 3, Version: 8, UpdatedBy: &old},
+		Source: SourceState{ID: 466561496, ProjectID: 4106060478, PageID: 811477331},
+		Exists: true,
+		Current: Translation{ID: 3419592236, ProjectID: 4106060478, SourceID: 466561496,
+			CreatedBy: &author, Content: "旧译文"},
 	}
-	for _, tc := range []struct {
-		name          string
-		content       string
-		sourceVersion int64
-		selected      bool
-	}{
-		{"same text retains proofreading", "旧译文", 3, true},
-		{"changed text clears proofreading", "新译文", 3, false},
-		{"clear text is allowed", "", 3, false},
-		{"changed original invalidates proofreading", "旧译文", 4, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			pair := base
-			pair.Source.TextVersion = tc.sourceVersion
-			got, err := pair.Save(biz.Actor{ID: int64(3859584638)}, tc.content)
+	for _, content := range []string{"旧译文", "新译文", ""} {
+		t.Run(content, func(t *testing.T) {
+			got, err := base.Save(biz.Actor{ID: int64(3859584638)}, content)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got.ID != base.Current.ID || got.ContributorID != first || got.Content != tc.content || got.Version != base.Current.Version || got.SourceTextVersion != tc.sourceVersion {
-				t.Fatalf("shared identity/content/version changed incorrectly: %+v", got)
+			if got.ID != 0 || got.SourceID != base.Source.ID || got.ProjectID != base.Source.ProjectID || got.Content != content {
+				t.Fatalf("a save must be a new record of the same source: %+v", got)
 			}
-			if got.UpdatedBy == nil || *got.UpdatedBy != 3859584638 || got.Selected != tc.selected {
-				t.Fatalf("incorrect attribution/proofreading: %+v", got)
+			if got.CreatedBy == nil || *got.CreatedBy != 3859584638 {
+				t.Fatalf("incorrect attribution: %+v", got)
 			}
-			if tc.selected {
-				if got.SelectorID == nil || *got.SelectorID != by || got.SelectedAt == nil || !got.SelectedAt.Equal(when) {
-					t.Fatal("unchanged save lost proofreader")
-				}
-			} else if got.SelectorID != nil || got.SelectedAt != nil {
-				t.Fatal("stale proofreading metadata survived")
-			}
-			if !base.Current.Selected || *base.Current.UpdatedBy != old {
-				t.Fatal("Save mutated the loaded snapshot")
+			if base.Current.ID != 3419592236 || base.Current.Content != "旧译文" || *base.Current.CreatedBy != author {
+				t.Fatal("Save mutated the loaded snapshot instead of appending")
 			}
 		})
 	}
 }
 
-func TestNewCurrentTranslationCanStartEmpty(t *testing.T) {
-	pair := Pair{Source: SourceState{ID: int64(466561496), ProjectID: int64(4106060478), TextVersion: 1, CurrentVersion: true}, TargetID: 845187144, TargetProjectID: int64(4106060478)}
+func TestNewSavedTextCanStartEmpty(t *testing.T) {
+	pair := Pair{Source: SourceState{ID: int64(466561496), ProjectID: int64(4106060478), PageID: 811477331}}
 	got, err := pair.Save(biz.Actor{ID: 358608495}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.SourceID != 466561496 || got.TargetID != 845187144 || got.ProjectID != 4106060478 || got.ContributorID != 358608495 || got.Selected || got.Version != 0 {
+	if got.SourceID != 466561496 || got.ProjectID != 4106060478 || got.CreatedBy == nil || *got.CreatedBy != 358608495 || got.Content != "" {
 		t.Fatalf("incorrect initial state: %+v", got)
 	}
 }
 
 func TestHumanSaveRejectsUnwritablePairs(t *testing.T) {
-	base := Pair{Source: SourceState{ID: int64(466561496), ProjectID: int64(4106060478), TextVersion: 1, CurrentVersion: true}, TargetID: 845187144, TargetProjectID: int64(4106060478)}
+	base := Pair{Source: SourceState{ID: int64(466561496), ProjectID: int64(4106060478), PageID: 811477331}}
 	for _, tc := range []struct {
 		name    string
 		change  func(*Pair)
 		content string
 		code    biz.Code
 	}{
-		{"archived source", func(p *Pair) { p.Source.Archived = true }, "text", biz.CodeConflict},
-		{"archived page", func(p *Pair) { p.Source.FileArchived = true }, "text", biz.CodeConflict},
-		{"historical page", func(p *Pair) { p.Source.CurrentVersion = false }, "text", biz.CodeConflict},
-		{"foreign target", func(p *Pair) { p.TargetProjectID = 2595706941 }, "text", biz.CodeInvalid},
+		{"archived page", func(p *Pair) { p.Source.ProjectArchived = true }, "text", biz.CodeConflict},
 		{"oversize characters", func(*Pair) {}, strings.Repeat("日", MaxBodyCharacters+1), biz.CodeInvalid},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -95,7 +70,7 @@ func TestHumanSaveRejectsUnwritablePairs(t *testing.T) {
 }
 
 func TestBodyLimitCountsCharactersAndPreservesInput(t *testing.T) {
-	pair := Pair{Source: SourceState{ID: 1, ProjectID: 2, TextVersion: 1, CurrentVersion: true}, TargetID: 3, TargetProjectID: 2}
+	pair := Pair{Source: SourceState{ID: 1, ProjectID: 2, PageID: 3}}
 	for _, character := range []string{"a", "日", "𠮷"} {
 		t.Run(character, func(t *testing.T) {
 			// Include whitespace and CRLF at the exact shared limit; saving never trims them.
@@ -104,15 +79,15 @@ func TestBodyLimitCountsCharactersAndPreservesInput(t *testing.T) {
 			if err != nil || translation.Content != body {
 				t.Fatalf("valid translation was rejected or rewritten: %v", err)
 			}
-			source := Source{Content: body, Requirement: "required"}
-			if err := source.Validate("text"); err != nil {
+			source := Source{Raw: body, Requirement: "required"}
+			if err := source.Validate(); err != nil {
 				t.Fatalf("valid original was rejected: %v", err)
 			}
 			if _, err := pair.Save(biz.Actor{ID: 4}, body+character); err == nil {
 				t.Fatal("translation above the character limit was accepted")
 			}
-			source.Content += character
-			if err := source.Validate("text"); err == nil {
+			source.Raw += character
+			if err := source.Validate(); err == nil {
 				t.Fatal("original above the character limit was accepted")
 			}
 		})

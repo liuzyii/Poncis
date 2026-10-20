@@ -16,6 +16,7 @@ import (
 	"poncis/backend/internal/biz/delivery"
 	"poncis/backend/internal/biz/iam"
 	"poncis/backend/internal/biz/project"
+	"poncis/backend/internal/biz/tasks"
 )
 
 const noTeamAccountID int64 = 51
@@ -149,7 +150,7 @@ func newNoTeamHTTP(t *testing.T) *noTeamHTTP {
 		identity: &noTeamIdentity{identityEntryFixture: &identityEntryFixture{value: iam.Credentials{Account: iam.Account{ID: noTeamAccountID, Name: "新账号", Email: "new@example.test"}, Hash: "private-hash:old-password-123", Scheme: iam.PasswordPBKDF2SHA256}}},
 		teams:    &noTeamRepository{}, projects: &noTeamProjectReader{}, access: &noTeamAccess{},
 		requests: &noTeamRequestCommands{policy: "approval"},
-		exports:  &exportAPIRepository{record: delivery.ExportRecord{Task: delivery.ExportTask{ID: 13, ProjectID: 31, CreatedBy: 52}}, asset: delivery.Asset{ID: 14, ProjectID: new(int64(31)), Purpose: "export"}},
+		exports:  &exportAPIRepository{record: delivery.ExportRecord{Task: delivery.ExportTask{Base: tasks.Base{ID: 13, ProjectID: 31, InitiatedBy: 52}}}, asset: delivery.Asset{ID: 14, ProjectID: 31, Purpose: "export"}},
 	}
 	f.reader = &noTeamRequestReader{commands: f.requests}
 	identity, err := iam.NewIdentityService(f.identity, entryPasswordCodec{}, entrySessionCodec{})
@@ -323,7 +324,7 @@ func TestNoTeamAccountCanApplyAndHandleItsOwnInvitation(t *testing.T) {
 			f := newNoTeamHTTP(t)
 			storedRole := int64(77)
 			f.requests.value = iam.MembershipRequest{ID: 12, Kind: "invitation", Scope: iam.Scope{Kind: "team", ID: 91}, UserID: noTeamAccountID, CreatedBy: 52, RoleID: &storedRole, Status: "pending", Version: 1, ExpiresAt: time.Date(2026, 10, 24, 0, 0, 0, 0, time.UTC)}
-			out := f.call("POST", "/api/membership-requests/12/decision", `{"decision":"`+decision+`","expected_version":1,"role_id":"99"}`, true)
+			out := f.call("POST", "/api/membership-requests/12/decision", `{"decision":"`+decision+`","expected_version":1}`, true)
 			if out.Code != 200 || f.access.grants != 0 || f.access.resolves != 0 {
 				t.Fatal("invitee needs an existing team role", out.Code, out.Body.String(), f.access)
 			}
@@ -346,16 +347,15 @@ func TestNoTeamAccountCannotActOnAnotherTeamOrProject(t *testing.T) {
 		{"PUT", "/api/teams/91/join-settings", `{"policy":"approval","expected_version":0}`}, {"POST", "/api/teams/91/invitations", `{"account":"52","role_id":"77"}`},
 		{"GET", "/api/projects?team_id=91", ""}, {"GET", "/api/project-sets?team_id=91", ""}, {"GET", "/api/me/recent-projects?team_id=91", ""},
 		{"GET", "/api/project-sets/21", ""}, {"GET", "/api/projects/31", ""}, {"GET", "/api/projects/31/statistics", ""},
-		{"GET", "/api/projects/31/targets", ""}, {"GET", "/api/projects/31/members", ""}, {"GET", "/api/projects/31/access", ""},
-		{"GET", "/api/projects/31/files", ""}, {"POST", "/api/projects/31/files", `{}`}, {"GET", "/api/projects/31/progress?target_id=61", ""},
-		{"GET", "/api/files/71", ""}, {"PATCH", "/api/files/71", `{}`}, {"DELETE", "/api/files/71", ""},
-		{"GET", "/api/sources/72", ""}, {"PATCH", "/api/sources/72", `{}`}, {"PUT", "/api/sources/72/translation", `{}`},
-		{"GET", "/api/translations/73", ""}, {"PATCH", "/api/translations/73", `{}`}, {"PUT", "/api/translations/73/selection", `{}`},
+		{"GET", "/api/projects/31/members", ""}, {"GET", "/api/projects/31/access", ""},
+		{"GET", "/api/projects/31/pages", ""}, {"POST", "/api/projects/31/pages", `{}`}, {"GET", "/api/projects/31/progress", ""},
+		{"GET", "/api/pages/71", ""}, {"PATCH", "/api/pages/71", `{}`}, {"DELETE", "/api/pages/71", ""},
+		{"DELETE", "/api/sources/72", ""},
 		{"POST", "/api/project-sets", `{"team_id":"91","name":"spoof","source_language":"ja","target_language":"zh-CN"}`},
 		{"POST", "/api/projects", `{"team_id":"91","project_set_id":"21","name":"spoof","source_language":"ja"}`},
 		{"GET", "/api/projects/31/exports", ""}, {"POST", "/api/projects/31/exports", `{}`},
-		{"GET", "/api/exports/13", ""}, {"GET", "/api/exports/13/snapshot", ""}, {"POST", "/api/exports/13/cancel", `{}`}, {"DELETE", "/api/exports/13", ""},
-		{"GET", "/api/assets/14", ""}, {"GET", "/api/assets/14/access?variant=download", ""},
+		{"POST", "/api/exports/13/cancel", `{}`}, {"DELETE", "/api/exports/13", ""},
+		{"GET", "/api/assets/14/access?variant=download", ""},
 		{"GET", "/api/term-bases?team_id=91", ""}, {"GET", "/api/project-sets/21/term-base", ""},
 		{"GET", "/ws?project_id=31", ""},
 	} {

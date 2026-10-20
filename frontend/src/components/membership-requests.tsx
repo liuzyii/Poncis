@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { Check, Link2, Send, Undo2, X } from "lucide-react";
-import { ApiError, api, listAll, operationKey } from "../lib/api";
+import { ApiError, api, listAll } from "../lib/api";
 import { useWorkspace } from "../lib/store";
 import { useCommandContext, type CommandContext } from "../lib/command-context";
-import type { JoinInfo, JoinSettings, Role } from "../lib/types";
+import type { JoinInfo, JoinResult, JoinSettings, Role } from "../lib/types";
 import type { MembershipRequest } from "../lib/types";
 import { Button, Dialog, ErrorNotice, Field, Loading, useNotice } from "./ui";
 import { Select } from "./select";
@@ -28,7 +28,7 @@ const requestStatusLabels: Record<MembershipRequest["status"], string> = {
 
 // Business conflicts carry their own code so the user reads the real reason, not a generic one.
 const requestErrorMessages: Record<string, string> = {
-  join_closed: "该范围当前不开放申请。",
+  join_closed: "该团队当前不开放加入。",
   already_member: "该账号已经是这里的成员。",
   join_team_first: "需要先加入所属团队，才能加入这一话。",
   account_ineligible: "该账号已停用、为占位或需要重置密码，暂时不能加入。",
@@ -40,12 +40,15 @@ const requestErrorMessages: Record<string, string> = {
   self_request: "不能邀请或审批自己。",
 };
 
-function refreshAcceptedMembership(client: QueryClient, updated?: MembershipRequest) {
-  if (updated?.status !== "accepted") return;
+function refreshMembershipLists(client: QueryClient) {
   // Shell adopts the first readable team through its existing effects after these lists reload.
   for (const key of ["teams", "my-team", "project-sets", "project-set", "projects", "project", "members", "member-profiles", "access"]) {
     void client.invalidateQueries({ queryKey: [key] });
   }
+}
+function refreshAcceptedMembership(client: QueryClient, updated?: MembershipRequest) {
+  if (updated?.status !== "accepted") return;
+  refreshMembershipLists(client);
 }
 
 export function MembershipInbox() {
@@ -90,17 +93,22 @@ export function JoinGroupForm() {
   const apply = useMutation({
     mutationFn: (sent: CommandContext & { lookup: string }) => {
       if (!isCurrent(sent)) throw new Error("申请对象已改变，请重新查看。");
-      return api<MembershipRequest>(`/${kind}/${sent.lookup}/applications`, {
+      return api<JoinResult>(`/${kind}/${sent.lookup}/applications`, {
         method: "POST",
-        key: operationKey(),
       });
     },
-    onSuccess: (_out, sent) => {
+    onSuccess: (out, sent) => {
       if (!isSameActor(sent)) return;
+      if (out.joined) {
+        refreshMembershipLists(client);
+        // Joining changes which projects this account can see.
+        void client.invalidateQueries({ queryKey: ["recent-projects"] });
+      }
       void client.invalidateQueries({ queryKey: ["my-membership-requests", sent.actorId], exact: true });
       if (!isCurrent(sent)) return;
       setTarget("");
-      notice("申请已提交，等待管理员处理。");
+      setLookup("");
+      notice(out.joined ? "已加入团队，当前角色为读者。" : "申请已提交，等待管理员处理。");
     },
   });
   // Changing the target or the kind invalidates the previous lookup and its receipt.
@@ -108,17 +116,17 @@ export function JoinGroupForm() {
     setLookup("");
     apply.reset();
   }, [kind, target]);
-  useEffect(() => { setTarget(""); setLookup(""); apply.reset(); }, [actorId, teamId, apply.reset]);
+  useEffect(() => { setTarget(""); setLookup(""); apply.reset(); }, [actorId, teamId, context.identity, apply.reset]);
   return (
     <form className="join-form" onSubmit={e=>{e.preventDefault();if(target && !apply.isPending) setLookup(target);}}>
       <div className="join-form-heading"><h3>申请加入团队</h3></div>
       <div className="join-target">
-        <Field label="标识">
+        <Field label="团队 ID">
           <input
             value={target}
             disabled={apply.isPending}
             onChange={(e) => setTarget(e.target.value.trim())}
-            placeholder="粘贴团队标识"
+            placeholder="输入团队 ID"
           />
         </Field>
         <Button
@@ -130,24 +138,29 @@ export function JoinGroupForm() {
           查看
         </Button>
       </div>
-      <div className="join-result">
+      {(info.isFetching || (info.isSuccess && !info.error)) && <div className="join-result">
         <div className="join-result-main" aria-live="polite">
           {info.isFetching ? <span className="muted small">正在查看…</span> : info.isSuccess && info.data ? <>
             <strong>{info.data.name}</strong>
-            <span className="muted small">{info.data.policy === "approval" ? "管理员批准后，以读者身份加入。" : "仅限邀请，请联系管理员。"}</span>
-          </> : <span className="muted small">先查看对象，再提交申请。</span>}
+            <span className="muted small">{String(info.data.policy) === "open"
+              ? "无需审批，加入后为读者。"
+              : String(info.data.policy) === "approval"
+                ? "提交申请，管理员批准后以读者身份加入。"
+                : "仅限管理员邀请，请联系管理员。"}</span>
+          </> : null}
         </div>
         <Button
           type="button"
+          variant="primary"
           busy={apply.isPending}
-          disabled={!info.isSuccess || !!info.error || info.isFetching || !info.data || info.data.policy !== "approval"}
-          onClick={() => { if (info.isSuccess && !info.error && !info.isFetching && info.data.policy === "approval" && !apply.isPending) apply.mutate({ ...context, lookup }); }}
+          disabled={!info.isSuccess || !!info.error || info.isFetching || !info.data || String(info.data.policy) === "closed"}
+          onClick={() => { if (info.isSuccess && !info.error && !info.isFetching && String(info.data.policy) !== "closed" && !apply.isPending) apply.mutate({ ...context, lookup }); }}
         >
           <Send size={14} />
-          申请加入
+          {String(info.data?.policy) === "open" ? "立即加入" : "申请加入"}
         </Button>
-      </div>
-      <RequestError error={info.error || (apply.variables?.scope === scope ? apply.error : null)} />
+      </div>}
+      <RequestError error={info.error || (apply.variables && isSameActor(apply.variables) && apply.variables.scope === scope ? apply.error : null)} />
     </form>
   );
 }
@@ -208,7 +221,7 @@ export function InvitationForm({ id, roles, onSent }: {
     mutationFn: (sent: CommandContext & { id: string; account: string; roleId: string }) => {
       if (!isCurrent(sent)) throw new Error("邀请对象已改变，请重新确认。");
       return api<MembershipRequest>(`/teams/${sent.id}/invitations`, {
-        method: "POST", key: operationKey(), body: { account: sent.account, role_id: sent.roleId },
+        method: "POST", body: { account: sent.account, role_id: sent.roleId },
       });
     },
     onSuccess: (_out, sent) => {
@@ -224,7 +237,7 @@ export function InvitationForm({ id, roles, onSent }: {
     setAccount("");
     setRoleId("");
     invite.reset();
-  }, [scope, invite.reset]);
+  }, [scope, context.identity, invite.reset]);
   return <form className="invite-form" onSubmit={event => {
     event.preventDefault();
     if (account.trim() && grantable.some(role => role.id === roleId) && !invite.isPending) invite.mutate({ ...context, id, account: account.trim(), roleId });
@@ -237,7 +250,7 @@ export function InvitationForm({ id, roles, onSent }: {
       disabled={!account.trim() || !grantable.some(role => role.id === roleId)}>
       {!invite.isPending && <Send size={16}/>}{invite.isPending ? "正在发出…" : "发出邀请"}
     </Button>
-    <RequestError error={invite.variables?.scope === scope ? invite.error : null}/>
+    <RequestError error={invite.variables && isSameActor(invite.variables) && invite.variables.scope === scope ? invite.error : null}/>
   </form>;
 }
 
@@ -279,11 +292,9 @@ export function JoinPolicyControl({
     notice = useNotice(),
     [base, setBase] = useState<number | null>(null),
     [claimed, setClaimed] = useState(false),
-    [conflict, setConflict] = useState(false);
-  const actorId = useWorkspace(state => state.user?.id),
-    scope = `${actorId || ""}:${kind}:${id}`,
-    currentScope = useRef(scope);
-  currentScope.current = scope;
+    [conflict, setConflict] = useState(false),
+    [draftPolicy, setDraftPolicy] = useState<"closed" | "approval" | "open" | null>(null);
+  const { context, isCurrent, isSameActor } = useCommandContext([kind, id]);
   const settings = useQuery({
     queryKey: ["join-settings", kind, id],
     queryFn: () => api<JoinSettings>(`/${kind}/${id}/join-settings`),
@@ -293,7 +304,8 @@ export function JoinPolicyControl({
     setBase(null);
     setClaimed(false);
     setConflict(false);
-  }, [scope]);
+    setDraftPolicy(null);
+  }, [context.scope, context.identity]);
   const loaded = settings.data;
   useEffect(() => {
     // The base is claimed once from the first successful read and never follows a later refresh.
@@ -303,40 +315,45 @@ export function JoinPolicyControl({
     }
   }, [claimed, settings.isSuccess, loaded]);
   const save = useMutation({
-    mutationFn: (sent: { policy: "closed" | "approval"; kind: "teams"; id: string; base: number; scope: string }) =>
+    mutationFn: (sent: CommandContext & { policy: "closed" | "approval" | "open"; kind: "teams"; id: string; base: number }) =>
       api<JoinSettings>(`/${sent.kind}/${sent.id}/join-settings`, {
         method: "PUT",
         body: { policy: sent.policy, expected_version: sent.base },
       }),
     onSuccess: (updated, sent) => {
-      if (currentScope.current !== sent.scope) return;
-      // Our own receipt refreshes the cache and advances the base at the same time.
+      if (!isSameActor(sent)) return;
+      // Our own receipt refreshes the original team's cache even if this panel moved on.
       client.setQueryData(["join-settings", sent.kind, sent.id], updated);
+      if (!isCurrent(sent)) return;
+      // Advance the base only while the same panel still shows this team.
       setBase(updated.version);
       setConflict(false);
-      notice(updated.policy === "approval" ? "已开放申请。" : "已关闭申请。");
+      setDraftPolicy(null);
+      notice(String(updated.policy) === "open" ? "已开放加入，无需审批。" : String(updated.policy) === "approval" ? "已设为需要审批。" : "已关闭主动加入。");
     },
     onError: (error, sent) => {
-      if (currentScope.current !== sent.scope) return;
+      if (!isSameActor(sent)) return;
       if (error instanceof ApiError && error.status === 409) {
-        // Refresh the latest value, but never retry on our own.
-        setConflict(true);
+        // Refresh the original value; only the panel still showing it asks for a manual reload.
         void client.invalidateQueries({
-          queryKey: ["join-settings", kind, id],
+          queryKey: ["join-settings", sent.kind, sent.id],
         });
+        if (!isCurrent(sent)) return;
+        setConflict(true);
       }
     },
   });
-  useEffect(() => { save.reset(); }, [scope, save.reset]);
+  useEffect(() => { save.reset(); }, [context.scope, context.identity, save.reset]);
   const loadLatest = () => {
-    const requestedScope = scope;
+    const requested = context;
     save.reset();
     setConflict(false);
+    setDraftPolicy(null);
     // Drop the base first: while the fresh read is in flight nothing may be written,
     // and a failed read must not fall back to the version still sitting in the cache.
     setBase(null);
     void settings.refetch().then((result) => {
-      if (currentScope.current !== requestedScope) return;
+      if (!isCurrent(requested)) return;
       if (result.isSuccess) setBase(result.data?.version ?? null);
     });
   };
@@ -352,10 +369,12 @@ export function JoinPolicyControl({
     !settings.isError &&
     !reading;
   const blocked = stale || (!!settings.error && base === null);
-  const policy = loaded?.policy ?? "closed";
-  const changePolicy = (policy: "closed" | "approval") => {
-    if (writable) save.mutate({ policy, kind, id, base: base!, scope });
+  const policy = draftPolicy ?? loaded?.policy ?? "approval";
+  const dirty = !!loaded && policy !== loaded.policy;
+  const changePolicy = (policy: "closed" | "approval" | "open") => {
+    if (writable) save.mutate({ ...context, policy, kind, id, base: base! });
   };
+  const saveError = save.variables && isSameActor(save.variables) && isCurrent(save.variables) ? save.error : null;
   return (
     <div className="join-policy">
       <h3>加入方式</h3>
@@ -367,7 +386,7 @@ export function JoinPolicyControl({
             name={`join-policy-${kind}-${id}`}
             checked={policy === "closed"}
             disabled={!writable}
-            onChange={() => changePolicy("closed")}
+            onChange={() => setDraftPolicy("closed")}
           />
           <span><strong>仅限邀请</strong><small>由管理员邀请成员</small></span>
         </label>
@@ -378,11 +397,26 @@ export function JoinPolicyControl({
             name={`join-policy-${kind}-${id}`}
             checked={policy === "approval"}
             disabled={!writable}
-            onChange={() => changePolicy("approval")}
+            onChange={() => setDraftPolicy("approval")}
           />
-          <span><strong>接受申请</strong><small>管理员审批后加入</small></span>
+          <span><strong>需要审批</strong><small>提交申请，管理员批准后以读者身份加入</small></span>
+        </label>
+        <label className="join-policy-option" data-selected={policy==="open"} data-disabled={!writable}>
+          <input
+            type="radio"
+            aria-label="无需审批，加入后为读者"
+            name={`join-policy-${kind}-${id}`}
+            checked={policy === "open"}
+            disabled={!writable}
+            onChange={() => setDraftPolicy("open")}
+          />
+          <span><strong>直接加入</strong><small>无需审批，加入后为读者</small></span>
         </label>
       </div>
+      {editable && <div className="join-policy-actions">
+        {dirty && <Button type="button" variant="ghost" disabled={!writable} onClick={() => { setDraftPolicy(null); save.reset(); }}>撤销修改</Button>}
+        <Button type="button" variant="outline" busy={save.isPending} disabled={!writable || !dirty} onClick={() => changePolicy(policy)}>保存加入方式</Button>
+      </div>}
       {settings.isPending && (
         <p className="muted small">正在读取加入设置…</p>
       )}
@@ -408,20 +442,18 @@ export function JoinPolicyControl({
           </Button>
         </div>
       )}
-      {save.error && !(save.error instanceof ApiError && save.error.status === 409) && (
-        <ErrorNotice error={save.error} />
+      {saveError && !(saveError instanceof ApiError && saveError.status === 409) && (
+        <ErrorNotice error={saveError} />
       )}
     </div>
   );
 }
 
 type RequestView = "personal" | "team";
-type DecisionInput = {
+type DecisionInput = CommandContext & {
   decision: "accept" | "reject" | "withdraw";
   requestId: string;
   version: number;
-  actorId: string;
-  teamId: string;
   view: RequestView;
 };
 
@@ -431,38 +463,43 @@ export function RequestDecisionActions({ request, view, canManage, onChanged }: 
   canManage?: boolean;
   onChanged: (updated?: MembershipRequest) => void;
 }) {
-  const user = useWorkspace(s => s.user), activeTeam = useWorkspace(s => s.activeTeamId), notice = useNotice();
+  const user = useWorkspace(s => s.user), notice = useNotice(), client = useQueryClient();
   const [confirmation, setConfirmation] = useState<DecisionInput | null>(null);
+  const { context, isCurrent, isSameActor } = useCommandContext([request.id, request.kind, String(request.version), view]);
   const current = useRef({ requestId: request.id, version: request.version, view });
   current.current = { requestId: request.id, version: request.version, view };
-  const sameContext = (input: DecisionInput) => {
-    const workspace = useWorkspace.getState();
-    return workspace.user?.id === input.actorId && workspace.activeTeamId === input.teamId &&
-      current.current.requestId === input.requestId && current.current.view === input.view;
-  };
+  const sameRequest = (input: DecisionInput) =>
+    current.current.requestId === input.requestId && current.current.version === input.version &&
+    current.current.view === input.view;
   const decide = useMutation({
     mutationFn: (input: DecisionInput) => {
-      if (!sameContext(input) || current.current.version !== input.version) throw new Error("操作对象已改变，请重新确认。");
+      if (!isCurrent(input) || !sameRequest(input)) throw new Error("操作对象已改变，请重新确认。");
       return api<MembershipRequest>(`/membership-requests/${input.requestId}/decision`, {
         method: "POST", body: { decision: input.decision, expected_version: input.version },
       });
     },
     onSuccess: (updated, input) => {
-      if (!sameContext(input)) return;
+      if (!isSameActor(input)) return;
+      if (input.decision === "accept") {
+        // Accepting an invitation or application changes team-project visibility.
+        void client.invalidateQueries({ queryKey: ["recent-projects"] });
+      }
+      if (!isCurrent(input)) return;
       setConfirmation(null);
       onChanged(updated);
       notice(input.decision === "accept" ? view === "team" ? "已批准，以读者身份加入。" : "已加入。" : input.decision === "reject" ? "已拒绝。" : "已撤回。");
     },
     onError: (error, input) => {
-      if (!sameContext(input)) return;
+      if (!isSameActor(input) || !isCurrent(input)) return;
       // A raced decision reloads the receipt; the new version requires a fresh confirmation.
       if (error instanceof ApiError && error.status === 409) onChanged();
     },
   });
+  const decideError = decide.variables && isSameActor(decide.variables) && isCurrent(decide.variables) ? decide.error : null;
   useEffect(() => {
     setConfirmation(null);
     decide.reset();
-  }, [user?.id, activeTeam, request.id, request.version, view]);
+  }, [context.scope, context.identity, decide.reset]);
   if (request.status !== "pending") return null;
   const mine = request.user_id === user?.id;
   const managing = view === "team" && !!canManage;
@@ -470,7 +507,7 @@ export function RequestDecisionActions({ request, view, canManage, onChanged }: 
   const canReject = view === "personal" ? mine && request.kind === "invitation" : managing && request.kind === "application" && !mine;
   const canWithdraw = view === "personal" ? mine && request.kind === "application" : managing && request.kind === "invitation";
   const expired = new Date(request.expires_at).getTime() <= Date.now();
-  const input = (decision: DecisionInput["decision"]): DecisionInput => ({ decision, requestId: request.id, version: request.version, actorId: user?.id || "", teamId: activeTeam, view });
+  const input = (decision: DecisionInput["decision"]): DecisionInput => ({ ...context, decision, requestId: request.id, version: request.version, view });
   const ask = (decision: "reject" | "withdraw") => { decide.reset(); setConfirmation(input(decision)); };
   const noun = request.kind === "invitation" ? "邀请" : "申请";
   const rejecting = confirmation?.decision === "reject";
@@ -485,15 +522,15 @@ export function RequestDecisionActions({ request, view, canManage, onChanged }: 
       onClick={() => ask("reject")}><X size={13} />拒绝</Button>}
     {canWithdraw && <Button type="button" variant="ghost" size="sm" disabled={decide.isPending || !!confirmation}
       onClick={() => ask("withdraw")}><Undo2 size={13} />撤回</Button>}
-    {!confirmation && <RequestError error={decide.error} />}
+    {!confirmation && <RequestError error={decideError} />}
     {confirmation && <Dialog open onOpenChange={open => { if (!open && !decide.isPending) setConfirmation(null); }}
       title={`${rejecting ? "拒绝" : "撤回"}${noun}？`} description={impact}>
       <p className="request-confirm-target">{target}</p>
-      <RequestError error={decide.error} />
+      <RequestError error={decideError} />
       <div className="dialog-footer">
         <Button type="button" variant="ghost" disabled={decide.isPending} onClick={() => setConfirmation(null)}>取消</Button>
         <Button type="button" variant="outline" busy={decide.isPending} onClick={() => {
-          if (sameContext(confirmation) && current.current.version === confirmation.version) decide.mutate(confirmation);
+          if (isCurrent(confirmation) && sameRequest(confirmation)) decide.mutate(confirmation);
           else setConfirmation(null);
         }}>确认{rejecting ? "拒绝" : "撤回"}</Button>
       </div>

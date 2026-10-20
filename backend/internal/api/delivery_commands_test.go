@@ -12,6 +12,7 @@ import (
 
 	"poncis/backend/internal/biz/delivery"
 	"poncis/backend/internal/biz/iam"
+	"poncis/backend/internal/biz/tasks"
 )
 
 type deliveryRead struct {
@@ -30,7 +31,7 @@ func TestCompleteDeliveryEntryAndPublicProtocol(t *testing.T) {
 	gin.SetMode(gin.ReleaseMode)
 	const id int64 = 810167527
 	const projectID int64 = 826945146
-	fixture := &deliveryRead{value: delivery.Asset{ID: id, ProjectID: func() *int64 { v := projectID; return &v }(), Purpose: "source_image", Location: delivery.ObjectRef{Path: "private-source-path"}}, record: delivery.ExportRecord{Task: delivery.ExportTask{ID: id, ProjectID: projectID, Status: "queued"}, Snapshot: delivery.Snapshot{Files: []delivery.ExportFile{{ObjectRef: &delivery.ObjectRef{Path: "private-source-path"}}}, Output: &delivery.ObjectRef{Path: "private-output-path"}, Warnings: []delivery.Warning{}}}}
+	fixture := &deliveryRead{value: delivery.Asset{ID: id, ProjectID: projectID, Purpose: "source_image", Location: delivery.ObjectRef{Path: "private-source-path"}}, record: delivery.ExportRecord{Task: delivery.ExportTask{Base: tasks.Base{ID: id, ProjectID: projectID, Status: "queued"}}, Snapshot: delivery.Snapshot{Pages: []delivery.ExportPage{{ObjectRef: &delivery.ObjectRef{Path: "private-source-path"}}}, Output: &delivery.ObjectRef{Path: "private-output-path"}, Warnings: []delivery.Warning{}}}}
 	assets, err := delivery.NewAssetService(fixture, nil, delivery.AssetOptions{})
 	if err != nil {
 		t.Fatal(err)
@@ -44,16 +45,13 @@ func TestCompleteDeliveryEntryAndPublicProtocol(t *testing.T) {
 		path       string
 		permission string
 	}{
-		{"POST", "/projects/:id/assets", iam.EditFile},
-		{"GET", "/assets/:id", iam.ReadFile},
-		{"GET", "/assets/:id/access", iam.ReadFile},
-		{"POST", "/assets/:id/verify", iam.EditFile},
+		{"POST", "/projects/:id/assets", iam.EditPage},
+		{"GET", "/assets/:id/access", iam.ReadPage},
 		{"PATCH", "/assets/:id/access", iam.ManageProject},
 		{"POST", "/projects/:id/exports", iam.Export},
-		{"GET", "/projects/:id/exports", iam.ReadFile},
-		{"GET", "/exports/:id", iam.ReadFile},
-		{"GET", "/exports/:id/snapshot", iam.ReadFile},
+		{"GET", "/projects/:id/exports", iam.ReadPage},
 		{"POST", "/exports/:id/cancel", iam.Export},
+		{"POST", "/exports/:id/retry", iam.Export},
 		{"DELETE", "/exports/:id", iam.Export},
 	}
 	for _, row := range rows {
@@ -98,67 +96,31 @@ func TestCompleteDeliveryEntryAndPublicProtocol(t *testing.T) {
 			}
 		})
 	}
-	accessRepo := &documentAccess{allowed: true, permission: iam.ReadFile}
-	access, err := iam.NewAccessService(accessRepo)
+	// The retired read routes are gone from the router, while the asset DTO still backs the
+	// access-state answer and keeps the storage path out of its public fields.
+	router := gin.New()
+	a := &API{Dependencies: Dependencies{DeliveryAssets: assets, DeliveryExports: exports}}
+	a.registerDeliveryDomain(router.Group("/api"))
+	for _, path := range []string{
+		"/api/assets/" + strconv.FormatInt(id, 10),
+		"/api/exports/" + strconv.FormatInt(id, 10),
+		"/api/exports/" + strconv.FormatInt(id, 10) + "/snapshot",
+	} {
+		out := httptest.NewRecorder()
+		router.ServeHTTP(out, httptest.NewRequest("GET", path, nil))
+		if out.Code != 404 {
+			t.Fatalf("removed delivery route remained registered: %s %d", path, out.Code)
+		}
+	}
+	payload, err := json.Marshal(assetDTO(fixture.value))
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := &API{Dependencies: Dependencies{Access: access, DeliveryAssets: assets, DeliveryExports: exports}}
-	router := gin.New()
-	group := router.Group("/api", func(c *gin.Context) {
-		c.Set("actor", iam.Account{ID: 410349263})
-		handled, err := a.authorizeDeliveryDomain(c)
-		if !handled {
-			t.Fatal("unhandled delivery route")
-		}
-		if err != nil {
-			a.fail(c, err)
-			c.Abort()
-			return
-		}
-		c.Next()
-	})
-	a.registerDeliveryDomain(group)
-	out := httptest.NewRecorder()
-	router.ServeHTTP(out, httptest.NewRequest("GET", "/api/exports/"+strconv.FormatInt(id, 10)+"/snapshot", nil))
-	if out.Code != 200 || strings.Contains(out.Body.String(), "private-") {
-		t.Fatal("physical reference leaked", out.Code, out.Body.String())
-	}
-	if fixture.record.Snapshot.Files[0].ObjectRef == nil || fixture.record.Snapshot.Output == nil {
-		t.Fatal("HTTP redaction mutated frozen repository snapshot")
-	}
-	fixture.value.Purpose = "export"
-	out = httptest.NewRecorder()
-	router.ServeHTTP(out, httptest.NewRequest("GET", "/api/assets/"+strconv.FormatInt(id, 10), nil))
-	if out.Code != 200 {
-		t.Fatal("team reader could not read shared export", out.Code)
-	}
 	var fields map[string]any
-	json.Unmarshal(out.Body.Bytes(), &fields)
-	if len(fields) != 17 || strings.Contains(out.Body.String(), "private-") {
-		t.Fatal("asset public contract", out.Body.String())
+	if err := json.Unmarshal(payload, &fields); err != nil {
+		t.Fatal(err)
 	}
-	accessRepo.permission = iam.Export
-	out = httptest.NewRecorder()
-	router.ServeHTTP(out, httptest.NewRequest("GET", "/api/assets/"+strconv.FormatInt(id, 10), nil))
-	if out.Code != 403 {
-		t.Fatal("artifact read did not require file.read")
-	}
-	fixture.value.ProjectID = nil
-	fixture.value.TeamID = nil
-	owner := int64(410349263)
-	fixture.value.UserID = &owner
-	reads := accessRepo.grants
-	out = httptest.NewRecorder()
-	router.ServeHTTP(out, httptest.NewRequest("GET", "/api/assets/"+strconv.FormatInt(id, 10), nil))
-	if out.Code != 200 || accessRepo.grants != reads {
-		t.Fatal("personal asset attached to an invented scope")
-	}
-	foreign := int64(3363671541)
-	fixture.value.UserID = &foreign
-	out = httptest.NewRecorder()
-	router.ServeHTTP(out, httptest.NewRequest("GET", "/api/assets/"+strconv.FormatInt(id, 10), nil))
-	if out.Code != 403 {
-		t.Fatal("foreign personal asset disclosed")
+	if len(fields) != 9 || strings.Contains(string(payload), "private-") {
+		t.Fatal("asset public contract", string(payload))
 	}
 }

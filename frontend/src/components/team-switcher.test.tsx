@@ -4,8 +4,8 @@ import { expect, it, vi } from "vitest";
 import { TeamSwitcher } from "./team-switcher";
 
 const teams = [
-  { id: "one", name: "本机开发组", description: "", version: 1 },
-  { id: "two", name: "另一翻译组", description: "", version: 1 },
+  { id: "one", name: "本机开发组", description: "", version: 1, join_policy: "approval" as const },
+  { id: "two", name: "另一翻译组", description: "", version: 1, join_policy: "approval" as const },
 ];
 
 it("opens the team dialog with Enter and switches using normal Tab navigation", async () => {

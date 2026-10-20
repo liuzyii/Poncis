@@ -20,6 +20,14 @@ import (
 	"poncis/backend/internal/biz/delivery"
 )
 
+func TestStorageRejectsImplicitProvider(t *testing.T) {
+	for _, optional := range []bool{false, true} {
+		if _, err := NewStorage(Config{}, optional); err == nil {
+			t.Fatal("adapter supplied an implicit storage provider", optional)
+		}
+	}
+}
+
 func TestStorageImmutableSignedObjectContract(t *testing.T) {
 	store, err := NewStorage(Config{StorageProvider: "local", LocalStorageDir: t.TempDir(), PublicURL: "http://example.test", SessionSecret: strings.Repeat("s", 32)}, false)
 	if err != nil {

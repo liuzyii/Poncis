@@ -19,42 +19,28 @@ type SourceCreate struct {
 	hooks    []Hook
 }
 
-// SetFileVersionID sets the "file_version_id" field.
-func (_c *SourceCreate) SetFileVersionID(v int64) *SourceCreate {
-	_c.mutation.SetFileVersionID(v)
+// SetPageID sets the "page_id" field.
+func (_c *SourceCreate) SetPageID(v int64) *SourceCreate {
+	_c.mutation.SetPageID(v)
 	return _c
 }
 
-// SetProjectID sets the "project_id" field.
-func (_c *SourceCreate) SetProjectID(v int64) *SourceCreate {
-	_c.mutation.SetProjectID(v)
+// SetOrder sets the "order" field.
+func (_c *SourceCreate) SetOrder(v int64) *SourceCreate {
+	_c.mutation.SetOrder(v)
 	return _c
 }
 
-// SetOrderKey sets the "order_key" field.
-func (_c *SourceCreate) SetOrderKey(v int64) *SourceCreate {
-	_c.mutation.SetOrderKey(v)
+// SetRaw sets the "raw" field.
+func (_c *SourceCreate) SetRaw(v string) *SourceCreate {
+	_c.mutation.SetRaw(v)
 	return _c
 }
 
-// SetNillableOrderKey sets the "order_key" field if the given value is not nil.
-func (_c *SourceCreate) SetNillableOrderKey(v *int64) *SourceCreate {
+// SetNillableRaw sets the "raw" field if the given value is not nil.
+func (_c *SourceCreate) SetNillableRaw(v *string) *SourceCreate {
 	if v != nil {
-		_c.SetOrderKey(*v)
-	}
-	return _c
-}
-
-// SetContent sets the "content" field.
-func (_c *SourceCreate) SetContent(v string) *SourceCreate {
-	_c.mutation.SetContent(v)
-	return _c
-}
-
-// SetNillableContent sets the "content" field if the given value is not nil.
-func (_c *SourceCreate) SetNillableContent(v *string) *SourceCreate {
-	if v != nil {
-		_c.SetContent(*v)
+		_c.SetRaw(*v)
 	}
 	return _c
 }
@@ -101,62 +87,6 @@ func (_c *SourceCreate) SetNillablePositionType(v *string) *SourceCreate {
 	return _c
 }
 
-// SetRequirement sets the "requirement" field.
-func (_c *SourceCreate) SetRequirement(v string) *SourceCreate {
-	_c.mutation.SetRequirement(v)
-	return _c
-}
-
-// SetNillableRequirement sets the "requirement" field if the given value is not nil.
-func (_c *SourceCreate) SetNillableRequirement(v *string) *SourceCreate {
-	if v != nil {
-		_c.SetRequirement(*v)
-	}
-	return _c
-}
-
-// SetArchived sets the "archived" field.
-func (_c *SourceCreate) SetArchived(v bool) *SourceCreate {
-	_c.mutation.SetArchived(v)
-	return _c
-}
-
-// SetNillableArchived sets the "archived" field if the given value is not nil.
-func (_c *SourceCreate) SetNillableArchived(v *bool) *SourceCreate {
-	if v != nil {
-		_c.SetArchived(*v)
-	}
-	return _c
-}
-
-// SetTextVersion sets the "text_version" field.
-func (_c *SourceCreate) SetTextVersion(v int64) *SourceCreate {
-	_c.mutation.SetTextVersion(v)
-	return _c
-}
-
-// SetNillableTextVersion sets the "text_version" field if the given value is not nil.
-func (_c *SourceCreate) SetNillableTextVersion(v *int64) *SourceCreate {
-	if v != nil {
-		_c.SetTextVersion(*v)
-	}
-	return _c
-}
-
-// SetVersion sets the "version" field.
-func (_c *SourceCreate) SetVersion(v int64) *SourceCreate {
-	_c.mutation.SetVersion(v)
-	return _c
-}
-
-// SetNillableVersion sets the "version" field if the given value is not nil.
-func (_c *SourceCreate) SetNillableVersion(v *int64) *SourceCreate {
-	if v != nil {
-		_c.SetVersion(*v)
-	}
-	return _c
-}
-
 // SetID sets the "id" field.
 func (_c *SourceCreate) SetID(v int64) *SourceCreate {
 	_c.mutation.SetID(v)
@@ -197,11 +127,16 @@ func (_c *SourceCreate) ExecX(ctx context.Context) {
 
 // check runs all checks and user-defined validators on the builder.
 func (_c *SourceCreate) check() error {
-	if _, ok := _c.mutation.FileVersionID(); !ok {
-		return &ValidationError{Name: "file_version_id", err: errors.New(`ent: missing required field "Source.file_version_id"`)}
+	if _, ok := _c.mutation.PageID(); !ok {
+		return &ValidationError{Name: "page_id", err: errors.New(`ent: missing required field "Source.page_id"`)}
 	}
-	if _, ok := _c.mutation.ProjectID(); !ok {
-		return &ValidationError{Name: "project_id", err: errors.New(`ent: missing required field "Source.project_id"`)}
+	if _, ok := _c.mutation.Order(); !ok {
+		return &ValidationError{Name: "order", err: errors.New(`ent: missing required field "Source.order"`)}
+	}
+	if v, ok := _c.mutation.Order(); ok {
+		if err := source.OrderValidator(v); err != nil {
+			return &ValidationError{Name: "order", err: fmt.Errorf(`ent: validator failed for field "Source.order": %w`, err)}
+		}
 	}
 	if v, ok := _c.mutation.ID(); ok {
 		if err := source.IDValidator(v); err != nil {
@@ -240,21 +175,17 @@ func (_c *SourceCreate) createSpec() (*Source, *sqlgraph.CreateSpec) {
 		_node.ID = id
 		_spec.ID.Value = id
 	}
-	if value, ok := _c.mutation.FileVersionID(); ok {
-		_spec.SetField(source.FieldFileVersionID, field.TypeInt64, value)
-		_node.FileVersionID = value
+	if value, ok := _c.mutation.PageID(); ok {
+		_spec.SetField(source.FieldPageID, field.TypeInt64, value)
+		_node.PageID = value
 	}
-	if value, ok := _c.mutation.ProjectID(); ok {
-		_spec.SetField(source.FieldProjectID, field.TypeInt64, value)
-		_node.ProjectID = value
+	if value, ok := _c.mutation.Order(); ok {
+		_spec.SetField(source.FieldOrder, field.TypeInt64, value)
+		_node.Order = value
 	}
-	if value, ok := _c.mutation.OrderKey(); ok {
-		_spec.SetField(source.FieldOrderKey, field.TypeInt64, value)
-		_node.OrderKey = value
-	}
-	if value, ok := _c.mutation.Content(); ok {
-		_spec.SetField(source.FieldContent, field.TypeString, value)
-		_node.Content = value
+	if value, ok := _c.mutation.Raw(); ok {
+		_spec.SetField(source.FieldRaw, field.TypeString, value)
+		_node.Raw = value
 	}
 	if value, ok := _c.mutation.X(); ok {
 		_spec.SetField(source.FieldX, field.TypeFloat64, value)
@@ -267,22 +198,6 @@ func (_c *SourceCreate) createSpec() (*Source, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.PositionType(); ok {
 		_spec.SetField(source.FieldPositionType, field.TypeString, value)
 		_node.PositionType = &value
-	}
-	if value, ok := _c.mutation.Requirement(); ok {
-		_spec.SetField(source.FieldRequirement, field.TypeString, value)
-		_node.Requirement = value
-	}
-	if value, ok := _c.mutation.Archived(); ok {
-		_spec.SetField(source.FieldArchived, field.TypeBool, value)
-		_node.Archived = value
-	}
-	if value, ok := _c.mutation.TextVersion(); ok {
-		_spec.SetField(source.FieldTextVersion, field.TypeInt64, value)
-		_node.TextVersion = value
-	}
-	if value, ok := _c.mutation.Version(); ok {
-		_spec.SetField(source.FieldVersion, field.TypeInt64, value)
-		_node.Version = value
 	}
 	return _node, _spec
 }

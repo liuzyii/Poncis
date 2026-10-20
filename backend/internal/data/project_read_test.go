@@ -24,11 +24,11 @@ func verifyProjectRead(t *testing.T, ctx context.Context, pool *pgxpool.Pool, fi
 	}
 	team, work, chapter := fixtureID(), fixtureID(), fixtureID()
 	teamRole, projectRole, teamMember, projectMember := fixtureID(), fixtureID(), fixtureID(), fixtureID()
-	exec(`INSERT INTO teams(id,name) VALUES($1,'project read')`, team)
-	exec(`INSERT INTO project_sets(id,team_id,name,source_language,target_language) VALUES($1,$2,'readable work','ja','zh-CN')`, work, team)
-	exec(`INSERT INTO projects(id,project_set_id,name) VALUES($1,$2,'readable chapter')`, chapter, work)
-	exec(`INSERT INTO roles(id,scope,team_id,name,management_level) VALUES($1,'team',$2,'team access',100)`, teamRole, team)
-	exec(`INSERT INTO roles(id,scope,project_id,name,management_level) VALUES($1,'project',$2,'project access',100)`, projectRole, chapter)
+	exec(`INSERT INTO team(id,name) VALUES($1,'project read')`, team)
+	seedWork(t, ctx, pool, work, team, "readable work", "ja", "zh-CN")
+	exec(`INSERT INTO project(id,project_set_id,name) VALUES($1,$2,'readable chapter')`, chapter, work)
+	exec(`INSERT INTO role(id,team_id,name,management_level) VALUES($1,$2,'team access',100)`, teamRole, team)
+	exec(`INSERT INTO role(id,project_id,name,management_level) VALUES($1,$2,'project access',100)`, projectRole, chapter)
 	repo, err := NewProjectRepository(pool)
 	if err != nil {
 		t.Fatal(err)
@@ -64,24 +64,24 @@ func verifyProjectRead(t *testing.T, ctx context.Context, pool *pgxpool.Pool, fi
 		{name: "explicit reader without team", directExists: true, directActive: true, directPermission: iam.ReadProject},
 		{name: "revoked team blocks explicit reader", teamExists: true, directExists: true, directActive: true, directPermission: iam.ReadProject},
 		{name: "explicit empty blocks team reader", teamExists: true, teamActive: true, directExists: true, directActive: true, teamPermission: iam.ReadProject},
-		{name: "file reader does not gain project reading", teamExists: true, teamActive: true, teamPermission: iam.ReadFile},
+		{name: "file reader does not gain project reading", teamExists: true, teamActive: true, teamPermission: iam.ReadPage},
 		{name: "revoked team reader", teamExists: true, teamPermission: iam.ReadProject},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			exec(`DELETE FROM memberships WHERE id IN ($1,$2)`, teamMember, projectMember)
-			exec(`DELETE FROM role_permissions WHERE role_id IN ($1,$2)`, teamRole, projectRole)
+			exec(`DELETE FROM membership WHERE id IN ($1,$2)`, teamMember, projectMember)
+			exec(`DELETE FROM role_permission WHERE role_id IN ($1,$2)`, teamRole, projectRole)
 			if tc.teamExists {
-				exec(`INSERT INTO memberships(id,user_id,team_id,role_id,active) VALUES($1,$2,$3,$4,$5)`, teamMember, first, team, teamRole, tc.teamActive)
+				exec(`INSERT INTO membership(id,user_id,team_id,role_id,active) VALUES($1,$2,$3,$4,$5)`, teamMember, first, team, teamRole, tc.teamActive)
 			}
 			if tc.directExists {
-				exec(`INSERT INTO memberships(id,user_id,project_id,role_id,active) VALUES($1,$2,$3,$4,$5)`, projectMember, first, chapter, projectRole, tc.directActive)
+				exec(`INSERT INTO membership(id,user_id,project_id,role_id,active) VALUES($1,$2,$3,$4,$5)`, projectMember, first, chapter, projectRole, tc.directActive)
 			}
 			if tc.teamPermission != "" {
-				exec(`INSERT INTO role_permissions(role_id,permission) VALUES($1,$2)`, teamRole, tc.teamPermission)
+				exec(`INSERT INTO role_permission(role_id,permission) VALUES($1,$2)`, teamRole, tc.teamPermission)
 			}
 			if tc.directPermission != "" {
-				exec(`INSERT INTO role_permissions(role_id,permission) VALUES($1,$2)`, projectRole, tc.directPermission)
+				exec(`INSERT INTO role_permission(role_id,permission) VALUES($1,$2)`, projectRole, tc.directPermission)
 			}
 			allowed := access.Authorize(ctx, actor, scope, iam.ReadProject) == nil
 			page, err := service.Chapters(ctx, actor, team, biz.Page{Limit: 500})
@@ -101,28 +101,28 @@ func verifyProjectRead(t *testing.T, ctx context.Context, pool *pgxpool.Pool, fi
 		})
 	}
 	// Give the viewer standard project reading and clear direct overrides for pagination/recent.
-	exec(`DELETE FROM memberships WHERE id IN ($1,$2)`, teamMember, projectMember)
-	exec(`INSERT INTO memberships(id,user_id,team_id,role_id,active) VALUES($1,$2,$3,$4,true)`, teamMember, first, team, teamRole)
-	exec(`DELETE FROM role_permissions WHERE role_id=$1`, teamRole)
-	exec(`INSERT INTO role_permissions(role_id,permission) VALUES($1,$2)`, teamRole, iam.ReadProject)
+	exec(`DELETE FROM membership WHERE id IN ($1,$2)`, teamMember, projectMember)
+	exec(`INSERT INTO membership(id,user_id,team_id,role_id,active) VALUES($1,$2,$3,$4,true)`, teamMember, first, team, teamRole)
+	exec(`DELETE FROM role_permission WHERE role_id=$1`, teamRole)
+	exec(`INSERT INTO role_permission(role_id,permission) VALUES($1,$2)`, teamRole, iam.ReadProject)
 	ids := []int64{chapter}
 	base := time.Date(2026, 10, 10, 0, 0, 0, 0, time.UTC)
 	for i := 1; i < 14; i++ {
 		id := fixtureID()
 		ids = append(ids, id)
-		exec(`INSERT INTO projects(id,project_set_id,name) VALUES($1,$2,'recent chapter')`, id, work)
+		exec(`INSERT INTO project(id,project_set_id,name) VALUES($1,$2,'recent chapter')`, id, work)
 	}
 	for i, id := range ids {
-		exec(`INSERT INTO project_user_edits(user_id,project_id,last_edited_at) VALUES($1,$2,$3)`, first, id, base.Add(time.Duration(i)*time.Minute))
+		exec(`INSERT INTO project_user_edit(user_id,project_id,last_edited_at) VALUES($1,$2,$3)`, first, id, base.Add(time.Duration(i)*time.Minute).UnixMilli())
 	}
-	exec(`UPDATE projects SET status='archived' WHERE id=$1`, ids[12])
+	exec(`UPDATE project SET status='archived' WHERE id=$1`, ids[12])
 	// Another user's newer edit must not influence this user's order.
-	exec(`INSERT INTO project_user_edits(user_id,project_id,last_edited_at) VALUES($1,$2,$3)`, second, ids[0], base.Add(24*time.Hour))
+	exec(`INSERT INTO project_user_edit(user_id,project_id,last_edited_at) VALUES($1,$2,$3)`, second, ids[0], base.Add(24*time.Hour).UnixMilli())
 	otherTeam, otherWork, otherChapter := fixtureID(), fixtureID(), fixtureID()
-	exec(`INSERT INTO teams(id,name) VALUES($1,'foreign recent')`, otherTeam)
-	exec(`INSERT INTO project_sets(id,team_id,name,source_language,target_language) VALUES($1,$2,'foreign work','ja','zh-TW')`, otherWork, otherTeam)
-	exec(`INSERT INTO projects(id,project_set_id,name) VALUES($1,$2,'foreign recent chapter')`, otherChapter, otherWork)
-	exec(`INSERT INTO project_user_edits(user_id,project_id,last_edited_at) VALUES($1,$2,$3)`, first, otherChapter, base.Add(48*time.Hour))
+	exec(`INSERT INTO team(id,name) VALUES($1,'foreign recent')`, otherTeam)
+	seedWork(t, ctx, pool, otherWork, otherTeam, "foreign work", "ja", "zh-TW")
+	exec(`INSERT INTO project(id,project_set_id,name) VALUES($1,$2,'foreign recent chapter')`, otherChapter, otherWork)
+	exec(`INSERT INTO project_user_edit(user_id,project_id,last_edited_at) VALUES($1,$2,$3)`, first, otherChapter, base.Add(48*time.Hour).UnixMilli())
 	recent, err := service.Recent(ctx, actor, team)
 	if err != nil || len(recent) != 10 {
 		t.Fatal("recent cap/filter/projection", err, len(recent))
@@ -132,7 +132,7 @@ func verifyProjectRead(t *testing.T, ctx context.Context, pool *pgxpool.Pool, fi
 		if i > 0 {
 			expected-- // The one archived chapter is not a recent candidate.
 		}
-		if item.Chapter.ID != ids[expected] || item.ProjectSetName != "readable work" || item.Chapter.SourceLanguage != "ja" || item.Chapter.Tags == nil {
+		if item.Chapter.ID != ids[expected] || item.ProjectSetName != "readable work" || item.Chapter.SourceLanguage != "ja" {
 			t.Fatal("recent order or required values changed", i, item)
 		}
 	}
@@ -162,13 +162,10 @@ func verifyProjectRead(t *testing.T, ctx context.Context, pool *pgxpool.Pool, fi
 		t.Fatal("authorized page dropped items", len(seen))
 	}
 	details, err := service.Chapter(ctx, chapter)
-	if err != nil || details.Work.ID != work || len(details.Targets) != 1 || details.Targets[0].LanguageCode != "zh-CN" {
-		t.Fatal("chapter target/work inheritance", err)
+	if err != nil || details.Work.ID != work {
+		t.Fatal("chapter work inheritance", err)
 	}
 	var missing *biz.Error
-	if _, err := service.Targets(ctx, fixtureID()); !errors.As(err, &missing) || missing.Code != biz.CodeNotFound {
-		t.Fatal("nonexistent project returned empty targets", err)
-	}
 	if _, err := service.Work(ctx, fixtureID()); !errors.As(err, &missing) || missing.Code != biz.CodeNotFound {
 		t.Fatal("nonexistent work succeeded", err)
 	}
@@ -183,84 +180,78 @@ func verifyProjectStatistics(t *testing.T, ctx context.Context, pool *pgxpool.Po
 		}
 	}
 	team, work, chapter, emptyChapter, foreignChapter := fixtureID(), fixtureID(), fixtureID(), fixtureID(), fixtureID()
-	exec(`INSERT INTO teams(id,name) VALUES($1,'statistics fixture')`, team)
-	exec(`INSERT INTO project_sets(id,team_id,name,source_language,target_language) VALUES($1,$2,'statistics work','ja','zh-CN')`, work, team)
-	exec(`INSERT INTO projects(id,project_set_id,name) VALUES($1,$4,'statistics chapter'),($2,$4,'empty chapter'),($3,$4,'foreign chapter')`, chapter, emptyChapter, foreignChapter, work)
-	var target int64
-	if err := pool.QueryRow(ctx, `SELECT id FROM targets WHERE project_id=$1`, chapter).Scan(&target); err != nil {
-		t.Fatal(err)
-	}
+	exec(`INSERT INTO team(id,name) VALUES($1,'statistics fixture')`, team)
+	seedWork(t, ctx, pool, work, team, "statistics work", "ja", "zh-CN")
+	exec(`INSERT INTO project(id,project_set_id,name) VALUES($1,$4,'statistics chapter'),($2,$4,'empty chapter'),($3,$4,'foreign chapter')`, chapter, emptyChapter, foreignChapter, work)
 	asset := func(projectID int64, purpose, status string, size any) int64 {
 		t.Helper()
 		id := fixtureID()
-		exec(`INSERT INTO assets(id,project_id,purpose,name,display_name,path,status,size_bytes)
-VALUES($1,$2,$3,'statistics asset','statistics asset',$4,$5,$6)`, id, projectID, purpose, "stats/"+strconv.FormatInt(id, 10), status, size)
+		exec(`INSERT INTO asset(id,project_id,purpose,name,path,status,size_bytes)
+VALUES($1,$2,$3,'statistics asset',$4,$5,$6)`, id, projectID, purpose, "stats/"+strconv.FormatInt(id, 10), status, size)
 		return id
 	}
-	sharedAsset := asset(chapter, "page", "ready", int64(10))
-	historicalAsset := asset(chapter, "page", "ready", int64(20))
+	sharedAsset := asset(chapter, "page", "ready", int64(100))
 	unknownAsset := asset(chapter, "page", "ready", nil)
-	archivedAsset := asset(chapter, "page", "ready", int64(30))
-	nestedAsset := asset(chapter, "page", "ready", int64(40))
 	exportAsset := asset(chapter, "export", "ready", int64(1000))
 	pendingAsset := asset(chapter, "page", "pending", int64(2000))
 	registeredAsset := asset(chapter, "page", "registered", int64(4000))
-	_ = asset(chapter, "page", "ready", int64(8000)) // Unreferenced uploads are outside retained file storage.
-	_ = asset(foreignChapter, "page", "ready", int64(16000))
-	file := func(kind string, parentID *int64, archived bool) int64 {
+	_ = asset(chapter, "page", "ready", int64(8000)) // Unreferenced uploads are outside stored page storage.
+	foreignAsset := asset(foreignChapter, "page", "ready", int64(16000))
+	page := func(projectID, assetID int64, name string) int64 {
 		t.Helper()
 		id := fixtureID()
-		exec(`INSERT INTO files(id,project_id,name,display_name,kind,parent_id,archived) VALUES($1,$2,$3,$3,$4,$5,$6)`, id, chapter, "stats-"+strconv.FormatInt(id, 10), kind, parentID, archived)
+		exec(`INSERT INTO page(id,project_id,name,display_name,kind,asset_id) VALUES($1,$2,$3,$3,'image',$4)`, id, projectID, name, assetID)
 		return id
 	}
-	version := func(fileID, assetID int64, number int, active bool) int64 {
+	textPage := func(projectID, assetID int64, name string) int64 {
 		t.Helper()
 		id := fixtureID()
-		exec(`INSERT INTO file_versions(id,file_id,project_id,version_no,asset_id) VALUES($1,$2,$3,$4,$5)`, id, fileID, chapter, number, assetID)
-		if active {
-			exec(`UPDATE files SET active_version_id=$1 WHERE id=$2`, id, fileID)
-		}
+		exec(`INSERT INTO page(id,project_id,name,display_name,kind,asset_id) VALUES($1,$2,$3,$3,'text',$4)`, id, projectID, name, assetID)
 		return id
 	}
-	firstFile, secondFile := file("image", nil, false), file("text", nil, false)
-	historicalVersion := version(firstFile, historicalAsset, 1, false)
-	firstVersion := version(firstFile, sharedAsset, 2, true)
-	secondVersion := version(secondFile, sharedAsset, 1, true)
-	for _, id := range []int64{unknownAsset, exportAsset, pendingAsset, registeredAsset} {
-		version(file("attachment", nil, false), id, 1, true)
-	}
-	archivedVersion := version(file("image", nil, true), archivedAsset, 1, true)
-	folder := file("folder", nil, true)
-	nestedVersion := version(file("image", &folder, false), nestedAsset, 1, true)
-	source := func(versionID int64, content, requirement string, archived bool, textVersion int64) int64 {
+	// One asset shared by two live pages is counted once; an asset keeps counting only while a
+	// live page still points at it. Generators, incomplete uploads and unreferenced objects do not
+	// occupy stored page storage, and pages without an asset contribute no storage.
+	firstPage := page(chapter, sharedAsset, "stats-image")
+	secondPage := textPage(chapter, sharedAsset, "stats-text")
+	page(chapter, pendingAsset, "stats-pending")
+	page(chapter, registeredAsset, "stats-registered")
+	page(chapter, exportAsset, "stats-export")
+	page(chapter, unknownAsset, "stats-unknown")
+	foreignPage := page(foreignChapter, foreignAsset, "stats-foreign")
+	orders := map[int64]int64{}
+	source := func(pageID int64, content string) int64 {
 		t.Helper()
 		id := fixtureID()
-		exec(`INSERT INTO sources(id,project_id,file_version_id,content,requirement,archived,text_version) VALUES($1,$2,$3,$4,$5,$6,$7)`, id, chapter, versionID, content, requirement, archived, textVersion)
+		orders[pageID]++
+		exec(`INSERT INTO source(id,page_id,"order",raw) VALUES($1,$2,$3,$4)`, id, pageID, orders[pageID], content)
 		return id
 	}
-	translation := func(sourceID int64, content string, selected bool, sourceVersion int64) {
+	// A save appends one record; only the newest record of each source is its current value.
+	translation := func(sourceID int64, content string) int64 {
 		t.Helper()
-		exec(`INSERT INTO translations(id,project_id,source_id,target_id,contributor_id,content,selected,source_text_version)
-VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, fixtureID(), chapter, sourceID, target, actorID, content, selected, sourceVersion)
+		id := fixtureID()
+		exec(`INSERT INTO translation(id,source_id,content) VALUES($1,$2,$3)`, id, sourceID, content)
+		return id
 	}
-	current := source(firstVersion, "\u00a0甲\u2003乙\u202f\u3000\t\n ", "required", false, 1)
-	translation(current, "\u00a0中\u2003文\u202f\u3000 A\nB\t ", true, 1)
-	stale := source(firstVersion, "新 本", "required", false, 2)
-	translation(stale, "舊 譯", true, 1)
-	translation(source(secondVersion, "丙", "required", false, 1), "", false, 1)
-	translation(source(secondVersion, "\t\n　 ", "required", false, 1), "\t\n　 ", false, 1)
-	source(secondVersion, "", "required", false, 1)
-	for _, excluded := range []int64{
-		source(firstVersion, "忽略", "ignored", false, 1),
-		source(firstVersion, "分隔", "separator", false, 1),
-		source(firstVersion, "封存", "required", true, 1),
-		source(historicalVersion, "歷史", "required", false, 1),
-		source(archivedVersion, "歸檔", "required", false, 1),
-	} {
-		translation(excluded, "不計入", true, 1)
+	proof := func(sourceID int64, content string) int64 {
+		t.Helper()
+		id := fixtureID()
+		exec(`INSERT INTO proof(id,source_id,content) VALUES($1,$2,$3)`, id, sourceID, content)
+		return id
 	}
-	nestedSource := source(nestedVersion, "歸檔目錄", "required", false, 1)
-	translation(nestedSource, "隱藏譯文", true, 1)
+	first := source(firstPage, "\u00a0甲\u2003乙\u202f\u3000\t\n ")
+	translation(first, "\u00a0中\u2003文\u202f\u3000 A\nB\t ")
+	proof(first, "校")
+	translation(source(firstPage, "新 本"), "舊 譯")
+	translation(source(secondPage, "丙"), "")
+	// A text page's blank raw values are derived separators and count neither as progress nor as
+	// characters, even when they carry a nonempty draft.
+	translation(source(secondPage, "\t\n　 "), "\t\n　 ")
+	source(secondPage, "")
+	foreignSource := fixtureID()
+	exec(`INSERT INTO source(id,page_id,"order",raw) VALUES($1,$2,1,'外章')`, foreignSource, foreignPage)
+	translation(foreignSource, "外譯")
 	repository, err := NewProjectRepository(pool)
 	if err != nil {
 		t.Fatal(err)
@@ -269,7 +260,7 @@ VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, fixtureID(), chapter, sourceID, target, actorI
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := bizproject.Statistics{PageCount: 2, SourceCount: 5, TranslatedCount: 3, SelectedCount: 1,
+	want := bizproject.Statistics{PageCount: 6, SourceCount: 3, TranslatedCount: 2, ProofreadCount: 1,
 		SourceCharacters: 5, TranslationCharacters: 6, StorageBytes: 100, UnmeasuredAssets: 1}
 	read := func() bizproject.Statistics {
 		t.Helper()
@@ -279,33 +270,66 @@ VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, fixtureID(), chapter, sourceID, target, actorI
 		}
 		return value
 	}
-	t.Run("active required text and current proofreading", func(t *testing.T) {
-		// A nonempty whitespace-only draft retains the existing Progress count contract,
-		// while its character count is zero. A stale selected draft contributes text but not proofreading.
+	t.Run("required text, derived separators and independent proofreading", func(t *testing.T) {
+		// Blank raw values of a text page are separators: neither their sources nor their drafts
+		// count. Proofreading is stored independently of the translation, so only a nonempty proof
+		// contributes here.
 		if got := read(); got != want {
 			t.Fatalf("statistics = %+v, want %+v", got, want)
 		}
 	})
-	t.Run("retained upload assets are deduplicated and exports and incomplete uploads excluded", func(t *testing.T) {
+	t.Run("newest save decides emptiness without double counting", func(t *testing.T) {
+		// Repeated saves stay one current draft: only the newest record is counted, every time.
+		translation(first, "aa")
+		translation(first, "bb")
+		if got := read(); got.TranslatedCount != 2 || got.TranslationCharacters != 4 {
+			t.Fatalf("older saves were counted again: %+v", got)
+		}
+		// The newest save is empty, so the older nonempty records must not resurface.
+		translation(first, "")
+		if got := read(); got.TranslatedCount != 1 || got.TranslationCharacters != 2 {
+			t.Fatalf("latest empty save was replaced by older text: %+v", got)
+		}
+		// A later nonempty save restores progress exactly once.
+		translation(first, "ccc")
+		if got := read(); got.TranslatedCount != 2 || got.TranslationCharacters != 5 {
+			t.Fatalf("restored save duplicated progress: %+v", got)
+		}
+		// Proofreading follows the same newest-first rule.
+		proof(first, "")
+		if got := read(); got.ProofreadCount != 0 {
+			t.Fatalf("latest empty proof was replaced by older text: %+v", got)
+		}
+		proof(first, "校二")
+		if got := read(); got.ProofreadCount != 1 {
+			t.Fatalf("restored proof was counted more than once: %+v", got)
+		}
+	})
+	t.Run("stored page assets are deduplicated and generated or incomplete uploads excluded", func(t *testing.T) {
 		got := read()
 		if got.StorageBytes != 100 || got.UnmeasuredAssets != 1 {
-			t.Fatalf("retained storage: %+v", got)
+			t.Fatalf("stored page storage: %+v", got)
 		}
-		// Both archived files and archived-parent descendants retain their historical upload storage.
-		exec(`UPDATE files SET archived=false WHERE id=$1`, folder)
-		got = read()
-		if got.PageCount != 3 || got.SourceCount != 6 || got.SelectedCount != 2 || got.StorageBytes != 100 {
-			t.Fatalf("visible ancestor and retained storage: %+v", got)
+		// The shared original is counted once for both live pages, then only while a live
+		// page still references it; an orphaned ready upload occupies no page storage.
+		exec(`UPDATE page SET asset_id=NULL WHERE id=$1`, secondPage)
+		if got = read(); got.StorageBytes != 100 {
+			t.Fatalf("second live reference changed deduplicated storage: %+v", got)
 		}
-		exec(`UPDATE files SET archived=true WHERE id=$1`, folder)
+		exec(`UPDATE page SET asset_id=NULL WHERE id=$1`, firstPage)
+		if got = read(); got.StorageBytes != 0 {
+			t.Fatalf("unreferenced upload retained page storage: %+v", got)
+		}
+		exec(`UPDATE page SET asset_id=$2 WHERE id=$1`, firstPage, sharedAsset)
+		exec(`UPDATE page SET asset_id=$2 WHERE id=$1`, secondPage, sharedAsset)
 	})
 	t.Run("unknown and measured zero asset sizes", func(t *testing.T) {
-		exec(`UPDATE assets SET size_bytes=0 WHERE id=$1`, unknownAsset)
+		exec(`UPDATE asset SET size_bytes=0 WHERE id=$1`, unknownAsset)
 		got := read()
 		if got.StorageBytes != 100 || got.UnmeasuredAssets != 0 {
 			t.Fatalf("measured zero mistaken for unknown: %+v", got)
 		}
-		exec(`UPDATE assets SET size_bytes=NULL WHERE id=$1`, unknownAsset)
+		exec(`UPDATE asset SET size_bytes=NULL WHERE id=$1`, unknownAsset)
 	})
 	t.Run("empty project and nonexistent project", func(t *testing.T) {
 		if got, err := service.Statistics(ctx, emptyChapter); err != nil || got != (bizproject.Statistics{}) {

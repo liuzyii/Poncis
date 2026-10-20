@@ -1,328 +1,534 @@
+import { roundSourceCoordinate } from "./source-position";
 import type { QueryClient } from "@tanstack/react-query";
-import { api, errorMessage } from "./api";
-import { automationRows } from "./automation-drafts";
-import { saveSourceDraft, saveTranslationDraft } from "./editing-drafts";
-import { draftKey, sourceDraftKey, useWorkspace, type AutomationDraft, type Draft, type PageDraftScope, type TermDraft } from "./store";
-import { parseSourceOrder, shiftedSourceVersions } from "./source-order";
+import { api, ApiError, errorMessage } from "./api";
+import {
+  draftKey,
+  proofDraftKey,
+  sourceDraftKey,
+  useWorkspace,
+  pageScopeKey,
+  type Draft,
+  type PageDraftScope,
+} from "./store";
+import { parseSourceOrder } from "./source-order";
 import { validateContentLength } from "./text";
-import { characterLimitError } from "./validation";
-import type { FileDetail, ProjectDetail, Source, Task, Term, TermConflict, TermExtractionResult, Translation } from "./types";
+import type { PageDetail, Proof, Source, Translation } from "./types";
 
 export interface PageSaveSnapshot {
   scope: PageDraftScope;
   identityVersion: number;
   manual: Record<string, Draft>;
-  automation: [string, AutomationDraft][];
-  terms: TermDraft[];
 }
-interface ProjectTermScope { userId: string; teamId: string; projectId: string }
-export interface TermSaveSnapshot { scope: ProjectTermScope; identityVersion: number; terms: TermDraft[] }
-export interface PageSaveResult { saved: number; remaining: number; conflicts: TermConflict[] }
+export interface PageSaveResult {
+  remaining: number;
+  savedPages?: number;
+}
 export class PageSaveError extends Error {
-  constructor(public readonly saved: number, cause: unknown) {
-    super(saved ? `已保存 ${saved} 项；其余修改仍保留。${errorMessage(cause)}` : errorMessage(cause), { cause });
+  constructor(cause: unknown) {
+    super(errorMessage(cause), { cause });
     this.name = "PageSaveError";
   }
 }
-const pending = new WeakMap<QueryClient, Map<string, Promise<PageSaveResult>>>();
-const pageKey = (scope: PageDraftScope) => [scope.userId, scope.teamId, scope.projectId, scope.fileId, scope.versionId, scope.targetId].join(":");
-const ownsTerm = (term: TermDraft, scope: PageDraftScope) => term.userId === scope.userId && term.teamId === scope.teamId &&
-  term.projectId === scope.projectId && term.fileId === scope.fileId && term.versionId === scope.versionId;
-const ownsProjectTerm = (term: TermDraft, scope: ProjectTermScope) => term.userId === scope.userId && term.teamId === scope.teamId &&
-  term.projectId === scope.projectId && !term.fileId;
-const candidateKey = (draft: TermDraft, index: number) => `${draft.key}:candidate:${index}`;
-function captureTerms(terms: TermDraft[]) {
-  return terms.map(term => {
-    const proposals = term.proposals.map((value, index) => ({ ...value, candidateId: value.candidateId || candidateKey(term, index) }));
-    if (proposals.some((value, index) => value.candidateId !== term.proposals[index].candidateId))
-      useWorkspace.getState().setTermDraft(term.key, { ...term, proposals });
-    return { ...term, proposals };
+interface EditPageReceipt {
+  page_id: string;
+  sources: Source[];
+  translations: Translation[];
+  proofs: Proof[];
+  source_ids: Record<string, string>;
+}
+const pending = new WeakMap<
+  QueryClient,
+  Map<string, Promise<PageSaveResult>>
+>();
+const projectQueues = new WeakMap<QueryClient, Map<string, Promise<unknown>>>();
+const same = (a: unknown, b: unknown) =>
+  JSON.stringify(a) === JSON.stringify(b);
+// A missing response or a gateway timeout can hide a committed save. Application
+// errors (4xx/500) are answered after the transaction rolls back and stay exact.
+const outcomeUnknown = (error: unknown) =>
+  !(error instanceof ApiError) || error.status === 502 || error.status === 504;
+
+function captureSave(
+  scope: PageDraftScope,
+  sourceId?: string,
+): PageSaveSnapshot {
+  const state = useWorkspace.getState(),
+    ids = sourceId ? [sourceId] : scope.sourceIds,
+    manual: Record<string, Draft> = {};
+  for (const id of ids) {
+    const original = state.drafts[sourceDraftKey(id, scope.userId)],
+      translation = state.drafts[draftKey(id, scope.userId)],
+      proof = state.drafts[proofDraftKey(id, scope.userId)];
+    if (original) manual[sourceDraftKey(id, scope.userId)] = original;
+    if (translation)
+      manual[draftKey(id, scope.userId)] = translation;
+    if (proof) manual[proofDraftKey(id, scope.userId)] = proof;
+  }
+  // Freeze the whole source layout while keeping translation/proof writes selection-bound.
+  for (const id of scope.sourceIds) {
+    const original = state.drafts[sourceDraftKey(id, scope.userId)];
+    if (original) manual[sourceDraftKey(id, scope.userId)] = original;
+  }
+  return structuredClone({
+    scope: { ...scope, sourceIds: ids },
+    identityVersion: state.identityVersion,
+    manual,
   });
 }
-
-export function captureProjectTermSave(_client: QueryClient, scope: ProjectTermScope): TermSaveSnapshot {
-  const state = useWorkspace.getState();
-  return structuredClone({ scope, identityVersion: state.identityVersion,
-    terms: captureTerms(Object.values(state.termDrafts).filter(term => ownsProjectTerm(term, scope))) });
-}
-
-/** Freeze every kind of page edit at the same click, without depending on an open editor. */
-export function capturePageSave(_client: QueryClient, scope: PageDraftScope): PageSaveSnapshot {
-  const state = useWorkspace.getState(), prefix = [scope.userId, scope.teamId, scope.projectId, scope.fileId, scope.versionId].join(":") + ":";
-  const automation = Object.entries(state.automationDrafts).filter(([key]) => key.startsWith(prefix));
-  const sourceIds = new Set([...scope.sourceIds, ...automation.flatMap(([, draft]) => draft.result.items.map(item =>
-    item.source_id || `automation:${draft.task.id}:${item.item_key}`))]);
-  const keys = [...sourceIds].flatMap(id => [sourceDraftKey(id, scope.userId), draftKey(id, scope.targetId, scope.userId)]);
-  const manual = Object.fromEntries(keys.flatMap(key => state.drafts[key] ? [[key, state.drafts[key]]] : []));
-  const terms = captureTerms(Object.values(state.termDrafts).filter(term => ownsTerm(term, scope)));
-  return structuredClone({ scope: { ...scope, sourceIds: [...sourceIds] }, identityVersion: state.identityVersion, manual, automation, terms });
-}
+export const capturePageSave = (scope: PageDraftScope) =>
+  captureSave(scope);
+export const captureEntrySave = (
+  scope: PageDraftScope,
+  sourceId: string,
+) => captureSave(scope, sourceId);
 
 export function pageDraftCount(scope: PageDraftScope): number {
-  const state = useWorkspace.getState(), prefix = [scope.userId, scope.teamId, scope.projectId, scope.fileId, scope.versionId].join(":") + ":";
-  const ids = new Set(scope.sourceIds);
-  const automated = Object.entries(state.automationDrafts).filter(([key]) => key.startsWith(prefix));
-  for (const [, draft] of automated) for (const item of draft.result.items) ids.add(item.source_id || `automation:${draft.task.id}:${item.item_key}`);
-  return [...ids].reduce((count, id) => count + Number(!!state.drafts[sourceDraftKey(id, scope.userId)]) +
-    Number(!!state.drafts[draftKey(id, scope.targetId, scope.userId)]), 0) + automated.length +
-    Object.values(state.termDrafts).filter(term => ownsTerm(term, scope)).reduce((count, term) => count + term.proposals.length, 0);
+  const drafts = useWorkspace.getState().drafts;
+  return scope.sourceIds.filter(
+    (id) =>
+      drafts[sourceDraftKey(id, scope.userId)] ||
+      drafts[draftKey(id, scope.userId)] ||
+      drafts[proofDraftKey(id, scope.userId)],
+  ).length;
 }
-
-/** Manuscript, markers, and cards all consume the same editable page projection. */
-export function projectPageSources(sources: Source[], automatic: ReturnType<typeof automationRows>, drafts: Record<string, Draft>, actorId: string): Source[] {
-  const consumed = new Set(automatic.flatMap(row => row.draft.applied?.task.applied_items?.[row.item.item_key] ? [row.draft.applied.task.applied_items[row.item.item_key]] : []));
-  const projected = sources.filter(source => !consumed.has(source.id) || automatic.some(row => row.source.id === source.id))
-    .map(source => automatic.find(row => row.source.id === source.id)?.source || source)
-    .concat(automatic.filter(row => !sources.some(source => source.id === row.source.id)).map(row => row.source));
-  return projected.map(source => {
-    const draft = drafts[sourceDraftKey(source.id, actorId)];
-    return draft ? { ...source, content: draft.content, ...draft.sourceChanges } : source;
+export function revertEntryDraft(
+  scope: PageDraftScope,
+  sourceId: string,
+  sources: Source[] = [],
+) {
+  const state = useWorkspace.getState();
+  if (state.user?.id !== scope.userId)
+    throw new Error("登录状态已变化，请重新操作。");
+  state.clearDraft(sourceDraftKey(sourceId, scope.userId));
+  state.clearDraft(draftKey(sourceId, scope.userId));
+  state.clearDraft(proofDraftKey(sourceId, scope.userId));
+  useWorkspace.setState({
+    drafts: reconcilePageOrderDrafts(sources, useWorkspace.getState().drafts, scope.userId, scope.pageId),
   });
+  if (state.selectedSource === sourceId && sourceId.startsWith("new:"))
+    state.selectSource(null);
+}
+export function projectPageSources(
+  sources: Source[],
+  drafts: Record<string, Draft>,
+  actorId: string,
+  pageId?: string,
+): Source[] {
+  const owner = pageId || sources[0]?.page_id;
+  const entries = [
+    ...sources,
+    ...Object.entries(drafts).flatMap(([key, draft]) =>
+      key === sourceDraftKey(draft.newSource?.id || "", actorId) &&
+      draft.newSource &&
+      draft.newSource.page_id === owner &&
+      !sources.some((source) => source.id === draft.newSource!.id)
+        ? [draft.newSource]
+        : [],
+    ),
+  ];
+  const merged = entries.map((source) => {
+    const draft = drafts[sourceDraftKey(source.id, actorId)];
+    return draft ? { ...source, raw: draft.content, ...draft.sourceChanges } : { ...source };
+  }).sort((left, right) => left.order - right.order);
+  // Manual input names a position; model results already provide a complete, ordered layout.
+  const requests = merged.flatMap(entry => {
+    const input = drafts[sourceDraftKey(entry.id, actorId)]?.sourceOrderInput;
+    const order = input === undefined ? null : parseSourceOrder(input);
+    return order !== null && order <= merged.length ? [{ entry, order }] : [];
+  });
+  const explicit = new Map<number, Source>();
+  for (const request of requests)
+    if (requests.filter(other => other.order === request.order).length === 1)
+      explicit.set(request.order, request.entry);
+  const moved = new Set([...explicit.values()].map(source => source.id));
+  const remaining = merged.filter(source => !moved.has(source.id));
+  return merged.map((_, index) => ({ ...(explicit.get(index + 1) || remaining.shift()!), order: index + 1 }));
 }
 
-export function savePageSnapshot(client: QueryClient, snapshot: PageSaveSnapshot): Promise<PageSaveResult> {
+/** Ordering is an ordinary source property, including entries shifted by an unsaved insertion. */
+export function reconcilePageOrderDrafts(
+  sources: Source[], drafts: Record<string, Draft>, actorId: string, pageId: string,
+): Record<string, Draft> {
+  const next = { ...drafts }, projected = projectPageSources(sources, drafts, actorId, pageId);
+  for (const source of projected) {
+    const key = sourceDraftKey(source.id, actorId), previous = next[key],
+      saved = sources.find(value => value.id === source.id), baseline = saved || previous?.newSource;
+    if (!baseline) continue;
+    const changes = { ...previous?.sourceChanges };
+    if (source.order !== baseline.order) changes.order = source.order;
+    else delete changes.order;
+    let input = previous?.sourceOrderInput;
+    if (input !== undefined) {
+      const order = parseSourceOrder(input);
+      if (order !== null && order <= projected.length && projected.filter(value =>
+        parseSourceOrder(drafts[sourceDraftKey(value.id, actorId)]?.sourceOrderInput || "") === order).length === 1)
+        input = undefined;
+    }
+    if (!previous?.newSource && source.raw === baseline.raw && !Object.keys(changes).length && input === undefined) {
+      delete next[key];
+      continue;
+    }
+    const draft: Draft = { ...previous, content: source.raw };
+    if (Object.keys(changes).length) draft.sourceChanges = changes;
+    else delete draft.sourceChanges;
+    if (input !== undefined) draft.sourceOrderInput = input;
+    else delete draft.sourceOrderInput;
+    next[key] = draft;
+  }
+  return next;
+}
+
+export const savePageSnapshot = (
+  client: QueryClient,
+  snapshot: PageSaveSnapshot,
+) => saveProjectSnapshots(client, [snapshot]);
+export const saveEntrySnapshot = (
+  client: QueryClient,
+  snapshot: PageSaveSnapshot,
+) => saveProjectSnapshots(client, [snapshot]);
+
+/** Entry, page, and Save All differ only in the frozen entries of this one transaction. */
+export function saveProjectSnapshots(
+  client: QueryClient,
+  pages: PageSaveSnapshot[],
+): Promise<PageSaveResult> {
+  if (!pages.length) return Promise.resolve({ remaining: 0 });
   let requests = pending.get(client);
-  if (!requests) { requests = new Map(); pending.set(client, requests); }
-  const key = `${snapshot.identityVersion}:${pageKey(snapshot.scope)}`, current = requests.get(key);
+  if (!requests) {
+    requests = new Map();
+    pending.set(client, requests);
+  }
+  const key = JSON.stringify(
+      pages.map((page) => [
+        page.identityVersion,
+        page.scope.projectId,
+        page.scope,
+        page.manual,
+      ]),
+    ),
+    current = requests.get(key);
   if (current) return current;
-  const queue = requests, request = submitPage(client, snapshot).finally(() => queue.delete(key));
+  let projects = projectQueues.get(client);
+  if (!projects) {
+    projects = new Map();
+    projectQueues.set(client, projects);
+  }
+  const projectKey = [
+    pages[0].identityVersion,
+    pages[0].scope.userId,
+    pages[0].scope.teamId,
+    pages[0].scope.projectId,
+  ].join(":");
+  const prior = projects.get(projectKey),
+    queue = requests;
+  const request = (prior ? prior.catch(() => {}) : Promise.resolve())
+    .then(() => submit(client, structuredClone(pages)))
+    .finally(() => {
+      queue.delete(key);
+      if (projects!.get(projectKey) === request) projects!.delete(projectKey);
+    });
+  projects.set(projectKey, request);
   requests.set(key, request);
   return request;
 }
-
-async function submitPage(client: QueryClient, snapshot: PageSaveSnapshot): Promise<PageSaveResult> {
-  const scope = { ...snapshot.scope, sourceIds: [...snapshot.scope.sourceIds] };
-  const capturedRevisions = new Map(scope.sourceIds.flatMap(id => {
-    const draft = snapshot.manual[sourceDraftKey(id, scope.userId)];
-    return draft ? [[id, draft.baseVersion] as const] : [];
-  }));
-  let saved = 0;
-  const conflicts: TermConflict[] = [];
+async function submit(
+  client: QueryClient,
+  pages: PageSaveSnapshot[],
+): Promise<PageSaveResult> {
+  const first = pages[0];
+  let posted = false;
   const actorCurrent = () => {
     const state = useWorkspace.getState();
-    return state.user?.id === scope.userId && state.identityVersion === snapshot.identityVersion;
-  };
-  const requireActor = () => { if (!actorCurrent()) throw new Error("登录状态已变化，未提交的修改仍保留。"); };
-  const pageQuery = { queryKey: ["file", scope.fileId], queryFn: ({ signal }: { signal: AbortSignal }) => api<FileDetail>(`/files/${scope.fileId}`, { signal }) };
-  const refreshPage = () => client.fetchQuery({ ...pageQuery, staleTime: 0 });
-  const sourceSaved = async (updated: Source, before: Source[], reordered: boolean) => {
-    client.setQueryData<FileDetail>(pageQuery.queryKey, detail => detail && ({ ...detail,
-      sources: detail.sources.filter(source => source.id !== updated.id || !updated.archived)
-        .map(source => source.id === updated.id && source.version <= updated.version ? updated : source),
-    }));
-    void client.invalidateQueries({ queryKey: ["source-history", updated.id] });
-    void client.invalidateQueries({ queryKey: ["translations", updated.id] });
-    if (!reordered) return;
-    let after: FileDetail;
-    try { after = await refreshPage(); }
-    catch (cause) { throw new Error("条目顺序已保存，但读取新顺序失败；请刷新页面确认其余条目后再保存。", { cause }); }
-    if (!actorCurrent()) return;
-    for (const [id, revision] of shiftedSourceVersions(before, after.sources, updated)) {
-      const previous = before.find(source => source.id === id)?.version;
-      if (capturedRevisions.get(id) === previous) capturedRevisions.set(id, revision);
-      const state = useWorkspace.getState(), key = sourceDraftKey(id, scope.userId), draft = state.drafts[key];
-      if (draft && draft.baseVersion === previous) state.setDraft(key, { ...draft, baseVersion: revision });
-    }
+    return (
+      state.user?.id === first.scope.userId &&
+      state.identityVersion === first.identityVersion
+    );
   };
   try {
-    requireActor();
-    const [project, initial] = await Promise.all([
-      client.ensureQueryData({ queryKey: ["project", scope.projectId], queryFn: ({ signal }) => api<ProjectDetail>(`/projects/${scope.projectId}`, { signal }) }),
-      client.ensureQueryData(pageQuery),
-    ]);
-    requireActor();
-    if (initial.file.project_id !== scope.projectId || initial.file.active_version_id !== scope.versionId || project.project.status === "archived")
-      throw new Error("页面已切换原稿或归档，未保存修改仍保留，请回到工作台确认。");
-    const can = (permission: string) => project.permissions.includes(permission);
-    const sources = initial.sources.filter(source => !source.archived);
-    const ids = new Set([...sources.map(source => source.id), ...snapshot.automation.flatMap(([, draft]) =>
-      draft.result.items.map(item => item.source_id || `automation:${draft.task.id}:${item.item_key}`))]);
-    const validKeys = new Set([...ids].flatMap(id => [sourceDraftKey(id, scope.userId), draftKey(id, scope.targetId, scope.userId)]));
-    if (Object.keys(snapshot.manual).some(key => !validKeys.has(key)))
-      throw new Error("部分未保存修改对应的条目已被删除或清空，文字仍保留，请回到工作台处理后再保存。");
-    const originals = sources.filter(source => snapshot.manual[sourceDraftKey(source.id, scope.userId)]);
-    const translations = sources.filter(source => snapshot.manual[draftKey(source.id, scope.targetId, scope.userId)]);
-    if ((originals.length && !can("source.edit")) || (translations.length && !can("translation.edit")) ||
-      (snapshot.terms.length && !can("project.manage")) || snapshot.automation.some(([, draft]) => draft.kind === "analysis" ? !can("source.edit") :
-        !can("translation.edit") || draft.result.items.some(item => !item.source_id) && !can("source.edit")))
-      throw new Error("当前权限无法保存本页的部分修改，请联系团队管理员。");
-    for (const source of originals) {
-      const draft = snapshot.manual[sourceDraftKey(source.id, scope.userId)];
-      validateContentLength(draft.content, "原文");
-      if (draft.sourceOrderInput !== undefined && parseSourceOrder(draft.sourceOrderInput) === null)
-        throw new Error("条目顺序需为正整数，请先修正。");
-    }
-    for (const source of translations) validateContentLength(snapshot.manual[draftKey(source.id, scope.targetId, scope.userId)].content, "译文");
-    validateTerms(snapshot.terms);
-    const translatedSources = new Set(snapshot.automation.filter(([, draft]) => draft.kind === "prefill")
-      .flatMap(([, draft]) => draft.result.items.flatMap(item => item.source_id ? [item.source_id] : [])));
-    await Promise.all([...translatedSources].map(id => client.ensureQueryData({ queryKey: ["translations", id, scope.targetId],
-      queryFn: ({ signal }) => api<Translation[]>(`/sources/${id}/translations?target_id=${scope.targetId}`, { signal }) })));
-    requireActor();
-    // Validate all automation before the first write as well as against refreshed page state when submitted.
-    const checked = automationRows(snapshot.automation.filter(([, draft]) => !draft.applied), sources, scope.targetId, scope.userId, client, snapshot.manual);
-    for (const row of checked) {
-      if (row.appliesOriginal) validateContentLength(row.item.content || "", "原文");
-      if (row.draft.kind === "prefill") validateContentLength(row.item.translation || "", "译文");
-    }
-    const committed = new Map<string, { source: Source; content: boolean; marker: boolean }>(), translated = new Set<string>();
-    for (const [key, generated] of snapshot.automation) {
-      requireActor();
-      let applied = generated.applied;
-      if (!applied) {
-        const before = client.getQueryData<FileDetail>(pageQuery.queryKey)?.sources || sources;
-        const rows = automationRows([[key, generated]], before, scope.targetId, scope.userId, client, snapshot.manual);
-        if (rows.length !== generated.result.items.length) throw new Error("自动化候选对应的原文或译文已变化，候选仍保留，请回到工作台核对。");
-        for (const row of rows) if (row.appliesOriginal && !row.item.content?.trim()) throw new Error("自动化原文不能为空，请先修正或丢弃候选。");
-        const result = { items: rows.map(row => row.item) };
-        const receipt = await api<Task>(`/${generated.kind}-tasks/${generated.task.id}/apply`, { method: "POST", body: { result } });
-        saved++;
-        if (!actorCurrent()) return { saved, remaining: 0, conflicts };
-        applied = { task: receipt, result, baseline: generated.result, originalKeys: rows.filter(row => row.appliesOriginal).map(row => row.item.item_key),
-          markerKeys: rows.filter(row => row.appliesMarker).map(row => row.item.item_key) };
-        // Preserve the acknowledged commit before any subsequent read. Continued typing
-        // stays in result; recovery only reconciles this receipt and never reapplies it.
-        const live = useWorkspace.getState().automationDrafts[key];
-        if (live) useWorkspace.getState().setAutomationDraft(key, { ...live, applied });
-        client.setQueryData(["task", generated.kind, generated.task.id], receipt);
+    if (
+      !actorCurrent() ||
+      pages.some(
+        (page) =>
+          page.scope.projectId !== first.scope.projectId ||
+          page.scope.userId !== first.scope.userId ||
+          page.identityVersion !== first.identityVersion,
+      )
+    )
+      throw new Error("保存范围已变化，请重新操作。");
+    const payload = [];
+    for (const snapshot of pages) {
+      const { scope, manual } = snapshot,
+        detail = await client.ensureQueryData({
+          queryKey: ["page", scope.pageId],
+          queryFn: ({ signal }) =>
+            api<PageDetail>(`/pages/${scope.pageId}`, { signal }),
+        });
+      if (!actorCurrent()) throw new Error("登录状态已变化，修改仍保留。");
+      if (
+        detail.page.project_id !== scope.projectId ||
+        detail.page.id !== scope.pageId
+      )
+        throw new Error("原稿页面已变化，请核对后保存。");
+      const selected = new Set(scope.sourceIds);
+      const projected = projectPageSources(detail.sources, manual, scope.userId, scope.pageId);
+      const requestedOrders = new Map<number, string>();
+      for (const source of projected) {
+        const input = manual[sourceDraftKey(source.id, scope.userId)]?.sourceOrderInput;
+        if (input === undefined) continue;
+        const order = parseSourceOrder(input);
+        if (order === null || order > projected.length) continue;
+        const prior = requestedOrders.get(order);
+        if (prior && (selected.has(source.id) || selected.has(prior))) throw new Error("条目顺序不能重复。");
+        requestedOrders.set(order, source.id);
       }
-      const receipt = applied.task;
-      let acknowledged: FileDetail;
-      try { acknowledged = await refreshPage(); }
-      catch (cause) { throw new Error("自动化修改已提交，但读取页面失败；回执已保留，稍后保存会继续同步。", { cause }); }
-      requireActor();
-      const liveAuto = useWorkspace.getState().automationDrafts[key];
-      if (applied.result.items.some(item => {
-        const id = receipt.applied_items?.[item.item_key];
-        return !id || !acknowledged.sources.some(source => source.id === id && !source.archived);
-      })) throw new Error("已保存的自动化条目已被删除，剩余文字仍保留，请回到工作台处理。");
-      for (const submitted of applied.result.items) {
-        const id = receipt.applied_items?.[submitted.item_key], source = acknowledged.sources.find(source => source.id === id);
-        if (!id || !source) continue;
-        scope.sourceIds.push(id);
-        const original = applied.baseline.items.find(item => item.item_key === submitted.item_key)!, remaining = liveAuto?.result.items.find(item => item.item_key === submitted.item_key);
-        const originalId = submitted.source_id || `automation:${generated.task.id}:${submitted.item_key}`;
-        const state = useWorkspace.getState(), oldKey = sourceDraftKey(originalId, scope.userId), newKey = sourceDraftKey(id, scope.userId);
-        const human = state.drafts[oldKey];
-        const appliesOriginal = applied.originalKeys.includes(submitted.item_key), appliesMarker = applied.markerKeys.includes(submitted.item_key);
-        if (appliesOriginal || appliesMarker) {
-          committed.set(id, { source, content: appliesOriginal, marker: appliesMarker });
-          const content = human?.content !== undefined && human.content !== submitted.content ? human.content :
-            remaining && appliesOriginal && remaining.content !== original.content ? remaining.content ?? source.content : source.content;
-          const changes = { ...human?.sourceChanges };
-          for (const field of Object.keys(changes) as (keyof NonNullable<Draft["sourceChanges"]>)[]) if (changes[field] === source[field]) delete changes[field];
-          if (remaining && appliesMarker) {
-            if (remaining.x !== original.x) changes.x = remaining.x ?? source.x;
-            if (remaining.y !== original.y) changes.y = remaining.y ?? source.y;
-            if (remaining.position_type !== original.position_type) changes.position_type = remaining.position_type ?? source.position_type;
+      const layout = projected.filter(source => detail.sources.some(saved => saved.id === source.id) || selected.has(source.id))
+        .map((source, index) => ({ ...source, order: index + 1 }));
+      const entries = [];
+      for (const id of scope.sourceIds) {
+        const original = manual[sourceDraftKey(id, scope.userId)],
+          translation = manual[draftKey(id, scope.userId)],
+          proof = manual[proofDraftKey(id, scope.userId)];
+        if (!original && !translation && !proof) continue;
+        const source =
+          detail.sources.find((source) => source.id === id) ||
+          original?.newSource;
+        if (original?.newSource && !useWorkspace.getState().drafts[sourceDraftKey(id, scope.userId)])
+          throw new Error("条目已保存或撤销，请重新保存当前修改。");
+        if (!source) throw new Error("条目已被删除或清空，修改仍保留。");
+        let sourceEdit: Record<string, unknown> | undefined;
+        if (original) {
+          validateContentLength(original.content, "原文");
+          const changes = { ...original.sourceChanges };
+          delete changes.order;
+          if (original.sourceOrderInput !== undefined) {
+            const requested = parseSourceOrder(original.sourceOrderInput);
+            if (requested === null) throw new Error("条目顺序需为正整数。");
+            if (requested > projected.length) throw new Error("条目顺序不能超过本页条目数。");
           }
-          if (content !== source.content || Object.keys(changes).length || human?.sourceOrderInput !== undefined)
-            state.setDraft(newKey, { content, baseVersion: source.version, sourceChanges: changes, ...(human?.sourceOrderInput === undefined ? {} : { sourceOrderInput: human.sourceOrderInput }) });
-          else state.clearDraft(newKey, submitted.content);
-          if (oldKey !== newKey) state.clearDraft(oldKey);
+          const order = layout.find(value => value.id === id)?.order;
+          if (order !== undefined && (original.newSource || order !== source.order)) changes.order = order;
+          sourceEdit = {
+            raw: original.content,
+            ...changes,
+          };
+          if (original.newSource)
+            sourceEdit = {
+              raw: original.content,
+              x: source.x,
+              y: source.y,
+              position_type: source.position_type,
+              ...changes,
+            };
+          for (const field of ["x", "y"] as const)
+            if (typeof sourceEdit[field] === "number") sourceEdit[field] = roundSourceCoordinate(sourceEdit[field]);
+          if (!original.newSource) {
+            if (sourceEdit.raw === source.raw) delete sourceEdit.raw;
+            for (const field of ["x", "y", "position_type"] as const)
+              if (sourceEdit[field] === source[field]) delete sourceEdit[field];
+          }
+          if (sourceEdit.x === null || sourceEdit.y === null) {
+            delete sourceEdit.x;
+            delete sourceEdit.y;
+            delete sourceEdit.position_type;
+            sourceEdit.clear_position = true;
+          }
+          if (!Object.keys(sourceEdit).length) sourceEdit = undefined;
         }
-        if (generated.kind === "prefill") {
-          translated.add(id);
-          const oldTranslation = draftKey(originalId, scope.targetId, scope.userId), newTranslation = draftKey(id, scope.targetId, scope.userId);
-          const humanTranslation = state.drafts[oldTranslation];
-          const next = humanTranslation && humanTranslation.content !== submitted.translation ? humanTranslation.content :
-            remaining && remaining.translation !== original.translation ? remaining.translation : undefined;
-          if (next !== undefined) state.setDraft(newTranslation, { content: next, baseVersion: 0 });
-          else state.clearDraft(newTranslation, submitted.translation);
-          if (oldTranslation !== newTranslation) state.clearDraft(oldTranslation);
-          await client.invalidateQueries({ queryKey: ["translations", id, scope.targetId] });
+        if (!sourceEdit && !translation && !proof) continue;
+        if (translation) validateContentLength(translation.content, "译文");
+        if (proof) validateContentLength(proof.content, "校对正文");
+        entries.push({
+          ...(original?.newSource ? { client_key: id } : { source_id: id }),
+          ...(sourceEdit ? { source: sourceEdit } : {}),
+          ...(translation
+            ? {
+                translation: {
+                  content: translation.content,
+                },
+              }
+            : {}),
+          ...(proof ? { proof: { content: proof.content } } : {}),
+        });
+      }
+      for (const source of layout) {
+        const saved = detail.sources.find(value => value.id === source.id);
+        if (saved && !selected.has(source.id) && source.order !== saved.order)
+          entries.push({ source_id: source.id, source: { order: source.order } });
+      }
+      if (entries.length)
+        payload.push({
+          page_id: scope.pageId,
+          entries,
+        });
+    }
+    if (!payload.length)
+      return {
+        remaining: pages.reduce(
+          (count, page) => count + pageDraftCount(page.scope),
+          0,
+        ),
+      };
+    const body = { pages: payload };
+    posted = true;
+    const response = await api<{ pages: EditPageReceipt[] }>(
+      `/projects/${first.scope.projectId}/edits`,
+      { method: "POST", body },
+    );
+    if (!actorCurrent())
+      return {
+        remaining: 0,
+        savedPages: response.pages.length,
+      };
+    for (const snapshot of pages) {
+      const page = response.pages.find(
+        (value) => value.page_id === snapshot.scope.pageId,
+      );
+      if (!page) throw new Error("保存响应缺少页面，请重新载入。");
+      const { scope } = snapshot;
+      const before = client.getQueryData<PageDetail>(["page", scope.pageId]);
+      const liveLayout = projectPageSources(before?.sources || [], useWorkspace.getState().drafts, scope.userId, scope.pageId);
+      client.setQueryData<PageDetail>(
+        ["page", scope.pageId],
+        (detail) => {
+          if (!detail || detail.page.id !== page.page_id) return detail;
+          let incoming = page.sources.map((source) => ({ ...source }));
+          for (const translation of page.translations || [])
+            incoming = incoming.map(source => source.id === translation.source_id
+              ? { ...source, translation }
+              : source);
+          for (const proof of page.proofs || [])
+            incoming = incoming.map(source => source.id === proof.source_id
+              ? { ...source, proof }
+              : source);
+          // A collaborator may have added sources after this request froze its snapshot. The
+          // receipt only owns the sources it returned: update those in place and append newly
+          // created rows, but never drop or blank rows this request did not save.
+          const receipt = new Map(incoming.map(source => [source.id, source]));
+          const sources = detail.sources.map(source => {
+            const saved = receipt.get(source.id);
+            if (!saved) return source;
+            receipt.delete(source.id);
+            return {
+              ...source,
+              ...saved,
+              translation: saved.translation ?? source.translation,
+              proof: saved.proof ?? source.proof,
+            };
+          });
+          sources.push(...receipt.values());
+          return { ...detail, sources: sources.sort((left, right) => left.order - right.order) };
+        },
+      );
+      for (const record of page.translations || [])
+        void client.invalidateQueries({ queryKey: ["source-translations", record.source_id] });
+      for (const record of page.proofs || [])
+        void client.invalidateQueries({ queryKey: ["source-proofs", record.source_id] });
+      for (const id of scope.sourceIds) {
+        const mapped = page.source_ids?.[id] || id,
+          source = page.sources.find((value) => value.id === mapped),
+          state = useWorkspace.getState();
+        if (!source) continue;
+        for (const kind of ["source", "translation", "proof"] as const) {
+          const oldKey =
+              kind === "source"
+                ? sourceDraftKey(id, scope.userId)
+                : kind === "translation"
+                  ? draftKey(id, scope.userId)
+                  : proofDraftKey(id, scope.userId),
+            newKey =
+              kind === "source"
+                ? sourceDraftKey(mapped, scope.userId)
+                : kind === "translation"
+                  ? draftKey(mapped, scope.userId)
+                  : proofDraftKey(mapped, scope.userId),
+            sent = snapshot.manual[oldKey],
+            live = state.drafts[oldKey];
+          if (!sent || !live) continue;
+          if (same(sent, live)) {
+            state.clearDraft(oldKey);
+            continue;
+          }
+          const next = { ...live };
+          delete next.newSource;
+          if (kind === "source") {
+            const changes = { ...next.sourceChanges };
+            for (const field of Object.keys(changes) as (keyof NonNullable<
+              Draft["sourceChanges"]
+            >)[])
+              if (changes[field] === source[field]) delete changes[field];
+            next.sourceChanges = changes;
+            if (next.sourceOrderInput === sent.sourceOrderInput)
+              delete next.sourceOrderInput;
+          }
+          state.setDraft(newKey, next);
+          if (newKey !== oldKey) state.clearDraft(oldKey);
         }
+        if (id !== mapped && state.selectedSource === id)
+          state.selectSource(mapped);
       }
-      useWorkspace.getState().registerPage(scope);
-      useWorkspace.getState().setAutomationDraft(key, null);
-    }
-    await submitTerms(client, snapshot.terms, actorCurrent, () => saved++, conflicts);
-    for (const original of originals) {
-      requireActor();
-      const detail = client.getQueryData<FileDetail>(pageQuery.queryKey) || initial, source = detail.sources.find(source => source.id === original.id) || original;
-      const captured = structuredClone(snapshot.manual[sourceDraftKey(source.id, scope.userId)]), applied = committed.get(source.id);
-      captured.baseVersion = capturedRevisions.get(source.id) ?? captured.baseVersion;
-      if (applied) {
-        captured.baseVersion = applied.source.version;
-        if (applied.content) captured.content = applied.source.content;
-        if (applied.marker) { delete captured.sourceChanges?.x; delete captured.sourceChanges?.y; delete captured.sourceChanges?.position_type; }
-        if (captured.content === applied.source.content && captured.sourceOrderInput === undefined && !Object.keys(captured.sourceChanges || {}).length) continue;
+      const currentPage = client.getQueryData<PageDetail>(["page", scope.pageId]);
+      const currentSources = currentPage?.sources || page.sources;
+      const next = { ...useWorkspace.getState().drafts };
+      // The unsaved layout still includes unsubmitted new entries and in-flight human edits.
+      for (const entry of liveLayout) {
+        const id = page.source_ids?.[entry.id] || entry.id;
+        const source = currentSources.find(value => value.id === id);
+        if (!source || entry.order === source.order) continue;
+        const key = sourceDraftKey(id, scope.userId), draft = next[key];
+        next[key] = { ...draft, content: draft?.content ?? source.raw,
+          sourceChanges: { ...draft?.sourceChanges, order: entry.order } };
       }
-      await saveSourceDraft(client, source, scope.userId, undefined, value => {
-        saved++;
-        return sourceSaved(value, detail.sources, captured.sourceOrderInput !== undefined);
-      }, captured);
-    }
-    for (const original of translations) {
-      requireActor();
-      if (translated.has(original.id)) continue;
-      await saveTranslationDraft(client, original, scope.targetId, scope.userId, undefined, snapshot.manual[draftKey(original.id, scope.targetId, scope.userId)]);
-      saved++;
-    }
-    return { saved, remaining: pageDraftCount(scope), conflicts };
-  } catch (error) { throw new PageSaveError(saved, error); }
-  finally {
-    if (actorCurrent()) void Promise.all([["files", scope.projectId], ["progress", scope.projectId], ["project-statistics", scope.projectId], ["recent-projects"]]
-      .map(queryKey => client.invalidateQueries({ queryKey })));
-  }
-}
-
-function validateTerms(terms: TermDraft[]) {
-  for (const draft of terms) for (const term of draft.proposals) {
-    if (!term.source.trim()) throw new Error("术语原文不能为空，请先修正候选。");
-    const error = characterLimitError(term.source, 40, "术语原文") || characterLimitError(term.target, 40, "术语译文") || characterLimitError(term.tip, 140, "术语说明");
-    if (error) throw new Error(`${error}请先修正候选后再保存修改。`);
-  }
-}
-
-async function submitTerms(client: QueryClient, terms: TermDraft[], actorCurrent: () => boolean, onSaved: () => void, conflicts: TermConflict[]) {
-  for (const draft of terms) {
-    for (const proposal of draft.proposals) {
-      if (!actorCurrent()) throw new Error("登录状态已变化，未提交的修改仍保留。");
-      const current = useWorkspace.getState().termDrafts[draft.key]?.proposals.find(value => value.candidateId === proposal.candidateId);
-      // A previous receipt may already have handled this same frozen candidate.
-      if (!current || current.savedTerm?.version !== proposal.savedTerm?.version || current.conflict && !proposal.conflict) continue;
-      const body = { source: proposal.source, target: proposal.target, tip: proposal.tip };
-      let accepted: Term | undefined, conflict: TermConflict | undefined;
-      if (proposal.savedTerm) accepted = await api<Term>(`/terms/${proposal.savedTerm.id}`, { method: "PATCH", body: { ...body, expected_version: proposal.savedTerm.version } });
-      else {
-        const receipt = await api<TermExtractionResult>(`/projects/${draft.projectId}/extracted-terms/apply`, { method: "POST", body: { base_id: draft.baseId, terms: [body] } });
-        accepted = receipt.added?.terms.find(term => term.source === proposal.source);
-        conflict = receipt.conflicts.find(term => term.source === proposal.source);
-      }
-      if (conflict) conflicts.push(conflict); else onSaved();
-      if (!actorCurrent()) return;
-      const state = useWorkspace.getState(), live = state.termDrafts[draft.key];
-      if (!live) continue;
-      const proposals = live.proposals.flatMap(value => {
-        if (value.candidateId !== proposal.candidateId) return [value];
-        if (conflict) return [{ ...value, conflict }];
-        const same = value.source === proposal.source && value.target === proposal.target && value.tip === proposal.tip;
-        return same ? [] : [{ ...value, ...(accepted ? { savedTerm: accepted } : {}), conflict: undefined }];
+      useWorkspace.setState({ drafts: reconcilePageOrderDrafts(currentSources, next, scope.userId, scope.pageId) });
+      useWorkspace.getState().registerPage({
+        ...scope,
+        sourceIds: projectPageSources(currentSources, useWorkspace.getState().drafts, scope.userId, scope.pageId).map(source => source.id),
       });
-      state.setTermDraft(draft.key, proposals.length ? { ...live, proposals } : null);
     }
-    if (actorCurrent()) {
-      void client.invalidateQueries({ queryKey: ["project-terms", draft.projectId] });
-      void client.invalidateQueries({ queryKey: ["terms", draft.baseId] });
+    void Promise.all(
+      [
+        ["pages", first.scope.projectId],
+        ["progress", first.scope.projectId],
+        ["project-statistics", first.scope.projectId],
+        ["recent-projects"],
+      ].map((queryKey) => client.invalidateQueries({ queryKey })),
+    );
+    return {
+      savedPages: response.pages.length,
+      remaining: pages.reduce(
+        (count, page) =>
+          count +
+          pageDraftCount({
+            ...page.scope,
+            sourceIds:
+              useWorkspace.getState().pageScopes[pageScopeKey(page.scope)]?.sourceIds || page.scope.sourceIds,
+          }),
+        0,
+      ),
+    };
+  } catch (error) {
+    // The request may have committed even when no response arrived. Refresh the
+    // server state before asking the user to verify; never resubmit automatically.
+    if (posted && outcomeUnknown(error)) {
+      if (actorCurrent()) {
+        await Promise.all([
+          ...pages.map((page) =>
+            client.invalidateQueries({ queryKey: ["page", page.scope.pageId] }),
+          ),
+          client.invalidateQueries({
+            queryKey: ["project", first.scope.projectId],
+          }),
+        ]);
+      }
+      throw new PageSaveError(
+        new Error("保存结果未知，请核对服务器数据后再操作。", { cause: error }),
+      );
     }
+    if (error instanceof ApiError && error.status === 409 && actorCurrent())
+      await Promise.all(
+        pages.map((page) =>
+          client.invalidateQueries({ queryKey: ["page", page.scope.pageId] }),
+        ),
+      );
+    throw new PageSaveError(error);
   }
-}
-
-export async function saveTermSnapshot(client: QueryClient, snapshot: TermSaveSnapshot): Promise<PageSaveResult> {
-  let saved = 0;
-  const conflicts: TermConflict[] = [], { scope } = snapshot;
-  const actorCurrent = () => useWorkspace.getState().user?.id === scope.userId && useWorkspace.getState().identityVersion === snapshot.identityVersion;
-  try {
-    if (!actorCurrent()) throw new Error("登录状态已变化，未提交的修改仍保留。");
-    if (!snapshot.terms.length) return { saved, remaining: 0, conflicts };
-    const project = await client.ensureQueryData({ queryKey: ["project", scope.projectId],
-      queryFn: ({ signal }) => api<ProjectDetail>(`/projects/${scope.projectId}`, { signal }) });
-    if (!project.permissions.includes("project.manage") || project.project.status === "archived")
-      throw new Error("当前项目无法保存术语候选，请确认权限和归档状态。");
-    validateTerms(snapshot.terms);
-    await submitTerms(client, snapshot.terms, actorCurrent, () => saved++, conflicts);
-    const remaining = Object.values(useWorkspace.getState().termDrafts).filter(term => ownsProjectTerm(term, scope)).reduce((count, term) => count + term.proposals.length, 0);
-    return { saved, remaining, conflicts };
-  } catch (error) { throw new PageSaveError(saved, error); }
 }

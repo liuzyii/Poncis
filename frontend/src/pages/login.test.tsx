@@ -6,7 +6,7 @@ import type { User } from "../lib/types";
 import { LoginPage } from "./login";
 
 const routing = vi.hoisted(() => ({ navigate: vi.fn() }));
-vi.mock("@tanstack/react-router", () => ({ useNavigate: () => routing.navigate }));
+vi.mock("@tanstack/react-router", () => ({ useNavigate: () => routing.navigate, useSearch: () => ({}) }));
 beforeEach(() => { localStorage.clear(); useWorkspace.getState().reset(); routing.navigate.mockReset(); });
 afterEach(() => vi.restoreAllMocks());
 

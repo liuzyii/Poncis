@@ -57,6 +57,29 @@ it.each(["team","account"] as const)("ignores a late %s creation receipt after c
  if(kind==="account")expect((dialog.getByLabelText("初始密码") as HTMLInputElement).value).toBe("");
 });
 
+it.each(["team","account"] as const)("ignores a late %s creation receipt after the login identity changes",async kind=>{
+ let finish!:(value:Response)=>void;
+ vi.spyOn(globalThis,"fetch").mockImplementation(()=>new Promise(resolve=>{finish=resolve;}));
+ const onOpenChange=vi.fn(),client=new QueryClient({defaultOptions:{mutations:{retry:false}}});
+ render(<QueryClientProvider client={client}><NoticeProvider>{kind==="team"
+  ?<CreateTeamDialog open onOpenChange={onOpenChange}/>:<CreateAccount open onOpenChange={onOpenChange}/>}</NoticeProvider></QueryClientProvider>);
+ const dialog=within(screen.getByRole("dialog"));
+ useWorkspace.getState().setActiveTeam("existing-team");
+ if(kind==="team")fireEvent.change(dialog.getByLabelText("团队名称"),{target:{value:"新团队"}});
+ else {
+  fireEvent.change(dialog.getByLabelText("显示名称"),{target:{value:"新成员"}});
+  fireEvent.change(dialog.getByLabelText("登录邮箱"),{target:{value:"new@example.test"}});
+  fireEvent.change(dialog.getByLabelText("初始密码"),{target:{value:"valid-password"}});
+ }
+ fireEvent.submit(dialog.getByRole("button",{name:kind==="team"?"新建团队":"创建账号"}).closest("form")!);
+ await waitFor(()=>expect(finish).toBeDefined());
+ act(()=>useWorkspace.setState(state=>({identityVersion:state.identityVersion+1})));
+ await act(async()=>finish(new Response(JSON.stringify({id:"created",name:"已创建"}))));
+ expect(useWorkspace.getState().activeTeamId).toBe("existing-team");
+ expect(onOpenChange).not.toHaveBeenCalled();
+ expect(screen.queryByText(/已建立|账号已创建/)).toBeNull();
+});
+
 it.each([
  { name: "", email: "new@example.test", password: "valid-password", field: "显示名称" },
  { name: "   ", email: "new@example.test", password: "valid-password", field: "显示名称" },

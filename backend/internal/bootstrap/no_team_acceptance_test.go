@@ -19,6 +19,7 @@ import (
 	"poncis/backend/internal/biz/iam"
 	"poncis/backend/internal/conf"
 	"poncis/backend/internal/data/postgres"
+	"poncis/backend/internal/data/redisstore"
 	"poncis/backend/internal/data/storage"
 )
 
@@ -59,12 +60,14 @@ func TestNewAccountWithoutTeamPostgresHTTP(t *testing.T) {
 	if err := postgres.Initialize(ctx, pool, postgres.Options{Schema: "app"}); err != nil {
 		t.Fatal(err)
 	}
-	cfg := conf.Config{DBSchema: "app", PublicURL: "http://no-team.test", SessionSecret: strings.Repeat("n", 32), StorageProvider: "local", LocalStorageDir: t.TempDir(), URLTTL: 60, UploadLimit: 1024}
+	cfg := conf.Config{TaskResultTTL: 600 * time.Second, LLMConnectTimeout: 5 * time.Second, StorageConnectTimeout: 5 * time.Second, DBSchema: "app", PublicURL: "http://no-team.test", SessionSecret: strings.Repeat("n", 32), StorageProvider: "local", LocalStorageDir: t.TempDir(), URLTTL: 60, UploadLimit: 1024, WorkerConcurrency: 1}
 	store, err := storage.NewStorage(StorageOptions(cfg), false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	runtime, err := New(pool, cfg, store, nil, false)
+	memory := redisstore.New("127.0.0.1:1", "")
+	defer memory.Close()
+	runtime, err := New(pool, cfg, store, nil, false, memory)
 	if err != nil {
 		t.Fatal(err)
 	}

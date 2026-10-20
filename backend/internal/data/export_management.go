@@ -8,16 +8,17 @@ import (
 	"strings"
 	"time"
 
+	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
 	"github.com/jackc/pgx/v5"
-
 	"github.com/riverqueue/river"
 
 	"poncis/backend/internal/biz"
 	"poncis/backend/internal/biz/delivery"
+	"poncis/backend/internal/biz/tasks"
 	"poncis/backend/internal/data/ent/asset"
-	"poncis/backend/internal/data/ent/exporttask"
 	"poncis/backend/internal/data/ent/projectdetail"
+	"poncis/backend/internal/data/ent/task"
 	"poncis/backend/internal/data/ent/user"
 	"poncis/backend/internal/data/postgres"
 )
@@ -31,29 +32,62 @@ func (r *DeliveryRepository) WithinExportExecution(ctx context.Context, id int64
 		return storageError(err)
 	}
 	key := "export-execution:" + strconv.FormatInt(id, 10)
-	var projectID int64
-	var format string
-	err = connection.QueryRow(ctx, `SELECT project_id,format FROM export_tasks WHERE id=$1`, id).Scan(&projectID, &format)
+	// Fixed aliases are assigned before any column reference; an unaliased joined table is
+	// rewritten to t1/t2 by Ent and would no longer match references built earlier.
+	taskRow := entsql.Table(task.Table).As("t")
+	taskRow.SetDialect(dialect.Postgres)
+	runRow := entsql.Table("work_run").As("r")
+	runRow.SetDialect(dialect.Postgres)
+	detail := entsql.Table("export_run").As("e")
+	detail.SetDialect(dialect.Postgres)
+	scope := entsql.Dialect(dialect.Postgres).Select()
+	scope.From(taskRow)
+	scope.AppendSelect(runRow.C("project_id"))
+	scope.AppendSelectAs(detail.C("format"), "format")
+	scope.Join(runRow).On(taskRow.C(task.FieldRunID), runRow.C("id"))
+	scope.Join(detail).On(detail.C("run_id"), runRow.C("id"))
+	scope.Where(entsql.And(
+		entsql.EQ(taskRow.C(task.FieldID), id),
+		entsql.EQ(runRow.C("kind"), "export"),
+	))
+	row, err := postgres.EntOne[struct {
+		ProjectID int64  `db:"project_id"`
+		Format    string `db:"format"`
+	}](ctx, connection, scope)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		connection.Release()
 		return storageError(err)
 	}
 	if err == nil {
-		key = "export-execution:" + strconv.FormatInt(projectID, 10) + ":" + format
+		key = "export-execution:" + strconv.FormatInt(row.ProjectID, 10) + ":" + row.Format
 	}
-	if _, err = connection.Exec(ctx, `SELECT pg_advisory_lock(hashtextextended($1,0))`, key); err != nil {
-		// A cancelled lock request can have acquired the lock before losing its response.
+	lock := entsql.Dialect(dialect.Postgres).Select()
+	lock.AppendSelectExprAs(postgres.Call(postgres.TryAdvisorySessionLock,
+		postgres.Call(postgres.HashTextExtended, key, int64(0))), "locked")
+	result, err := postgres.EntOne[struct {
+		Locked bool `db:"locked"`
+	}](ctx, connection, lock)
+	if err != nil {
 		closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = connection.Hijack().Close(closeCtx)
 		return storageError(err)
 	}
+	if !result.Locked {
+		connection.Release()
+		return delivery.ErrExportYield
+	}
 	defer func() {
 		unlockCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		var unlocked bool
-		err := connection.QueryRow(unlockCtx, `SELECT pg_advisory_unlock(hashtextextended($1,0))`, key).Scan(&unlocked)
-		if err != nil || !unlocked {
+		unlock := entsql.Dialect(dialect.Postgres).Select()
+		unlock.AppendSelectExprAs(postgres.Call(postgres.AdvisorySessionUnlock,
+			postgres.Call(postgres.HashTextExtended, key, int64(0))), "unlocked")
+		result, unlockErr := postgres.EntOne[struct {
+			Unlocked bool `db:"unlocked"`
+		}](unlockCtx, connection, unlock)
+		if unlockErr != nil || !result.Unlocked {
+			// Never return a connection whose session lock state is unknown to the pool.
 			_ = connection.Hijack().Close(unlockCtx)
 			return
 		}
@@ -64,55 +98,80 @@ func (r *DeliveryRepository) WithinExportExecution(ctx context.Context, id int64
 }
 
 type exportListRow struct {
-	ID              int64     `db:"id"`
-	ProjectID       int64     `db:"project_id"`
-	TargetID        int64     `db:"target_id"`
-	ScopeFileID     *int64    `db:"scope_file_id"`
-	Mode            string    `db:"mode"`
-	Format          string    `db:"format"`
-	Status          string    `db:"status"`
-	ArtifactAssetID *int64    `db:"artifact_asset_id"`
-	CreatedBy       int64     `db:"created_by"`
-	Error           *string   `db:"error"`
-	RequestKey      string    `db:"request_key"`
-	CreatedAt       time.Time `db:"created_at"`
-	ProjectName     string    `db:"project_name"`
-	ProjectSetName  string    `db:"project_set_name"`
-	CreatedByName   string    `db:"created_by_name"`
-	ArtifactName    *string   `db:"artifact_name"`
-	SizeBytes       *int64    `db:"size_bytes"`
-	AssetStatus     *string   `db:"asset_status"`
-	AccessState     *string   `db:"access_state"`
+	ID              int64   `db:"id"`
+	StorageBytes    int64   `db:"storage_bytes"`
+	ProjectID       int64   `db:"project_id"`
+	ScopePageID     *int64  `db:"scope_page_id"`
+	Mode            string  `db:"mode"`
+	Format          string  `db:"format"`
+	Status          string  `db:"status"`
+	RetryCount      int     `db:"retry_count"`
+	ArtifactAssetID *int64  `db:"artifact_asset_id"`
+	CreatedBy       int64   `db:"created_by"`
+	QueuedAt        int64   `db:"queued_at"`
+	StartedAt       *int64  `db:"started_at"`
+	FinishedAt      *int64  `db:"finished_at"`
+	ProjectName     string  `db:"project_name"`
+	ProjectSetName  string  `db:"project_set_name"`
+	CreatedByName   string  `db:"created_by_name"`
+	ArtifactName    *string `db:"artifact_name"`
+	SizeBytes       *int64  `db:"size_bytes"`
+	AssetStatus     *string `db:"asset_status"`
+	AccessState     *string `db:"access_state"`
 }
 
 // ListExports reads one project after the HTTP entry authorizes that project's files once.
+// Common lifecycle columns come from app.tasks; the detail table only supplies format facts.
 func (r *DeliveryRepository) ListExports(ctx context.Context, q delivery.ExportListQuery) (biz.PageResult[delivery.ExportListItem], error) {
-	projectRow := entsql.Table(projectdetail.Table)
-	creator := entsql.Table(user.Table)
-	artifact := entsql.Table(asset.Table)
-	query := postgres.EntSelect(exporttask.Table)
-	query.Join(projectRow).On(projectRow.C(projectdetail.FieldID), query.C(exporttask.FieldProjectID))
-	query.Join(creator).On(creator.C(user.FieldID), query.C(exporttask.FieldCreatedBy))
+	// Aliases are fixed at table creation, before the join rewrites an unaliased reference.
+	taskRow := entsql.Table(task.Table).As("t")
+	taskRow.SetDialect(dialect.Postgres)
+	run := entsql.Table("work_run").As("r")
+	run.SetDialect(dialect.Postgres)
+	item := entsql.Table("task_item").As("i")
+	item.SetDialect(dialect.Postgres)
+	detail := entsql.Table("export_run").As("e")
+	detail.SetDialect(dialect.Postgres)
+	chapter := entsql.Table(projectdetail.Table).As("p")
+	chapter.SetDialect(dialect.Postgres)
+	account := entsql.Table(user.Table).As("u")
+	account.SetDialect(dialect.Postgres)
+	artifact := entsql.Table(asset.Table).As("a")
+	artifact.SetDialect(dialect.Postgres)
+	query := entsql.Dialect(dialect.Postgres).Select()
+	query.From(taskRow)
+	query.AppendSelect(taskRow.C(task.FieldID), taskRow.C(task.FieldStorageBytes))
+	query.AppendSelectAs(run.C("project_id"), "project_id")
+	query.AppendSelectAs(item.C("page_id"), "scope_page_id")
+	query.AppendSelect(detail.C("mode"), detail.C("format"), detail.C("artifact_asset_id"))
+	query.AppendSelect(taskRow.C(task.FieldStatus), run.C("retry_count"))
+	query.AppendSelectAs(run.C("initiated_by"), "created_by")
+	query.AppendSelect(taskRow.C(task.FieldQueuedAt), taskRow.C(task.FieldStartedAt), taskRow.C(task.FieldFinishedAt))
+	query.AppendSelectAs(chapter.C(projectdetail.FieldName), "project_name")
+	query.AppendSelectAs(chapter.C(projectdetail.FieldCollectionLabel), "project_set_name")
+	query.AppendSelectAs(account.C(user.FieldName), "created_by_name")
+	query.AppendSelectAs(artifact.C(asset.FieldName), "artifact_name")
+	query.AppendSelect(artifact.C(asset.FieldSizeBytes))
+	query.AppendSelectAs(artifact.C(asset.FieldStatus), "asset_status")
+	query.AppendSelect(artifact.C(asset.FieldAccessState))
+	query.Join(run).On(taskRow.C(task.FieldRunID), run.C("id"))
+	query.Join(item).On(item.C("task_id"), taskRow.C(task.FieldID))
+	query.Join(detail).On(detail.C("run_id"), run.C("id"))
+	query.Join(chapter).On(run.C("project_id"), chapter.C(projectdetail.FieldID))
+	query.Join(account).On(run.C("initiated_by"), account.C(user.FieldID))
 	query.LeftJoin(artifact).OnP(entsql.And(
-		entsql.ColumnsEQ(artifact.C(asset.FieldID), query.C(exporttask.FieldArtifactAssetID)),
-		entsql.ColumnsEQ(artifact.C(asset.FieldProjectID), query.C(exporttask.FieldProjectID)),
+		entsql.ColumnsEQ(artifact.C(asset.FieldID), detail.C("artifact_asset_id")),
+		entsql.ColumnsEQ(artifact.C(asset.FieldProjectID), run.C("project_id")),
 	))
-	columns := query.Columns(exporttask.FieldID, exporttask.FieldProjectID, exporttask.FieldTargetID,
-		exporttask.FieldScopeFileID, exporttask.FieldMode, exporttask.FieldFormat, exporttask.FieldStatus,
-		exporttask.FieldArtifactAssetID, exporttask.FieldCreatedBy, exporttask.FieldError,
-		exporttask.FieldRequestKey, exporttask.FieldCreatedAt)
-	columns = append(columns,
-		entsql.As(projectRow.C(projectdetail.FieldName), "project_name"),
-		entsql.As(projectRow.C(projectdetail.FieldCollectionLabel), "project_set_name"),
-		entsql.As(creator.C(user.FieldName), "created_by_name"),
-		entsql.As(artifact.C(asset.FieldName), "artifact_name"),
-		artifact.C(asset.FieldSizeBytes),
-		entsql.As(artifact.C(asset.FieldStatus), "asset_status"), artifact.C(asset.FieldAccessState))
-	query.Select(columns...).Where(entsql.EQ(query.C(exporttask.FieldProjectID), q.ProjectID))
+	query.Where(entsql.And(
+		entsql.EQ(run.C("kind"), "export"),
+		entsql.EQ(run.C("project_id"), q.ProjectID),
+	))
 	if q.Page.After != 0 {
-		query.Where(entsql.LT(query.C(exporttask.FieldID), q.Page.After))
+		query.Where(entsql.LT(taskRow.C(task.FieldID), q.Page.After))
 	}
-	query.OrderBy(entsql.Desc(query.C(exporttask.FieldID))).Limit(q.Page.Limit + 1)
+	query.OrderBy(entsql.Desc(taskRow.C(task.FieldID)))
+	query.Limit(q.Page.Limit + 1)
 	rows, err := postgres.EntMany[exportListRow](ctx, r.db, query)
 	if err != nil {
 		return biz.PageResult[delivery.ExportListItem]{}, storageError(err)
@@ -120,13 +179,25 @@ func (r *DeliveryRepository) ListExports(ctx context.Context, q delivery.ExportL
 	items := []delivery.ExportListItem{}
 	for _, row := range rows {
 		items = append(items, delivery.ExportListItem{
-			Task: delivery.ExportTask{ID: row.ID, ProjectID: row.ProjectID, TargetID: row.TargetID,
-				ScopeFileID: row.ScopeFileID, Mode: row.Mode, Format: row.Format, Status: row.Status,
-				ArtifactAssetID: row.ArtifactAssetID, CreatedBy: row.CreatedBy, Error: row.Error,
-				RequestKey: row.RequestKey, CreatedAt: row.CreatedAt},
+			Task: delivery.ExportTask{Base: tasks.Base{
+				Kind:         tasks.KindExport,
+				ID:           row.ID,
+				ProjectID:    row.ProjectID,
+				Status:       row.Status,
+				RetryCount:   row.RetryCount,
+				StorageBytes: row.StorageBytes,
+				InitiatedBy:  row.CreatedBy,
+				QueuedAt:     postgres.Time(row.QueuedAt),
+				StartedAt:    postgres.TimePointer(row.StartedAt),
+				FinishedAt:   postgres.TimePointer(row.FinishedAt),
+			},
+				ScopePageID:     row.ScopePageID,
+				Mode:            row.Mode,
+				Format:          row.Format,
+				ArtifactAssetID: row.ArtifactAssetID},
 			ProjectName: row.ProjectName, ProjectSetName: row.ProjectSetName, CreatedByName: row.CreatedByName,
 			ArtifactName: row.ArtifactName, SizeBytes: row.SizeBytes,
-			Available: row.Status == "succeeded" && row.AssetStatus != nil && *row.AssetStatus == "ready" && row.AccessState != nil && *row.AccessState == "open",
+			Available: row.Status == tasks.StatusSucceeded && row.AssetStatus != nil && *row.AssetStatus == "ready" && row.AccessState != nil && *row.AccessState == "open",
 		})
 	}
 	return biz.FinishPage(items, q.Page, func(item delivery.ExportListItem) int64 { return item.Task.ID }), nil
@@ -159,29 +230,39 @@ func (w *exportWriter) RemoveExportArtifact(ctx context.Context, task delivery.E
 
 // The caller holds the project lock, so concurrent successful tasks cannot both retain a sixth file.
 func (w *exportWriter) pruneExportArtifacts(ctx context.Context, projectID int64) error {
-	artifact := entsql.Table(asset.Table)
-	query := postgres.EntSelect(exporttask.Table)
+	taskRow := entsql.Table(task.Table).As("t")
+	taskRow.SetDialect(dialect.Postgres)
+	run := entsql.Table("work_run").As("r")
+	run.SetDialect(dialect.Postgres)
+	detail := entsql.Table("export_run").As("e")
+	detail.SetDialect(dialect.Postgres)
+	artifact := entsql.Table(asset.Table).As("a")
+	artifact.SetDialect(dialect.Postgres)
+	query := entsql.Dialect(dialect.Postgres).Select()
+	query.From(taskRow)
+	query.AppendSelect(taskRow.C(task.FieldID))
+	query.Join(run).On(taskRow.C(task.FieldRunID), run.C("id"))
+	query.Join(detail).On(detail.C("run_id"), run.C("id"))
 	query.Join(artifact).OnP(entsql.And(
-		entsql.ColumnsEQ(artifact.C(asset.FieldID), query.C(exporttask.FieldArtifactAssetID)),
-		entsql.ColumnsEQ(artifact.C(asset.FieldProjectID), query.C(exporttask.FieldProjectID)),
+		entsql.ColumnsEQ(artifact.C(asset.FieldID), detail.C("artifact_asset_id")),
+		entsql.ColumnsEQ(artifact.C(asset.FieldProjectID), run.C("project_id")),
 	))
-	query.Select(query.C(exporttask.FieldID)).Where(entsql.And(
-		entsql.EQ(query.C(exporttask.FieldProjectID), projectID),
-		entsql.EQ(query.C(exporttask.FieldStatus), "succeeded"), entsql.EQ(artifact.C(asset.FieldStatus), "ready"),
-	)).OrderBy(entsql.Desc(query.C(exporttask.FieldCreatedAt)), entsql.Desc(query.C(exporttask.FieldID))).Offset(delivery.ExportArtifactLimit)
-	type taskIDRow struct {
+	query.Where(entsql.And(
+		entsql.EQ(run.C("kind"), "export"),
+		entsql.EQ(run.C("project_id"), projectID),
+		entsql.EQ(taskRow.C(task.FieldStatus), tasks.StatusSucceeded),
+		entsql.EQ(artifact.C(asset.FieldStatus), "ready"),
+	))
+	query.OrderBy(entsql.Desc(taskRow.C(task.FieldQueuedAt)), entsql.Desc(taskRow.C(task.FieldID)))
+	query.Offset(delivery.ExportArtifactLimit)
+	rows, err := postgres.EntMany[struct {
 		ID int64 `db:"id"`
-	}
-	rows, err := postgres.EntMany[taskIDRow](ctx, w.tx, query)
+	}](ctx, w.tx, query)
 	if err != nil {
 		return err
 	}
-	for _, retired := range rows {
-		row, err := postgres.ORM(w.tx).ExportTask.Query().Where(exporttask.IDEQ(retired.ID)).ForUpdate().Only(ctx)
-		if err != nil {
-			return err
-		}
-		record, err := exportValue(row)
+	for _, row := range rows {
+		record, err := readExportRecord(ctx, w.tx, row.ID, true)
 		if err != nil {
 			return err
 		}

@@ -43,14 +43,9 @@ func (r *RequestRepository) Request(ctx context.Context, id int64) (iam.Membersh
 	return request, nil
 }
 
-// joinSettingsValue projects the stored team policy.
-func joinSettingsValue(row *entmodel.JoinSetting) iam.JoinSettings {
-	scope := iam.Scope{Kind: "team", ID: row.TeamID}
-	return iam.JoinSettings{ID: row.ID, Scope: scope, Policy: row.Policy, Version: row.Version}
-}
-
-// membershipRequestValue projects one request. The optional decision and role columns keep their
-// absence, and the display names come from the view.
+// membershipRequestValue projects one request. Stored millisecond boundaries become business times
+// at this boundary, and the optional decision time and role columns keep their absence. Display
+// names come from the view, including the creator's current account name.
 func membershipRequestValue(row *entmodel.MembershipRequestDetail) iam.MembershipRequest {
 	scope := iam.Scope{Kind: "team", ID: row.TeamID}
 	return iam.MembershipRequest{
@@ -62,10 +57,9 @@ func membershipRequestValue(row *entmodel.MembershipRequestDetail) iam.Membershi
 		RoleID:      row.RoleID,
 		Status:      row.Status,
 		Version:     row.Version,
-		CreatedAt:   row.CreatedAt,
-		ExpiresAt:   row.ExpiresAt,
-		DecidedBy:   row.DecidedBy,
-		DecidedAt:   row.DecidedAt,
+		CreatedAt:   postgres.Time(row.CreatedAt),
+		ExpiresAt:   postgres.Time(row.ExpiresAt),
+		DecidedAt:   postgres.TimePointer(row.DecidedAt),
 		UserName:    row.UserName,
 		CreatorName: row.CreatorName,
 		ScopeName:   row.ScopeName,

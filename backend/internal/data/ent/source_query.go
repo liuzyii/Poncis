@@ -265,12 +265,12 @@ func (_q *SourceQuery) Clone() *SourceQuery {
 // Example:
 //
 //	var v []struct {
-//		FileVersionID int64 `json:"file_version_id,omitempty"`
+//		PageID int64 `json:"page_id,omitempty"`
 //		Count int `json:"count,omitempty"`
 //	}
 //
 //	client.Source.Query().
-//		GroupBy(source.FieldFileVersionID).
+//		GroupBy(source.FieldPageID).
 //		Aggregate(ent.Count()).
 //		Scan(ctx, &v)
 func (_q *SourceQuery) GroupBy(field string, fields ...string) *SourceGroupBy {
@@ -288,11 +288,11 @@ func (_q *SourceQuery) GroupBy(field string, fields ...string) *SourceGroupBy {
 // Example:
 //
 //	var v []struct {
-//		FileVersionID int64 `json:"file_version_id,omitempty"`
+//		PageID int64 `json:"page_id,omitempty"`
 //	}
 //
 //	client.Source.Query().
-//		Select(source.FieldFileVersionID).
+//		Select(source.FieldPageID).
 //		Scan(ctx, &v)
 func (_q *SourceQuery) Select(fields ...string) *SourceSelect {
 	_q.ctx.Fields = append(_q.ctx.Fields, fields...)

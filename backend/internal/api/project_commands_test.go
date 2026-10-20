@@ -37,7 +37,6 @@ func (r *projectCommandAccess) Grants(_ context.Context, user int64, _ iam.Scope
 type projectCommandsRepository struct {
 	work      project.Work
 	chapter   project.Chapter
-	target    project.Target
 	calls     int
 	actorID   int64
 	creatorID int64
@@ -51,15 +50,6 @@ func (r *projectCommandsRepository) WithinChapter(_ context.Context, _ int64, ac
 	r.calls++
 	r.actorID = actor
 	return run(&projectChapterWriter{repo: r})
-}
-func (r *projectCommandsRepository) WithinTarget(_ context.Context, _ int64, actor int64, run func(project.TargetWriter) error) error {
-	r.calls++
-	r.actorID = actor
-	return run(&projectTargetWriter{repo: r})
-}
-func (r *projectCommandsRepository) TargetForChapter(context.Context, int64) (project.Target, error) {
-	r.calls++
-	return r.target, nil
 }
 func (r *projectCommandsRepository) CreateWork(_ context.Context, in project.WorkDraft) (project.Work, error) {
 	r.calls++
@@ -91,25 +81,12 @@ type projectChapterWriter struct {
 }
 
 func (w *projectChapterWriter) Chapter() project.Chapter { return w.repo.chapter }
-func (w *projectChapterWriter) Store(_ context.Context, in project.Chapter, _ bool) (project.Chapter, error) {
+func (w *projectChapterWriter) Store(_ context.Context, in project.Chapter) (project.Chapter, error) {
 	in.Version++
 	w.repo.chapter = in
 	return in, nil
 }
 func (w *projectChapterWriter) Notify(context.Context, int64, string) error { return nil }
-
-type projectTargetWriter struct {
-	project.TargetWriter
-	repo *projectCommandsRepository
-}
-
-func (w *projectTargetWriter) Target() project.Target { return w.repo.target }
-func (w *projectTargetWriter) Store(_ context.Context, in project.Target) (project.Target, error) {
-	in.Version++
-	w.repo.target = in
-	return in, nil
-}
-func (w *projectTargetWriter) Notify(context.Context, int64, string) error { return nil }
 
 type projectCreationWriter struct {
 	project.CreationWriter
@@ -119,7 +96,6 @@ type projectCreationWriter struct {
 func (w *projectCreationWriter) Work() project.Work { return w.repo.work }
 func (w *projectCreationWriter) Create(_ context.Context, in project.ChapterDraft) (project.Chapter, error) {
 	w.repo.chapter.Name = in.Name
-	w.repo.chapter.Tags = in.Tags
 	return w.repo.chapter, nil
 }
 func (w *projectCreationWriter) InitializeCreator(_ context.Context, _ int64, actor int64) error {
@@ -133,8 +109,7 @@ func TestCompleteProjectWriteHTTP(t *testing.T) {
 	const teamID int64 = 2537570736
 	const workID int64 = 2554348355
 	const chapterID int64 = 692577099
-	const targetID int64 = 675799480
-	repo := &projectCommandsRepository{work: project.Work{ID: workID, TeamID: teamID, Name: "work", SourceLanguage: "ja", TargetLanguage: "zh-CN", Version: 1}, chapter: project.Chapter{ID: chapterID, ProjectSetID: workID, TeamID: teamID, Name: "chapter", SourceLanguage: "ja", Status: "active", Version: 1}, target: project.Target{ID: targetID, ProjectID: chapterID, LanguageCode: "zh-CN", Version: 1}}
+	repo := &projectCommandsRepository{work: project.Work{ID: workID, TeamID: teamID, Name: "work", SourceLanguage: "ja", TargetLanguage: "zh-CN", Version: 1}, chapter: project.Chapter{ID: chapterID, ProjectSetID: workID, TeamID: teamID, Name: "chapter", SourceLanguage: "ja", Status: "active", Version: 1}}
 	grants := &projectCommandAccess{allowed: true}
 	access, _ := iam.NewAccessService(grants)
 	config, _ := project.NewConfigService(repo)
@@ -154,11 +129,9 @@ func TestCompleteProjectWriteHTTP(t *testing.T) {
 		resource iam.ResourceKind
 	}{
 		{"POST", "/project-sets", `{"team_id":"` + strconv.FormatInt(teamID, 10) + `","name":"new work","source_language":"ja","target_language":"zh-CN"}`, 201, 7, iam.ResourceTeam},
-		{"POST", "/projects", `{"team_id":"` + strconv.FormatInt(teamID, 10) + `","project_set_id":"` + strconv.FormatInt(workID, 10) + `","name":"new chapter","source_language":"ja"}`, 201, 14, iam.ResourceProjectSet},
+		{"POST", "/projects", `{"team_id":"` + strconv.FormatInt(teamID, 10) + `","project_set_id":"` + strconv.FormatInt(workID, 10) + `","name":"new chapter","source_language":"ja"}`, 201, 11, iam.ResourceProjectSet},
 		{"PATCH", "/project-sets/" + strconv.FormatInt(workID, 10), `{"name":"edited work","expected_version":1}`, 200, 7, iam.ResourceProjectSet},
-		{"PATCH", "/projects/" + strconv.FormatInt(chapterID, 10), `{"name":"edited chapter","expected_version":1}`, 200, 14, iam.ResourceProject},
-		{"PATCH", "/targets/" + strconv.FormatInt(targetID, 10), `{"description":"notes","expected_version":1}`, 200, 5, iam.ResourceTarget},
-		{"POST", "/projects/" + strconv.FormatInt(chapterID, 10) + "/targets", `{"language_code":"ZH-cn","description":"ignored"}`, 201, 5, iam.ResourceProject},
+		{"PATCH", "/projects/" + strconv.FormatInt(chapterID, 10), `{"name":"edited chapter","expected_version":1}`, 200, 11, iam.ResourceProject},
 	}
 	request := func(method string, path string, body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, "/api"+path, strings.NewReader(body))
@@ -183,8 +156,8 @@ func TestCompleteProjectWriteHTTP(t *testing.T) {
 			}
 		})
 	}
-	if repo.actorID != actorID || repo.creatorID != actorID || repo.target.Description != "notes" {
-		t.Fatal("server identity/compatibility description", repo)
+	if repo.actorID != actorID || repo.creatorID != actorID {
+		t.Fatal("server identity/target description", repo)
 	}
 	before := repo.calls
 	if result := request("PATCH", "/projects/"+strconv.FormatInt(chapterID, 10), `{"hidden":true,"expected_version":2}`); result.Code != 400 {

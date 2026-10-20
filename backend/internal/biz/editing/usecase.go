@@ -7,18 +7,13 @@ import (
 	"poncis/backend/internal/biz"
 )
 
-type SaveTranslationCommand struct {
+type RestoreTranslationCommand struct {
 	SourceID int64
-	TargetID int64
-	Content  string
+	RecordID int64
 }
 
-type EditTranslationCommand struct {
-	ID      int64
-	Content string
-}
-
-// SaveCurrent applies the same shared current-text rules to human and admitted model writes.
+// SaveCurrent appends one saved text record under the same shared rules for human and admitted
+// model writes. The previous record is never rewritten.
 func SaveCurrent(ctx context.Context, w CurrentWriter, actor biz.Actor, pair Pair, content string) (Translation, error) {
 	next, err := pair.Save(actor, content)
 	if err != nil {
@@ -39,28 +34,27 @@ func NewService(repository Repository) (*Service, error) {
 	return &Service{repository: repository}, nil
 }
 
-func (s *Service) SaveTranslation(ctx context.Context, actor biz.Actor, in SaveTranslationCommand) (Translation, error) {
-	return s.save(ctx, actor, in.Content, func(w Writer) (Pair, error) {
-		return w.LoadForSource(ctx, in.SourceID, in.TargetID)
-	})
-}
-
-func (s *Service) EditTranslation(ctx context.Context, actor biz.Actor, in EditTranslationCommand) (Translation, error) {
-	return s.save(ctx, actor, in.Content, func(w Writer) (Pair, error) {
-		return w.LoadForTranslation(ctx, in.ID)
-	})
-}
-
-// save shares the actual save workflow; load selects the identity lookup for each entry, and the
-// shared command applies the current-text rules to the loaded pair.
-func (s *Service) save(ctx context.Context, actor biz.Actor, content string, load func(Writer) (Pair, error)) (Translation, error) {
+// RestoreTranslation appends the content of one saved record as the newest saved text of the same
+// source. The record must belong to that source, and the appended record carries the author and
+// time of this operation.
+func (s *Service) RestoreTranslation(ctx context.Context, actor biz.Actor, in RestoreTranslationCommand) (Translation, error) {
+	if in.SourceID <= 0 || in.RecordID <= 0 {
+		return Translation{}, &biz.Error{Code: biz.CodeInvalid, Message: "source id and record id are required"}
+	}
 	var stored Translation
 	err := s.repository.Within(ctx, actor.ID, func(w Writer) error {
-		pair, err := load(w)
+		record, err := w.TranslationRecord(ctx, in.SourceID, in.RecordID)
 		if err != nil {
 			return err
 		}
-		stored, err = SaveCurrent(ctx, w, actor, pair, content)
+		pair, err := w.LoadForSource(ctx, in.SourceID)
+		if err != nil {
+			return err
+		}
+		if err = pair.Source.Writable(); err != nil {
+			return err
+		}
+		stored, err = SaveCurrent(ctx, w, actor, pair, record.Content)
 		return err
 	})
 	if err != nil {

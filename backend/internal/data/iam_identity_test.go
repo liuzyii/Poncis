@@ -1,8 +1,8 @@
 package data
 
 import (
-	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -53,7 +53,8 @@ func TestIdentityOriginalPasswordLoginPostgres(t *testing.T) {
 	if err := postgres.Initialize(ctx, pool, postgres.Options{Schema: "app"}); err != nil {
 		t.Fatal(err)
 	}
-	repository, err := NewIdentityRepository(pool)
+	memory := resultTestStore(t)
+	repository, err := NewIdentityRepository(pool, memory)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,11 +94,11 @@ func TestIdentityOriginalPasswordLoginPostgres(t *testing.T) {
 			id, team, role, membership := fixtureID(), fixtureID(), fixtureID(), fixtureID()
 			email := fmt.Sprintf("original-%d@example.invalid", id)
 			originalHash := standardPasswordHash(t, test.password)
-			execute(`INSERT INTO users(id,name,email,password_hash,password_scheme,admin) VALUES($1,'Original account',$2,$3,$4,true)`, id, email, originalHash, iam.PasswordPBKDF2SHA256)
-			execute(`INSERT INTO teams(id,name) VALUES($1,'Original team')`, team)
-			execute(`INSERT INTO roles(id,scope,team_id,name,management_level) VALUES($1,'team',$2,'Original role',7)`, role, team)
-			execute(`INSERT INTO role_permissions(role_id,permission) VALUES($1,$2)`, role, iam.ReadProject)
-			execute(`INSERT INTO memberships(id,user_id,team_id,role_id) VALUES($1,$2,$3,$4)`, membership, id, team, role)
+			execute(`INSERT INTO usr(id,name,email,password_hash,password_scheme,admin) VALUES($1,'Original account',$2,$3,$4,true)`, id, email, originalHash, iam.PasswordPBKDF2SHA256)
+			execute(`INSERT INTO team(id,name) VALUES($1,'Original team')`, team)
+			execute(`INSERT INTO role(id,team_id,name,management_level) VALUES($1,$2,'Original role',7)`, role, team)
+			execute(`INSERT INTO role_permission(role_id,permission) VALUES($1,$2)`, role, iam.ReadProject)
+			execute(`INSERT INTO membership(id,user_id,team_id,role_id) VALUES($1,$2,$3,$4)`, membership, id, team, role)
 			original, err := repository.Credentials(ctx, email)
 			if err != nil {
 				t.Fatal(err)
@@ -108,55 +109,63 @@ func TestIdentityOriginalPasswordLoginPostgres(t *testing.T) {
 					t.Fatal("login changed the existing credential or account identity", err)
 				}
 			}
-			assertSessionCount := func(want int) {
-				t.Helper()
-				var count int
-				if err := pool.QueryRow(ctx, `SELECT count(*) FROM sessions WHERE user_id=$1`, id).Scan(&count); err != nil || count != want {
-					t.Fatalf("session count = %d, want %d: %v", count, want, err)
-				}
-			}
 			_, err = service.Login(ctx, email, "wrong")
 			deny(err)
 			unchangedCredential()
-			assertSessionCount(0)
-			for _, state := range []string{"disabled=true", "needs_reset=true"} {
-				execute(`UPDATE users SET `+state+` WHERE id=$1`, id)
+			change := func(mutate func(*iam.Credentials)) {
+				t.Helper()
+				if err := repository.Within(ctx, func(w iam.AccountWriter) error {
+					credentials, err := w.Account(ctx, id)
+					if err != nil {
+						return err
+					}
+					mutate(&credentials)
+					_, err = w.StoreAccount(ctx, credentials)
+					return err
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, mutate := range []func(*iam.Credentials){
+				func(c *iam.Credentials) { c.Account.Disabled = true },
+				func(c *iam.Credentials) { c.NeedsReset = true },
+			} {
+				change(mutate)
 				_, err := service.Login(ctx, email, test.password)
 				deny(err)
-				execute(`UPDATE users SET disabled=false,needs_reset=false WHERE id=$1`, id)
+				change(func(c *iam.Credentials) { c.Account.Disabled, c.NeedsReset = false, false })
 				unchangedCredential()
-				assertSessionCount(0)
 			}
 			oldToken, oldDigest, err := tokens.Mint()
 			if err != nil {
 				t.Fatal(err)
 			}
-			execute(`INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '1 hour')`, oldDigest, id)
+			if _, err := repository.IssueSession(ctx, original, iam.Session{Hash: oldDigest, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+				t.Fatal(err)
+			}
 			if account, err := service.Authenticate(ctx, oldToken); err != nil || account.ID != id {
 				t.Fatal("existing standard password scheme cannot authenticate its session", err)
 			}
+			_, err = repository.IssueSession(ctx, original, iam.Session{Hash: []byte("invalid-size"), ExpiresAt: time.Now().Add(time.Hour)})
+			deny(err)
 			_, expiredDigest, err := tokens.Mint()
 			if err != nil {
 				t.Fatal(err)
 			}
-			execute(`INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()-interval '1 hour')`, expiredDigest, id)
-			// IssueSession cleans expired rows before inserting. A rejected digest must roll back
-			// that cleanup as well, leaving both the expired row and the valid session intact.
-			_, err = repository.IssueSession(ctx, original, iam.Session{Hash: []byte("invalid-size"), ExpiresAt: time.Now().Add(time.Hour)})
-			if err == nil {
-				t.Fatal("invalid session digest unexpectedly committed")
+			_, err = repository.IssueSession(ctx, original, iam.Session{Hash: expiredDigest, ExpiresAt: time.Now().Add(-time.Hour)})
+			deny(err)
+			if _, found, err := memory.Get(ctx, sessionKey(expiredDigest)); err != nil || found {
+				t.Fatal("expired authority stored in Redis", err)
 			}
 			unchangedCredential()
-			assertSessionCount(2)
 			if _, err := service.Authenticate(ctx, oldToken); err != nil {
-				t.Fatal("failed session transaction revoked the existing session", err)
+				t.Fatal("rejected session issuance revoked the existing session", err)
 			}
 			login, err := service.Login(ctx, email, test.password)
 			if err != nil || login.Account != original.Account {
 				t.Fatal("successful original password login changed account identity", err)
 			}
 			unchangedCredential()
-			assertSessionCount(2)
 			if login.Token == oldToken {
 				t.Fatal("new login reused the existing session token")
 			}
@@ -170,10 +179,9 @@ func TestIdentityOriginalPasswordLoginPostgres(t *testing.T) {
 			// expected hash models a prior password; the current stored hash remains untouched.
 			stale := original
 			stale.Hash = standardPasswordHash(t, "previous-original-password")
-			_, err = repository.IssueSession(ctx, stale, iam.Session{Hash: bytes.Repeat([]byte{9}, 32), ExpiresAt: time.Now().Add(time.Hour)})
+			_, err = repository.IssueSession(ctx, stale, iam.Session{Hash: tokens.Digest("stale-credential-proof"), ExpiresAt: time.Now().Add(time.Hour)})
 			deny(err)
 			unchangedCredential()
-			assertSessionCount(2)
 			access, err := NewAccessRepository(pool)
 			if err != nil {
 				t.Fatal(err)
@@ -183,7 +191,7 @@ func TestIdentityOriginalPasswordLoginPostgres(t *testing.T) {
 				t.Fatal("login changed existing membership or permissions", err)
 			}
 			var retainedRole int64
-			if err := pool.QueryRow(ctx, `SELECT role_id FROM memberships WHERE id=$1 AND user_id=$2 AND team_id=$3`, membership, id, team).Scan(&retainedRole); err != nil || retainedRole != role {
+			if err := pool.QueryRow(ctx, `SELECT role_id FROM membership WHERE id=$1 AND user_id=$2 AND team_id=$3`, membership, id, team).Scan(&retainedRole); err != nil || retainedRole != role {
 				t.Fatal("login replaced the membership identity or its team", err)
 			}
 			t.Run("administrator-status-and-session-revocation", func(t *testing.T) {
@@ -194,7 +202,11 @@ func TestIdentityOriginalPasswordLoginPostgres(t *testing.T) {
 					t.Fatal("unchanged administrator flag not stored", err)
 				}
 				unchangedCredential()
-				assertSessionCount(2)
+				for _, token := range []string{oldToken, login.Token} {
+					if _, err := service.Authenticate(ctx, token); err != nil {
+						t.Fatal("unchanged authority revoked a session", err)
+					}
+				}
 				account, err := service.UpdateAccount(ctx, administrator, iam.UpdateAccountCommand{ID: id, Admin: &revoke})
 				if err != nil || account.Admin {
 					t.Fatal("administrator revocation not stored", err)
@@ -204,7 +216,6 @@ func TestIdentityOriginalPasswordLoginPostgres(t *testing.T) {
 				if current, err := repository.Credentials(ctx, email); err != nil || current != expected {
 					t.Fatal("administrator revocation changed credentials or failed to persist", err)
 				}
-				assertSessionCount(0)
 				for _, token := range []string{oldToken, login.Token} {
 					_, err := service.Authenticate(ctx, token)
 					deny(err)
@@ -218,7 +229,10 @@ func TestIdentityOriginalPasswordLoginPostgres(t *testing.T) {
 					t.Fatal("administrator promotion not stored", err)
 				}
 				unchangedCredential()
-				assertSessionCount(0)
+				for _, token := range []string{oldToken, login.Token} {
+					_, err := service.Authenticate(ctx, token)
+					deny(err)
+				}
 				_, err = service.Authenticate(ctx, demotedLogin.Token)
 				deny(err)
 				promotedLogin, err := service.Login(ctx, email, test.password)
@@ -226,7 +240,6 @@ func TestIdentityOriginalPasswordLoginPostgres(t *testing.T) {
 					t.Fatal("new login did not receive promoted site authority", err)
 				}
 				unchangedCredential()
-				assertSessionCount(1)
 			})
 		})
 	}
@@ -234,7 +247,8 @@ func TestIdentityOriginalPasswordLoginPostgres(t *testing.T) {
 
 func verifyIdentitySessions(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
 	t.Helper()
-	repository, err := NewIdentityRepository(pool)
+	memory := resultTestStore(t)
+	repository, err := NewIdentityRepository(pool, memory)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,12 +263,6 @@ func verifyIdentitySessions(t *testing.T, ctx context.Context, pool *pgxpool.Poo
 	service, err := iam.NewIdentityService(repository, passwords, tokens)
 	if err != nil {
 		t.Fatal(err)
-	}
-	exec := func(query string, args ...any) {
-		t.Helper()
-		if _, err := pool.Exec(ctx, query, args...); err != nil {
-			t.Fatal(err)
-		}
 	}
 	deny := func(err error, code biz.Code) {
 		t.Helper()
@@ -287,9 +295,28 @@ func verifyIdentitySessions(t *testing.T, ctx context.Context, pool *pgxpool.Poo
 	if err != nil || authenticated.ID != account.ID {
 		t.Fatal("new session cannot authenticate", err)
 	}
-	var stored []byte
-	if err := pool.QueryRow(ctx, `SELECT token_hash FROM sessions WHERE token_hash=$1`, tokens.Digest(login.Token)).Scan(&stored); err != nil || len(stored) != 32 {
-		t.Fatal("stored token is not the HMAC digest")
+	stored, found, err := memory.Get(ctx, sessionKey(tokens.Digest(login.Token)))
+	if err != nil || !found || strings.Contains(string(stored), login.Token) {
+		t.Fatal("Redis session must contain only account identity", err)
+	}
+	var value sessionValue
+	if err := json.Unmarshal(stored, &value); err != nil || value.UserID != account.ID {
+		t.Fatal("invalid Redis authority", err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(stored, &fields); err != nil || len(fields) != 1 || fields["user_id"] == nil {
+		t.Fatal("Redis authority must not mirror credentials or public account metadata", err)
+	}
+	var sessionTables int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_tables WHERE schemaname='app' AND tablename='session'`).Scan(&sessionTables); err != nil || sessionTables != 0 {
+		t.Fatal("session table must not exist", err)
+	}
+	other, err := NewIdentityRepository(pool, resultTestStore(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := other.Authenticate(ctx, tokens.Digest(login.Token)); err != nil || got.ID != account.ID {
+		t.Fatal("session unavailable to another service client", err)
 	}
 	actor := biz.Actor{ID: account.ID}
 	duplicate, name := "taken@example.com", "Should not persist"
@@ -306,8 +333,8 @@ func verifyIdentitySessions(t *testing.T, ctx context.Context, pool *pgxpool.Poo
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.Authenticate(ctx, login.Token); err != nil {
-		t.Fatal("profile edit incorrectly revoked credentials")
+	if got, err := service.Authenticate(ctx, login.Token); err != nil || got.Email != "renamed@example.com" {
+		t.Fatal("profile edit must preserve authority and expose current account fields", err)
 	}
 	err = service.ChangePassword(ctx, actor, iam.PasswordCommand{CurrentPassword: "wrong", Password: "replacement-pass"})
 	deny(err, biz.CodeInvalid)
@@ -322,7 +349,7 @@ func verifyIdentitySessions(t *testing.T, ctx context.Context, pool *pgxpool.Poo
 		_, err := service.Authenticate(ctx, token)
 		deny(err, biz.CodeUnauthorized)
 	}
-	_, err = repository.IssueSession(ctx, current, iam.Session{Hash: []byte("stale-proof"), ExpiresAt: time.Now().Add(time.Hour)})
+	_, err = repository.IssueSession(ctx, current, iam.Session{Hash: tokens.Digest("stale-proof"), ExpiresAt: time.Now().Add(time.Hour)})
 	deny(err, biz.CodeUnauthorized)
 	_, err = service.Login(ctx, "renamed@example.com", "original-pass")
 	deny(err, biz.CodeUnauthorized)
@@ -335,34 +362,58 @@ func verifyIdentitySessions(t *testing.T, ctx context.Context, pool *pgxpool.Poo
 	}
 	_, err = service.Authenticate(ctx, active.Token)
 	deny(err, biz.CodeUnauthorized)
-	active, err = service.Login(ctx, "renamed@example.com", "replacement-pass")
+	if err := service.Logout(ctx, active.Token); err != nil {
+		t.Fatal("repeated logout must succeed", err)
+	}
+	current, err = repository.Credentials(ctx, "renamed@example.com")
 	if err != nil {
 		t.Fatal(err)
 	}
-	exec(`UPDATE sessions SET expires_at=now()-interval '1 second' WHERE token_hash=$1`, tokens.Digest(active.Token))
-	_, err = service.Authenticate(ctx, active.Token)
+	shortToken, shortDigest, err := tokens.Mint()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repository.IssueSession(ctx, current, iam.Session{Hash: shortDigest, ExpiresAt: time.Now().Add(150 * time.Millisecond)}); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	_, err = service.Authenticate(ctx, shortToken)
 	deny(err, biz.CodeUnauthorized)
-	active, err = service.Login(ctx, "renamed@example.com", "replacement-pass")
-	if err != nil {
-		t.Fatal(err)
+	change := func(mutate func(*iam.Credentials)) {
+		t.Helper()
+		if err := repository.Within(ctx, func(w iam.AccountWriter) error {
+			credentials, err := w.Account(ctx, account.ID)
+			if err != nil {
+				return err
+			}
+			mutate(&credentials)
+			_, err = w.StoreAccount(ctx, credentials)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
 	}
-	var count int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM sessions WHERE user_id=$1`, account.ID).Scan(&count); err != nil || count != 1 {
-		t.Fatal("expired sessions accumulated")
+	restore := func(c *iam.Credentials) {
+		c.Account.Disabled, c.NeedsReset, c.Scheme = false, false, iam.PasswordPBKDF2SHA256
 	}
-	for _, state := range []string{"disabled=true", "needs_reset=true", "disabled=true,is_placeholder=true", "password_scheme='unknown',needs_reset=true"} {
-		exec(`UPDATE users SET disabled=false,needs_reset=false,is_placeholder=false,password_scheme=$2 WHERE id=$1`, account.ID, iam.PasswordPBKDF2SHA256)
+	for _, mutate := range []func(*iam.Credentials){
+		func(c *iam.Credentials) { c.Account.Disabled = true },
+		func(c *iam.Credentials) { c.NeedsReset = true },
+		func(c *iam.Credentials) { c.Scheme, c.NeedsReset = "unknown", true },
+	} {
 		active, err = service.Login(ctx, "renamed@example.com", "replacement-pass")
 		if err != nil {
 			t.Fatal("restored account cannot issue a session before testing revocation", err)
 		}
-		exec(`UPDATE users SET `+state+` WHERE id=$1`, account.ID)
+		change(mutate)
 		_, err := service.Login(ctx, "renamed@example.com", "replacement-pass")
 		deny(err, biz.CodeUnauthorized)
 		_, err = service.Authenticate(ctx, active.Token)
 		deny(err, biz.CodeUnauthorized)
+		change(restore)
+		_, err = service.Authenticate(ctx, active.Token)
+		deny(err, biz.CodeUnauthorized)
 	}
-	exec(`UPDATE users SET disabled=false,needs_reset=false,is_placeholder=false,password_scheme=$2 WHERE id=$1`, account.ID, iam.PasswordPBKDF2SHA256)
 	off := true
 	_, err = service.UpdateAccount(ctx, biz.Actor{ID: account.ID, Admin: true}, iam.UpdateAccountCommand{ID: account.ID, Disabled: &off})
 	deny(err, biz.CodeConflict)
@@ -370,4 +421,82 @@ func verifyIdentitySessions(t *testing.T, ctx context.Context, pool *pgxpool.Poo
 	deny(err, biz.CodeForbidden)
 	_, err = service.Login(ctx, "missing@example.com", "replacement-pass")
 	deny(err, biz.CodeUnauthorized)
+	rollbackLogin, err := service.Login(ctx, "renamed@example.com", "replacement-pass")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rollback := errors.New("rollback account authority change")
+	err = repository.Within(ctx, func(w iam.AccountWriter) error {
+		credentials, err := w.Account(ctx, account.ID)
+		if err != nil {
+			return err
+		}
+		credentials.Account.Admin = !credentials.Account.Admin
+		if _, err := w.StoreAccount(ctx, credentials); err != nil {
+			return err
+		}
+		return rollback
+	})
+	if !errors.Is(err, rollback) {
+		t.Fatal("authority change failed to roll back", err)
+	}
+	if got, err := repository.Credentials(ctx, "renamed@example.com"); err != nil || got.Account.Admin {
+		t.Fatal("rolled back sensitive account change persisted", err)
+	}
+	_, err = service.Authenticate(ctx, rollbackLogin.Token)
+	deny(err, biz.CodeUnauthorized)
+	rollbackLogin, err = service.Login(ctx, "renamed@example.com", "replacement-pass")
+	if err != nil {
+		t.Fatal("conservative logout must allow a fresh login after SQL rollback", err)
+	}
+	broken := resultTestStore(t)
+	if err := broken.Close(); err != nil {
+		t.Fatal(err)
+	}
+	unavailable, err := NewIdentityRepository(pool, broken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = unavailable.Authenticate(ctx, tokens.Digest(rollbackLogin.Token))
+	deny(err, biz.CodeUnavailable)
+	deny(unavailable.EndSession(ctx, tokens.Digest(rollbackLogin.Token)), biz.CodeUnavailable)
+	credentials, err := repository.Credentials(ctx, "renamed@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = unavailable.IssueSession(ctx, credentials, iam.Session{Hash: tokens.Digest("redis-unavailable-proof"), ExpiresAt: time.Now().Add(time.Hour)})
+	deny(err, biz.CodeUnavailable)
+	err = unavailable.Within(ctx, func(w iam.AccountWriter) error {
+		original, err := w.Account(ctx, account.ID)
+		if err != nil {
+			return err
+		}
+		original.Account.Admin = true
+		_, err = w.StoreAccount(ctx, original)
+		return err
+	})
+	deny(err, biz.CodeUnavailable)
+	if got, err := repository.Credentials(ctx, "renamed@example.com"); err != nil || got.Account.Admin {
+		t.Fatal("Redis revocation failure permitted a sensitive account update", err)
+	}
+	if _, err := service.Authenticate(ctx, rollbackLogin.Token); err != nil {
+		t.Fatal("failed Redis issuance changed the account or existing authority", err)
+	}
+
+}
+
+func TestIdentityMissingSessionStoreFailsClosed(t *testing.T) {
+	repository := &IdentityRepository{}
+	check := func(err error) {
+		t.Helper()
+		var failure *biz.Error
+		if !errors.As(err, &failure) || failure.Code != biz.CodeUnavailable {
+			t.Fatal("session methods must not fall back to PostgreSQL", err)
+		}
+	}
+	_, err := repository.IssueSession(context.Background(), iam.Credentials{}, iam.Session{})
+	check(err)
+	_, err = repository.Authenticate(context.Background(), make([]byte, 32))
+	check(err)
+	check(repository.EndSession(context.Background(), make([]byte, 32)))
 }

@@ -24,7 +24,7 @@ const (
 	// FieldTargetLanguage holds the string denoting the target_language field in the database.
 	FieldTargetLanguage = "target_language"
 	// Table holds the table name of the projectset in the database.
-	Table = "project_sets"
+	Table = "project_set"
 )
 
 // Columns holds all SQL columns for projectset fields.

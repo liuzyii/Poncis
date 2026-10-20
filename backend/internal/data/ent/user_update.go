@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"poncis/backend/internal/data/ent/predicate"
 	"poncis/backend/internal/data/ent/user"
-	"time"
 
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
@@ -171,53 +170,6 @@ func (_u *UserUpdate) ClearIsPlaceholder() *UserUpdate {
 	return _u
 }
 
-// SetAvatarAssetID sets the "avatar_asset_id" field.
-func (_u *UserUpdate) SetAvatarAssetID(v int64) *UserUpdate {
-	_u.mutation.ResetAvatarAssetID()
-	_u.mutation.SetAvatarAssetID(v)
-	return _u
-}
-
-// SetNillableAvatarAssetID sets the "avatar_asset_id" field if the given value is not nil.
-func (_u *UserUpdate) SetNillableAvatarAssetID(v *int64) *UserUpdate {
-	if v != nil {
-		_u.SetAvatarAssetID(*v)
-	}
-	return _u
-}
-
-// AddAvatarAssetID adds value to the "avatar_asset_id" field.
-func (_u *UserUpdate) AddAvatarAssetID(v int64) *UserUpdate {
-	_u.mutation.AddAvatarAssetID(v)
-	return _u
-}
-
-// ClearAvatarAssetID clears the value of the "avatar_asset_id" field.
-func (_u *UserUpdate) ClearAvatarAssetID() *UserUpdate {
-	_u.mutation.ClearAvatarAssetID()
-	return _u
-}
-
-// SetCreatedAt sets the "created_at" field.
-func (_u *UserUpdate) SetCreatedAt(v time.Time) *UserUpdate {
-	_u.mutation.SetCreatedAt(v)
-	return _u
-}
-
-// SetNillableCreatedAt sets the "created_at" field if the given value is not nil.
-func (_u *UserUpdate) SetNillableCreatedAt(v *time.Time) *UserUpdate {
-	if v != nil {
-		_u.SetCreatedAt(*v)
-	}
-	return _u
-}
-
-// ClearCreatedAt clears the value of the "created_at" field.
-func (_u *UserUpdate) ClearCreatedAt() *UserUpdate {
-	_u.mutation.ClearCreatedAt()
-	return _u
-}
-
 // Mutation returns the UserMutation object of the builder.
 func (_u *UserUpdate) Mutation() *UserMutation {
 	return _u.mutation
@@ -303,21 +255,6 @@ func (_u *UserUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.IsPlaceholderCleared() {
 		_spec.ClearField(user.FieldIsPlaceholder, field.TypeBool)
-	}
-	if value, ok := _u.mutation.AvatarAssetID(); ok {
-		_spec.SetField(user.FieldAvatarAssetID, field.TypeInt64, value)
-	}
-	if value, ok := _u.mutation.AddedAvatarAssetID(); ok {
-		_spec.AddField(user.FieldAvatarAssetID, field.TypeInt64, value)
-	}
-	if _u.mutation.AvatarAssetIDCleared() {
-		_spec.ClearField(user.FieldAvatarAssetID, field.TypeInt64)
-	}
-	if value, ok := _u.mutation.CreatedAt(); ok {
-		_spec.SetField(user.FieldCreatedAt, field.TypeTime, value)
-	}
-	if _u.mutation.CreatedAtCleared() {
-		_spec.ClearField(user.FieldCreatedAt, field.TypeTime)
 	}
 	_spec.AddModifiers(_u.modifiers...)
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
@@ -483,53 +420,6 @@ func (_u *UserUpdateOne) ClearIsPlaceholder() *UserUpdateOne {
 	return _u
 }
 
-// SetAvatarAssetID sets the "avatar_asset_id" field.
-func (_u *UserUpdateOne) SetAvatarAssetID(v int64) *UserUpdateOne {
-	_u.mutation.ResetAvatarAssetID()
-	_u.mutation.SetAvatarAssetID(v)
-	return _u
-}
-
-// SetNillableAvatarAssetID sets the "avatar_asset_id" field if the given value is not nil.
-func (_u *UserUpdateOne) SetNillableAvatarAssetID(v *int64) *UserUpdateOne {
-	if v != nil {
-		_u.SetAvatarAssetID(*v)
-	}
-	return _u
-}
-
-// AddAvatarAssetID adds value to the "avatar_asset_id" field.
-func (_u *UserUpdateOne) AddAvatarAssetID(v int64) *UserUpdateOne {
-	_u.mutation.AddAvatarAssetID(v)
-	return _u
-}
-
-// ClearAvatarAssetID clears the value of the "avatar_asset_id" field.
-func (_u *UserUpdateOne) ClearAvatarAssetID() *UserUpdateOne {
-	_u.mutation.ClearAvatarAssetID()
-	return _u
-}
-
-// SetCreatedAt sets the "created_at" field.
-func (_u *UserUpdateOne) SetCreatedAt(v time.Time) *UserUpdateOne {
-	_u.mutation.SetCreatedAt(v)
-	return _u
-}
-
-// SetNillableCreatedAt sets the "created_at" field if the given value is not nil.
-func (_u *UserUpdateOne) SetNillableCreatedAt(v *time.Time) *UserUpdateOne {
-	if v != nil {
-		_u.SetCreatedAt(*v)
-	}
-	return _u
-}
-
-// ClearCreatedAt clears the value of the "created_at" field.
-func (_u *UserUpdateOne) ClearCreatedAt() *UserUpdateOne {
-	_u.mutation.ClearCreatedAt()
-	return _u
-}
-
 // Mutation returns the UserMutation object of the builder.
 func (_u *UserUpdateOne) Mutation() *UserMutation {
 	return _u.mutation
@@ -645,21 +535,6 @@ func (_u *UserUpdateOne) sqlSave(ctx context.Context) (_node *User, err error) {
 	}
 	if _u.mutation.IsPlaceholderCleared() {
 		_spec.ClearField(user.FieldIsPlaceholder, field.TypeBool)
-	}
-	if value, ok := _u.mutation.AvatarAssetID(); ok {
-		_spec.SetField(user.FieldAvatarAssetID, field.TypeInt64, value)
-	}
-	if value, ok := _u.mutation.AddedAvatarAssetID(); ok {
-		_spec.AddField(user.FieldAvatarAssetID, field.TypeInt64, value)
-	}
-	if _u.mutation.AvatarAssetIDCleared() {
-		_spec.ClearField(user.FieldAvatarAssetID, field.TypeInt64)
-	}
-	if value, ok := _u.mutation.CreatedAt(); ok {
-		_spec.SetField(user.FieldCreatedAt, field.TypeTime, value)
-	}
-	if _u.mutation.CreatedAtCleared() {
-		_spec.ClearField(user.FieldCreatedAt, field.TypeTime)
 	}
 	_spec.AddModifiers(_u.modifiers...)
 	_node = &User{config: _u.config}

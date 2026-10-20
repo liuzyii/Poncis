@@ -11,22 +11,17 @@ import (
 type Source struct{ ent.Schema }
 
 func (Source) Annotations() []schema.Annotation {
-	return []schema.Annotation{entsql.Annotation{Table: "sources"}}
+	return []schema.Annotation{entsql.Annotation{Table: "source"}}
 }
 
 func (Source) Fields() []ent.Field {
 	return []ent.Field{
 		field.Int64("id").Positive().Immutable(),
-		field.Int64("file_version_id"),
-		field.Int64("project_id"),
-		field.Int64("order_key").Optional(),
-		field.String("content").Optional(),
-		field.Float("x").Optional().Nillable(),
-		field.Float("y").Optional().Nillable(),
+		field.Int64("page_id"),
+		field.Int64("order").Positive(),
+		field.String("raw").Optional(),
+		field.Float("x").SchemaType(map[string]string{"postgres": "numeric(5,4)"}).Optional().Nillable(),
+		field.Float("y").SchemaType(map[string]string{"postgres": "numeric(5,4)"}).Optional().Nillable(),
 		field.String("position_type").Optional().Nillable(),
-		field.String("requirement").Optional(),
-		field.Bool("archived").Optional(),
-		field.Int64("text_version").Optional(),
-		field.Int64("version").Optional(),
 	}
 }

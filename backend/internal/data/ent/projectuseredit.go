@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"poncis/backend/internal/data/ent/projectuseredit"
 	"strings"
-	"time"
 
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
@@ -20,7 +19,7 @@ type ProjectUserEdit struct {
 	// ProjectID holds the value of the "project_id" field.
 	ProjectID int64 `json:"project_id,omitempty"`
 	// LastEditedAt holds the value of the "last_edited_at" field.
-	LastEditedAt time.Time `json:"last_edited_at,omitempty"`
+	LastEditedAt int64 `json:"last_edited_at,omitempty"`
 	selectValues sql.SelectValues
 }
 
@@ -29,10 +28,8 @@ func (*ProjectUserEdit) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case projectuseredit.FieldUserID, projectuseredit.FieldProjectID:
+		case projectuseredit.FieldUserID, projectuseredit.FieldProjectID, projectuseredit.FieldLastEditedAt:
 			values[i] = new(sql.NullInt64)
-		case projectuseredit.FieldLastEditedAt:
-			values[i] = new(sql.NullTime)
 		default:
 			values[i] = new(sql.UnknownType)
 		}
@@ -61,10 +58,10 @@ func (_m *ProjectUserEdit) assignValues(columns []string, values []any) error {
 				_m.ProjectID = value.Int64
 			}
 		case projectuseredit.FieldLastEditedAt:
-			if value, ok := values[i].(*sql.NullTime); !ok {
+			if value, ok := values[i].(*sql.NullInt64); !ok {
 				return fmt.Errorf("unexpected type %T for field last_edited_at", values[i])
 			} else if value.Valid {
-				_m.LastEditedAt = value.Time
+				_m.LastEditedAt = value.Int64
 			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
@@ -101,7 +98,7 @@ func (_m *ProjectUserEdit) String() string {
 	builder.WriteString(fmt.Sprintf("%v", _m.ProjectID))
 	builder.WriteString(", ")
 	builder.WriteString("last_edited_at=")
-	builder.WriteString(_m.LastEditedAt.Format(time.ANSIC))
+	builder.WriteString(fmt.Sprintf("%v", _m.LastEditedAt))
 	builder.WriteByte(')')
 	return builder.String()
 }

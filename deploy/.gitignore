@@ -3,3 +3,4 @@
 dev.env
 product.env
 .*.env.*
+/env/*.env

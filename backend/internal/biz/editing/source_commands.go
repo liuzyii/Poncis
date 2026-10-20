@@ -2,8 +2,6 @@ package editing
 
 import (
 	"context"
-
-	"poncis/backend/internal/biz"
 )
 
 type EditSourceCommand struct {
@@ -18,26 +16,33 @@ func EditSource(ctx context.Context, w SourceWriter, in EditSourceCommand) (Sour
 	if err != nil {
 		return Source{}, err
 	}
-	change, err := page.Apply(in.Patch)
+	patch := in.Patch
+	requested := patch.Order
+	patch.Order = nil
+	next, err := page.Apply(patch)
 	if err != nil {
 		return Source{}, err
 	}
-	return w.StoreSource(ctx, change)
-}
-
-// EditSource runs the shared command inside one transaction that binds the signed-in identity.
-func (s *Service) EditSource(ctx context.Context, actor biz.Actor, in EditSourceCommand) (Source, error) {
-	var stored Source
-	err := s.repository.Within(ctx, actor.ID, func(w Writer) error {
-		value, err := EditSource(ctx, w, in)
+	var layout []Source
+	if requested != nil {
+		current, err := w.PageSources(ctx, page.Source.PageID)
 		if err != nil {
-			return err
+			return Source{}, err
 		}
-		stored = value
-		return nil
-	})
+		layout, err = ArrangeSources(current, map[int64]int64{in.ID: *requested})
+		if err != nil {
+			return Source{}, err
+		}
+	}
+	stored, err := w.StoreSource(ctx, next)
 	if err != nil {
 		return Source{}, err
+	}
+	if requested != nil {
+		if err = w.SetSourceOrder(ctx, page.Source.PageID, sourceIDs(layout)); err != nil {
+			return Source{}, err
+		}
+		stored.Order = *requested
 	}
 	return stored, nil
 }

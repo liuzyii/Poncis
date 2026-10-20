@@ -45,6 +45,10 @@ function accounts(patch?: (user: User) => Promise<Response>) {
 function accountRow(name: string) {
   return screen.getByText(name, { selector: "strong" }).closest<HTMLElement>('[role="row"]')!;
 }
+function chooseAction(row: HTMLElement, name: string) {
+  fireEvent.click(within(row).getByRole("button", { name: "管理" }));
+  fireEvent.click(within(row).getByRole("menuitem", { name }));
+}
 function writes(fetch: ReturnType<typeof accounts>) {
   return fetch.mock.calls.filter(([, options]) => (options as RequestInit | undefined)?.method === "PATCH");
 }
@@ -65,10 +69,10 @@ it("shows a searchable site-wide account list with self and placeholder actions 
   await screen.findByText("4 个账号");
   expect(screen.getByRole("heading", { level: 1, name: "站点管理" })).toBeTruthy();
   const own = within(accountRow(admin.name)), archived = within(accountRow(placeholder.name));
-  expect((own.getByRole("button", { name: "停用" }) as HTMLButtonElement).disabled).toBe(true);
+  expect(own.getByRole("button", { name: "修改我的密码" })).toBeTruthy();
   expect(own.queryByRole("button", { name: "重置密码" })).toBeNull();
-  expect(screen.getByText(/自己的密码请到/)).toBeTruthy();
-  expect(archived.getAllByRole("button").every(button => (button as HTMLButtonElement).disabled)).toBe(true);
+  expect(archived.getByText("不可登录")).toBeTruthy();
+  expect(archived.queryAllByRole("button")).toHaveLength(0);
   fireEvent.change(screen.getByRole("searchbox", { name: "搜索账号" }), { target: { value: "OTHER@EXAMPLE" } });
   expect(screen.getByText("1 个账号")).toBeTruthy();
   expect(screen.getByRole("table", { name: "站点账号" })).toBeTruthy();
@@ -79,14 +83,14 @@ it("shows a searchable site-wide account list with self and placeholder actions 
 
 it("shows the account and impact in a cancellable confirmation before sending one disable PATCH", async () => {
   const fetch = accounts();mount();await screen.findByText("4 个账号");
-  fireEvent.click(within(accountRow(member.name)).getByRole("button", { name: "停用" }));
+  chooseAction(accountRow(member.name), "停用账号");
   let dialog = screen.getByRole("dialog", { name: "停用 伙伴" });
   expect(within(dialog).getByText(member.email)).toBeTruthy();
   expect(within(dialog).getByText(/原文、译文与修改记录会保留/)).toBeTruthy();
   expect(writes(fetch)).toHaveLength(0);
   fireEvent.click(within(dialog).getByRole("button", { name: "取消" }));
   expect(screen.queryByRole("dialog")).toBeNull();expect(writes(fetch)).toHaveLength(0);
-  fireEvent.click(within(accountRow(member.name)).getByRole("button", { name: "停用" }));
+  chooseAction(accountRow(member.name), "停用账号");
   dialog = screen.getByRole("dialog", { name: "停用 伙伴" });
   fireEvent.click(within(dialog).getByRole("button", { name: "确认停用" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -99,7 +103,7 @@ it("shows the account and impact in a cancellable confirmation before sending on
 it("keeps a failed disable confirmation open for retry with no local account-state change", async () => {
   accounts(() => Promise.resolve(json({ error: { message: "操作未完成" } }, 500)));mount();await screen.findByText("4 个账号");
   const row = accountRow(member.name);
-  fireEvent.click(within(row).getByRole("button", { name: "停用" }));
+  chooseAction(row, "停用账号");
   fireEvent.click(screen.getByRole("button", { name: "确认停用" }));
   const dialog = await screen.findByRole("dialog", { name: "停用 伙伴" });
   await within(dialog).findByRole("alert");
@@ -109,7 +113,7 @@ it("keeps a failed disable confirmation open for retry with no local account-sta
 
 it("restores a disabled account through the existing enable action", async () => {
   const fetch = accounts();mount();await screen.findByText("4 个账号");
-  fireEvent.click(within(accountRow(stopped.name)).getByRole("button", { name: "启用" }));
+  chooseAction(accountRow(stopped.name), "启用账号");
   await waitFor(() => expect(within(accountRow(stopped.name)).getByText("正常")).toBeTruthy());
   expect(writes(fetch)[0][0]).toBe("/api/users/3");
   expect(JSON.parse((writes(fetch)[0][1] as RequestInit).body as string)).toEqual({ disabled: false });
@@ -118,16 +122,16 @@ it("restores a disabled account through the existing enable action", async () =>
 it("promotes an ordinary account after confirmation and shows its current site identity", async () => {
   const fetch = accounts();mount();await screen.findByText("4 个账号");
   const row = accountRow(member.name);
-  expect(within(accountRow(admin.name)).queryByRole("button", { name: "提拔" })).toBeNull();
-  expect((within(accountRow(stopped.name)).getByRole("button", { name: "提拔" }) as HTMLButtonElement).disabled).toBe(true);
-  fireEvent.click(within(row).getByRole("button", { name: "提拔" }));
+  expect(within(accountRow(admin.name)).queryByRole("button", { name: "管理" })).toBeNull();
+  expect(within(accountRow(stopped.name)).getByRole("button", { name: "管理" })).toBeTruthy();
+  chooseAction(row, "提拔为站点管理员");
   let dialog = screen.getByRole("dialog", { name: "提拔 伙伴" });
   expect(within(dialog).getByText(member.email)).toBeTruthy();
   expect(within(dialog).getByText(/调整团队管理员的角色/)).toBeTruthy();
   expect(writes(fetch)).toHaveLength(0);
   fireEvent.click(within(dialog).getByRole("button", { name: "取消" }));
   expect(screen.queryByRole("dialog")).toBeNull();expect(writes(fetch)).toHaveLength(0);
-  fireEvent.click(within(row).getByRole("button", { name: "提拔" }));
+  chooseAction(row, "提拔为站点管理员");
   dialog = screen.getByRole("dialog", { name: "提拔 伙伴" });
   fireEvent.click(within(dialog).getByRole("button", { name: "确认提拔" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -135,18 +139,31 @@ it("promotes an ordinary account after confirmation and shows its current site i
   expect(writes(fetch)[0][0]).toBe("/api/users/2");
   expect(JSON.parse((writes(fetch)[0][1] as RequestInit).body as string)).toEqual({ admin: true });
   await waitFor(() => expect(within(accountRow(member.name)).getByText("站点管理员")).toBeTruthy());
-  expect(within(accountRow(member.name)).queryByRole("button", { name: "提拔" })).toBeNull();
+  fireEvent.click(within(accountRow(member.name)).getByRole("button", { name: "管理" }));
+  expect(within(accountRow(member.name)).queryByRole("menuitem", { name: "提拔为站点管理员" })).toBeNull();
 });
 
 it("keeps a failed promotion open and leaves the account ordinary", async () => {
   accounts(() => Promise.resolve(json({ error: { message: "操作未完成" } }, 500)));mount();await screen.findByText("4 个账号");
   const row = accountRow(member.name);
-  fireEvent.click(within(row).getByRole("button", { name: "提拔" }));
+  chooseAction(row, "提拔为站点管理员");
   fireEvent.click(screen.getByRole("button", { name: "确认提拔" }));
   const dialog = await screen.findByRole("dialog", { name: "提拔 伙伴" });
   await within(dialog).findByRole("alert");
   expect(within(row).getByText("普通账号")).toBeTruthy();
   expect((within(dialog).getByRole("button", { name: "确认提拔" }) as HTMLButtonElement).disabled).toBe(false);
+});
+
+it("ignores a late promotion after the login identity changes", async () => {
+  let finish!: (response: Response) => void;
+  accounts(() => new Promise<Response>(resolve => { finish = resolve; }));mount();await screen.findByText("4 个账号");
+  chooseAction(accountRow(member.name), "提拔为站点管理员");
+  fireEvent.click(screen.getByRole("button", { name: "确认提拔" }));
+  await waitFor(() => expect(finish).toBeDefined());
+  act(() => useWorkspace.setState(state => ({ identityVersion: state.identityVersion + 1 })));
+  await act(async () => finish(json({ ...member, admin: true })));
+  expect(screen.queryByText("已将 伙伴 设为站点管理员。")).toBeNull();
+  expect(within(accountRow(member.name)).getByText("普通账号")).toBeTruthy();
 });
 
 it("reuses account creation on the separate page and sends only the existing create contract", async () => {

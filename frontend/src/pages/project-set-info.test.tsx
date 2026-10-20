@@ -78,9 +78,8 @@ it("does not replace new-account settings with an old account's late save receip
  expect(screen.queryByText("项目集设置已保存。")).toBeNull();
 });
 function languagesReadOnly() {
-  expect(screen.getAllByRole("combobox")).toHaveLength(2);
-  expect((screen.getByLabelText("原文语言") as HTMLButtonElement).disabled).toBe(true);
-  expect((screen.getByLabelText("目标语言") as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.queryAllByRole("combobox")).toHaveLength(0);
+  expect(screen.getByText("日语 → 繁体中文")).toBeTruthy();
 }
 async function languagesEditable() {
   await waitFor(() => {
@@ -100,13 +99,14 @@ async function chooseLanguage(name: string, label: string) {
 }
 
 it("keeps populated work languages read-only while saving metadata with its displayed version", async () => {
-  mount(<ProjectSetSettingsForm projectSet={work} editable languageEditable={false} />);
+  const { client } = mount(<ProjectSetSettingsForm projectSet={work} editable languageEditable={false} />);
+  const recentKey = ["recent-projects", "owner-team", "work"];
+  client.setQueryData(recentKey, []);
   languagesReadOnly();
-  expect(screen.getByLabelText("原文语言").textContent).toBe("日语");
-  expect(screen.getByLabelText("目标语言").textContent).toBe("繁体中文");
   fireEvent.change(screen.getByLabelText("项目集名称"), { target: { value: "东京故事新版" } });
   fireEvent.click(screen.getByRole("button", { name: "保存设置" }));
   await screen.findByText("项目集设置已保存。");
+  expect(client.getQueryState(recentKey)?.isInvalidated).toBe(true);
   expect(patches()).toHaveLength(1);
   const [path, options] = patches()[0];
   expect(path).toBe("/api/project-sets/work");
@@ -142,6 +142,8 @@ it("shows a reader the inherited languages and metadata without a write control"
 
 it("preserves a versioned draft until explicitly reloaded before saving against the newer version", async () => {
   const view = mount(<ProjectSetSettingsForm projectSet={work} editable languageEditable />);
+  const recentKey = ["recent-projects", "owner-team", "work-reload"];
+  view.client.setQueryData(recentKey, []);
   fireEvent.change(screen.getByLabelText("项目集名称"), { target: { value: "未保存的名称" } });
   await chooseLanguage("原文语言", "英语");
   const latest = { ...work, name: "远端名称", description: "远端说明", source_language: "ko", version: 8 };
@@ -159,6 +161,7 @@ it("preserves a versioned draft until explicitly reloaded before saving against 
   await waitFor(() => expect((screen.getByLabelText("项目集名称") as HTMLInputElement).value).toBe("远端名称"));
   expect((screen.getByLabelText("说明") as HTMLTextAreaElement).value).toBe("远端说明");
   expect(screen.getByLabelText("原文语言").textContent).toBe("韩语");
+  expect(view.client.getQueryState(recentKey)?.isInvalidated).toBe(false);
   fireEvent.change(screen.getByLabelText("项目集名称"), { target: { value: "核对后的名称" } });
   fireEvent.click(screen.getByRole("button", { name: "保存设置" }));
   await waitFor(() => expect(patches()).toHaveLength(1));

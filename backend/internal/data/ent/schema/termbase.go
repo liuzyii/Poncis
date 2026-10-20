@@ -11,14 +11,13 @@ import (
 type TermBase struct{ ent.Schema }
 
 func (TermBase) Annotations() []schema.Annotation {
-	return []schema.Annotation{entsql.Annotation{Table: "term_bases"}}
+	return []schema.Annotation{entsql.Annotation{Table: "term_base"}}
 }
 
 func (TermBase) Fields() []ent.Field {
 	return []ent.Field{
 		field.Int64("id").Positive().Immutable(),
 		field.Int64("project_set_id"),
-		field.Time("edit_time").Optional(),
 		field.Int64("version").Optional(),
 	}
 }

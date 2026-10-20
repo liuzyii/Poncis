@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight } from "lucide-react";
 import { api } from "../lib/api";
@@ -9,8 +9,10 @@ import type { User } from "../lib/types";
 import { Button, ErrorNotice, Logo } from "../components/ui";
 import { EmailField, PasswordField } from "../components/auth-fields";
 import "./login.css";
+import { loginReturn } from "../lib/login-return";
 
 export function LoginPage() {
+  const search = useSearch({ strict: false }) as { returnTo?: string };
   const [email, setEmail] = useState(""),
     [password, setPassword] = useState(""),
     navigate = useNavigate(),
@@ -25,7 +27,9 @@ export function LoginPage() {
       client.clear();
       useWorkspace.getState().setUser(user);
       client.setQueryData(["me"], user);
-      void navigate({ to: "/overview" });
+      const destination = loginReturn(search.returnTo);
+      if (destination) void navigate({ href: destination, replace: true });
+      else void navigate({ to: "/overview" });
     },
   });
   const submit = (e: FormEvent) => {
@@ -55,7 +59,6 @@ export function LoginPage() {
           <div className="login-form-content">
             <header className="login-heading">
               <h1 id="login-heading">登录</h1>
-              <p>使用你的账号，进入团队工作空间。</p>
             </header>
             <form onSubmit={submit} noValidate>
               <EmailField
@@ -79,6 +82,7 @@ export function LoginPage() {
               <ErrorNotice error={login.error} />
               <Button
                 type="submit"
+                variant="primary"
                 busy={login.isPending}
                 className="login-primary-action"
               >

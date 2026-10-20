@@ -24,7 +24,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-const project: Project = { id: "chapter", team_id: "team", project_set_id: "work", name: "第一话", description: "", source_language: "ja", tags: [], status: "active", version: 1, created_at: "2026-10-11T00:00:00Z" };
+const project: Project = { id: "chapter", team_id: "team", project_set_id: "work", name: "第一话", description: "", source_language: "ja", status: "active", version: 1, created_at: "2026-10-11T00:00:00Z" };
 const roles: Role[] = [
   { id: "owner", name: "创建者", permissions: ["project.read", "members.manage"], management_level: 900, template_code: "creator", version: 1 },
   { id: "reader", name: "阅读者", permissions: ["project.read"], management_level: 100, template_code: "reader", version: 1 },
@@ -70,6 +70,22 @@ it("does not close a new team's removal confirmation when an earlier team's writ
  fireEvent.click(screen.getByRole("button",{name:"确认移出"}));
  await waitFor(()=>expect(fetch.mock.calls.some(([,options])=>options?.method==="PUT")).toBe(true));
  act(()=>useWorkspace.getState().setActiveTeam("other-team"));
+ await waitFor(()=>expect(screen.queryByRole("dialog",{name:"移出团队"})).toBeNull());
+ fireEvent.click(screen.getByRole("button",{name:"移出团队"}));
+ await act(async()=>finish(new Response(null,{status:204})));
+ expect(screen.getByRole("dialog",{name:"移出团队"})).toBeTruthy();
+});
+
+it("does not close a new removal confirmation after the login identity changes",async()=>{
+ let finish!:(response:Response)=>void;
+ setup();const fetch=vi.spyOn(globalThis,"fetch").mockImplementation(async(_url,options)=>{
+  if(options?.method==="PUT")return new Promise<Response>(resolve=>{finish=resolve;});
+  return new Response(JSON.stringify([]));
+ });
+ fireEvent.click(screen.getByRole("button",{name:"移出团队"}));
+ fireEvent.click(screen.getByRole("button",{name:"确认移出"}));
+ await waitFor(()=>expect(fetch.mock.calls.some(([,options])=>options?.method==="PUT")).toBe(true));
+ act(()=>useWorkspace.setState(state=>({identityVersion:state.identityVersion+1})));
  await waitFor(()=>expect(screen.queryByRole("dialog",{name:"移出团队"})).toBeNull());
  fireEvent.click(screen.getByRole("button",{name:"移出团队"}));
  await act(async()=>finish(new Response(null,{status:204})));
@@ -144,8 +160,9 @@ it("shows concise cards with expandable named capabilities and retains custom ro
   fireEvent.click(screen.getByRole("tab", { name: "角色与权限" }));
   const card = screen.getByRole("heading", { name: "特约翻译" }).closest("article")!;
   expect(card.textContent).not.toContain("管理级别");
-  expect(card.querySelector(".role-card-summary")?.textContent).toBe("查看项目 · 编辑译文 · 校对译文");
+  expect(within(card.querySelector(".role-comparison") as HTMLElement).getAllByText("允许")).toHaveLength(2);
   const details = card.querySelector("details")!;
+  expect(details.querySelector("summary")?.textContent).toBe("完整权限4 项");
   expect(details.open).toBe(false);
   fireEvent.click(within(card).getByText("完整权限"));
   expect(details.open).toBe(true);

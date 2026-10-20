@@ -20,8 +20,8 @@ type Team struct {
 	Name string `json:"name,omitempty"`
 	// Description holds the value of the "description" field.
 	Description string `json:"description,omitempty"`
-	// AvatarAssetID holds the value of the "avatar_asset_id" field.
-	AvatarAssetID *int64 `json:"avatar_asset_id,omitempty"`
+	// JoinPolicy holds the value of the "join_policy" field.
+	JoinPolicy string `json:"join_policy,omitempty"`
 	// Version holds the value of the "version" field.
 	Version      int64 `json:"version,omitempty"`
 	selectValues sql.SelectValues
@@ -32,9 +32,9 @@ func (*Team) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case team.FieldID, team.FieldAvatarAssetID, team.FieldVersion:
+		case team.FieldID, team.FieldVersion:
 			values[i] = new(sql.NullInt64)
-		case team.FieldName, team.FieldDescription:
+		case team.FieldName, team.FieldDescription, team.FieldJoinPolicy:
 			values[i] = new(sql.NullString)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -69,12 +69,11 @@ func (_m *Team) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.Description = value.String
 			}
-		case team.FieldAvatarAssetID:
-			if value, ok := values[i].(*sql.NullInt64); !ok {
-				return fmt.Errorf("unexpected type %T for field avatar_asset_id", values[i])
+		case team.FieldJoinPolicy:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field join_policy", values[i])
 			} else if value.Valid {
-				_m.AvatarAssetID = new(int64)
-				*_m.AvatarAssetID = value.Int64
+				_m.JoinPolicy = value.String
 			}
 		case team.FieldVersion:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
@@ -124,10 +123,8 @@ func (_m *Team) String() string {
 	builder.WriteString("description=")
 	builder.WriteString(_m.Description)
 	builder.WriteString(", ")
-	if v := _m.AvatarAssetID; v != nil {
-		builder.WriteString("avatar_asset_id=")
-		builder.WriteString(fmt.Sprintf("%v", *v))
-	}
+	builder.WriteString("join_policy=")
+	builder.WriteString(_m.JoinPolicy)
 	builder.WriteString(", ")
 	builder.WriteString("version=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Version))

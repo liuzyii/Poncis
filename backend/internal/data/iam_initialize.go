@@ -25,9 +25,9 @@ func (w *scopeInitializer) Scope() iam.Scope { return w.scope }
 // The role is brand new, so its permissions are inserted directly, and a duplicate is a real fault.
 func (w *scopeInitializer) CreateTemplate(ctx context.Context, template iam.RoleTemplate) (int64, error) {
 	client := postgres.ORM(w.tx)
-	// The database owns defaults; only the mapped columns are written.
+	// The database owns defaults; only the mapped columns are written. The parent column is the
+	// single source of the role scope.
 	create := client.Role.Create().
-		SetScope(w.scope.Kind).
 		SetTemplateCode(template.Code).
 		SetName(template.Name).
 		SetManagementLevel(template.Level)

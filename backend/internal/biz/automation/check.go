@@ -14,10 +14,8 @@ import (
 const maxCheckFindings = 300
 
 type CheckRequest struct {
-	FileID        int64
-	FileVersionID int64
-	TargetID      int64
-	Drafts        []CheckDraft
+	PageID int64
+	Drafts []CheckDraft
 }
 
 type CheckDraft struct {
@@ -29,18 +27,15 @@ type CheckDraft struct {
 // CheckLine preserves the saved baseline and records any draft override inspected by the model.
 // The client compares both before placing a suggestion in its current draft.
 type CheckLine struct {
-	SourceID                     int64
-	SourceTextVersion            int64
-	Source                       string
-	TranslationID                int64
-	TranslationVersion           int64
-	TranslationSourceTextVersion int64
-	Target                       string
-	CheckedSource                *string
-	CheckedTarget                *string
+	SourceID      int64
+	Source        string
+	TranslationID int64
+	Target        string
+	CheckedSource *string
+	CheckedTarget *string
 }
 
-// CheckSnapshot contains only live required lines; the reader excludes archived/ignored/separator
+// CheckSnapshot contains only required lines; the reader excludes derived separators
 // lines and captures the page, language pair, current translations and terms in one read snapshot.
 type CheckSnapshot struct {
 	Page            editing.PageState
@@ -88,9 +83,7 @@ type CheckSkipped struct {
 }
 
 type CheckReport struct {
-	FileID            int64
-	FileVersionID     int64
-	TargetID          int64
+	PageID            int64
 	TermBaseID        int64
 	TermBaseVersion   int64
 	Lines             []CheckLine
@@ -116,30 +109,27 @@ func NewCheckService(repository CheckRepository, checker TextChecker) (*CheckSer
 }
 
 func (s *CheckService) Check(ctx context.Context, in CheckRequest) (CheckReport, error) {
-	if in.FileID <= 0 || in.FileVersionID <= 0 || in.TargetID <= 0 {
-		return CheckReport{}, &biz.Error{Code: biz.CodeInvalid, Message: "File, active version and target are required"}
+	if in.PageID <= 0 {
+		return CheckReport{}, &biz.Error{Code: biz.CodeInvalid, Message: "page_id is required"}
 	}
 	snapshot, err := s.repository.CheckSnapshot(ctx, in)
 	if err != nil {
 		return CheckReport{}, err
 	}
-	if snapshot.Page.File.ID != in.FileID || snapshot.Page.Version.ID != in.FileVersionID || snapshot.Page.File.ProjectID != snapshot.LanguagePair.ProjectID {
+	if snapshot.Page.Page.ID != in.PageID || snapshot.Page.Page.ProjectID != snapshot.LanguagePair.ProjectID {
 		return CheckReport{}, &biz.Error{Code: biz.CodeInvalid, Message: "Text check scope does not match the page"}
 	}
 	if err := snapshot.Page.Writable(); err != nil {
 		return CheckReport{}, err
 	}
-	if snapshot.Page.Version.NoText {
-		return CheckReport{}, &biz.Error{Code: biz.CodeConflict, Message: "Page is marked as having no translatable text"}
-	}
-	if snapshot.Page.File.Kind != "image" && snapshot.Page.File.Kind != "text" {
+	if snapshot.Page.Page.Kind != "image" && snapshot.Page.Page.Kind != "text" {
 		return CheckReport{}, &biz.Error{Code: biz.CodeInvalid, Message: "File is not translatable"}
 	}
 	drafts, err := checkDrafts(in.Drafts, snapshot.Lines)
 	if err != nil {
 		return CheckReport{}, err
 	}
-	result := CheckReport{FileID: in.FileID, FileVersionID: in.FileVersionID, TargetID: in.TargetID,
+	result := CheckReport{PageID: in.PageID,
 		TermBaseID: snapshot.TermBaseID, TermBaseVersion: snapshot.TermBaseVersion,
 		Lines: []CheckLine{}, Findings: []CheckFinding{}}
 	effective := []CheckLine{}
@@ -160,8 +150,6 @@ func (s *CheckService) Check(ctx context.Context, in CheckRequest) (CheckReport,
 			result.Skipped.Missing++
 		case strings.TrimSpace(checked.Target) == "":
 			result.Skipped.Blank++
-		case draft.Target == nil && line.TranslationSourceTextVersion != line.SourceTextVersion:
-			result.Skipped.Stale++
 		default:
 			result.Lines = append(result.Lines, line)
 			effective = append(effective, checked)

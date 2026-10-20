@@ -42,11 +42,12 @@ type RequestWriter interface {
 	DefaultReaderRole(context.Context) (Role, error)
 	Member(context.Context, int64) (*Membership, error)
 	StoreMember(context.Context, int64, int64, bool, *Membership) (Membership, error)
+	ClosePendingForMember(context.Context, int64) error
 	Subject(context.Context, int64) (MembershipSubject, error)
 	Grantor(context.Context, int64) (RequestGrantor, error)
 	Request(context.Context, int64) (MembershipRequest, error)
 	Create(context.Context, string, int64, int64, *int64) (MembershipRequest, error)
-	Decide(context.Context, MembershipRequest, int64, string, *int64) (MembershipRequest, error)
+	Decide(context.Context, MembershipRequest, string, *int64) (MembershipRequest, error)
 }
 type RequestCommands interface {
 	WithinRequest(context.Context, Scope, func(RequestWriter) error) error
@@ -142,7 +143,7 @@ func (s *RequestCommandService) Settings(ctx context.Context, scope Scope, in Se
 	if err := ValidateJoinScope(scope); err != nil {
 		return JoinSettings{}, err
 	}
-	if in.Policy != "closed" && in.Policy != "approval" {
+	if in.Policy != "closed" && in.Policy != "approval" && in.Policy != "open" {
 		return JoinSettings{}, &biz.Error{Code: biz.CodeInvalid, Message: "Invalid join policy"}
 	}
 	if in.ExpectedVersion < 0 {
@@ -199,31 +200,57 @@ func (s *RequestCommandService) Invite(ctx context.Context, actor biz.Actor, sco
 	return created, nil
 }
 
-// Apply stores the caller's own application. Only the host's policy decides whether applications
-// are accepted at all; no management capability is involved.
-func (s *RequestCommandService) Apply(ctx context.Context, actor biz.Actor, scope Scope) (MembershipRequest, error) {
+// Apply admits the caller by the host's current join policy. Closed refuses; approval creates a
+// pending application; open grants the default reader role immediately in the same transaction and
+// withdraws this account's other pending requests so no stale application survives the join.
+func (s *RequestCommandService) Apply(ctx context.Context, actor biz.Actor, scope Scope) (JoinResult, error) {
 	if err := ValidateJoinScope(scope); err != nil {
-		return MembershipRequest{}, err
+		return JoinResult{}, err
 	}
-	var created MembershipRequest
+	var result JoinResult
 	err := s.repository.WithinRequest(ctx, scope, func(w RequestWriter) error {
 		settings, err := w.Settings(ctx)
 		if err != nil {
 			return err
 		}
-		if settings.Policy != "approval" {
-			return &biz.Error{Code: biz.CodeConflict, Reason: "join_closed", Message: "This scope is not accepting applications"}
+		switch settings.Policy {
+		case "closed":
+			return &biz.Error{Code: biz.CodeConflict, Reason: "join_closed", Message: "This scope is not accepting members"}
+		case "approval":
+			if _, err = requestRecipient(ctx, w, actor.ID); err != nil {
+				return err
+			}
+			created, err := w.Create(ctx, "application", actor.ID, actor.ID, nil)
+			if err != nil {
+				return err
+			}
+			result = JoinResult{Request: &created}
+			return nil
+		case "open":
+			current, err := requestRecipient(ctx, w, actor.ID)
+			if err != nil {
+				return err
+			}
+			role, err := w.DefaultReaderRole(ctx)
+			if err != nil {
+				return err
+			}
+			if _, err = w.StoreMember(ctx, actor.ID, role.ID, true, current); err != nil {
+				return err
+			}
+			if err = w.ClosePendingForMember(ctx, actor.ID); err != nil {
+				return err
+			}
+			result = JoinResult{Joined: true}
+			return nil
+		default:
+			return &biz.Error{Code: biz.CodeConflict, Reason: "join_closed", Message: "This scope is not accepting members"}
 		}
-		if _, err = requestRecipient(ctx, w, actor.ID); err != nil {
-			return err
-		}
-		created, err = w.Create(ctx, "application", actor.ID, actor.ID, nil)
-		return err
 	})
 	if err != nil {
-		return MembershipRequest{}, err
+		return JoinResult{}, err
 	}
-	return created, nil
+	return result, nil
 }
 
 // Decide accepts, rejects or withdraws one request. The record is locked first, the decision policy
@@ -314,7 +341,7 @@ func (s *RequestCommandService) Decide(ctx context.Context, actor biz.Actor, sco
 		default:
 			return &biz.Error{Code: biz.CodeInvalid, Message: "Invalid decision"}
 		}
-		decided, err = w.Decide(ctx, current, actor.ID, status, roleID)
+		decided, err = w.Decide(ctx, current, status, roleID)
 		if err != nil {
 			return err
 		}

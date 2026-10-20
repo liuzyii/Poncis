@@ -4,37 +4,17 @@ import (
 	"context"
 
 	"poncis/backend/internal/biz"
+	"poncis/backend/internal/biz/tasks"
 )
 
 // Retry admits one failed task again. Only its initiator, or an administrator, may ask for it, and
 // only a failed task is retryable: the locked row decides both.
 func (s *Service) Retry(ctx context.Context, actor biz.Actor, id int64) (PrefillTask, error) {
-	var value PrefillTask
-	err := s.repository.Within(ctx, actor.ID, func(w Writer) error {
-		current, err := w.LockTask(ctx, id)
-		if err != nil {
-			return err
-		}
-		if current.InitiatedBy != actor.ID && !actor.Admin {
-			return &biz.Error{Code: biz.CodeForbidden, Message: "Permission denied"}
-		}
-		if current.Status != "failed" {
-			return &biz.Error{Code: biz.CodeConflict, Message: "Only failed tasks can be retried"}
-		}
-		page, err := w.LockPage(ctx, current.FileVersionID)
-		if err != nil {
-			return err
-		}
-		if err = page.Writable(); err != nil {
-			return err
-		}
-		value, err = w.RetryTask(ctx, current)
-		return err
-	})
+	ids, _, err := s.RetryPrefillBatch(ctx, actor, []int64{id}, tasks.Record{})
 	if err != nil {
 		return PrefillTask{}, err
 	}
-	return value, nil
+	return s.repository.Task(ctx, ids[0])
 }
 
 // Cancel stops one admitted prefill; a finished task refuses cancellation.
@@ -45,11 +25,8 @@ func (s *Service) Cancel(ctx context.Context, actor biz.Actor, id int64) (Prefil
 		if err != nil {
 			return err
 		}
-		if current.InitiatedBy != actor.ID && !actor.Admin {
-			return &biz.Error{Code: biz.CodeForbidden, Message: "Permission denied"}
-		}
-		if current.Status == "succeeded" {
-			return &biz.Error{Code: biz.CodeConflict, Message: "Task already finished"}
+		if err = current.Base.CheckCancel(actor); err != nil {
+			return err
 		}
 		value, err = w.CancelTask(ctx, current)
 		return err
@@ -58,4 +35,21 @@ func (s *Service) Cancel(ctx context.Context, actor biz.Actor, id int64) (Prefil
 		return PrefillTask{}, err
 	}
 	return value, nil
+}
+
+// A lost worker closes its existing receipt. A paid retry is a separate,
+// explicit admission, rather than an invisible queue redelivery of that input.
+func (s *Service) RecoverInterruptedPrefill(ctx context.Context, id int64) error {
+	return recoverPageExecution(ctx, id, tasks.KindPrefill, prefillExecution{s})
+}
+func (s *Service) RecoverInterruptedAnalysis(ctx context.Context, id int64) error {
+	return recoverPageExecution(ctx, id, tasks.KindAnalysis, analysisExecution{s})
+}
+
+// Exhausted queue delivery closes its existing receipt without repeating inference.
+func (s *Service) SettlePrefillFailure(ctx context.Context, id int64) error {
+	return closePageExecution(ctx, id, tasks.KindPrefill, "execution_interrupted", s.repository.FailTask)
+}
+func (s *Service) SettleAnalysisFailure(ctx context.Context, id int64) error {
+	return closePageExecution(ctx, id, tasks.KindAnalysis, "execution_interrupted", s.repository.FailAnalysis)
 }

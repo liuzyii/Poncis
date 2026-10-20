@@ -11,13 +11,12 @@ import (
 type Role struct{ ent.Schema }
 
 func (Role) Annotations() []schema.Annotation {
-	return []schema.Annotation{entsql.Annotation{Table: "roles"}}
+	return []schema.Annotation{entsql.Annotation{Table: "role"}}
 }
 
 func (Role) Fields() []ent.Field {
 	return []ent.Field{
 		field.Int64("id").Positive().Immutable(),
-		field.String("scope"),
 		field.Int64("team_id").Optional().Nillable(),
 		field.Int64("project_id").Optional().Nillable(),
 		field.String("template_code").Optional().Nillable(),

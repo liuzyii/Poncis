@@ -35,7 +35,7 @@ func NewTeamRepository(db *pgxpool.Pool) (*TeamRepository, error) {
 
 // teamValue projects the stored team.
 func teamValue(row *entmodel.Team) iam.Team {
-	return iam.Team{ID: row.ID, Name: row.Name, Description: row.Description, Version: row.Version}
+	return iam.Team{ID: row.ID, Name: row.Name, Description: row.Description, JoinPolicy: row.JoinPolicy, Version: row.Version}
 }
 
 // Teams lists teams by ascending identifier. A viewer who is not an administrator only sees teams

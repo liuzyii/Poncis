@@ -1,9 +1,42 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
-import { api, ApiError, errorMessage, listAll, listPage } from "./api";
+import { api, ApiError, errorMessage, listAll, listPage, sessionExpiredEvent } from "./api";
 import { useWorkspace } from "./store";
+const user = { id: "reader", name: "读者", email: "reader@example.test", admin: false, disabled: false, is_placeholder: false };
 beforeEach(() => useWorkspace.getState().reset());
 afterEach(() => vi.restoreAllMocks());
 describe("HTTP contract", () => {
+  it("announces an ordinary request's 401 for the current signed-in identity", async () => {
+    useWorkspace.getState().setUser(user);
+    const identityVersion = useWorkspace.getState().identityVersion;
+    const dispatch = vi.spyOn(window, "dispatchEvent");
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 401 }));
+    await expect(api("/projects/8/edits", { method: "POST", body: {} })).rejects.toMatchObject({ status: 401 });
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: sessionExpiredEvent, detail: identityVersion }));
+  });
+  it.each([
+    ["/auth/login?returnTo=%2Fprojects", 401],
+    ["/projects/8", 503],
+  ])("does not expire a session for %s returning %s", async (path, status) => {
+    useWorkspace.getState().setUser(user);
+    const dispatch = vi.spyOn(window, "dispatchEvent");
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status }));
+    await expect(api(path)).rejects.toMatchObject({ status });
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(useWorkspace.getState().user).toEqual(user);
+  });
+  it.each(["reader", "other"])("ignores a late 401 after a new login as %s", async id => {
+    useWorkspace.getState().setUser(user);
+    let finish!: (response: Response) => void;
+    vi.spyOn(globalThis, "fetch").mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    const dispatch = vi.spyOn(window, "dispatchEvent");
+    const request = api("/projects/8");
+    useWorkspace.getState().reset();
+    useWorkspace.getState().setUser({ ...user, id });
+    finish(new Response(null, { status: 401 }));
+    await expect(request).rejects.toMatchObject({ status: 401 });
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(useWorkspace.getState().user?.id).toBe(id);
+  });
   it.each([
     ["/auth/login", "邮箱或密码不正确。"],
     ["/projects/8/exports", "登录已过期，请重新登录。"],

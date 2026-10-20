@@ -13,7 +13,7 @@ func (a *API) authorize() gin.HandlerFunc {
 		a.authorizeIdentity, a.authorizeEditing, a.authorizeDocuments, a.authorizeTerminology,
 		a.authorizeTeams, a.authorizeManagement, a.authorizeProjectReads, a.authorizeProjectConfig,
 		a.authorizeProjectCreation, a.authorizeRequestReads, a.authorizeRequestWrites,
-		a.authorizeDeliveryDomain, a.authorizeAutomation, a.authorizeTextChecks,
+		a.authorizeDeliveryDomain, a.authorizeAutomation, a.authorizeTextChecks, a.authorizeTasks,
 	}
 	return func(c *gin.Context) {
 		for _, policy := range policies {

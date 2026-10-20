@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"poncis/backend/internal/data/ent/membershiprequest"
-	"time"
 
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
@@ -41,20 +40,6 @@ func (_c *MembershipRequestCreate) SetUserID(v int64) *MembershipRequestCreate {
 // SetCreatedBy sets the "created_by" field.
 func (_c *MembershipRequestCreate) SetCreatedBy(v int64) *MembershipRequestCreate {
 	_c.mutation.SetCreatedBy(v)
-	return _c
-}
-
-// SetCreatorNameSnapshot sets the "creator_name_snapshot" field.
-func (_c *MembershipRequestCreate) SetCreatorNameSnapshot(v string) *MembershipRequestCreate {
-	_c.mutation.SetCreatorNameSnapshot(v)
-	return _c
-}
-
-// SetNillableCreatorNameSnapshot sets the "creator_name_snapshot" field if the given value is not nil.
-func (_c *MembershipRequestCreate) SetNillableCreatorNameSnapshot(v *string) *MembershipRequestCreate {
-	if v != nil {
-		_c.SetCreatorNameSnapshot(*v)
-	}
 	return _c
 }
 
@@ -101,13 +86,13 @@ func (_c *MembershipRequestCreate) SetNillableVersion(v *int64) *MembershipReque
 }
 
 // SetCreatedAt sets the "created_at" field.
-func (_c *MembershipRequestCreate) SetCreatedAt(v time.Time) *MembershipRequestCreate {
+func (_c *MembershipRequestCreate) SetCreatedAt(v int64) *MembershipRequestCreate {
 	_c.mutation.SetCreatedAt(v)
 	return _c
 }
 
 // SetNillableCreatedAt sets the "created_at" field if the given value is not nil.
-func (_c *MembershipRequestCreate) SetNillableCreatedAt(v *time.Time) *MembershipRequestCreate {
+func (_c *MembershipRequestCreate) SetNillableCreatedAt(v *int64) *MembershipRequestCreate {
 	if v != nil {
 		_c.SetCreatedAt(*v)
 	}
@@ -115,33 +100,19 @@ func (_c *MembershipRequestCreate) SetNillableCreatedAt(v *time.Time) *Membershi
 }
 
 // SetExpiresAt sets the "expires_at" field.
-func (_c *MembershipRequestCreate) SetExpiresAt(v time.Time) *MembershipRequestCreate {
+func (_c *MembershipRequestCreate) SetExpiresAt(v int64) *MembershipRequestCreate {
 	_c.mutation.SetExpiresAt(v)
 	return _c
 }
 
-// SetDecidedBy sets the "decided_by" field.
-func (_c *MembershipRequestCreate) SetDecidedBy(v int64) *MembershipRequestCreate {
-	_c.mutation.SetDecidedBy(v)
-	return _c
-}
-
-// SetNillableDecidedBy sets the "decided_by" field if the given value is not nil.
-func (_c *MembershipRequestCreate) SetNillableDecidedBy(v *int64) *MembershipRequestCreate {
-	if v != nil {
-		_c.SetDecidedBy(*v)
-	}
-	return _c
-}
-
 // SetDecidedAt sets the "decided_at" field.
-func (_c *MembershipRequestCreate) SetDecidedAt(v time.Time) *MembershipRequestCreate {
+func (_c *MembershipRequestCreate) SetDecidedAt(v int64) *MembershipRequestCreate {
 	_c.mutation.SetDecidedAt(v)
 	return _c
 }
 
 // SetNillableDecidedAt sets the "decided_at" field if the given value is not nil.
-func (_c *MembershipRequestCreate) SetNillableDecidedAt(v *time.Time) *MembershipRequestCreate {
+func (_c *MembershipRequestCreate) SetNillableDecidedAt(v *int64) *MembershipRequestCreate {
 	if v != nil {
 		_c.SetDecidedAt(*v)
 	}
@@ -161,7 +132,6 @@ func (_c *MembershipRequestCreate) Mutation() *MembershipRequestMutation {
 
 // Save creates the MembershipRequest in the database.
 func (_c *MembershipRequestCreate) Save(ctx context.Context) (*MembershipRequest, error) {
-	_c.defaults()
 	return withHooks(ctx, _c.sqlSave, _c.mutation, _c.hooks)
 }
 
@@ -187,14 +157,6 @@ func (_c *MembershipRequestCreate) ExecX(ctx context.Context) {
 	}
 }
 
-// defaults sets the default values of the builder before save.
-func (_c *MembershipRequestCreate) defaults() {
-	if _, ok := _c.mutation.CreatorNameSnapshot(); !ok {
-		v := membershiprequest.DefaultCreatorNameSnapshot
-		_c.mutation.SetCreatorNameSnapshot(v)
-	}
-}
-
 // check runs all checks and user-defined validators on the builder.
 func (_c *MembershipRequestCreate) check() error {
 	if _, ok := _c.mutation.Kind(); !ok {
@@ -213,9 +175,6 @@ func (_c *MembershipRequestCreate) check() error {
 	}
 	if _, ok := _c.mutation.CreatedBy(); !ok {
 		return &ValidationError{Name: "created_by", err: errors.New(`ent: missing required field "MembershipRequest.created_by"`)}
-	}
-	if _, ok := _c.mutation.CreatorNameSnapshot(); !ok {
-		return &ValidationError{Name: "creator_name_snapshot", err: errors.New(`ent: missing required field "MembershipRequest.creator_name_snapshot"`)}
 	}
 	if _, ok := _c.mutation.ExpiresAt(); !ok {
 		return &ValidationError{Name: "expires_at", err: errors.New(`ent: missing required field "MembershipRequest.expires_at"`)}
@@ -273,10 +232,6 @@ func (_c *MembershipRequestCreate) createSpec() (*MembershipRequest, *sqlgraph.C
 		_spec.SetField(membershiprequest.FieldCreatedBy, field.TypeInt64, value)
 		_node.CreatedBy = value
 	}
-	if value, ok := _c.mutation.CreatorNameSnapshot(); ok {
-		_spec.SetField(membershiprequest.FieldCreatorNameSnapshot, field.TypeString, value)
-		_node.CreatorNameSnapshot = value
-	}
 	if value, ok := _c.mutation.RoleID(); ok {
 		_spec.SetField(membershiprequest.FieldRoleID, field.TypeInt64, value)
 		_node.RoleID = &value
@@ -290,19 +245,15 @@ func (_c *MembershipRequestCreate) createSpec() (*MembershipRequest, *sqlgraph.C
 		_node.Version = value
 	}
 	if value, ok := _c.mutation.CreatedAt(); ok {
-		_spec.SetField(membershiprequest.FieldCreatedAt, field.TypeTime, value)
+		_spec.SetField(membershiprequest.FieldCreatedAt, field.TypeInt64, value)
 		_node.CreatedAt = value
 	}
 	if value, ok := _c.mutation.ExpiresAt(); ok {
-		_spec.SetField(membershiprequest.FieldExpiresAt, field.TypeTime, value)
+		_spec.SetField(membershiprequest.FieldExpiresAt, field.TypeInt64, value)
 		_node.ExpiresAt = value
 	}
-	if value, ok := _c.mutation.DecidedBy(); ok {
-		_spec.SetField(membershiprequest.FieldDecidedBy, field.TypeInt64, value)
-		_node.DecidedBy = &value
-	}
 	if value, ok := _c.mutation.DecidedAt(); ok {
-		_spec.SetField(membershiprequest.FieldDecidedAt, field.TypeTime, value)
+		_spec.SetField(membershiprequest.FieldDecidedAt, field.TypeInt64, value)
 		_node.DecidedAt = &value
 	}
 	return _node, _spec
@@ -326,7 +277,6 @@ func (_c *MembershipRequestCreateBulk) Save(ctx context.Context) ([]*MembershipR
 	for i := range _c.builders {
 		func(i int, root context.Context) {
 			builder := _c.builders[i]
-			builder.defaults()
 			var mut Mutator = MutateFunc(func(ctx context.Context, m Mutation) (Value, error) {
 				mutation, ok := m.(*MembershipRequestMutation)
 				if !ok {

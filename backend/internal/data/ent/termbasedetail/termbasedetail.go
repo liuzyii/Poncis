@@ -17,12 +17,10 @@ const (
 	FieldSourceLanguage = "source_language"
 	// FieldTargetLanguage holds the string denoting the target_language field in the database.
 	FieldTargetLanguage = "target_language"
-	// FieldEditTime holds the string denoting the edit_time field in the database.
-	FieldEditTime = "edit_time"
 	// FieldVersion holds the string denoting the version field in the database.
 	FieldVersion = "version"
 	// Table holds the table name of the termbasedetail in the database.
-	Table = "term_base_details"
+	Table = "term_base_detail"
 )
 
 // Columns holds all SQL columns for termbasedetail fields.
@@ -31,7 +29,6 @@ var Columns = []string{
 	FieldProjectSetID,
 	FieldSourceLanguage,
 	FieldTargetLanguage,
-	FieldEditTime,
 	FieldVersion,
 }
 
@@ -71,11 +68,6 @@ func BySourceLanguage(opts ...sql.OrderTermOption) OrderOption {
 // ByTargetLanguage orders the results by the target_language field.
 func ByTargetLanguage(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldTargetLanguage, opts...).ToFunc()
-}
-
-// ByEditTime orders the results by the edit_time field.
-func ByEditTime(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldEditTime, opts...).ToFunc()
 }
 
 // ByVersion orders the results by the version field.

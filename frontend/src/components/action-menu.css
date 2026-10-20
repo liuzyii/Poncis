@@ -22,3 +22,6 @@
 .action-menu-popup [role="menuitem"]:disabled,
 .action-menu-popup [role="menuitem"][aria-disabled="true"] { color: var(--secondary-text-color); cursor: not-allowed; }
 .action-menu-popup .command-control > .error-notice { position: static; min-width: 0; width: auto; margin: var(--space-2) 0 0; }
+@media (max-width: 760px) {
+  .action-menu-popup [role="menuitem"] { min-height: var(--control-touch); }
+}

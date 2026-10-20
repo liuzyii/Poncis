@@ -11,32 +11,9 @@ import (
 
 const maxItems = 3000
 
-// A reviewed answer may edit or omit offered rows, but never introduce a different source binding.
-func validateReviewedResult(original *ModelResult, reviewed ModelResult) error {
-	if original == nil {
-		return &biz.Error{Code: biz.CodeConflict, Message: "Task has no offered result"}
-	}
-	known := make(map[string]*int64, len(original.Items))
-	for _, item := range original.Items {
-		known[item.ItemKey] = item.SourceID
-	}
-	for _, item := range reviewed.Items {
-		sourceID, found := known[item.ItemKey]
-		if !found || (sourceID == nil) != (item.SourceID == nil) || (sourceID != nil && *sourceID != *item.SourceID) {
-			return &biz.Error{Code: biz.CodeInvalid, Message: "Reviewed result changed an offered source binding"}
-		}
-	}
-	return nil
-}
-
-// validateResult keeps only a structurally usable translation answer. A discovered page answers with
-// new lines only; a captured page answers its own known lines, each one at most once.
+// validateResult keeps only a structurally usable translation answer for saved originals: each
+// supplied source is answered at most once, and new lines are never created here.
 func validateResult(input Input, result ModelResult) error {
-	return validateTranslationResult(input, result, false)
-}
-
-// Reviewed content may intentionally clear a translation; generated content must be nonblank.
-func validateTranslationResult(input Input, result ModelResult, reviewed bool) error {
 	if len(result.Items) > maxItems {
 		return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned too many items"}
 	}
@@ -51,24 +28,11 @@ func validateTranslationResult(input Input, result ModelResult, reviewed bool) e
 			return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned an invalid item key"}
 		}
 		keys[item.ItemKey] = true
-		if !reviewed && strings.TrimSpace(item.Translation) == "" {
+		if strings.TrimSpace(item.Translation) == "" {
 			return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned a blank translation"}
 		}
 		if utf8.RuneCountInString(item.Translation) > editing.MaxBodyCharacters {
 			return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned an oversized translation"}
-		}
-		if input.InitialPage {
-			// A discovered line is new text: it carries no identifier, and it needs a real position.
-			if item.SourceID != nil || strings.TrimSpace(deref(item.Content)) == "" {
-				return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned an unknown source"}
-			}
-			if utf8.RuneCountInString(*item.Content) > editing.MaxBodyCharacters {
-				return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned oversized original text"}
-			}
-			if err := item.validateMarker(true); err != nil {
-				return err
-			}
-			continue
 		}
 		if item.SourceID == nil || !known[*item.SourceID] {
 			return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned an unknown source"}
@@ -81,61 +45,77 @@ func validateTranslationResult(input Input, result ModelResult, reviewed bool) e
 	return nil
 }
 
-// validateAnalysisResult keeps only a structurally usable recognition answer.
+// validateAnalysisResult requires one complete original-and-position answer per saved source while
+// preserving their supplied positions and relative order while inserting discovered originals.
+// A source-less page may legitimately contain no text.
 func validateAnalysisResult(snapshot AnalysisSnapshot, result ModelResult) error {
 	if len(result.Items) > maxItems {
 		return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned too many items"}
 	}
-	known := map[int64]bool{}
-	for _, source := range snapshot.Sources {
-		known[source.ID] = true
+	known := make(map[int64]int, len(snapshot.Sources))
+	for i, source := range snapshot.Sources {
+		known[source.ID] = i + 1
 	}
-	keys := map[string]bool{}
-	sources := map[int64]bool{}
+	keys := make(map[string]bool, len(result.Items))
+	answered := make(map[int64]int64, len(known))
+	orders := make(map[int64]bool, len(result.Items))
 	for _, item := range result.Items {
 		if item.ItemKey == "" || keys[item.ItemKey] {
 			return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned an invalid item key"}
 		}
 		keys[item.ItemKey] = true
-		if item.SourceID != nil && !known[*item.SourceID] {
-			return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned an unknown source"}
+		if item.Order == nil || *item.Order < 1 || *item.Order > int64(len(result.Items)) || orders[*item.Order] {
+			return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned an invalid reading order"}
 		}
-		if item.SourceID == nil && !snapshot.InitialPage {
-			return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned an unknown source"}
-		}
+		orders[*item.Order] = true
 		if item.SourceID != nil {
-			if sources[*item.SourceID] {
+			if known[*item.SourceID] == 0 {
+				return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned an unknown source"}
+			}
+			if answered[*item.SourceID] != 0 {
 				return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned the same source twice"}
 			}
-			sources[*item.SourceID] = true
+			answered[*item.SourceID] = *item.Order
 		}
-		if (snapshot.InitialPage || item.Content != nil) && strings.TrimSpace(deref(item.Content)) == "" {
-			return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned blank original text"}
+		if item.Content == nil || strings.TrimSpace(*item.Content) == "" {
+			return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned missing or blank original text"}
 		}
-		if item.Content != nil && utf8.RuneCountInString(*item.Content) > editing.MaxBodyCharacters {
+		if utf8.RuneCountInString(*item.Content) > editing.MaxBodyCharacters {
 			return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned oversized original text"}
 		}
-		if err := item.validateMarker(snapshot.InitialPage); err != nil {
-			return err
+		if item.Translation != "" {
+			return &biz.Error{Code: biz.CodeInvalid, Message: "Original extraction cannot return translations"}
+		}
+		if item.X == nil || item.Y == nil || item.PositionType == nil {
+			return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned a marker without a position"}
+		}
+		if math.IsNaN(*item.X) || math.IsInf(*item.X, 0) || *item.X < 0 || *item.X > 1 ||
+			math.IsNaN(*item.Y) || math.IsInf(*item.Y, 0) || *item.Y < 0 || *item.Y > 1 {
+			return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned a coordinate outside the page"}
+		}
+		if *item.PositionType != "inside" && *item.PositionType != "outside" {
+			return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned an invalid position type"}
+		}
+		if item.SourceID != nil {
+			order := known[*item.SourceID]
+			source := snapshot.Sources[order-1]
+			if source.X != nil && editing.RoundSourceCoordinate(*source.X) != editing.RoundSourceCoordinate(*item.X) ||
+				source.Y != nil && editing.RoundSourceCoordinate(*source.Y) != editing.RoundSourceCoordinate(*item.Y) ||
+				source.PositionType != nil && *source.PositionType != *item.PositionType {
+				return &biz.Error{Code: biz.CodeInvalid, Message: "Model changed a saved source position"}
+			}
 		}
 	}
-	return nil
-}
-
-// validateMarker distinguishes a discovered bubble's required marker from optional recognition fields.
-func (item Item) validateMarker(required bool) error {
-	if required && (item.X == nil || item.Y == nil || item.PositionType == nil) {
-		return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned a marker without a position"}
+	if len(answered) != len(known) {
+		return &biz.Error{Code: biz.CodeInvalid, Message: "Model omitted a saved source"}
 	}
-	if (item.X == nil) != (item.Y == nil) {
-		return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned half a marker"}
-	}
-	if item.X != nil && (math.IsNaN(*item.X) || math.IsInf(*item.X, 0) || *item.X < 0 || *item.X > 1 ||
-		math.IsNaN(*item.Y) || math.IsInf(*item.Y, 0) || *item.Y < 0 || *item.Y > 1) {
-		return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned a coordinate outside the page"}
-	}
-	if item.PositionType != nil && *item.PositionType != "inside" && *item.PositionType != "outside" {
-		return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned an invalid position type"}
+	var previous int64
+	for _, source := range snapshot.Sources {
+		order := answered[source.ID]
+		if order <= previous {
+			return &biz.Error{Code: biz.CodeInvalid, Message: "Model reordered saved sources"}
+		}
+		previous = order
 	}
 	return nil
 }

@@ -28,20 +28,6 @@ func (_u *RoleUpdate) Where(ps ...predicate.Role) *RoleUpdate {
 	return _u
 }
 
-// SetScope sets the "scope" field.
-func (_u *RoleUpdate) SetScope(v string) *RoleUpdate {
-	_u.mutation.SetScope(v)
-	return _u
-}
-
-// SetNillableScope sets the "scope" field if the given value is not nil.
-func (_u *RoleUpdate) SetNillableScope(v *string) *RoleUpdate {
-	if v != nil {
-		_u.SetScope(*v)
-	}
-	return _u
-}
-
 // SetTeamID sets the "team_id" field.
 func (_u *RoleUpdate) SetTeamID(v int64) *RoleUpdate {
 	_u.mutation.ResetTeamID()
@@ -225,9 +211,6 @@ func (_u *RoleUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 			}
 		}
 	}
-	if value, ok := _u.mutation.Scope(); ok {
-		_spec.SetField(role.FieldScope, field.TypeString, value)
-	}
 	if value, ok := _u.mutation.TeamID(); ok {
 		_spec.SetField(role.FieldTeamID, field.TypeInt64, value)
 	}
@@ -290,20 +273,6 @@ type RoleUpdateOne struct {
 	hooks     []Hook
 	mutation  *RoleMutation
 	modifiers []func(*sql.UpdateBuilder)
-}
-
-// SetScope sets the "scope" field.
-func (_u *RoleUpdateOne) SetScope(v string) *RoleUpdateOne {
-	_u.mutation.SetScope(v)
-	return _u
-}
-
-// SetNillableScope sets the "scope" field if the given value is not nil.
-func (_u *RoleUpdateOne) SetNillableScope(v *string) *RoleUpdateOne {
-	if v != nil {
-		_u.SetScope(*v)
-	}
-	return _u
 }
 
 // SetTeamID sets the "team_id" field.
@@ -518,9 +487,6 @@ func (_u *RoleUpdateOne) sqlSave(ctx context.Context) (_node *Role, err error) {
 				ps[i](selector)
 			}
 		}
-	}
-	if value, ok := _u.mutation.Scope(); ok {
-		_spec.SetField(role.FieldScope, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.TeamID(); ok {
 		_spec.SetField(role.FieldTeamID, field.TypeInt64, value)

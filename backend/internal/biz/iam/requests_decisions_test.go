@@ -82,7 +82,7 @@ func (w *decisionCommandsFixture) StoreMember(_ context.Context, user, role int6
 	w.storedRole = role
 	return Membership{UserID: user, RoleID: role, Active: active}, nil
 }
-func (w *decisionCommandsFixture) Decide(_ context.Context, request MembershipRequest, _ int64, status string, role *int64) (MembershipRequest, error) {
+func (w *decisionCommandsFixture) Decide(_ context.Context, request MembershipRequest, status string, role *int64) (MembershipRequest, error) {
 	w.decisions++
 	request.Status = status
 	request.RoleID = role
@@ -93,7 +93,7 @@ func TestApplicationApprovalUsesReadersAndRefusesSuppliedRole(t *testing.T) {
 	ctx := context.Background()
 	scope := Scope{Kind: "team", ID: 10}
 	code := "reader"
-	reader := Role{ID: 11, Scope: scope, TemplateCode: &code, ManagementLevel: 100, Permissions: []string{ReadProject, ReadFile}}
+	reader := Role{ID: 11, Scope: scope, TemplateCode: &code, ManagementLevel: 100, Permissions: []string{ReadProject, ReadPage}}
 	for _, test := range []struct {
 		name         string
 		role         *int64
@@ -118,7 +118,7 @@ func TestApplicationApprovalUsesReadersAndRefusesSuppliedRole(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, err := s.Decide(ctx, biz.Actor{ID: 1}, scope, Capabilities{Permissions: []string{ManageMembers, ReadProject, ReadFile}, ManagementLevel: 500}, RequestDecision{ID: 12, Decision: "accept", RoleID: test.role, ExpectedVersion: test.version})
+			got, err := s.Decide(ctx, biz.Actor{ID: 1}, scope, Capabilities{Permissions: []string{ManageMembers, ReadProject, ReadPage}, ManagementLevel: 500}, RequestDecision{ID: 12, Decision: "accept", RoleID: test.role, ExpectedVersion: test.version})
 			if test.readerError != nil {
 				if !errors.Is(err, test.readerError) {
 					t.Fatal("reader lookup error lost", err)

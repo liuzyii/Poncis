@@ -2,6 +2,7 @@ package bootstrap
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"os"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"poncis/backend/internal/conf"
 	"poncis/backend/internal/data/llm"
 	"poncis/backend/internal/data/postgres"
+	"poncis/backend/internal/data/redisstore"
 	"poncis/backend/internal/data/storage"
 )
 
@@ -43,12 +45,20 @@ func OpenRuntime(ctx context.Context, cfg conf.Config, worker bool) (runtime *Ru
 	if err != nil {
 		return nil, nil, err
 	}
+	memory := redisstore.New(cfg.RedisAddress, cfg.RedisPassword)
 	defer func() {
 		// Close on every unsuccessful assembly, including a constructor panic.
 		if runtime == nil {
+			_ = memory.Close()
 			db.Close()
 		}
 	}()
+	pingCtx, pingCancel := context.WithTimeout(ctx, 3*time.Second)
+	err = memory.Ping(pingCtx)
+	pingCancel()
+	if err != nil {
+		return nil, nil, errors.New("shared memory service unavailable")
+	}
 	if err = postgres.Ready(ctx, db, cfg.DBSchema); err != nil {
 		return nil, nil, err
 	}
@@ -60,11 +70,11 @@ func OpenRuntime(ctx context.Context, cfg conf.Config, worker bool) (runtime *Ru
 	if err != nil {
 		return nil, nil, err
 	}
-	runtime, err = New(db, cfg, store, model, worker)
+	runtime, err = New(db, cfg, store, model, worker, memory)
 	if err != nil {
 		return nil, nil, err
 	}
-	return runtime, db.Close, nil
+	return runtime, func() { _ = memory.Close(); db.Close() }, nil
 }
 
 // OpenIdentity composes only the dependencies required by the local account CLI.
@@ -73,7 +83,8 @@ func OpenIdentity(ctx context.Context, cfg conf.Config) (*iam.IdentityService, f
 	if err != nil {
 		return nil, nil, err
 	}
-	identity, err := NewIdentity(db, []byte(cfg.SessionSecret))
+	// Account creation does not issue or resolve a login session.
+	identity, err := NewIdentity(db, []byte(cfg.SessionSecret), nil)
 	if err != nil {
 		db.Close()
 		return nil, nil, err

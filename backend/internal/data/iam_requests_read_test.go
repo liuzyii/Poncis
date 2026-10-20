@@ -19,9 +19,9 @@ func verifyRequestRead(t *testing.T, ctx context.Context, pool *pgxpool.Pool, fi
 		}
 	}
 	team, role, third := fixtureID(), fixtureID(), fixtureID()
-	exec(`INSERT INTO users(id,name,email,password_hash) VALUES($1,'third request','request-read-third@example.invalid','synthetic')`, third)
-	exec(`INSERT INTO teams(id,name) VALUES($1,'request host')`, team)
-	exec(`INSERT INTO roles(id,scope,team_id,name,management_level) VALUES($1,'team',$2,'request role',100)`, role, team)
+	exec(`INSERT INTO usr(id,name,email,password_hash) VALUES($1,'third request','request-read-third@example.invalid','synthetic')`, third)
+	exec(`INSERT INTO team(id,name) VALUES($1,'request host')`, team)
+	exec(`INSERT INTO role(id,team_id,name,management_level) VALUES($1,$2,'request role',100)`, role, team)
 	repo, err := NewRequestRepository(pool)
 	if err != nil {
 		t.Fatal(err)
@@ -44,19 +44,19 @@ func verifyRequestRead(t *testing.T, ctx context.Context, pool *pgxpool.Pool, fi
 		t.Fatal("join host lost the actual team", err)
 	}
 	settings, err := service.Settings(ctx, teamScope)
-	if err != nil || settings.ID != 0 || settings.Version != 0 || settings.Policy != "closed" || settings.Scope != teamScope {
-		t.Fatal("missing settings invented record", err)
+	if err != nil || settings.Version < 1 || settings.Policy != "approval" || settings.Scope != teamScope {
+		t.Fatal("team join policy not read from the team row", err)
 	}
-	exec(`INSERT INTO join_settings(id,team_id,policy) VALUES($1,$2,'approval')`, fixtureID(), team)
+	exec(`UPDATE team SET join_policy='closed', version=version+1 WHERE id=$1`, team)
 	info, err := service.Info(ctx, iam.JoinHost{Scope: teamScope, TeamID: team, Name: "approved host projection"})
-	if err != nil || info.Policy != "approval" || info.Name != "approved host projection" {
+	if err != nil || info.Policy != "closed" || info.Name != "approved host projection" {
 		t.Fatal("join info reread host or lost policy", err)
 	}
 	ids := []int64{fixtureID(), fixtureID(), fixtureID(), fixtureID()}
-	exec(`INSERT INTO membership_requests(id,kind,team_id,user_id,created_by,role_id,expires_at) VALUES($1,'invitation',$2,$3,$4,$5,now()+interval '14 days')`, ids[0], team, first, second, role)
-	exec(`INSERT INTO membership_requests(id,kind,team_id,user_id,created_by,role_id,expires_at) VALUES($1,'invitation',$2,$3,$4,$5,now()+interval '14 days')`, ids[1], team, second, first, role)
-	exec(`INSERT INTO membership_requests(id,kind,team_id,user_id,created_by,status,expires_at,decided_by,decided_at) VALUES($1,'application',$2,$3,$3,'withdrawn',now()+interval '14 days',$3,now())`, ids[2], team, third)
-	exec(`INSERT INTO membership_requests(id,kind,team_id,user_id,created_by,status,expires_at,decided_by,decided_at) VALUES($1,'application',$2,$3,$3,'withdrawn',now()+interval '14 days',$3,now())`, ids[3], team, first)
+	exec(`INSERT INTO membership_request(id,kind,team_id,user_id,created_by,role_id,expires_at) VALUES($1,'invitation',$2,$3,$4,$5,app.now_ms()+1209600000)`, ids[0], team, first, second, role)
+	exec(`INSERT INTO membership_request(id,kind,team_id,user_id,created_by,role_id,expires_at) VALUES($1,'invitation',$2,$3,$4,$5,app.now_ms()+1209600000)`, ids[1], team, second, first, role)
+	exec(`INSERT INTO membership_request(id,kind,team_id,user_id,created_by,status,expires_at,decided_at) VALUES($1,'application',$2,$3,$3,'withdrawn',app.now_ms()+1209600000,app.now_ms())`, ids[2], team, third)
+	exec(`INSERT INTO membership_request(id,kind,team_id,user_id,created_by,status,expires_at,decided_at) VALUES($1,'application',$2,$3,$3,'withdrawn',app.now_ms()+1209600000,app.now_ms())`, ids[3], team, first)
 	seen := map[int64]iam.MembershipRequest{}
 	var after int64
 	for {

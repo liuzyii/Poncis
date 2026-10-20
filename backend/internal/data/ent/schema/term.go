@@ -11,7 +11,7 @@ import (
 type Term struct{ ent.Schema }
 
 func (Term) Annotations() []schema.Annotation {
-	return []schema.Annotation{entsql.Annotation{Table: "terms"}}
+	return []schema.Annotation{entsql.Annotation{Table: "term"}}
 }
 
 func (Term) Fields() []ent.Field {
@@ -21,10 +21,10 @@ func (Term) Fields() []ent.Field {
 		field.String("source"),
 		field.String("target"),
 		field.String("tip").Optional(),
-		field.Int("origin").Optional(),
-		field.String("last_editor_name"),
-		field.Time("edit_time").Optional(),
-		field.Int64("version").Optional(),
-		field.Time("created_at").Optional(),
+		field.Int("type").Default(999),
+		field.String("source_project_name").Optional().Immutable(),
+		field.Int64("created_by").Optional().Nillable(),
+		field.String("creator_name").Optional(),
+		field.Int64("created_at").Optional(),
 	}
 }

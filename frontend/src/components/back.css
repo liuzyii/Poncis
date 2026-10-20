@@ -11,7 +11,8 @@
   border-radius: var(--radius-control);
   background: transparent;
   color: var(--primary-text-color);
-  font: inherit;
+  font-family: var(--font-ui);
+  font-weight: var(--weight-control);
   font-size: var(--text-md);
   line-height: 24px;
   text-decoration: none;
@@ -22,9 +23,5 @@
 .back-control > span { display: block; min-width: 0; line-height: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .back-control:hover:not(:disabled) { color: var(--primary-text-color); background: var(--surface-hover); }
 .back-control:focus-visible { outline: 2px solid var(--input-line); outline-offset: 2px; }
-.back-control:disabled { color: var(--secondary-text-color); cursor: not-allowed; opacity: .6; }
-.back-xs { min-height: var(--control-xs); font-size: var(--text-xs); line-height: 18px; }
 .back-sm { min-height: var(--control-sm); font-size: var(--text-sm); line-height: 20px; }
-.back-lg { min-height: var(--control-xl); font-size: var(--text-md); }
-.back-xl { min-height: var(--control-touch); font-size: var(--text-md); }
 @media (max-width: 640px) { .back-control { min-height: var(--control-touch); } }

@@ -52,17 +52,12 @@ func uploadImageFixture(t *testing.T, format string) []byte {
 
 func TestUploadHTTPAcceptsSupportedImageBytesForNewPagesAndReplacements(t *testing.T) {
 	for _, format := range []string{"jpeg", "png", "gif", "bmp", "webp"} {
-		for _, scenario := range []string{"new_page", "replacement", "oversized_attachment"} {
+		for _, scenario := range []string{"new_page", "replacement"} {
 			t.Run(format+"/"+scenario, func(t *testing.T) {
 				temporary := t.TempDir()
 				t.Setenv("TMPDIR", temporary)
 				body := uploadImageFixture(t, format)
 				kind := "image"
-				if scenario == "oversized_attachment" {
-					padded := make([]byte, delivery.MaxImageUploadBytes+1)
-					copy(padded, body)
-					body, kind = padded, "attachment"
-				}
 				var requestBody bytes.Buffer
 				form := multipart.NewWriter(&requestBody)
 				// Neither the name nor the browser's application/octet-stream header
@@ -74,7 +69,7 @@ func TestUploadHTTPAcceptsSupportedImageBytesForNewPagesAndReplacements(t *testi
 				_, _ = part.Write(body)
 				_ = form.WriteField("kind", kind)
 				if scenario == "replacement" {
-					_ = form.WriteField("exclude_file_id", "9")
+					_ = form.WriteField("exclude_page_id", "9")
 				}
 				_ = form.Close()
 				request := httptest.NewRequest("POST", "/api/projects/5/assets", &requestBody)
@@ -91,11 +86,7 @@ func TestUploadHTTPAcceptsSupportedImageBytesForNewPagesAndReplacements(t *testi
 				if !errors.As(err, &failure) {
 					t.Fatal("upload did not report an expected validation/configuration error", err)
 				}
-				if scenario == "oversized_attachment" {
-					if failure.Code != biz.CodeInvalid || failure.Message != "单张图片不能大于 16 MB" {
-						t.Fatal("image bytes evaded the limit through attachment kind or unknown suffix", err)
-					}
-				} else if failure.Code != biz.CodeUnavailable || failure.Message != "Storage not configured" {
+				if failure.Code != biz.CodeUnavailable || failure.Message != "Storage not configured" {
 					t.Fatal("valid supported image was rejected before reaching storage", err)
 				}
 				left, err := os.ReadDir(temporary)
@@ -114,8 +105,6 @@ func TestUploadHTTPValidationAndTemporaryFileCleanup(t *testing.T) {
 	}
 	imageAtLimit := make([]byte, delivery.MaxImageUploadBytes)
 	copy(imageAtLimit, validImage.Bytes())
-	oversizedImageAttachment := make([]byte, delivery.MaxImageUploadBytes+1)
-	copy(oversizedImageAttachment, validImage.Bytes())
 	for _, row := range []struct {
 		name, kind, message string
 		body                []byte
@@ -128,12 +117,10 @@ func TestUploadHTTPValidationAndTemporaryFileCleanup(t *testing.T) {
 		{"valid_image_unconfigured_storage", "image", "Storage not configured", validImage.Bytes(), http.StatusServiceUnavailable, 1024, ""},
 		{"exactly_16_MB", "image", "Storage not configured", imageAtLimit, http.StatusServiceUnavailable, 32 * 1024 * 1024, ""},
 		{"larger_than_16_MB", "image", "单张图片不能大于 16 MB", make([]byte, delivery.MaxImageUploadBytes+1), http.StatusBadRequest, 32 * 1024 * 1024, ""},
-		{"image_attachment_larger_than_16_MB", "attachment", "单张图片不能大于 16 MB", oversizedImageAttachment, http.StatusBadRequest, 32 * 1024 * 1024, ""},
-		{"ordinary_attachment_larger_than_16_MB", "attachment", "Storage not configured", make([]byte, delivery.MaxImageUploadBytes+1), http.StatusServiceUnavailable, 32 * 1024 * 1024, ""},
 		{"valid_excluded_page", "image", "Storage not configured", validImage.Bytes(), http.StatusServiceUnavailable, 1024, "9"},
-		{"invalid_excluded_page", "image", "exclude_file_id 必须是有效的文件 ID", validImage.Bytes(), http.StatusBadRequest, 1024, "not-an-id"},
-		{"zero_excluded_page", "image", "exclude_file_id 必须是有效的文件 ID", validImage.Bytes(), http.StatusBadRequest, 1024, "0"},
-		{"noncanonical_excluded_page", "image", "exclude_file_id 必须是有效的文件 ID", validImage.Bytes(), http.StatusBadRequest, 1024, "09"},
+		{"invalid_excluded_page", "image", "exclude_page_id 必须是有效的页面 ID", validImage.Bytes(), http.StatusBadRequest, 1024, "not-an-id"},
+		{"zero_excluded_page", "image", "exclude_page_id 必须是有效的页面 ID", validImage.Bytes(), http.StatusBadRequest, 1024, "0"},
+		{"noncanonical_excluded_page", "image", "exclude_page_id 必须是有效的页面 ID", validImage.Bytes(), http.StatusBadRequest, 1024, "09"},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			temporary := t.TempDir()
@@ -161,7 +148,7 @@ func TestUploadHTTPValidationAndTemporaryFileCleanup(t *testing.T) {
 				t.Fatal(err)
 			}
 			if row.excluded != "" {
-				if err = form.WriteField("exclude_file_id", row.excluded); err != nil {
+				if err = form.WriteField("exclude_page_id", row.excluded); err != nil {
 					t.Fatal(err)
 				}
 			}

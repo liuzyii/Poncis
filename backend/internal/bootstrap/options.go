@@ -11,7 +11,7 @@ import (
 func DatabaseOptions(c conf.Config) postgres.Options {
 	return postgres.Options{
 		Host: c.DBHost, Port: c.DBPort, Name: c.DBName, User: c.DBUser, Password: c.DBPassword,
-		Schema: c.DBSchema, SSLMode: c.DBSSLMode, MaxConnections: c.DBMaxConnections,
+		Schema: c.DBSchema, SSLMode: c.DBSSLMode, MaxConnections: c.PGMaxConnections,
 		InitUser: c.InitDBUser, InitPassword: c.InitDBPassword,
 	}
 }
@@ -19,7 +19,8 @@ func DatabaseOptions(c conf.Config) postgres.Options {
 func StorageOptions(c conf.Config) storage.Config {
 	return storage.Config{
 		StorageProvider: c.StorageProvider, LocalStorageDir: c.LocalStorageDir,
-		PublicURL: c.PublicURL, SessionSecret: c.SessionSecret,
+		ConnectTimeout: c.StorageConnectTimeout,
+		PublicURL:      c.PublicURL, SessionSecret: c.SessionSecret,
 		OSSRegion: c.OSSRegion, OSSEndpoint: c.OSSEndpoint, OSSBucket: c.OSSBucket,
 		OSSKeyID: c.OSSKeyID, OSSKeySecret: c.OSSKeySecret, OSSToken: c.OSSToken,
 		OSSCoverStyle: c.CoverStyle,
@@ -28,5 +29,5 @@ func StorageOptions(c conf.Config) storage.Config {
 }
 
 func ModelOptions(c conf.Config) llm.Config {
-	return llm.Config{LLMBaseURL: c.LLMBaseURL, LLMKey: c.LLMKey, LLMModel: c.LLMModel}
+	return llm.Config{LLMBaseURL: c.LLMBaseURL, LLMKey: c.LLMKey, LLMModel: c.LLMModel, ReasoningEffort: c.LLMReasoningEffort, ConnectTimeout: c.LLMConnectTimeout}
 }

@@ -15,7 +15,6 @@ CREATE TABLE IF NOT EXISTS import_meta.migration_items (
 CREATE TABLE IF NOT EXISTS import_meta.legacy_artifacts (
     id bigint CHECK (id > 0) PRIMARY KEY,
     project_id bigint CHECK (project_id > 0) NOT NULL,
-    target_id bigint CHECK (target_id > 0),
     asset_id bigint CHECK (asset_id > 0) NOT NULL,
     snapshot_known boolean NOT NULL DEFAULT false CHECK(NOT snapshot_known)
 );
@@ -36,7 +35,6 @@ CREATE TABLE IF NOT EXISTS import_meta.translation_merge_archive (
     retained_translation_id bigint CHECK (retained_translation_id > 0) NOT NULL,
     project_id bigint CHECK (project_id > 0) NOT NULL,
     source_id bigint CHECK (source_id > 0) NOT NULL,
-    target_id bigint CHECK (target_id > 0) NOT NULL,
     translation_snapshot jsonb NOT NULL,
     archived_at timestamptz NOT NULL DEFAULT now()
 );
@@ -44,11 +42,6 @@ CREATE TABLE IF NOT EXISTS import_meta.translation_merge_archive (
 CREATE TABLE IF NOT EXISTS import_meta.asset_origins (
     asset_id bigint CHECK (asset_id > 0) PRIMARY KEY,
     legacy_md5 text NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS import_meta.translation_history_origins (
-    history_id bigint CHECK (history_id > 0) PRIMARY KEY,
-    migration_ref jsonb NOT NULL
 );
 
 -- Evidence keeps historical identities after online objects are deleted. There are

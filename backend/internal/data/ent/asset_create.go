@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"poncis/backend/internal/data/ent/asset"
-	"time"
 
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
@@ -26,42 +25,6 @@ func (_c *AssetCreate) SetProjectID(v int64) *AssetCreate {
 	return _c
 }
 
-// SetNillableProjectID sets the "project_id" field if the given value is not nil.
-func (_c *AssetCreate) SetNillableProjectID(v *int64) *AssetCreate {
-	if v != nil {
-		_c.SetProjectID(*v)
-	}
-	return _c
-}
-
-// SetTeamID sets the "team_id" field.
-func (_c *AssetCreate) SetTeamID(v int64) *AssetCreate {
-	_c.mutation.SetTeamID(v)
-	return _c
-}
-
-// SetNillableTeamID sets the "team_id" field if the given value is not nil.
-func (_c *AssetCreate) SetNillableTeamID(v *int64) *AssetCreate {
-	if v != nil {
-		_c.SetTeamID(*v)
-	}
-	return _c
-}
-
-// SetUserID sets the "user_id" field.
-func (_c *AssetCreate) SetUserID(v int64) *AssetCreate {
-	_c.mutation.SetUserID(v)
-	return _c
-}
-
-// SetNillableUserID sets the "user_id" field if the given value is not nil.
-func (_c *AssetCreate) SetNillableUserID(v *int64) *AssetCreate {
-	if v != nil {
-		_c.SetUserID(*v)
-	}
-	return _c
-}
-
 // SetPurpose sets the "purpose" field.
 func (_c *AssetCreate) SetPurpose(v string) *AssetCreate {
 	_c.mutation.SetPurpose(v)
@@ -71,12 +34,6 @@ func (_c *AssetCreate) SetPurpose(v string) *AssetCreate {
 // SetName sets the "name" field.
 func (_c *AssetCreate) SetName(v string) *AssetCreate {
 	_c.mutation.SetName(v)
-	return _c
-}
-
-// SetDisplayName sets the "display_name" field.
-func (_c *AssetCreate) SetDisplayName(v string) *AssetCreate {
-	_c.mutation.SetDisplayName(v)
 	return _c
 }
 
@@ -114,34 +71,6 @@ func (_c *AssetCreate) SetNillableContentType(v *string) *AssetCreate {
 	return _c
 }
 
-// SetWidth sets the "width" field.
-func (_c *AssetCreate) SetWidth(v int) *AssetCreate {
-	_c.mutation.SetWidth(v)
-	return _c
-}
-
-// SetNillableWidth sets the "width" field if the given value is not nil.
-func (_c *AssetCreate) SetNillableWidth(v *int) *AssetCreate {
-	if v != nil {
-		_c.SetWidth(*v)
-	}
-	return _c
-}
-
-// SetHeight sets the "height" field.
-func (_c *AssetCreate) SetHeight(v int) *AssetCreate {
-	_c.mutation.SetHeight(v)
-	return _c
-}
-
-// SetNillableHeight sets the "height" field if the given value is not nil.
-func (_c *AssetCreate) SetNillableHeight(v *int) *AssetCreate {
-	if v != nil {
-		_c.SetHeight(*v)
-	}
-	return _c
-}
-
 // SetChecksum sets the "checksum" field.
 func (_c *AssetCreate) SetChecksum(v string) *AssetCreate {
 	_c.mutation.SetChecksum(v)
@@ -172,48 +101,6 @@ func (_c *AssetCreate) SetAccessState(v string) *AssetCreate {
 func (_c *AssetCreate) SetNillableAccessState(v *string) *AssetCreate {
 	if v != nil {
 		_c.SetAccessState(*v)
-	}
-	return _c
-}
-
-// SetUnavailableReason sets the "unavailable_reason" field.
-func (_c *AssetCreate) SetUnavailableReason(v string) *AssetCreate {
-	_c.mutation.SetUnavailableReason(v)
-	return _c
-}
-
-// SetNillableUnavailableReason sets the "unavailable_reason" field if the given value is not nil.
-func (_c *AssetCreate) SetNillableUnavailableReason(v *string) *AssetCreate {
-	if v != nil {
-		_c.SetUnavailableReason(*v)
-	}
-	return _c
-}
-
-// SetRetention sets the "retention" field.
-func (_c *AssetCreate) SetRetention(v string) *AssetCreate {
-	_c.mutation.SetRetention(v)
-	return _c
-}
-
-// SetNillableRetention sets the "retention" field if the given value is not nil.
-func (_c *AssetCreate) SetNillableRetention(v *string) *AssetCreate {
-	if v != nil {
-		_c.SetRetention(*v)
-	}
-	return _c
-}
-
-// SetCreatedAt sets the "created_at" field.
-func (_c *AssetCreate) SetCreatedAt(v time.Time) *AssetCreate {
-	_c.mutation.SetCreatedAt(v)
-	return _c
-}
-
-// SetNillableCreatedAt sets the "created_at" field if the given value is not nil.
-func (_c *AssetCreate) SetNillableCreatedAt(v *time.Time) *AssetCreate {
-	if v != nil {
-		_c.SetCreatedAt(*v)
 	}
 	return _c
 }
@@ -272,14 +159,14 @@ func (_c *AssetCreate) ExecX(ctx context.Context) {
 
 // check runs all checks and user-defined validators on the builder.
 func (_c *AssetCreate) check() error {
+	if _, ok := _c.mutation.ProjectID(); !ok {
+		return &ValidationError{Name: "project_id", err: errors.New(`ent: missing required field "Asset.project_id"`)}
+	}
 	if _, ok := _c.mutation.Purpose(); !ok {
 		return &ValidationError{Name: "purpose", err: errors.New(`ent: missing required field "Asset.purpose"`)}
 	}
 	if _, ok := _c.mutation.Name(); !ok {
 		return &ValidationError{Name: "name", err: errors.New(`ent: missing required field "Asset.name"`)}
-	}
-	if _, ok := _c.mutation.DisplayName(); !ok {
-		return &ValidationError{Name: "display_name", err: errors.New(`ent: missing required field "Asset.display_name"`)}
 	}
 	if _, ok := _c.mutation.Path(); !ok {
 		return &ValidationError{Name: "path", err: errors.New(`ent: missing required field "Asset.path"`)}
@@ -326,15 +213,7 @@ func (_c *AssetCreate) createSpec() (*Asset, *sqlgraph.CreateSpec) {
 	}
 	if value, ok := _c.mutation.ProjectID(); ok {
 		_spec.SetField(asset.FieldProjectID, field.TypeInt64, value)
-		_node.ProjectID = &value
-	}
-	if value, ok := _c.mutation.TeamID(); ok {
-		_spec.SetField(asset.FieldTeamID, field.TypeInt64, value)
-		_node.TeamID = &value
-	}
-	if value, ok := _c.mutation.UserID(); ok {
-		_spec.SetField(asset.FieldUserID, field.TypeInt64, value)
-		_node.UserID = &value
+		_node.ProjectID = value
 	}
 	if value, ok := _c.mutation.Purpose(); ok {
 		_spec.SetField(asset.FieldPurpose, field.TypeString, value)
@@ -343,10 +222,6 @@ func (_c *AssetCreate) createSpec() (*Asset, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.Name(); ok {
 		_spec.SetField(asset.FieldName, field.TypeString, value)
 		_node.Name = value
-	}
-	if value, ok := _c.mutation.DisplayName(); ok {
-		_spec.SetField(asset.FieldDisplayName, field.TypeString, value)
-		_node.DisplayName = value
 	}
 	if value, ok := _c.mutation.Path(); ok {
 		_spec.SetField(asset.FieldPath, field.TypeString, value)
@@ -360,14 +235,6 @@ func (_c *AssetCreate) createSpec() (*Asset, *sqlgraph.CreateSpec) {
 		_spec.SetField(asset.FieldContentType, field.TypeString, value)
 		_node.ContentType = &value
 	}
-	if value, ok := _c.mutation.Width(); ok {
-		_spec.SetField(asset.FieldWidth, field.TypeInt, value)
-		_node.Width = &value
-	}
-	if value, ok := _c.mutation.Height(); ok {
-		_spec.SetField(asset.FieldHeight, field.TypeInt, value)
-		_node.Height = &value
-	}
 	if value, ok := _c.mutation.Checksum(); ok {
 		_spec.SetField(asset.FieldChecksum, field.TypeString, value)
 		_node.Checksum = &value
@@ -379,18 +246,6 @@ func (_c *AssetCreate) createSpec() (*Asset, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.AccessState(); ok {
 		_spec.SetField(asset.FieldAccessState, field.TypeString, value)
 		_node.AccessState = value
-	}
-	if value, ok := _c.mutation.UnavailableReason(); ok {
-		_spec.SetField(asset.FieldUnavailableReason, field.TypeString, value)
-		_node.UnavailableReason = &value
-	}
-	if value, ok := _c.mutation.Retention(); ok {
-		_spec.SetField(asset.FieldRetention, field.TypeString, value)
-		_node.Retention = value
-	}
-	if value, ok := _c.mutation.CreatedAt(); ok {
-		_spec.SetField(asset.FieldCreatedAt, field.TypeTime, value)
-		_node.CreatedAt = value
 	}
 	if value, ok := _c.mutation.OperationKey(); ok {
 		_spec.SetField(asset.FieldOperationKey, field.TypeString, value)

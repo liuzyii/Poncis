@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"poncis/backend/internal/data/ent/comment"
 	"poncis/backend/internal/data/ent/predicate"
-	"time"
 
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
@@ -47,54 +46,6 @@ func (_u *CommentUpdate) SetNillableSourceID(v *int64) *CommentUpdate {
 // AddSourceID adds value to the "source_id" field.
 func (_u *CommentUpdate) AddSourceID(v int64) *CommentUpdate {
 	_u.mutation.AddSourceID(v)
-	return _u
-}
-
-// SetProjectID sets the "project_id" field.
-func (_u *CommentUpdate) SetProjectID(v int64) *CommentUpdate {
-	_u.mutation.ResetProjectID()
-	_u.mutation.SetProjectID(v)
-	return _u
-}
-
-// SetNillableProjectID sets the "project_id" field if the given value is not nil.
-func (_u *CommentUpdate) SetNillableProjectID(v *int64) *CommentUpdate {
-	if v != nil {
-		_u.SetProjectID(*v)
-	}
-	return _u
-}
-
-// AddProjectID adds value to the "project_id" field.
-func (_u *CommentUpdate) AddProjectID(v int64) *CommentUpdate {
-	_u.mutation.AddProjectID(v)
-	return _u
-}
-
-// SetTargetID sets the "target_id" field.
-func (_u *CommentUpdate) SetTargetID(v int64) *CommentUpdate {
-	_u.mutation.ResetTargetID()
-	_u.mutation.SetTargetID(v)
-	return _u
-}
-
-// SetNillableTargetID sets the "target_id" field if the given value is not nil.
-func (_u *CommentUpdate) SetNillableTargetID(v *int64) *CommentUpdate {
-	if v != nil {
-		_u.SetTargetID(*v)
-	}
-	return _u
-}
-
-// AddTargetID adds value to the "target_id" field.
-func (_u *CommentUpdate) AddTargetID(v int64) *CommentUpdate {
-	_u.mutation.AddTargetID(v)
-	return _u
-}
-
-// ClearTargetID clears the value of the "target_id" field.
-func (_u *CommentUpdate) ClearTargetID() *CommentUpdate {
-	_u.mutation.ClearTargetID()
 	return _u
 }
 
@@ -140,42 +91,29 @@ func (_u *CommentUpdate) ClearUserID() *CommentUpdate {
 }
 
 // SetCreatedAt sets the "created_at" field.
-func (_u *CommentUpdate) SetCreatedAt(v time.Time) *CommentUpdate {
+func (_u *CommentUpdate) SetCreatedAt(v int64) *CommentUpdate {
+	_u.mutation.ResetCreatedAt()
 	_u.mutation.SetCreatedAt(v)
 	return _u
 }
 
 // SetNillableCreatedAt sets the "created_at" field if the given value is not nil.
-func (_u *CommentUpdate) SetNillableCreatedAt(v *time.Time) *CommentUpdate {
+func (_u *CommentUpdate) SetNillableCreatedAt(v *int64) *CommentUpdate {
 	if v != nil {
 		_u.SetCreatedAt(*v)
 	}
 	return _u
 }
 
+// AddCreatedAt adds value to the "created_at" field.
+func (_u *CommentUpdate) AddCreatedAt(v int64) *CommentUpdate {
+	_u.mutation.AddCreatedAt(v)
+	return _u
+}
+
 // ClearCreatedAt clears the value of the "created_at" field.
 func (_u *CommentUpdate) ClearCreatedAt() *CommentUpdate {
 	_u.mutation.ClearCreatedAt()
-	return _u
-}
-
-// SetUpdatedAt sets the "updated_at" field.
-func (_u *CommentUpdate) SetUpdatedAt(v time.Time) *CommentUpdate {
-	_u.mutation.SetUpdatedAt(v)
-	return _u
-}
-
-// SetNillableUpdatedAt sets the "updated_at" field if the given value is not nil.
-func (_u *CommentUpdate) SetNillableUpdatedAt(v *time.Time) *CommentUpdate {
-	if v != nil {
-		_u.SetUpdatedAt(*v)
-	}
-	return _u
-}
-
-// ClearUpdatedAt clears the value of the "updated_at" field.
-func (_u *CommentUpdate) ClearUpdatedAt() *CommentUpdate {
-	_u.mutation.ClearUpdatedAt()
 	return _u
 }
 
@@ -259,21 +197,6 @@ func (_u *CommentUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if value, ok := _u.mutation.AddedSourceID(); ok {
 		_spec.AddField(comment.FieldSourceID, field.TypeInt64, value)
 	}
-	if value, ok := _u.mutation.ProjectID(); ok {
-		_spec.SetField(comment.FieldProjectID, field.TypeInt64, value)
-	}
-	if value, ok := _u.mutation.AddedProjectID(); ok {
-		_spec.AddField(comment.FieldProjectID, field.TypeInt64, value)
-	}
-	if value, ok := _u.mutation.TargetID(); ok {
-		_spec.SetField(comment.FieldTargetID, field.TypeInt64, value)
-	}
-	if value, ok := _u.mutation.AddedTargetID(); ok {
-		_spec.AddField(comment.FieldTargetID, field.TypeInt64, value)
-	}
-	if _u.mutation.TargetIDCleared() {
-		_spec.ClearField(comment.FieldTargetID, field.TypeInt64)
-	}
 	if value, ok := _u.mutation.Content(); ok {
 		_spec.SetField(comment.FieldContent, field.TypeString, value)
 	}
@@ -287,16 +210,13 @@ func (_u *CommentUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 		_spec.ClearField(comment.FieldUserID, field.TypeInt64)
 	}
 	if value, ok := _u.mutation.CreatedAt(); ok {
-		_spec.SetField(comment.FieldCreatedAt, field.TypeTime, value)
+		_spec.SetField(comment.FieldCreatedAt, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedCreatedAt(); ok {
+		_spec.AddField(comment.FieldCreatedAt, field.TypeInt64, value)
 	}
 	if _u.mutation.CreatedAtCleared() {
-		_spec.ClearField(comment.FieldCreatedAt, field.TypeTime)
-	}
-	if value, ok := _u.mutation.UpdatedAt(); ok {
-		_spec.SetField(comment.FieldUpdatedAt, field.TypeTime, value)
-	}
-	if _u.mutation.UpdatedAtCleared() {
-		_spec.ClearField(comment.FieldUpdatedAt, field.TypeTime)
+		_spec.ClearField(comment.FieldCreatedAt, field.TypeInt64)
 	}
 	if value, ok := _u.mutation.Version(); ok {
 		_spec.SetField(comment.FieldVersion, field.TypeInt64, value)
@@ -350,54 +270,6 @@ func (_u *CommentUpdateOne) AddSourceID(v int64) *CommentUpdateOne {
 	return _u
 }
 
-// SetProjectID sets the "project_id" field.
-func (_u *CommentUpdateOne) SetProjectID(v int64) *CommentUpdateOne {
-	_u.mutation.ResetProjectID()
-	_u.mutation.SetProjectID(v)
-	return _u
-}
-
-// SetNillableProjectID sets the "project_id" field if the given value is not nil.
-func (_u *CommentUpdateOne) SetNillableProjectID(v *int64) *CommentUpdateOne {
-	if v != nil {
-		_u.SetProjectID(*v)
-	}
-	return _u
-}
-
-// AddProjectID adds value to the "project_id" field.
-func (_u *CommentUpdateOne) AddProjectID(v int64) *CommentUpdateOne {
-	_u.mutation.AddProjectID(v)
-	return _u
-}
-
-// SetTargetID sets the "target_id" field.
-func (_u *CommentUpdateOne) SetTargetID(v int64) *CommentUpdateOne {
-	_u.mutation.ResetTargetID()
-	_u.mutation.SetTargetID(v)
-	return _u
-}
-
-// SetNillableTargetID sets the "target_id" field if the given value is not nil.
-func (_u *CommentUpdateOne) SetNillableTargetID(v *int64) *CommentUpdateOne {
-	if v != nil {
-		_u.SetTargetID(*v)
-	}
-	return _u
-}
-
-// AddTargetID adds value to the "target_id" field.
-func (_u *CommentUpdateOne) AddTargetID(v int64) *CommentUpdateOne {
-	_u.mutation.AddTargetID(v)
-	return _u
-}
-
-// ClearTargetID clears the value of the "target_id" field.
-func (_u *CommentUpdateOne) ClearTargetID() *CommentUpdateOne {
-	_u.mutation.ClearTargetID()
-	return _u
-}
-
 // SetContent sets the "content" field.
 func (_u *CommentUpdateOne) SetContent(v string) *CommentUpdateOne {
 	_u.mutation.SetContent(v)
@@ -440,42 +312,29 @@ func (_u *CommentUpdateOne) ClearUserID() *CommentUpdateOne {
 }
 
 // SetCreatedAt sets the "created_at" field.
-func (_u *CommentUpdateOne) SetCreatedAt(v time.Time) *CommentUpdateOne {
+func (_u *CommentUpdateOne) SetCreatedAt(v int64) *CommentUpdateOne {
+	_u.mutation.ResetCreatedAt()
 	_u.mutation.SetCreatedAt(v)
 	return _u
 }
 
 // SetNillableCreatedAt sets the "created_at" field if the given value is not nil.
-func (_u *CommentUpdateOne) SetNillableCreatedAt(v *time.Time) *CommentUpdateOne {
+func (_u *CommentUpdateOne) SetNillableCreatedAt(v *int64) *CommentUpdateOne {
 	if v != nil {
 		_u.SetCreatedAt(*v)
 	}
 	return _u
 }
 
+// AddCreatedAt adds value to the "created_at" field.
+func (_u *CommentUpdateOne) AddCreatedAt(v int64) *CommentUpdateOne {
+	_u.mutation.AddCreatedAt(v)
+	return _u
+}
+
 // ClearCreatedAt clears the value of the "created_at" field.
 func (_u *CommentUpdateOne) ClearCreatedAt() *CommentUpdateOne {
 	_u.mutation.ClearCreatedAt()
-	return _u
-}
-
-// SetUpdatedAt sets the "updated_at" field.
-func (_u *CommentUpdateOne) SetUpdatedAt(v time.Time) *CommentUpdateOne {
-	_u.mutation.SetUpdatedAt(v)
-	return _u
-}
-
-// SetNillableUpdatedAt sets the "updated_at" field if the given value is not nil.
-func (_u *CommentUpdateOne) SetNillableUpdatedAt(v *time.Time) *CommentUpdateOne {
-	if v != nil {
-		_u.SetUpdatedAt(*v)
-	}
-	return _u
-}
-
-// ClearUpdatedAt clears the value of the "updated_at" field.
-func (_u *CommentUpdateOne) ClearUpdatedAt() *CommentUpdateOne {
-	_u.mutation.ClearUpdatedAt()
 	return _u
 }
 
@@ -589,21 +448,6 @@ func (_u *CommentUpdateOne) sqlSave(ctx context.Context) (_node *Comment, err er
 	if value, ok := _u.mutation.AddedSourceID(); ok {
 		_spec.AddField(comment.FieldSourceID, field.TypeInt64, value)
 	}
-	if value, ok := _u.mutation.ProjectID(); ok {
-		_spec.SetField(comment.FieldProjectID, field.TypeInt64, value)
-	}
-	if value, ok := _u.mutation.AddedProjectID(); ok {
-		_spec.AddField(comment.FieldProjectID, field.TypeInt64, value)
-	}
-	if value, ok := _u.mutation.TargetID(); ok {
-		_spec.SetField(comment.FieldTargetID, field.TypeInt64, value)
-	}
-	if value, ok := _u.mutation.AddedTargetID(); ok {
-		_spec.AddField(comment.FieldTargetID, field.TypeInt64, value)
-	}
-	if _u.mutation.TargetIDCleared() {
-		_spec.ClearField(comment.FieldTargetID, field.TypeInt64)
-	}
 	if value, ok := _u.mutation.Content(); ok {
 		_spec.SetField(comment.FieldContent, field.TypeString, value)
 	}
@@ -617,16 +461,13 @@ func (_u *CommentUpdateOne) sqlSave(ctx context.Context) (_node *Comment, err er
 		_spec.ClearField(comment.FieldUserID, field.TypeInt64)
 	}
 	if value, ok := _u.mutation.CreatedAt(); ok {
-		_spec.SetField(comment.FieldCreatedAt, field.TypeTime, value)
+		_spec.SetField(comment.FieldCreatedAt, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedCreatedAt(); ok {
+		_spec.AddField(comment.FieldCreatedAt, field.TypeInt64, value)
 	}
 	if _u.mutation.CreatedAtCleared() {
-		_spec.ClearField(comment.FieldCreatedAt, field.TypeTime)
-	}
-	if value, ok := _u.mutation.UpdatedAt(); ok {
-		_spec.SetField(comment.FieldUpdatedAt, field.TypeTime, value)
-	}
-	if _u.mutation.UpdatedAtCleared() {
-		_spec.ClearField(comment.FieldUpdatedAt, field.TypeTime)
+		_spec.ClearField(comment.FieldCreatedAt, field.TypeInt64)
 	}
 	if value, ok := _u.mutation.Version(); ok {
 		_spec.SetField(comment.FieldVersion, field.TypeInt64, value)

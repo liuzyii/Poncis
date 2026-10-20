@@ -15,12 +15,12 @@ const (
 	FieldName = "name"
 	// FieldDescription holds the string denoting the description field in the database.
 	FieldDescription = "description"
-	// FieldAvatarAssetID holds the string denoting the avatar_asset_id field in the database.
-	FieldAvatarAssetID = "avatar_asset_id"
+	// FieldJoinPolicy holds the string denoting the join_policy field in the database.
+	FieldJoinPolicy = "join_policy"
 	// FieldVersion holds the string denoting the version field in the database.
 	FieldVersion = "version"
 	// Table holds the table name of the team in the database.
-	Table = "teams"
+	Table = "team"
 )
 
 // Columns holds all SQL columns for team fields.
@@ -28,7 +28,7 @@ var Columns = []string{
 	FieldID,
 	FieldName,
 	FieldDescription,
-	FieldAvatarAssetID,
+	FieldJoinPolicy,
 	FieldVersion,
 }
 
@@ -43,6 +43,8 @@ func ValidColumn(column string) bool {
 }
 
 var (
+	// DefaultJoinPolicy holds the default value on creation for the "join_policy" field.
+	DefaultJoinPolicy string
 	// IDValidator is a validator for the "id" field. It is called by the builders before save.
 	IDValidator func(int64) error
 )
@@ -65,9 +67,9 @@ func ByDescription(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldDescription, opts...).ToFunc()
 }
 
-// ByAvatarAssetID orders the results by the avatar_asset_id field.
-func ByAvatarAssetID(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldAvatarAssetID, opts...).ToFunc()
+// ByJoinPolicy orders the results by the join_policy field.
+func ByJoinPolicy(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldJoinPolicy, opts...).ToFunc()
 }
 
 // ByVersion orders the results by the version field.

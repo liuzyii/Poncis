@@ -18,9 +18,9 @@ vi.mock("@tanstack/react-router", () => ({
   Link: ({ to, activeOptions: _options, activeProps: _active, children, ...props }: any) => <a href={to} {...props}>{children}</a>,
 }));
 
-const settings: JoinSettings = { id: "settings", team_id: "team", policy: "closed", version: 0 };
+const settings: JoinSettings = { team_id: "team", policy: "closed", version: 0 };
 const role: Role = { id: "role", name: "成员", permissions: ["project.read"], management_level: 100, version: 1, template_code: null };
-const invite: MembershipRequest = { id: "request", kind: "invitation", team_id: "team", user_id: "member", created_by: "inviter", role_id: "role", status: "pending", version: 1, created_at: "2026-01-01T00:00:00Z", expires_at: "2099-01-01T00:00:00Z", decided_by: null, decided_at: null, user_name: "成员", creator_name: "伙伴", scope_name: "团队", role_name: "成员" };
+const invite: MembershipRequest = { id: "request", kind: "invitation", team_id: "team", user_id: "member", created_by: "inviter", role_id: "role", status: "pending", version: 1, created_at: "2026-01-01T00:00:00Z", expires_at: "2099-01-01T00:00:00Z", decided_at: null, user_name: "成员", creator_name: "伙伴", scope_name: "团队", role_name: "成员" };
 const scrollIntoView = Object.getOwnPropertyDescriptor(Element.prototype, "scrollIntoView");
 beforeAll(() => {
   Object.defineProperty(Element.prototype, "scrollIntoView", { configurable: true, value: vi.fn() });
@@ -47,6 +47,7 @@ it("does not copy a previous team's late join-policy receipt into the newly view
  const {client,rerender}=setup(<JoinPolicyControl kind="teams" id="team" editable/>);
  await waitFor(()=>expect((screen.getByRole("radio",{name:/接受加入申请/}) as HTMLInputElement).disabled).toBe(false));
  fireEvent.click(screen.getByRole("radio",{name:/接受加入申请/}));
+ fireEvent.click(screen.getByRole("button",{name:"保存加入方式"}));
  await waitFor(()=>expect(finish).toBeDefined());
  rerender(<JoinPolicyControl kind="teams" id="other-team" editable/>);
  await waitFor(()=>expect((screen.getByRole("radio",{name:/接受加入申请/}) as HTMLInputElement).disabled).toBe(false));
@@ -69,6 +70,7 @@ it("uses the observed version when enabling applications", async () => {
   setup(<JoinPolicyControl kind="teams" id="team" editable />);
   await waitFor(() => expect((screen.getByRole("radio", { name: /接受加入申请/ }) as HTMLInputElement).disabled).toBe(false));
   fireEvent.click(screen.getByRole("radio", { name: /接受加入申请/ }));
+  fireEvent.click(screen.getByRole("button", { name: "保存加入方式" }));
   await waitFor(() => expect(fetch.mock.calls.some(([, o]) => o?.method === "PUT")).toBe(true));
   const [path, options] = fetch.mock.calls.find(([, o]) => o?.method === "PUT")!;
   expect(path).toBe("/api/teams/team/join-settings");
@@ -85,6 +87,7 @@ it("requires explicit recovery after an external policy change", async () => {
   fireEvent.click(screen.getByRole("button", { name: /载入最新加入设置/ }));
   await waitFor(() => expect((screen.getByRole("radio", { name: /接受加入申请/ }) as HTMLInputElement).disabled).toBe(false));
   fireEvent.click(screen.getByRole("radio", { name: /接受加入申请/ }));
+  fireEvent.click(screen.getByRole("button", { name: "保存加入方式" }));
   await waitFor(() => expect(fetch.mock.calls.some(([, o]) => o?.method === "PUT")).toBe(true));
   const [, options] = fetch.mock.calls.find(([, o]) => o?.method === "PUT")!;
   expect(JSON.parse(options!.body as string).expected_version).toBe(2);
@@ -192,12 +195,12 @@ it("keeps the invitation account and role available for retry when sending fails
 it("discards old join information when the target changes", async () => {
   vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify({ id: "team", kind: "team", name: "第一组", policy: "approval" })));
   setup(<JoinGroupForm />);
-  fireEvent.change(screen.getByLabelText(/^标识/), { target: { value: "team" } });
+  fireEvent.change(screen.getByLabelText("团队 ID"), { target: { value: "team" } });
   fireEvent.click(screen.getByRole("button", { name: "查看" }));
   await screen.findByText(/第一组/);
-  fireEvent.change(screen.getByLabelText(/^标识/), { target: { value: "other" } });
+  fireEvent.change(screen.getByLabelText("团队 ID"), { target: { value: "other" } });
   await waitFor(() => expect(screen.queryByText(/第一组/)).toBeNull());
-  expect((screen.getByRole("button", { name: "申请加入" }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.queryByRole("button", { name: "申请加入" })).toBeNull();
 });
 
 it.each(["account", "team"])("ignores a late invitation after changing the %s context", async change => {
@@ -225,15 +228,15 @@ it("preserves the new account's join target when an earlier application finishes
     ? new Promise(resolve => { finish = resolve; })
     : new Response(JSON.stringify({ id: "team", kind: "team", name: "第一组", policy: "approval" })));
   setup(<JoinGroupForm />);
-  fireEvent.change(screen.getByLabelText(/^标识/), { target: { value: "team" } });
+  fireEvent.change(screen.getByLabelText("团队 ID"), { target: { value: "team" } });
   fireEvent.click(screen.getByRole("button", { name: "查看" }));
   await screen.findByText("第一组");
   fireEvent.click(screen.getByRole("button", { name: "申请加入" }));
   await waitFor(() => expect(finish).toBeDefined());
   act(() => useWorkspace.getState().setUser({ id: "other", name: "另一位成员", email: "other@example.test", admin: false, disabled: false, is_placeholder: false }));
-  fireEvent.change(screen.getByLabelText(/^标识/), { target: { value: "next-team" } });
+  fireEvent.change(screen.getByLabelText("团队 ID"), { target: { value: "next-team" } });
   await act(async () => finish(new Response(JSON.stringify({ ...invite, kind: "application" }))));
-  expect((screen.getByLabelText(/^标识/) as HTMLInputElement).value).toBe("next-team");
+  expect((screen.getByLabelText("团队 ID") as HTMLInputElement).value).toBe("next-team");
   expect(screen.queryByText("申请已提交，等待管理员处理。")).toBeNull();
 });
 
@@ -382,6 +385,19 @@ it("ignores a confirmed withdrawal receipt after the active team changes", async
   expect(screen.queryByText("已撤回。")).toBeNull();
 });
 
+it("ignores a decision receipt after the login identity changes", async () => {
+  let finish!: (response: Response) => void;
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(() => new Promise<Response>(resolve => { finish = resolve; }));
+  const onChanged = vi.fn();
+  setup(<RequestDecisionActions view="personal" request={invite} onChanged={onChanged} />);
+  fireEvent.click(screen.getByRole("button", { name: "接受" }));
+  await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+  act(() => useWorkspace.setState(state => ({ identityVersion: state.identityVersion + 1 })));
+  await act(async () => finish(new Response(JSON.stringify({ ...invite, status: "accepted" }))));
+  expect(onChanged).not.toHaveBeenCalled();
+  expect(screen.queryByText("已加入。")).toBeNull();
+});
+
 it("does not show cached invitation actions after an inbox read fails", async () => {
   const fetch=vi.spyOn(globalThis,"fetch").mockImplementation(async()=>new Response(JSON.stringify([{...invite,scope_name:"缓存邀请"}])));
   const {client}=setup(<MembershipInbox/>);
@@ -402,8 +418,8 @@ function MembershipWorkspaceProbe() {
 
 function joinedWorkspace({ existingTeam = false, decisionStatus = 200, delayed = false } = {}) {
   const account = { ...useWorkspace.getState().user! };
-  const oldTeam: Team = { id: "old-team", name: "原有团队", description: "", version: 1 };
-  const newTeam: Team = { id: "team", name: "新加入团队", description: "", version: 1 };
+  const oldTeam: Team = { id: "old-team", name: "原有团队", description: "", version: 1, join_policy: "approval" };
+  const newTeam: Team = { id: "team", name: "新加入团队", description: "", version: 1, join_policy: "approval" };
   let joined = false;
   let reply: (response: Response) => void = () => { throw new Error("No decision is pending"); };
   const finish = () => {

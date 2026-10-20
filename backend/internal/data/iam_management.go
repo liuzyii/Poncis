@@ -3,7 +3,6 @@ package data
 import (
 	"context"
 	"errors"
-	"time"
 
 	entsql "entgo.io/ent/dialect/sql"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -31,15 +30,15 @@ func NewManagementRepository(db *pgxpool.Pool) (*ManagementRepository, error) {
 	return &ManagementRepository{db: db}, nil
 }
 
-// roleValue projects one role. The two mutually exclusive parent columns become the required scope
-// the business layer works with, and the optional template code keeps its absence.
+// roleValue projects one role. The physical table no longer stores a scope column: the one parent
+// column a role carries decides both the kind and the identifier of the business scope.
 func roleValue(row *entmodel.RoleDetail) iam.Role {
-	scope := iam.Scope{Kind: row.Scope}
+	scope := iam.Scope{}
 	switch {
 	case row.TeamID != nil:
-		scope.ID = *row.TeamID
+		scope = iam.Scope{Kind: "team", ID: *row.TeamID}
 	case row.ProjectID != nil:
-		scope.ID = *row.ProjectID
+		scope = iam.Scope{Kind: "project", ID: *row.ProjectID}
 	}
 	return iam.Role{
 		ID:              row.ID,
@@ -169,22 +168,23 @@ func (r *ManagementRepository) Profiles(ctx context.Context, scope iam.Scope) ([
 	return values, nil
 }
 
-// contributorRow reads only the public profile and role context of one ledger account. Nullable
-// project fields preserve an absent override instead of inventing a membership for team access.
+// contributorRow reads only the public profile and role context of one ledger account. The stored
+// edit time stays a millisecond value until it becomes a business time, and nullable project fields
+// preserve an absent override instead of inventing a membership for team access.
 type contributorRow struct {
-	UserID          int64     `db:"user_id"`
-	Name            string    `db:"name"`
-	Email           string    `db:"email"`
-	Disabled        bool      `db:"disabled"`
-	IsPlaceholder   bool      `db:"is_placeholder"`
-	LastEditedAt    time.Time `db:"last_edited_at"`
-	ProjectMemberID *int64    `db:"project_member_id"`
-	ProjectRoleID   *int64    `db:"project_role_id"`
-	ProjectActive   *bool     `db:"project_active"`
-	ProjectVersion  *int64    `db:"project_version"`
-	ProjectRoleName *string   `db:"project_role_name"`
-	TeamRoleName    *string   `db:"team_role_name"`
-	TeamActive      *bool     `db:"team_active"`
+	UserID          int64   `db:"user_id"`
+	Name            string  `db:"name"`
+	Email           string  `db:"email"`
+	Disabled        bool    `db:"disabled"`
+	IsPlaceholder   bool    `db:"is_placeholder"`
+	LastEditedAt    int64   `db:"last_edited_at"`
+	ProjectMemberID *int64  `db:"project_member_id"`
+	ProjectRoleID   *int64  `db:"project_role_id"`
+	ProjectActive   *bool   `db:"project_active"`
+	ProjectVersion  *int64  `db:"project_version"`
+	ProjectRoleName *string `db:"project_role_name"`
+	TeamRoleName    *string `db:"team_role_name"`
+	TeamActive      *bool   `db:"team_active"`
 }
 
 func contributorQuery(projectID int64) *entsql.Selector {
@@ -224,7 +224,7 @@ func contributorQuery(projectID int64) *entsql.Selector {
 func contributorValue(row contributorRow, projectID int64) iam.Contributor {
 	value := iam.Contributor{
 		UserID: row.UserID, Name: row.Name, Email: row.Email, Disabled: row.Disabled,
-		IsPlaceholder: row.IsPlaceholder, LastEditedAt: row.LastEditedAt,
+		IsPlaceholder: row.IsPlaceholder, LastEditedAt: postgres.Time(row.LastEditedAt),
 		TeamActive: row.TeamActive != nil && *row.TeamActive,
 	}
 	if value.TeamActive && row.ProjectActive != nil && *row.ProjectActive && row.ProjectRoleName != nil {

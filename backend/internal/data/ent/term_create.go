@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"poncis/backend/internal/data/ent/term"
-	"time"
 
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
@@ -52,62 +51,70 @@ func (_c *TermCreate) SetNillableTip(v *string) *TermCreate {
 	return _c
 }
 
-// SetOrigin sets the "origin" field.
-func (_c *TermCreate) SetOrigin(v int) *TermCreate {
-	_c.mutation.SetOrigin(v)
+// SetType sets the "type" field.
+func (_c *TermCreate) SetType(v int) *TermCreate {
+	_c.mutation.SetType(v)
 	return _c
 }
 
-// SetNillableOrigin sets the "origin" field if the given value is not nil.
-func (_c *TermCreate) SetNillableOrigin(v *int) *TermCreate {
+// SetNillableType sets the "type" field if the given value is not nil.
+func (_c *TermCreate) SetNillableType(v *int) *TermCreate {
 	if v != nil {
-		_c.SetOrigin(*v)
+		_c.SetType(*v)
 	}
 	return _c
 }
 
-// SetLastEditorName sets the "last_editor_name" field.
-func (_c *TermCreate) SetLastEditorName(v string) *TermCreate {
-	_c.mutation.SetLastEditorName(v)
+// SetSourceProjectName sets the "source_project_name" field.
+func (_c *TermCreate) SetSourceProjectName(v string) *TermCreate {
+	_c.mutation.SetSourceProjectName(v)
 	return _c
 }
 
-// SetEditTime sets the "edit_time" field.
-func (_c *TermCreate) SetEditTime(v time.Time) *TermCreate {
-	_c.mutation.SetEditTime(v)
-	return _c
-}
-
-// SetNillableEditTime sets the "edit_time" field if the given value is not nil.
-func (_c *TermCreate) SetNillableEditTime(v *time.Time) *TermCreate {
+// SetNillableSourceProjectName sets the "source_project_name" field if the given value is not nil.
+func (_c *TermCreate) SetNillableSourceProjectName(v *string) *TermCreate {
 	if v != nil {
-		_c.SetEditTime(*v)
+		_c.SetSourceProjectName(*v)
 	}
 	return _c
 }
 
-// SetVersion sets the "version" field.
-func (_c *TermCreate) SetVersion(v int64) *TermCreate {
-	_c.mutation.SetVersion(v)
+// SetCreatedBy sets the "created_by" field.
+func (_c *TermCreate) SetCreatedBy(v int64) *TermCreate {
+	_c.mutation.SetCreatedBy(v)
 	return _c
 }
 
-// SetNillableVersion sets the "version" field if the given value is not nil.
-func (_c *TermCreate) SetNillableVersion(v *int64) *TermCreate {
+// SetNillableCreatedBy sets the "created_by" field if the given value is not nil.
+func (_c *TermCreate) SetNillableCreatedBy(v *int64) *TermCreate {
 	if v != nil {
-		_c.SetVersion(*v)
+		_c.SetCreatedBy(*v)
+	}
+	return _c
+}
+
+// SetCreatorName sets the "creator_name" field.
+func (_c *TermCreate) SetCreatorName(v string) *TermCreate {
+	_c.mutation.SetCreatorName(v)
+	return _c
+}
+
+// SetNillableCreatorName sets the "creator_name" field if the given value is not nil.
+func (_c *TermCreate) SetNillableCreatorName(v *string) *TermCreate {
+	if v != nil {
+		_c.SetCreatorName(*v)
 	}
 	return _c
 }
 
 // SetCreatedAt sets the "created_at" field.
-func (_c *TermCreate) SetCreatedAt(v time.Time) *TermCreate {
+func (_c *TermCreate) SetCreatedAt(v int64) *TermCreate {
 	_c.mutation.SetCreatedAt(v)
 	return _c
 }
 
 // SetNillableCreatedAt sets the "created_at" field if the given value is not nil.
-func (_c *TermCreate) SetNillableCreatedAt(v *time.Time) *TermCreate {
+func (_c *TermCreate) SetNillableCreatedAt(v *int64) *TermCreate {
 	if v != nil {
 		_c.SetCreatedAt(*v)
 	}
@@ -127,6 +134,7 @@ func (_c *TermCreate) Mutation() *TermMutation {
 
 // Save creates the Term in the database.
 func (_c *TermCreate) Save(ctx context.Context) (*Term, error) {
+	_c.defaults()
 	return withHooks(ctx, _c.sqlSave, _c.mutation, _c.hooks)
 }
 
@@ -152,6 +160,14 @@ func (_c *TermCreate) ExecX(ctx context.Context) {
 	}
 }
 
+// defaults sets the default values of the builder before save.
+func (_c *TermCreate) defaults() {
+	if _, ok := _c.mutation.GetType(); !ok {
+		v := term.DefaultType
+		_c.mutation.SetType(v)
+	}
+}
+
 // check runs all checks and user-defined validators on the builder.
 func (_c *TermCreate) check() error {
 	if _, ok := _c.mutation.TermBaseID(); !ok {
@@ -163,8 +179,8 @@ func (_c *TermCreate) check() error {
 	if _, ok := _c.mutation.Target(); !ok {
 		return &ValidationError{Name: "target", err: errors.New(`ent: missing required field "Term.target"`)}
 	}
-	if _, ok := _c.mutation.LastEditorName(); !ok {
-		return &ValidationError{Name: "last_editor_name", err: errors.New(`ent: missing required field "Term.last_editor_name"`)}
+	if _, ok := _c.mutation.GetType(); !ok {
+		return &ValidationError{Name: "type", err: errors.New(`ent: missing required field "Term.type"`)}
 	}
 	if v, ok := _c.mutation.ID(); ok {
 		if err := term.IDValidator(v); err != nil {
@@ -219,24 +235,24 @@ func (_c *TermCreate) createSpec() (*Term, *sqlgraph.CreateSpec) {
 		_spec.SetField(term.FieldTip, field.TypeString, value)
 		_node.Tip = value
 	}
-	if value, ok := _c.mutation.Origin(); ok {
-		_spec.SetField(term.FieldOrigin, field.TypeInt, value)
-		_node.Origin = value
+	if value, ok := _c.mutation.GetType(); ok {
+		_spec.SetField(term.FieldType, field.TypeInt, value)
+		_node.Type = value
 	}
-	if value, ok := _c.mutation.LastEditorName(); ok {
-		_spec.SetField(term.FieldLastEditorName, field.TypeString, value)
-		_node.LastEditorName = value
+	if value, ok := _c.mutation.SourceProjectName(); ok {
+		_spec.SetField(term.FieldSourceProjectName, field.TypeString, value)
+		_node.SourceProjectName = value
 	}
-	if value, ok := _c.mutation.EditTime(); ok {
-		_spec.SetField(term.FieldEditTime, field.TypeTime, value)
-		_node.EditTime = value
+	if value, ok := _c.mutation.CreatedBy(); ok {
+		_spec.SetField(term.FieldCreatedBy, field.TypeInt64, value)
+		_node.CreatedBy = &value
 	}
-	if value, ok := _c.mutation.Version(); ok {
-		_spec.SetField(term.FieldVersion, field.TypeInt64, value)
-		_node.Version = value
+	if value, ok := _c.mutation.CreatorName(); ok {
+		_spec.SetField(term.FieldCreatorName, field.TypeString, value)
+		_node.CreatorName = value
 	}
 	if value, ok := _c.mutation.CreatedAt(); ok {
-		_spec.SetField(term.FieldCreatedAt, field.TypeTime, value)
+		_spec.SetField(term.FieldCreatedAt, field.TypeInt64, value)
 		_node.CreatedAt = value
 	}
 	return _node, _spec
@@ -260,6 +276,7 @@ func (_c *TermCreateBulk) Save(ctx context.Context) ([]*Term, error) {
 	for i := range _c.builders {
 		func(i int, root context.Context) {
 			builder := _c.builders[i]
+			builder.defaults()
 			var mut Mutator = MutateFunc(func(ctx context.Context, m Mutation) (Value, error) {
 				mutation, ok := m.(*TermMutation)
 				if !ok {

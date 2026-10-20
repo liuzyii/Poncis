@@ -19,18 +19,18 @@ const (
 	FieldTarget = "target"
 	// FieldTip holds the string denoting the tip field in the database.
 	FieldTip = "tip"
-	// FieldOrigin holds the string denoting the origin field in the database.
-	FieldOrigin = "origin"
-	// FieldLastEditorName holds the string denoting the last_editor_name field in the database.
-	FieldLastEditorName = "last_editor_name"
-	// FieldEditTime holds the string denoting the edit_time field in the database.
-	FieldEditTime = "edit_time"
-	// FieldVersion holds the string denoting the version field in the database.
-	FieldVersion = "version"
+	// FieldType holds the string denoting the type field in the database.
+	FieldType = "type"
+	// FieldSourceProjectName holds the string denoting the source_project_name field in the database.
+	FieldSourceProjectName = "source_project_name"
+	// FieldCreatedBy holds the string denoting the created_by field in the database.
+	FieldCreatedBy = "created_by"
+	// FieldCreatorName holds the string denoting the creator_name field in the database.
+	FieldCreatorName = "creator_name"
 	// FieldCreatedAt holds the string denoting the created_at field in the database.
 	FieldCreatedAt = "created_at"
 	// Table holds the table name of the term in the database.
-	Table = "terms"
+	Table = "term"
 )
 
 // Columns holds all SQL columns for term fields.
@@ -40,10 +40,10 @@ var Columns = []string{
 	FieldSource,
 	FieldTarget,
 	FieldTip,
-	FieldOrigin,
-	FieldLastEditorName,
-	FieldEditTime,
-	FieldVersion,
+	FieldType,
+	FieldSourceProjectName,
+	FieldCreatedBy,
+	FieldCreatorName,
 	FieldCreatedAt,
 }
 
@@ -58,6 +58,8 @@ func ValidColumn(column string) bool {
 }
 
 var (
+	// DefaultType holds the default value on creation for the "type" field.
+	DefaultType int
 	// IDValidator is a validator for the "id" field. It is called by the builders before save.
 	IDValidator func(int64) error
 )
@@ -90,24 +92,24 @@ func ByTip(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldTip, opts...).ToFunc()
 }
 
-// ByOrigin orders the results by the origin field.
-func ByOrigin(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldOrigin, opts...).ToFunc()
+// ByType orders the results by the type field.
+func ByType(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldType, opts...).ToFunc()
 }
 
-// ByLastEditorName orders the results by the last_editor_name field.
-func ByLastEditorName(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldLastEditorName, opts...).ToFunc()
+// BySourceProjectName orders the results by the source_project_name field.
+func BySourceProjectName(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldSourceProjectName, opts...).ToFunc()
 }
 
-// ByEditTime orders the results by the edit_time field.
-func ByEditTime(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldEditTime, opts...).ToFunc()
+// ByCreatedBy orders the results by the created_by field.
+func ByCreatedBy(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldCreatedBy, opts...).ToFunc()
 }
 
-// ByVersion orders the results by the version field.
-func ByVersion(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldVersion, opts...).ToFunc()
+// ByCreatorName orders the results by the creator_name field.
+func ByCreatorName(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldCreatorName, opts...).ToFunc()
 }
 
 // ByCreatedAt orders the results by the created_at field.

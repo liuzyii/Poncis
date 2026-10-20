@@ -52,13 +52,13 @@ func roleDefaults(scope string) string {
 const completeRolesSQL = `WITH templates AS (
     SELECT * FROM jsonb_to_recordset($3::jsonb) AS t(code text, name text, level integer, permissions jsonb)
 ), inserted AS (
-    INSERT INTO app.roles(scope, team_id, project_id, template_code, name, management_level)
-    SELECT $1, CASE WHEN $1 = 'team' THEN p.id END, CASE WHEN $1 = 'project' THEN p.id END, t.code, t.name, t.level
+    INSERT INTO app.role(team_id, project_id, template_code, name, management_level)
+    SELECT CASE WHEN $1::text = 'team' THEN p.id END, CASE WHEN $1::text = 'project' THEN p.id END, t.code, t.name, t.level
     FROM unnest($2::bigint[]) AS p(id) CROSS JOIN templates t
     ON CONFLICT DO NOTHING
     RETURNING id, template_code
 )
-INSERT INTO app.role_permissions(role_id, permission)
+INSERT INTO app.role_permission(role_id, permission)
 SELECT r.id, permission
 FROM inserted r JOIN templates t ON t.code = r.template_code
 CROSS JOIN LATERAL jsonb_array_elements_text(t.permissions) AS permission`

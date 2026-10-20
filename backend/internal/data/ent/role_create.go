@@ -19,12 +19,6 @@ type RoleCreate struct {
 	hooks    []Hook
 }
 
-// SetScope sets the "scope" field.
-func (_c *RoleCreate) SetScope(v string) *RoleCreate {
-	_c.mutation.SetScope(v)
-	return _c
-}
-
 // SetTeamID sets the "team_id" field.
 func (_c *RoleCreate) SetTeamID(v int64) *RoleCreate {
 	_c.mutation.SetTeamID(v)
@@ -133,9 +127,6 @@ func (_c *RoleCreate) ExecX(ctx context.Context) {
 
 // check runs all checks and user-defined validators on the builder.
 func (_c *RoleCreate) check() error {
-	if _, ok := _c.mutation.Scope(); !ok {
-		return &ValidationError{Name: "scope", err: errors.New(`ent: missing required field "Role.scope"`)}
-	}
 	if _, ok := _c.mutation.Name(); !ok {
 		return &ValidationError{Name: "name", err: errors.New(`ent: missing required field "Role.name"`)}
 	}
@@ -178,10 +169,6 @@ func (_c *RoleCreate) createSpec() (*Role, *sqlgraph.CreateSpec) {
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
-	}
-	if value, ok := _c.mutation.Scope(); ok {
-		_spec.SetField(role.FieldScope, field.TypeString, value)
-		_node.Scope = value
 	}
 	if value, ok := _c.mutation.TeamID(); ok {
 		_spec.SetField(role.FieldTeamID, field.TypeInt64, value)

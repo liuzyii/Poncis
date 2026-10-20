@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Marker } from "./marker";
 import type { Source } from "../lib/types";
 
-const source: Source = { id: "source", file_version_id: "page", content: "原文", order_key: 1, x: 0.5, y: 0.5, position_type: "inside", requirement: "required", archived: false, text_version: 1, version: 1 };
+const source: Source = { id: "source", page_id: "file", raw: "原文", order: 1, x: 0.5, y: 0.5, position_type: "inside" };
 beforeEach(() => {
   class TestPointerEvent extends MouseEvent {
     pointerId: number;
@@ -14,7 +14,7 @@ beforeEach(() => {
 });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 function show(onMove = vi.fn(async () => {}), editable = true) {
-  render(<div className="image-sheet"><Marker source={source} number={1} selected={false} editable={editable} onMove={onMove}/></div>);
+  render(<div className="image-sheet"><Marker source={source} number={1} selected={false} editable={editable} onMove={onMove} onSelect={vi.fn()}/></div>);
   const button = screen.getByRole("button", { name: "定位第 1 条原文" });
   button.setPointerCapture = vi.fn();
   return { button, onMove };
@@ -55,4 +55,12 @@ it("does not move a read-only marker", () => {
   fireEvent.pointerUp(button, { clientX: 340, clientY: 520, pointerId: 1 });
   expect(button.style.top).toBe("50%");
   expect(onMove).not.toHaveBeenCalled();
+});
+
+it("writes four decimal coordinates for a drag on an uneven image size", async () => {
+  vi.mocked(Element.prototype.getBoundingClientRect).mockReturnValue({ x: 100, y: 100, left: 100, top: 100, right: 433, bottom: 877, width: 333, height: 777, toJSON: () => ({}) });
+  const { button, onMove } = show();
+  fireEvent.pointerDown(button, { clientX: 300, clientY: 480, pointerId: 1, button: 0 });
+  fireEvent.pointerUp(button, { clientX: 343, clientY: 538, pointerId: 1 });
+  await waitFor(() => expect(onMove).toHaveBeenCalledWith(.6291, .5746));
 });

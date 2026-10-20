@@ -25,7 +25,6 @@ type Reader interface {
 	Work(context.Context, int64) (Work, error)
 	Chapters(context.Context, ListQuery) ([]Chapter, error)
 	Chapter(context.Context, int64) (Chapter, error)
-	Targets(context.Context, int64) ([]Target, error)
 	Recent(context.Context, RecentQuery) ([]RecentChapter, error)
 	Statistics(context.Context, int64) (Statistics, error)
 }
@@ -86,7 +85,7 @@ func (s *Service) Chapters(ctx context.Context, actor biz.Actor, teamID int64, p
 	return biz.FinishPage(chapters, page, func(chapter Chapter) int64 { return chapter.ID }), nil
 }
 
-// Chapter reads one chapter with the work it belongs to and that project's targets.
+// Chapter reads one chapter with the work it belongs to. The target language comes from the work.
 func (s *Service) Chapter(ctx context.Context, id int64) (ChapterDetails, error) {
 	chapter, err := s.reader.Chapter(ctx, id)
 	if err != nil {
@@ -96,16 +95,7 @@ func (s *Service) Chapter(ctx context.Context, id int64) (ChapterDetails, error)
 	if err != nil {
 		return ChapterDetails{}, err
 	}
-	targets, err := s.reader.Targets(ctx, chapter.ID)
-	if err != nil {
-		return ChapterDetails{}, err
-	}
-	return ChapterDetails{Chapter: chapter, Work: work, Targets: targets}, nil
-}
-
-// Targets lists the targets of one existing project. A project without targets is an empty list.
-func (s *Service) Targets(ctx context.Context, projectID int64) ([]Target, error) {
-	return s.reader.Targets(ctx, projectID)
+	return ChapterDetails{Chapter: chapter, Work: work}, nil
 }
 
 func (s *Service) Statistics(ctx context.Context, projectID int64) (Statistics, error) {

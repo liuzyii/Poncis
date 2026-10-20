@@ -4,7 +4,6 @@ package asset
 
 import (
 	"poncis/backend/internal/data/ent/predicate"
-	"time"
 
 	"entgo.io/ent/dialect/sql"
 )
@@ -59,16 +58,6 @@ func ProjectID(v int64) predicate.Asset {
 	return predicate.Asset(sql.FieldEQ(FieldProjectID, v))
 }
 
-// TeamID applies equality check predicate on the "team_id" field. It's identical to TeamIDEQ.
-func TeamID(v int64) predicate.Asset {
-	return predicate.Asset(sql.FieldEQ(FieldTeamID, v))
-}
-
-// UserID applies equality check predicate on the "user_id" field. It's identical to UserIDEQ.
-func UserID(v int64) predicate.Asset {
-	return predicate.Asset(sql.FieldEQ(FieldUserID, v))
-}
-
 // Purpose applies equality check predicate on the "purpose" field. It's identical to PurposeEQ.
 func Purpose(v string) predicate.Asset {
 	return predicate.Asset(sql.FieldEQ(FieldPurpose, v))
@@ -77,11 +66,6 @@ func Purpose(v string) predicate.Asset {
 // Name applies equality check predicate on the "name" field. It's identical to NameEQ.
 func Name(v string) predicate.Asset {
 	return predicate.Asset(sql.FieldEQ(FieldName, v))
-}
-
-// DisplayName applies equality check predicate on the "display_name" field. It's identical to DisplayNameEQ.
-func DisplayName(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldEQ(FieldDisplayName, v))
 }
 
 // Path applies equality check predicate on the "path" field. It's identical to PathEQ.
@@ -99,16 +83,6 @@ func ContentType(v string) predicate.Asset {
 	return predicate.Asset(sql.FieldEQ(FieldContentType, v))
 }
 
-// Width applies equality check predicate on the "width" field. It's identical to WidthEQ.
-func Width(v int) predicate.Asset {
-	return predicate.Asset(sql.FieldEQ(FieldWidth, v))
-}
-
-// Height applies equality check predicate on the "height" field. It's identical to HeightEQ.
-func Height(v int) predicate.Asset {
-	return predicate.Asset(sql.FieldEQ(FieldHeight, v))
-}
-
 // Checksum applies equality check predicate on the "checksum" field. It's identical to ChecksumEQ.
 func Checksum(v string) predicate.Asset {
 	return predicate.Asset(sql.FieldEQ(FieldChecksum, v))
@@ -122,21 +96,6 @@ func Status(v string) predicate.Asset {
 // AccessState applies equality check predicate on the "access_state" field. It's identical to AccessStateEQ.
 func AccessState(v string) predicate.Asset {
 	return predicate.Asset(sql.FieldEQ(FieldAccessState, v))
-}
-
-// UnavailableReason applies equality check predicate on the "unavailable_reason" field. It's identical to UnavailableReasonEQ.
-func UnavailableReason(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldEQ(FieldUnavailableReason, v))
-}
-
-// Retention applies equality check predicate on the "retention" field. It's identical to RetentionEQ.
-func Retention(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldEQ(FieldRetention, v))
-}
-
-// CreatedAt applies equality check predicate on the "created_at" field. It's identical to CreatedAtEQ.
-func CreatedAt(v time.Time) predicate.Asset {
-	return predicate.Asset(sql.FieldEQ(FieldCreatedAt, v))
 }
 
 // OperationKey applies equality check predicate on the "operation_key" field. It's identical to OperationKeyEQ.
@@ -182,116 +141,6 @@ func ProjectIDLT(v int64) predicate.Asset {
 // ProjectIDLTE applies the LTE predicate on the "project_id" field.
 func ProjectIDLTE(v int64) predicate.Asset {
 	return predicate.Asset(sql.FieldLTE(FieldProjectID, v))
-}
-
-// ProjectIDIsNil applies the IsNil predicate on the "project_id" field.
-func ProjectIDIsNil() predicate.Asset {
-	return predicate.Asset(sql.FieldIsNull(FieldProjectID))
-}
-
-// ProjectIDNotNil applies the NotNil predicate on the "project_id" field.
-func ProjectIDNotNil() predicate.Asset {
-	return predicate.Asset(sql.FieldNotNull(FieldProjectID))
-}
-
-// TeamIDEQ applies the EQ predicate on the "team_id" field.
-func TeamIDEQ(v int64) predicate.Asset {
-	return predicate.Asset(sql.FieldEQ(FieldTeamID, v))
-}
-
-// TeamIDNEQ applies the NEQ predicate on the "team_id" field.
-func TeamIDNEQ(v int64) predicate.Asset {
-	return predicate.Asset(sql.FieldNEQ(FieldTeamID, v))
-}
-
-// TeamIDIn applies the In predicate on the "team_id" field.
-func TeamIDIn(vs ...int64) predicate.Asset {
-	return predicate.Asset(sql.FieldIn(FieldTeamID, vs...))
-}
-
-// TeamIDNotIn applies the NotIn predicate on the "team_id" field.
-func TeamIDNotIn(vs ...int64) predicate.Asset {
-	return predicate.Asset(sql.FieldNotIn(FieldTeamID, vs...))
-}
-
-// TeamIDGT applies the GT predicate on the "team_id" field.
-func TeamIDGT(v int64) predicate.Asset {
-	return predicate.Asset(sql.FieldGT(FieldTeamID, v))
-}
-
-// TeamIDGTE applies the GTE predicate on the "team_id" field.
-func TeamIDGTE(v int64) predicate.Asset {
-	return predicate.Asset(sql.FieldGTE(FieldTeamID, v))
-}
-
-// TeamIDLT applies the LT predicate on the "team_id" field.
-func TeamIDLT(v int64) predicate.Asset {
-	return predicate.Asset(sql.FieldLT(FieldTeamID, v))
-}
-
-// TeamIDLTE applies the LTE predicate on the "team_id" field.
-func TeamIDLTE(v int64) predicate.Asset {
-	return predicate.Asset(sql.FieldLTE(FieldTeamID, v))
-}
-
-// TeamIDIsNil applies the IsNil predicate on the "team_id" field.
-func TeamIDIsNil() predicate.Asset {
-	return predicate.Asset(sql.FieldIsNull(FieldTeamID))
-}
-
-// TeamIDNotNil applies the NotNil predicate on the "team_id" field.
-func TeamIDNotNil() predicate.Asset {
-	return predicate.Asset(sql.FieldNotNull(FieldTeamID))
-}
-
-// UserIDEQ applies the EQ predicate on the "user_id" field.
-func UserIDEQ(v int64) predicate.Asset {
-	return predicate.Asset(sql.FieldEQ(FieldUserID, v))
-}
-
-// UserIDNEQ applies the NEQ predicate on the "user_id" field.
-func UserIDNEQ(v int64) predicate.Asset {
-	return predicate.Asset(sql.FieldNEQ(FieldUserID, v))
-}
-
-// UserIDIn applies the In predicate on the "user_id" field.
-func UserIDIn(vs ...int64) predicate.Asset {
-	return predicate.Asset(sql.FieldIn(FieldUserID, vs...))
-}
-
-// UserIDNotIn applies the NotIn predicate on the "user_id" field.
-func UserIDNotIn(vs ...int64) predicate.Asset {
-	return predicate.Asset(sql.FieldNotIn(FieldUserID, vs...))
-}
-
-// UserIDGT applies the GT predicate on the "user_id" field.
-func UserIDGT(v int64) predicate.Asset {
-	return predicate.Asset(sql.FieldGT(FieldUserID, v))
-}
-
-// UserIDGTE applies the GTE predicate on the "user_id" field.
-func UserIDGTE(v int64) predicate.Asset {
-	return predicate.Asset(sql.FieldGTE(FieldUserID, v))
-}
-
-// UserIDLT applies the LT predicate on the "user_id" field.
-func UserIDLT(v int64) predicate.Asset {
-	return predicate.Asset(sql.FieldLT(FieldUserID, v))
-}
-
-// UserIDLTE applies the LTE predicate on the "user_id" field.
-func UserIDLTE(v int64) predicate.Asset {
-	return predicate.Asset(sql.FieldLTE(FieldUserID, v))
-}
-
-// UserIDIsNil applies the IsNil predicate on the "user_id" field.
-func UserIDIsNil() predicate.Asset {
-	return predicate.Asset(sql.FieldIsNull(FieldUserID))
-}
-
-// UserIDNotNil applies the NotNil predicate on the "user_id" field.
-func UserIDNotNil() predicate.Asset {
-	return predicate.Asset(sql.FieldNotNull(FieldUserID))
 }
 
 // PurposeEQ applies the EQ predicate on the "purpose" field.
@@ -422,71 +271,6 @@ func NameEqualFold(v string) predicate.Asset {
 // NameContainsFold applies the ContainsFold predicate on the "name" field.
 func NameContainsFold(v string) predicate.Asset {
 	return predicate.Asset(sql.FieldContainsFold(FieldName, v))
-}
-
-// DisplayNameEQ applies the EQ predicate on the "display_name" field.
-func DisplayNameEQ(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldEQ(FieldDisplayName, v))
-}
-
-// DisplayNameNEQ applies the NEQ predicate on the "display_name" field.
-func DisplayNameNEQ(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldNEQ(FieldDisplayName, v))
-}
-
-// DisplayNameIn applies the In predicate on the "display_name" field.
-func DisplayNameIn(vs ...string) predicate.Asset {
-	return predicate.Asset(sql.FieldIn(FieldDisplayName, vs...))
-}
-
-// DisplayNameNotIn applies the NotIn predicate on the "display_name" field.
-func DisplayNameNotIn(vs ...string) predicate.Asset {
-	return predicate.Asset(sql.FieldNotIn(FieldDisplayName, vs...))
-}
-
-// DisplayNameGT applies the GT predicate on the "display_name" field.
-func DisplayNameGT(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldGT(FieldDisplayName, v))
-}
-
-// DisplayNameGTE applies the GTE predicate on the "display_name" field.
-func DisplayNameGTE(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldGTE(FieldDisplayName, v))
-}
-
-// DisplayNameLT applies the LT predicate on the "display_name" field.
-func DisplayNameLT(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldLT(FieldDisplayName, v))
-}
-
-// DisplayNameLTE applies the LTE predicate on the "display_name" field.
-func DisplayNameLTE(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldLTE(FieldDisplayName, v))
-}
-
-// DisplayNameContains applies the Contains predicate on the "display_name" field.
-func DisplayNameContains(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldContains(FieldDisplayName, v))
-}
-
-// DisplayNameHasPrefix applies the HasPrefix predicate on the "display_name" field.
-func DisplayNameHasPrefix(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldHasPrefix(FieldDisplayName, v))
-}
-
-// DisplayNameHasSuffix applies the HasSuffix predicate on the "display_name" field.
-func DisplayNameHasSuffix(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldHasSuffix(FieldDisplayName, v))
-}
-
-// DisplayNameEqualFold applies the EqualFold predicate on the "display_name" field.
-func DisplayNameEqualFold(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldEqualFold(FieldDisplayName, v))
-}
-
-// DisplayNameContainsFold applies the ContainsFold predicate on the "display_name" field.
-func DisplayNameContainsFold(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldContainsFold(FieldDisplayName, v))
 }
 
 // PathEQ applies the EQ predicate on the "path" field.
@@ -677,106 +461,6 @@ func ContentTypeEqualFold(v string) predicate.Asset {
 // ContentTypeContainsFold applies the ContainsFold predicate on the "content_type" field.
 func ContentTypeContainsFold(v string) predicate.Asset {
 	return predicate.Asset(sql.FieldContainsFold(FieldContentType, v))
-}
-
-// WidthEQ applies the EQ predicate on the "width" field.
-func WidthEQ(v int) predicate.Asset {
-	return predicate.Asset(sql.FieldEQ(FieldWidth, v))
-}
-
-// WidthNEQ applies the NEQ predicate on the "width" field.
-func WidthNEQ(v int) predicate.Asset {
-	return predicate.Asset(sql.FieldNEQ(FieldWidth, v))
-}
-
-// WidthIn applies the In predicate on the "width" field.
-func WidthIn(vs ...int) predicate.Asset {
-	return predicate.Asset(sql.FieldIn(FieldWidth, vs...))
-}
-
-// WidthNotIn applies the NotIn predicate on the "width" field.
-func WidthNotIn(vs ...int) predicate.Asset {
-	return predicate.Asset(sql.FieldNotIn(FieldWidth, vs...))
-}
-
-// WidthGT applies the GT predicate on the "width" field.
-func WidthGT(v int) predicate.Asset {
-	return predicate.Asset(sql.FieldGT(FieldWidth, v))
-}
-
-// WidthGTE applies the GTE predicate on the "width" field.
-func WidthGTE(v int) predicate.Asset {
-	return predicate.Asset(sql.FieldGTE(FieldWidth, v))
-}
-
-// WidthLT applies the LT predicate on the "width" field.
-func WidthLT(v int) predicate.Asset {
-	return predicate.Asset(sql.FieldLT(FieldWidth, v))
-}
-
-// WidthLTE applies the LTE predicate on the "width" field.
-func WidthLTE(v int) predicate.Asset {
-	return predicate.Asset(sql.FieldLTE(FieldWidth, v))
-}
-
-// WidthIsNil applies the IsNil predicate on the "width" field.
-func WidthIsNil() predicate.Asset {
-	return predicate.Asset(sql.FieldIsNull(FieldWidth))
-}
-
-// WidthNotNil applies the NotNil predicate on the "width" field.
-func WidthNotNil() predicate.Asset {
-	return predicate.Asset(sql.FieldNotNull(FieldWidth))
-}
-
-// HeightEQ applies the EQ predicate on the "height" field.
-func HeightEQ(v int) predicate.Asset {
-	return predicate.Asset(sql.FieldEQ(FieldHeight, v))
-}
-
-// HeightNEQ applies the NEQ predicate on the "height" field.
-func HeightNEQ(v int) predicate.Asset {
-	return predicate.Asset(sql.FieldNEQ(FieldHeight, v))
-}
-
-// HeightIn applies the In predicate on the "height" field.
-func HeightIn(vs ...int) predicate.Asset {
-	return predicate.Asset(sql.FieldIn(FieldHeight, vs...))
-}
-
-// HeightNotIn applies the NotIn predicate on the "height" field.
-func HeightNotIn(vs ...int) predicate.Asset {
-	return predicate.Asset(sql.FieldNotIn(FieldHeight, vs...))
-}
-
-// HeightGT applies the GT predicate on the "height" field.
-func HeightGT(v int) predicate.Asset {
-	return predicate.Asset(sql.FieldGT(FieldHeight, v))
-}
-
-// HeightGTE applies the GTE predicate on the "height" field.
-func HeightGTE(v int) predicate.Asset {
-	return predicate.Asset(sql.FieldGTE(FieldHeight, v))
-}
-
-// HeightLT applies the LT predicate on the "height" field.
-func HeightLT(v int) predicate.Asset {
-	return predicate.Asset(sql.FieldLT(FieldHeight, v))
-}
-
-// HeightLTE applies the LTE predicate on the "height" field.
-func HeightLTE(v int) predicate.Asset {
-	return predicate.Asset(sql.FieldLTE(FieldHeight, v))
-}
-
-// HeightIsNil applies the IsNil predicate on the "height" field.
-func HeightIsNil() predicate.Asset {
-	return predicate.Asset(sql.FieldIsNull(FieldHeight))
-}
-
-// HeightNotNil applies the NotNil predicate on the "height" field.
-func HeightNotNil() predicate.Asset {
-	return predicate.Asset(sql.FieldNotNull(FieldHeight))
 }
 
 // ChecksumEQ applies the EQ predicate on the "checksum" field.
@@ -992,206 +676,6 @@ func AccessStateEqualFold(v string) predicate.Asset {
 // AccessStateContainsFold applies the ContainsFold predicate on the "access_state" field.
 func AccessStateContainsFold(v string) predicate.Asset {
 	return predicate.Asset(sql.FieldContainsFold(FieldAccessState, v))
-}
-
-// UnavailableReasonEQ applies the EQ predicate on the "unavailable_reason" field.
-func UnavailableReasonEQ(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldEQ(FieldUnavailableReason, v))
-}
-
-// UnavailableReasonNEQ applies the NEQ predicate on the "unavailable_reason" field.
-func UnavailableReasonNEQ(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldNEQ(FieldUnavailableReason, v))
-}
-
-// UnavailableReasonIn applies the In predicate on the "unavailable_reason" field.
-func UnavailableReasonIn(vs ...string) predicate.Asset {
-	return predicate.Asset(sql.FieldIn(FieldUnavailableReason, vs...))
-}
-
-// UnavailableReasonNotIn applies the NotIn predicate on the "unavailable_reason" field.
-func UnavailableReasonNotIn(vs ...string) predicate.Asset {
-	return predicate.Asset(sql.FieldNotIn(FieldUnavailableReason, vs...))
-}
-
-// UnavailableReasonGT applies the GT predicate on the "unavailable_reason" field.
-func UnavailableReasonGT(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldGT(FieldUnavailableReason, v))
-}
-
-// UnavailableReasonGTE applies the GTE predicate on the "unavailable_reason" field.
-func UnavailableReasonGTE(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldGTE(FieldUnavailableReason, v))
-}
-
-// UnavailableReasonLT applies the LT predicate on the "unavailable_reason" field.
-func UnavailableReasonLT(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldLT(FieldUnavailableReason, v))
-}
-
-// UnavailableReasonLTE applies the LTE predicate on the "unavailable_reason" field.
-func UnavailableReasonLTE(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldLTE(FieldUnavailableReason, v))
-}
-
-// UnavailableReasonContains applies the Contains predicate on the "unavailable_reason" field.
-func UnavailableReasonContains(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldContains(FieldUnavailableReason, v))
-}
-
-// UnavailableReasonHasPrefix applies the HasPrefix predicate on the "unavailable_reason" field.
-func UnavailableReasonHasPrefix(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldHasPrefix(FieldUnavailableReason, v))
-}
-
-// UnavailableReasonHasSuffix applies the HasSuffix predicate on the "unavailable_reason" field.
-func UnavailableReasonHasSuffix(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldHasSuffix(FieldUnavailableReason, v))
-}
-
-// UnavailableReasonIsNil applies the IsNil predicate on the "unavailable_reason" field.
-func UnavailableReasonIsNil() predicate.Asset {
-	return predicate.Asset(sql.FieldIsNull(FieldUnavailableReason))
-}
-
-// UnavailableReasonNotNil applies the NotNil predicate on the "unavailable_reason" field.
-func UnavailableReasonNotNil() predicate.Asset {
-	return predicate.Asset(sql.FieldNotNull(FieldUnavailableReason))
-}
-
-// UnavailableReasonEqualFold applies the EqualFold predicate on the "unavailable_reason" field.
-func UnavailableReasonEqualFold(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldEqualFold(FieldUnavailableReason, v))
-}
-
-// UnavailableReasonContainsFold applies the ContainsFold predicate on the "unavailable_reason" field.
-func UnavailableReasonContainsFold(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldContainsFold(FieldUnavailableReason, v))
-}
-
-// RetentionEQ applies the EQ predicate on the "retention" field.
-func RetentionEQ(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldEQ(FieldRetention, v))
-}
-
-// RetentionNEQ applies the NEQ predicate on the "retention" field.
-func RetentionNEQ(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldNEQ(FieldRetention, v))
-}
-
-// RetentionIn applies the In predicate on the "retention" field.
-func RetentionIn(vs ...string) predicate.Asset {
-	return predicate.Asset(sql.FieldIn(FieldRetention, vs...))
-}
-
-// RetentionNotIn applies the NotIn predicate on the "retention" field.
-func RetentionNotIn(vs ...string) predicate.Asset {
-	return predicate.Asset(sql.FieldNotIn(FieldRetention, vs...))
-}
-
-// RetentionGT applies the GT predicate on the "retention" field.
-func RetentionGT(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldGT(FieldRetention, v))
-}
-
-// RetentionGTE applies the GTE predicate on the "retention" field.
-func RetentionGTE(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldGTE(FieldRetention, v))
-}
-
-// RetentionLT applies the LT predicate on the "retention" field.
-func RetentionLT(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldLT(FieldRetention, v))
-}
-
-// RetentionLTE applies the LTE predicate on the "retention" field.
-func RetentionLTE(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldLTE(FieldRetention, v))
-}
-
-// RetentionContains applies the Contains predicate on the "retention" field.
-func RetentionContains(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldContains(FieldRetention, v))
-}
-
-// RetentionHasPrefix applies the HasPrefix predicate on the "retention" field.
-func RetentionHasPrefix(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldHasPrefix(FieldRetention, v))
-}
-
-// RetentionHasSuffix applies the HasSuffix predicate on the "retention" field.
-func RetentionHasSuffix(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldHasSuffix(FieldRetention, v))
-}
-
-// RetentionIsNil applies the IsNil predicate on the "retention" field.
-func RetentionIsNil() predicate.Asset {
-	return predicate.Asset(sql.FieldIsNull(FieldRetention))
-}
-
-// RetentionNotNil applies the NotNil predicate on the "retention" field.
-func RetentionNotNil() predicate.Asset {
-	return predicate.Asset(sql.FieldNotNull(FieldRetention))
-}
-
-// RetentionEqualFold applies the EqualFold predicate on the "retention" field.
-func RetentionEqualFold(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldEqualFold(FieldRetention, v))
-}
-
-// RetentionContainsFold applies the ContainsFold predicate on the "retention" field.
-func RetentionContainsFold(v string) predicate.Asset {
-	return predicate.Asset(sql.FieldContainsFold(FieldRetention, v))
-}
-
-// CreatedAtEQ applies the EQ predicate on the "created_at" field.
-func CreatedAtEQ(v time.Time) predicate.Asset {
-	return predicate.Asset(sql.FieldEQ(FieldCreatedAt, v))
-}
-
-// CreatedAtNEQ applies the NEQ predicate on the "created_at" field.
-func CreatedAtNEQ(v time.Time) predicate.Asset {
-	return predicate.Asset(sql.FieldNEQ(FieldCreatedAt, v))
-}
-
-// CreatedAtIn applies the In predicate on the "created_at" field.
-func CreatedAtIn(vs ...time.Time) predicate.Asset {
-	return predicate.Asset(sql.FieldIn(FieldCreatedAt, vs...))
-}
-
-// CreatedAtNotIn applies the NotIn predicate on the "created_at" field.
-func CreatedAtNotIn(vs ...time.Time) predicate.Asset {
-	return predicate.Asset(sql.FieldNotIn(FieldCreatedAt, vs...))
-}
-
-// CreatedAtGT applies the GT predicate on the "created_at" field.
-func CreatedAtGT(v time.Time) predicate.Asset {
-	return predicate.Asset(sql.FieldGT(FieldCreatedAt, v))
-}
-
-// CreatedAtGTE applies the GTE predicate on the "created_at" field.
-func CreatedAtGTE(v time.Time) predicate.Asset {
-	return predicate.Asset(sql.FieldGTE(FieldCreatedAt, v))
-}
-
-// CreatedAtLT applies the LT predicate on the "created_at" field.
-func CreatedAtLT(v time.Time) predicate.Asset {
-	return predicate.Asset(sql.FieldLT(FieldCreatedAt, v))
-}
-
-// CreatedAtLTE applies the LTE predicate on the "created_at" field.
-func CreatedAtLTE(v time.Time) predicate.Asset {
-	return predicate.Asset(sql.FieldLTE(FieldCreatedAt, v))
-}
-
-// CreatedAtIsNil applies the IsNil predicate on the "created_at" field.
-func CreatedAtIsNil() predicate.Asset {
-	return predicate.Asset(sql.FieldIsNull(FieldCreatedAt))
-}
-
-// CreatedAtNotNil applies the NotNil predicate on the "created_at" field.
-func CreatedAtNotNil() predicate.Asset {
-	return predicate.Asset(sql.FieldNotNull(FieldCreatedAt))
 }
 
 // OperationKeyEQ applies the EQ predicate on the "operation_key" field.

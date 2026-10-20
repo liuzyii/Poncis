@@ -62,30 +62,17 @@ func (_u *TeamUpdate) ClearDescription() *TeamUpdate {
 	return _u
 }
 
-// SetAvatarAssetID sets the "avatar_asset_id" field.
-func (_u *TeamUpdate) SetAvatarAssetID(v int64) *TeamUpdate {
-	_u.mutation.ResetAvatarAssetID()
-	_u.mutation.SetAvatarAssetID(v)
+// SetJoinPolicy sets the "join_policy" field.
+func (_u *TeamUpdate) SetJoinPolicy(v string) *TeamUpdate {
+	_u.mutation.SetJoinPolicy(v)
 	return _u
 }
 
-// SetNillableAvatarAssetID sets the "avatar_asset_id" field if the given value is not nil.
-func (_u *TeamUpdate) SetNillableAvatarAssetID(v *int64) *TeamUpdate {
+// SetNillableJoinPolicy sets the "join_policy" field if the given value is not nil.
+func (_u *TeamUpdate) SetNillableJoinPolicy(v *string) *TeamUpdate {
 	if v != nil {
-		_u.SetAvatarAssetID(*v)
+		_u.SetJoinPolicy(*v)
 	}
-	return _u
-}
-
-// AddAvatarAssetID adds value to the "avatar_asset_id" field.
-func (_u *TeamUpdate) AddAvatarAssetID(v int64) *TeamUpdate {
-	_u.mutation.AddAvatarAssetID(v)
-	return _u
-}
-
-// ClearAvatarAssetID clears the value of the "avatar_asset_id" field.
-func (_u *TeamUpdate) ClearAvatarAssetID() *TeamUpdate {
-	_u.mutation.ClearAvatarAssetID()
 	return _u
 }
 
@@ -172,14 +159,8 @@ func (_u *TeamUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if _u.mutation.DescriptionCleared() {
 		_spec.ClearField(team.FieldDescription, field.TypeString)
 	}
-	if value, ok := _u.mutation.AvatarAssetID(); ok {
-		_spec.SetField(team.FieldAvatarAssetID, field.TypeInt64, value)
-	}
-	if value, ok := _u.mutation.AddedAvatarAssetID(); ok {
-		_spec.AddField(team.FieldAvatarAssetID, field.TypeInt64, value)
-	}
-	if _u.mutation.AvatarAssetIDCleared() {
-		_spec.ClearField(team.FieldAvatarAssetID, field.TypeInt64)
+	if value, ok := _u.mutation.JoinPolicy(); ok {
+		_spec.SetField(team.FieldJoinPolicy, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.Version(); ok {
 		_spec.SetField(team.FieldVersion, field.TypeInt64, value)
@@ -246,30 +227,17 @@ func (_u *TeamUpdateOne) ClearDescription() *TeamUpdateOne {
 	return _u
 }
 
-// SetAvatarAssetID sets the "avatar_asset_id" field.
-func (_u *TeamUpdateOne) SetAvatarAssetID(v int64) *TeamUpdateOne {
-	_u.mutation.ResetAvatarAssetID()
-	_u.mutation.SetAvatarAssetID(v)
+// SetJoinPolicy sets the "join_policy" field.
+func (_u *TeamUpdateOne) SetJoinPolicy(v string) *TeamUpdateOne {
+	_u.mutation.SetJoinPolicy(v)
 	return _u
 }
 
-// SetNillableAvatarAssetID sets the "avatar_asset_id" field if the given value is not nil.
-func (_u *TeamUpdateOne) SetNillableAvatarAssetID(v *int64) *TeamUpdateOne {
+// SetNillableJoinPolicy sets the "join_policy" field if the given value is not nil.
+func (_u *TeamUpdateOne) SetNillableJoinPolicy(v *string) *TeamUpdateOne {
 	if v != nil {
-		_u.SetAvatarAssetID(*v)
+		_u.SetJoinPolicy(*v)
 	}
-	return _u
-}
-
-// AddAvatarAssetID adds value to the "avatar_asset_id" field.
-func (_u *TeamUpdateOne) AddAvatarAssetID(v int64) *TeamUpdateOne {
-	_u.mutation.AddAvatarAssetID(v)
-	return _u
-}
-
-// ClearAvatarAssetID clears the value of the "avatar_asset_id" field.
-func (_u *TeamUpdateOne) ClearAvatarAssetID() *TeamUpdateOne {
-	_u.mutation.ClearAvatarAssetID()
 	return _u
 }
 
@@ -386,14 +354,8 @@ func (_u *TeamUpdateOne) sqlSave(ctx context.Context) (_node *Team, err error) {
 	if _u.mutation.DescriptionCleared() {
 		_spec.ClearField(team.FieldDescription, field.TypeString)
 	}
-	if value, ok := _u.mutation.AvatarAssetID(); ok {
-		_spec.SetField(team.FieldAvatarAssetID, field.TypeInt64, value)
-	}
-	if value, ok := _u.mutation.AddedAvatarAssetID(); ok {
-		_spec.AddField(team.FieldAvatarAssetID, field.TypeInt64, value)
-	}
-	if _u.mutation.AvatarAssetIDCleared() {
-		_spec.ClearField(team.FieldAvatarAssetID, field.TypeInt64)
+	if value, ok := _u.mutation.JoinPolicy(); ok {
+		_spec.SetField(team.FieldJoinPolicy, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.Version(); ok {
 		_spec.SetField(team.FieldVersion, field.TypeInt64, value)

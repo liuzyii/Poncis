@@ -13,64 +13,40 @@ const (
 	FieldID = "id"
 	// FieldProjectID holds the string denoting the project_id field in the database.
 	FieldProjectID = "project_id"
-	// FieldTeamID holds the string denoting the team_id field in the database.
-	FieldTeamID = "team_id"
-	// FieldUserID holds the string denoting the user_id field in the database.
-	FieldUserID = "user_id"
 	// FieldPurpose holds the string denoting the purpose field in the database.
 	FieldPurpose = "purpose"
 	// FieldName holds the string denoting the name field in the database.
 	FieldName = "name"
-	// FieldDisplayName holds the string denoting the display_name field in the database.
-	FieldDisplayName = "display_name"
 	// FieldPath holds the string denoting the path field in the database.
 	FieldPath = "path"
 	// FieldSizeBytes holds the string denoting the size_bytes field in the database.
 	FieldSizeBytes = "size_bytes"
 	// FieldContentType holds the string denoting the content_type field in the database.
 	FieldContentType = "content_type"
-	// FieldWidth holds the string denoting the width field in the database.
-	FieldWidth = "width"
-	// FieldHeight holds the string denoting the height field in the database.
-	FieldHeight = "height"
 	// FieldChecksum holds the string denoting the checksum field in the database.
 	FieldChecksum = "checksum"
 	// FieldStatus holds the string denoting the status field in the database.
 	FieldStatus = "status"
 	// FieldAccessState holds the string denoting the access_state field in the database.
 	FieldAccessState = "access_state"
-	// FieldUnavailableReason holds the string denoting the unavailable_reason field in the database.
-	FieldUnavailableReason = "unavailable_reason"
-	// FieldRetention holds the string denoting the retention field in the database.
-	FieldRetention = "retention"
-	// FieldCreatedAt holds the string denoting the created_at field in the database.
-	FieldCreatedAt = "created_at"
 	// FieldOperationKey holds the string denoting the operation_key field in the database.
 	FieldOperationKey = "operation_key"
 	// Table holds the table name of the asset in the database.
-	Table = "assets"
+	Table = "asset"
 )
 
 // Columns holds all SQL columns for asset fields.
 var Columns = []string{
 	FieldID,
 	FieldProjectID,
-	FieldTeamID,
-	FieldUserID,
 	FieldPurpose,
 	FieldName,
-	FieldDisplayName,
 	FieldPath,
 	FieldSizeBytes,
 	FieldContentType,
-	FieldWidth,
-	FieldHeight,
 	FieldChecksum,
 	FieldStatus,
 	FieldAccessState,
-	FieldUnavailableReason,
-	FieldRetention,
-	FieldCreatedAt,
 	FieldOperationKey,
 }
 
@@ -102,16 +78,6 @@ func ByProjectID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldProjectID, opts...).ToFunc()
 }
 
-// ByTeamID orders the results by the team_id field.
-func ByTeamID(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldTeamID, opts...).ToFunc()
-}
-
-// ByUserID orders the results by the user_id field.
-func ByUserID(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldUserID, opts...).ToFunc()
-}
-
 // ByPurpose orders the results by the purpose field.
 func ByPurpose(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldPurpose, opts...).ToFunc()
@@ -120,11 +86,6 @@ func ByPurpose(opts ...sql.OrderTermOption) OrderOption {
 // ByName orders the results by the name field.
 func ByName(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldName, opts...).ToFunc()
-}
-
-// ByDisplayName orders the results by the display_name field.
-func ByDisplayName(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldDisplayName, opts...).ToFunc()
 }
 
 // ByPath orders the results by the path field.
@@ -142,16 +103,6 @@ func ByContentType(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldContentType, opts...).ToFunc()
 }
 
-// ByWidth orders the results by the width field.
-func ByWidth(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldWidth, opts...).ToFunc()
-}
-
-// ByHeight orders the results by the height field.
-func ByHeight(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldHeight, opts...).ToFunc()
-}
-
 // ByChecksum orders the results by the checksum field.
 func ByChecksum(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldChecksum, opts...).ToFunc()
@@ -165,21 +116,6 @@ func ByStatus(opts ...sql.OrderTermOption) OrderOption {
 // ByAccessState orders the results by the access_state field.
 func ByAccessState(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldAccessState, opts...).ToFunc()
-}
-
-// ByUnavailableReason orders the results by the unavailable_reason field.
-func ByUnavailableReason(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldUnavailableReason, opts...).ToFunc()
-}
-
-// ByRetention orders the results by the retention field.
-func ByRetention(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldRetention, opts...).ToFunc()
-}
-
-// ByCreatedAt orders the results by the created_at field.
-func ByCreatedAt(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldCreatedAt, opts...).ToFunc()
 }
 
 // ByOperationKey orders the results by the operation_key field.

@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"poncis/backend/internal/biz"
+	"poncis/backend/internal/biz/automation"
 )
 
 // Config contains only HTTP settings; database and provider configuration never enter api.
@@ -16,6 +17,14 @@ type Config struct {
 type EventSource interface {
 	Subscribe(int64) (<-chan biz.Event, func())
 }
+
+// TaskResultSource delivers ephemeral results only to their initiating user.
+type TaskResultSource[T any] interface {
+	Result(context.Context, int64, int64) (T, bool, error)
+	Subscribe(projectID, actorID int64) (<-chan T, func())
+}
+type PrefillResultSource = TaskResultSource[automation.PrefillTask]
+type AnalysisResultSource = TaskResultSource[automation.AnalysisTask]
 
 type Readiness func(context.Context) error
 

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"poncis/backend/internal/data/ent/asset"
 	"strings"
-	"time"
 
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
@@ -18,39 +17,23 @@ type Asset struct {
 	// ID of the ent.
 	ID int64 `json:"id,omitempty"`
 	// ProjectID holds the value of the "project_id" field.
-	ProjectID *int64 `json:"project_id,omitempty"`
-	// TeamID holds the value of the "team_id" field.
-	TeamID *int64 `json:"team_id,omitempty"`
-	// UserID holds the value of the "user_id" field.
-	UserID *int64 `json:"user_id,omitempty"`
+	ProjectID int64 `json:"project_id,omitempty"`
 	// Purpose holds the value of the "purpose" field.
 	Purpose string `json:"purpose,omitempty"`
 	// Name holds the value of the "name" field.
 	Name string `json:"name,omitempty"`
-	// DisplayName holds the value of the "display_name" field.
-	DisplayName string `json:"display_name,omitempty"`
 	// Path holds the value of the "path" field.
 	Path string `json:"path,omitempty"`
 	// SizeBytes holds the value of the "size_bytes" field.
 	SizeBytes *int64 `json:"size_bytes,omitempty"`
 	// ContentType holds the value of the "content_type" field.
 	ContentType *string `json:"content_type,omitempty"`
-	// Width holds the value of the "width" field.
-	Width *int `json:"width,omitempty"`
-	// Height holds the value of the "height" field.
-	Height *int `json:"height,omitempty"`
 	// Checksum holds the value of the "checksum" field.
 	Checksum *string `json:"checksum,omitempty"`
 	// Status holds the value of the "status" field.
 	Status string `json:"status,omitempty"`
 	// AccessState holds the value of the "access_state" field.
 	AccessState string `json:"access_state,omitempty"`
-	// UnavailableReason holds the value of the "unavailable_reason" field.
-	UnavailableReason *string `json:"unavailable_reason,omitempty"`
-	// Retention holds the value of the "retention" field.
-	Retention string `json:"retention,omitempty"`
-	// CreatedAt holds the value of the "created_at" field.
-	CreatedAt time.Time `json:"created_at,omitempty"`
 	// OperationKey holds the value of the "operation_key" field.
 	OperationKey *string `json:"operation_key,omitempty"`
 	selectValues sql.SelectValues
@@ -61,12 +44,10 @@ func (*Asset) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case asset.FieldID, asset.FieldProjectID, asset.FieldTeamID, asset.FieldUserID, asset.FieldSizeBytes, asset.FieldWidth, asset.FieldHeight:
+		case asset.FieldID, asset.FieldProjectID, asset.FieldSizeBytes:
 			values[i] = new(sql.NullInt64)
-		case asset.FieldPurpose, asset.FieldName, asset.FieldDisplayName, asset.FieldPath, asset.FieldContentType, asset.FieldChecksum, asset.FieldStatus, asset.FieldAccessState, asset.FieldUnavailableReason, asset.FieldRetention, asset.FieldOperationKey:
+		case asset.FieldPurpose, asset.FieldName, asset.FieldPath, asset.FieldContentType, asset.FieldChecksum, asset.FieldStatus, asset.FieldAccessState, asset.FieldOperationKey:
 			values[i] = new(sql.NullString)
-		case asset.FieldCreatedAt:
-			values[i] = new(sql.NullTime)
 		default:
 			values[i] = new(sql.UnknownType)
 		}
@@ -92,22 +73,7 @@ func (_m *Asset) assignValues(columns []string, values []any) error {
 			if value, ok := values[i].(*sql.NullInt64); !ok {
 				return fmt.Errorf("unexpected type %T for field project_id", values[i])
 			} else if value.Valid {
-				_m.ProjectID = new(int64)
-				*_m.ProjectID = value.Int64
-			}
-		case asset.FieldTeamID:
-			if value, ok := values[i].(*sql.NullInt64); !ok {
-				return fmt.Errorf("unexpected type %T for field team_id", values[i])
-			} else if value.Valid {
-				_m.TeamID = new(int64)
-				*_m.TeamID = value.Int64
-			}
-		case asset.FieldUserID:
-			if value, ok := values[i].(*sql.NullInt64); !ok {
-				return fmt.Errorf("unexpected type %T for field user_id", values[i])
-			} else if value.Valid {
-				_m.UserID = new(int64)
-				*_m.UserID = value.Int64
+				_m.ProjectID = value.Int64
 			}
 		case asset.FieldPurpose:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -120,12 +86,6 @@ func (_m *Asset) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field name", values[i])
 			} else if value.Valid {
 				_m.Name = value.String
-			}
-		case asset.FieldDisplayName:
-			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field display_name", values[i])
-			} else if value.Valid {
-				_m.DisplayName = value.String
 			}
 		case asset.FieldPath:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -147,20 +107,6 @@ func (_m *Asset) assignValues(columns []string, values []any) error {
 				_m.ContentType = new(string)
 				*_m.ContentType = value.String
 			}
-		case asset.FieldWidth:
-			if value, ok := values[i].(*sql.NullInt64); !ok {
-				return fmt.Errorf("unexpected type %T for field width", values[i])
-			} else if value.Valid {
-				_m.Width = new(int)
-				*_m.Width = int(value.Int64)
-			}
-		case asset.FieldHeight:
-			if value, ok := values[i].(*sql.NullInt64); !ok {
-				return fmt.Errorf("unexpected type %T for field height", values[i])
-			} else if value.Valid {
-				_m.Height = new(int)
-				*_m.Height = int(value.Int64)
-			}
 		case asset.FieldChecksum:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field checksum", values[i])
@@ -179,25 +125,6 @@ func (_m *Asset) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field access_state", values[i])
 			} else if value.Valid {
 				_m.AccessState = value.String
-			}
-		case asset.FieldUnavailableReason:
-			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field unavailable_reason", values[i])
-			} else if value.Valid {
-				_m.UnavailableReason = new(string)
-				*_m.UnavailableReason = value.String
-			}
-		case asset.FieldRetention:
-			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field retention", values[i])
-			} else if value.Valid {
-				_m.Retention = value.String
-			}
-		case asset.FieldCreatedAt:
-			if value, ok := values[i].(*sql.NullTime); !ok {
-				return fmt.Errorf("unexpected type %T for field created_at", values[i])
-			} else if value.Valid {
-				_m.CreatedAt = value.Time
 			}
 		case asset.FieldOperationKey:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -242,29 +169,14 @@ func (_m *Asset) String() string {
 	var builder strings.Builder
 	builder.WriteString("Asset(")
 	builder.WriteString(fmt.Sprintf("id=%v, ", _m.ID))
-	if v := _m.ProjectID; v != nil {
-		builder.WriteString("project_id=")
-		builder.WriteString(fmt.Sprintf("%v", *v))
-	}
-	builder.WriteString(", ")
-	if v := _m.TeamID; v != nil {
-		builder.WriteString("team_id=")
-		builder.WriteString(fmt.Sprintf("%v", *v))
-	}
-	builder.WriteString(", ")
-	if v := _m.UserID; v != nil {
-		builder.WriteString("user_id=")
-		builder.WriteString(fmt.Sprintf("%v", *v))
-	}
+	builder.WriteString("project_id=")
+	builder.WriteString(fmt.Sprintf("%v", _m.ProjectID))
 	builder.WriteString(", ")
 	builder.WriteString("purpose=")
 	builder.WriteString(_m.Purpose)
 	builder.WriteString(", ")
 	builder.WriteString("name=")
 	builder.WriteString(_m.Name)
-	builder.WriteString(", ")
-	builder.WriteString("display_name=")
-	builder.WriteString(_m.DisplayName)
 	builder.WriteString(", ")
 	builder.WriteString("path=")
 	builder.WriteString(_m.Path)
@@ -279,16 +191,6 @@ func (_m *Asset) String() string {
 		builder.WriteString(*v)
 	}
 	builder.WriteString(", ")
-	if v := _m.Width; v != nil {
-		builder.WriteString("width=")
-		builder.WriteString(fmt.Sprintf("%v", *v))
-	}
-	builder.WriteString(", ")
-	if v := _m.Height; v != nil {
-		builder.WriteString("height=")
-		builder.WriteString(fmt.Sprintf("%v", *v))
-	}
-	builder.WriteString(", ")
 	if v := _m.Checksum; v != nil {
 		builder.WriteString("checksum=")
 		builder.WriteString(*v)
@@ -299,17 +201,6 @@ func (_m *Asset) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("access_state=")
 	builder.WriteString(_m.AccessState)
-	builder.WriteString(", ")
-	if v := _m.UnavailableReason; v != nil {
-		builder.WriteString("unavailable_reason=")
-		builder.WriteString(*v)
-	}
-	builder.WriteString(", ")
-	builder.WriteString("retention=")
-	builder.WriteString(_m.Retention)
-	builder.WriteString(", ")
-	builder.WriteString("created_at=")
-	builder.WriteString(_m.CreatedAt.Format(time.ANSIC))
 	builder.WriteString(", ")
 	if v := _m.OperationKey; v != nil {
 		builder.WriteString("operation_key=")

@@ -17,7 +17,6 @@ type JoinHost struct {
 	Name   string
 }
 type JoinSettings struct {
-	ID      int64
 	Scope   Scope
 	Policy  string
 	Version int64
@@ -39,7 +38,6 @@ type MembershipRequest struct {
 	Version     int64
 	CreatedAt   time.Time
 	ExpiresAt   time.Time
-	DecidedBy   *int64
 	DecidedAt   *time.Time
 	UserName    string
 	CreatorName string

@@ -9,150 +9,68 @@ import (
 )
 
 var (
-	// AnalysisTasksColumns holds the columns for the "analysis_tasks" table.
-	AnalysisTasksColumns = []*schema.Column{
+	// AnalysisRunColumns holds the columns for the "analysis_run" table.
+	AnalysisRunColumns = []*schema.Column{
+		{Name: "run_id", Type: field.TypeInt64, Increment: true},
+		{Name: "mode", Type: field.TypeString, Default: ""},
+	}
+	// AnalysisRunTable holds the schema information for the "analysis_run" table.
+	AnalysisRunTable = &schema.Table{
+		Name:       "analysis_run",
+		Columns:    AnalysisRunColumns,
+		PrimaryKey: []*schema.Column{AnalysisRunColumns[0]},
+	}
+	// AssetColumns holds the columns for the "asset" table.
+	AssetColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt64, Increment: true},
 		{Name: "project_id", Type: field.TypeInt64},
-		{Name: "file_id", Type: field.TypeInt64},
-		{Name: "file_version_id", Type: field.TypeInt64},
-		{Name: "initiated_by", Type: field.TypeInt64},
-		{Name: "arguments", Type: field.TypeJSON},
-		{Name: "input_json", Type: field.TypeJSON},
-		{Name: "result_json", Type: field.TypeJSON, Nullable: true},
-		{Name: "applied_items", Type: field.TypeJSON, Nullable: true},
-		{Name: "model_request_metadata", Type: field.TypeJSON, Nullable: true},
-		{Name: "status", Type: field.TypeString, Nullable: true},
-		{Name: "filled_count", Type: field.TypeInt, Nullable: true},
-		{Name: "skipped_count", Type: field.TypeInt, Nullable: true},
-		{Name: "error", Type: field.TypeString, Nullable: true},
-		{Name: "created_at", Type: field.TypeTime, Nullable: true},
-	}
-	// AnalysisTasksTable holds the schema information for the "analysis_tasks" table.
-	AnalysisTasksTable = &schema.Table{
-		Name:       "analysis_tasks",
-		Columns:    AnalysisTasksColumns,
-		PrimaryKey: []*schema.Column{AnalysisTasksColumns[0]},
-	}
-	// AssetsColumns holds the columns for the "assets" table.
-	AssetsColumns = []*schema.Column{
-		{Name: "id", Type: field.TypeInt64, Increment: true},
-		{Name: "project_id", Type: field.TypeInt64, Nullable: true},
-		{Name: "team_id", Type: field.TypeInt64, Nullable: true},
-		{Name: "user_id", Type: field.TypeInt64, Nullable: true},
 		{Name: "purpose", Type: field.TypeString},
 		{Name: "name", Type: field.TypeString},
-		{Name: "display_name", Type: field.TypeString},
 		{Name: "path", Type: field.TypeString},
 		{Name: "size_bytes", Type: field.TypeInt64, Nullable: true},
 		{Name: "content_type", Type: field.TypeString, Nullable: true},
-		{Name: "width", Type: field.TypeInt, Nullable: true},
-		{Name: "height", Type: field.TypeInt, Nullable: true},
 		{Name: "checksum", Type: field.TypeString, Nullable: true},
 		{Name: "status", Type: field.TypeString},
 		{Name: "access_state", Type: field.TypeString, Nullable: true},
-		{Name: "unavailable_reason", Type: field.TypeString, Nullable: true},
-		{Name: "retention", Type: field.TypeString, Nullable: true},
-		{Name: "created_at", Type: field.TypeTime, Nullable: true},
 		{Name: "operation_key", Type: field.TypeString, Nullable: true},
 	}
-	// AssetsTable holds the schema information for the "assets" table.
-	AssetsTable = &schema.Table{
-		Name:       "assets",
-		Columns:    AssetsColumns,
-		PrimaryKey: []*schema.Column{AssetsColumns[0]},
+	// AssetTable holds the schema information for the "asset" table.
+	AssetTable = &schema.Table{
+		Name:       "asset",
+		Columns:    AssetColumns,
+		PrimaryKey: []*schema.Column{AssetColumns[0]},
 	}
-	// CommentsColumns holds the columns for the "comments" table.
-	CommentsColumns = []*schema.Column{
+	// CommentColumns holds the columns for the "comment" table.
+	CommentColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt64, Increment: true},
 		{Name: "source_id", Type: field.TypeInt64},
-		{Name: "project_id", Type: field.TypeInt64},
-		{Name: "target_id", Type: field.TypeInt64, Nullable: true},
 		{Name: "content", Type: field.TypeString},
 		{Name: "user_id", Type: field.TypeInt64, Nullable: true},
-		{Name: "created_at", Type: field.TypeTime, Nullable: true},
-		{Name: "updated_at", Type: field.TypeTime, Nullable: true},
+		{Name: "created_at", Type: field.TypeInt64, Nullable: true},
 		{Name: "version", Type: field.TypeInt64, Nullable: true},
 	}
-	// CommentsTable holds the schema information for the "comments" table.
-	CommentsTable = &schema.Table{
-		Name:       "comments",
-		Columns:    CommentsColumns,
-		PrimaryKey: []*schema.Column{CommentsColumns[0]},
+	// CommentTable holds the schema information for the "comment" table.
+	CommentTable = &schema.Table{
+		Name:       "comment",
+		Columns:    CommentColumns,
+		PrimaryKey: []*schema.Column{CommentColumns[0]},
 	}
-	// ExportTasksColumns holds the columns for the "export_tasks" table.
-	ExportTasksColumns = []*schema.Column{
-		{Name: "id", Type: field.TypeInt64, Increment: true},
-		{Name: "project_id", Type: field.TypeInt64},
-		{Name: "target_id", Type: field.TypeInt64},
-		{Name: "scope_file_id", Type: field.TypeInt64, Nullable: true},
+	// ExportRunColumns holds the columns for the "export_run" table.
+	ExportRunColumns = []*schema.Column{
+		{Name: "run_id", Type: field.TypeInt64, Increment: true},
 		{Name: "mode", Type: field.TypeString},
 		{Name: "format", Type: field.TypeString},
-		{Name: "input_snapshot_json", Type: field.TypeJSON},
-		{Name: "status", Type: field.TypeString, Nullable: true},
+		{Name: "output_path", Type: field.TypeString},
 		{Name: "artifact_asset_id", Type: field.TypeInt64, Nullable: true},
-		{Name: "created_by", Type: field.TypeInt64},
-		{Name: "error", Type: field.TypeString, Nullable: true},
-		{Name: "request_key", Type: field.TypeString},
-		{Name: "created_at", Type: field.TypeTime, Nullable: true},
 	}
-	// ExportTasksTable holds the schema information for the "export_tasks" table.
-	ExportTasksTable = &schema.Table{
-		Name:       "export_tasks",
-		Columns:    ExportTasksColumns,
-		PrimaryKey: []*schema.Column{ExportTasksColumns[0]},
+	// ExportRunTable holds the schema information for the "export_run" table.
+	ExportRunTable = &schema.Table{
+		Name:       "export_run",
+		Columns:    ExportRunColumns,
+		PrimaryKey: []*schema.Column{ExportRunColumns[0]},
 	}
-	// FilesColumns holds the columns for the "files" table.
-	FilesColumns = []*schema.Column{
-		{Name: "id", Type: field.TypeInt64, Increment: true},
-		{Name: "project_id", Type: field.TypeInt64},
-		{Name: "parent_id", Type: field.TypeInt64, Nullable: true},
-		{Name: "name", Type: field.TypeString},
-		{Name: "display_name", Type: field.TypeString},
-		{Name: "kind", Type: field.TypeString},
-		{Name: "order_key", Type: field.TypeInt64, Nullable: true},
-		{Name: "active_version_id", Type: field.TypeInt64, Nullable: true},
-		{Name: "archived", Type: field.TypeBool, Nullable: true},
-		{Name: "version", Type: field.TypeInt64, Nullable: true},
-	}
-	// FilesTable holds the schema information for the "files" table.
-	FilesTable = &schema.Table{
-		Name:       "files",
-		Columns:    FilesColumns,
-		PrimaryKey: []*schema.Column{FilesColumns[0]},
-	}
-	// FileVersionsColumns holds the columns for the "file_versions" table.
-	FileVersionsColumns = []*schema.Column{
-		{Name: "id", Type: field.TypeInt64, Increment: true},
-		{Name: "file_id", Type: field.TypeInt64},
-		{Name: "project_id", Type: field.TypeInt64},
-		{Name: "version_no", Type: field.TypeInt},
-		{Name: "previous_version_id", Type: field.TypeInt64, Nullable: true},
-		{Name: "asset_id", Type: field.TypeInt64, Nullable: true},
-		{Name: "source_set_version", Type: field.TypeInt64, Nullable: true},
-		{Name: "no_text", Type: field.TypeBool, Nullable: true},
-		{Name: "created_at", Type: field.TypeTime, Nullable: true},
-	}
-	// FileVersionsTable holds the schema information for the "file_versions" table.
-	FileVersionsTable = &schema.Table{
-		Name:       "file_versions",
-		Columns:    FileVersionsColumns,
-		PrimaryKey: []*schema.Column{FileVersionsColumns[0]},
-	}
-	// JoinSettingsColumns holds the columns for the "join_settings" table.
-	JoinSettingsColumns = []*schema.Column{
-		{Name: "id", Type: field.TypeInt64, Increment: true},
-		{Name: "team_id", Type: field.TypeInt64},
-		{Name: "policy", Type: field.TypeString},
-		{Name: "version", Type: field.TypeInt64, Nullable: true},
-	}
-	// JoinSettingsTable holds the schema information for the "join_settings" table.
-	JoinSettingsTable = &schema.Table{
-		Name:       "join_settings",
-		Columns:    JoinSettingsColumns,
-		PrimaryKey: []*schema.Column{JoinSettingsColumns[0]},
-	}
-	// MembershipsColumns holds the columns for the "memberships" table.
-	MembershipsColumns = []*schema.Column{
+	// MembershipColumns holds the columns for the "membership" table.
+	MembershipColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt64, Increment: true},
 		{Name: "user_id", Type: field.TypeInt64},
 		{Name: "team_id", Type: field.TypeInt64, Nullable: true},
@@ -161,98 +79,66 @@ var (
 		{Name: "active", Type: field.TypeBool, Nullable: true},
 		{Name: "version", Type: field.TypeInt64, Nullable: true},
 	}
-	// MembershipsTable holds the schema information for the "memberships" table.
-	MembershipsTable = &schema.Table{
-		Name:       "memberships",
-		Columns:    MembershipsColumns,
-		PrimaryKey: []*schema.Column{MembershipsColumns[0]},
+	// MembershipTable holds the schema information for the "membership" table.
+	MembershipTable = &schema.Table{
+		Name:       "membership",
+		Columns:    MembershipColumns,
+		PrimaryKey: []*schema.Column{MembershipColumns[0]},
 	}
-	// MembershipRequestsColumns holds the columns for the "membership_requests" table.
-	MembershipRequestsColumns = []*schema.Column{
+	// MembershipRequestColumns holds the columns for the "membership_request" table.
+	MembershipRequestColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt64, Increment: true},
 		{Name: "kind", Type: field.TypeString},
 		{Name: "team_id", Type: field.TypeInt64},
 		{Name: "user_id", Type: field.TypeInt64},
 		{Name: "created_by", Type: field.TypeInt64},
-		{Name: "creator_name_snapshot", Type: field.TypeString, Default: ""},
 		{Name: "role_id", Type: field.TypeInt64, Nullable: true},
 		{Name: "status", Type: field.TypeString, Nullable: true},
 		{Name: "version", Type: field.TypeInt64, Nullable: true},
-		{Name: "created_at", Type: field.TypeTime, Nullable: true},
-		{Name: "expires_at", Type: field.TypeTime},
-		{Name: "decided_by", Type: field.TypeInt64, Nullable: true},
-		{Name: "decided_at", Type: field.TypeTime, Nullable: true},
+		{Name: "created_at", Type: field.TypeInt64, Nullable: true},
+		{Name: "expires_at", Type: field.TypeInt64},
+		{Name: "decided_at", Type: field.TypeInt64, Nullable: true},
 	}
-	// MembershipRequestsTable holds the schema information for the "membership_requests" table.
-	MembershipRequestsTable = &schema.Table{
-		Name:       "membership_requests",
-		Columns:    MembershipRequestsColumns,
-		PrimaryKey: []*schema.Column{MembershipRequestsColumns[0]},
+	// MembershipRequestTable holds the schema information for the "membership_request" table.
+	MembershipRequestTable = &schema.Table{
+		Name:       "membership_request",
+		Columns:    MembershipRequestColumns,
+		PrimaryKey: []*schema.Column{MembershipRequestColumns[0]},
 	}
-	// OutboxColumns holds the columns for the "outbox" table.
-	OutboxColumns = []*schema.Column{
+	// PageColumns holds the columns for the "page" table.
+	PageColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt64, Increment: true},
 		{Name: "project_id", Type: field.TypeInt64},
-		{Name: "object_id", Type: field.TypeInt64},
+		{Name: "name", Type: field.TypeString},
+		{Name: "display_name", Type: field.TypeString},
 		{Name: "kind", Type: field.TypeString},
-		{Name: "created_at", Type: field.TypeTime, Nullable: true},
-		{Name: "dispatched_at", Type: field.TypeTime, Nullable: true},
+		{Name: "order_key", Type: field.TypeInt64, Nullable: true},
+		{Name: "asset_id", Type: field.TypeInt64, Nullable: true},
 	}
-	// OutboxTable holds the schema information for the "outbox" table.
-	OutboxTable = &schema.Table{
-		Name:       "outbox",
-		Columns:    OutboxColumns,
-		PrimaryKey: []*schema.Column{OutboxColumns[0]},
+	// PageTable holds the schema information for the "page" table.
+	PageTable = &schema.Table{
+		Name:       "page",
+		Columns:    PageColumns,
+		PrimaryKey: []*schema.Column{PageColumns[0]},
 	}
-	// PrefillTasksColumns holds the columns for the "prefill_tasks" table.
-	PrefillTasksColumns = []*schema.Column{
-		{Name: "id", Type: field.TypeInt64, Increment: true},
-		{Name: "project_id", Type: field.TypeInt64},
-		{Name: "file_version_id", Type: field.TypeInt64},
-		{Name: "target_id", Type: field.TypeInt64},
-		{Name: "initiated_by", Type: field.TypeInt64},
-		{Name: "status", Type: field.TypeString, Nullable: true},
-		{Name: "input_json", Type: field.TypeJSON},
-		{Name: "result_json", Type: field.TypeJSON, Nullable: true},
-		{Name: "applied_items", Type: field.TypeJSON, Nullable: true},
-		{Name: "filled_count", Type: field.TypeInt, Nullable: true},
-		{Name: "skipped_count", Type: field.TypeInt, Nullable: true},
-		{Name: "request_key", Type: field.TypeString},
-		{Name: "attempt", Type: field.TypeInt, Nullable: true},
-		{Name: "model_request_metadata", Type: field.TypeJSON, Nullable: true},
-		{Name: "error", Type: field.TypeString, Nullable: true},
-		{Name: "created_at", Type: field.TypeTime, Nullable: true},
-	}
-	// PrefillTasksTable holds the schema information for the "prefill_tasks" table.
-	PrefillTasksTable = &schema.Table{
-		Name:       "prefill_tasks",
-		Columns:    PrefillTasksColumns,
-		PrimaryKey: []*schema.Column{PrefillTasksColumns[0]},
-	}
-	// ProjectsColumns holds the columns for the "projects" table.
-	ProjectsColumns = []*schema.Column{
+	// ProjectColumns holds the columns for the "project" table.
+	ProjectColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt64, Increment: true},
 		{Name: "name", Type: field.TypeString},
 		{Name: "description", Type: field.TypeString, Nullable: true},
-		{Name: "source_title", Type: field.TypeString, Nullable: true},
-		{Name: "target_title", Type: field.TypeString, Nullable: true},
 		{Name: "status", Type: field.TypeString, Nullable: true},
 		{Name: "version", Type: field.TypeInt64, Nullable: true},
 		{Name: "project_set_id", Type: field.TypeInt64},
-		{Name: "term_extract_token", Type: field.TypeString, Nullable: true},
-		{Name: "term_extract_started_at", Type: field.TypeTime, Nullable: true},
-		{Name: "last_term_extract_hash", Type: field.TypeString, Nullable: true},
-		{Name: "last_term_extract_result", Type: field.TypeJSON, Nullable: true},
-		{Name: "created_at", Type: field.TypeTime, Nullable: true},
+		{Name: "created_at", Type: field.TypeInt64, Nullable: true},
 	}
-	// ProjectsTable holds the schema information for the "projects" table.
-	ProjectsTable = &schema.Table{
-		Name:       "projects",
-		Columns:    ProjectsColumns,
-		PrimaryKey: []*schema.Column{ProjectsColumns[0]},
+	// ProjectTable holds the schema information for the "project" table.
+	ProjectTable = &schema.Table{
+		Name:       "project",
+		Columns:    ProjectColumns,
+		PrimaryKey: []*schema.Column{ProjectColumns[0]},
 	}
-	// ProjectSetsColumns holds the columns for the "project_sets" table.
-	ProjectSetsColumns = []*schema.Column{
+	// ProjectSetColumns holds the columns for the "project_set" table.
+	ProjectSetColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt64, Increment: true},
 		{Name: "team_id", Type: field.TypeInt64},
 		{Name: "name", Type: field.TypeString},
@@ -261,16 +147,30 @@ var (
 		{Name: "version", Type: field.TypeInt64, Nullable: true},
 		{Name: "target_language", Type: field.TypeString},
 	}
-	// ProjectSetsTable holds the schema information for the "project_sets" table.
-	ProjectSetsTable = &schema.Table{
-		Name:       "project_sets",
-		Columns:    ProjectSetsColumns,
-		PrimaryKey: []*schema.Column{ProjectSetsColumns[0]},
+	// ProjectSetTable holds the schema information for the "project_set" table.
+	ProjectSetTable = &schema.Table{
+		Name:       "project_set",
+		Columns:    ProjectSetColumns,
+		PrimaryKey: []*schema.Column{ProjectSetColumns[0]},
 	}
-	// RolesColumns holds the columns for the "roles" table.
-	RolesColumns = []*schema.Column{
+	// ProofColumns holds the columns for the "proof" table.
+	ProofColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt64, Increment: true},
-		{Name: "scope", Type: field.TypeString},
+		{Name: "source_id", Type: field.TypeInt64},
+		{Name: "content", Type: field.TypeString, Nullable: true},
+		{Name: "created_by", Type: field.TypeInt64, Nullable: true},
+		{Name: "creator_name", Type: field.TypeString, Nullable: true},
+		{Name: "created_at", Type: field.TypeInt64, Nullable: true},
+	}
+	// ProofTable holds the schema information for the "proof" table.
+	ProofTable = &schema.Table{
+		Name:       "proof",
+		Columns:    ProofColumns,
+		PrimaryKey: []*schema.Column{ProofColumns[0]},
+	}
+	// RoleColumns holds the columns for the "role" table.
+	RoleColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt64, Increment: true},
 		{Name: "team_id", Type: field.TypeInt64, Nullable: true},
 		{Name: "project_id", Type: field.TypeInt64, Nullable: true},
 		{Name: "template_code", Type: field.TypeString, Nullable: true},
@@ -278,185 +178,123 @@ var (
 		{Name: "management_level", Type: field.TypeInt},
 		{Name: "version", Type: field.TypeInt64, Nullable: true},
 	}
-	// RolesTable holds the schema information for the "roles" table.
-	RolesTable = &schema.Table{
-		Name:       "roles",
-		Columns:    RolesColumns,
-		PrimaryKey: []*schema.Column{RolesColumns[0]},
+	// RoleTable holds the schema information for the "role" table.
+	RoleTable = &schema.Table{
+		Name:       "role",
+		Columns:    RoleColumns,
+		PrimaryKey: []*schema.Column{RoleColumns[0]},
 	}
-	// SessionsColumns holds the columns for the "sessions" table.
-	SessionsColumns = []*schema.Column{
+	// SourceColumns holds the columns for the "source" table.
+	SourceColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt64, Increment: true},
-		{Name: "token_hash", Type: field.TypeBytes, Unique: true},
-		{Name: "user_id", Type: field.TypeInt64},
-		{Name: "expires_at", Type: field.TypeTime},
-		{Name: "created_at", Type: field.TypeTime, Nullable: true},
-	}
-	// SessionsTable holds the schema information for the "sessions" table.
-	SessionsTable = &schema.Table{
-		Name:       "sessions",
-		Columns:    SessionsColumns,
-		PrimaryKey: []*schema.Column{SessionsColumns[0]},
-	}
-	// SourcesColumns holds the columns for the "sources" table.
-	SourcesColumns = []*schema.Column{
-		{Name: "id", Type: field.TypeInt64, Increment: true},
-		{Name: "file_version_id", Type: field.TypeInt64},
-		{Name: "project_id", Type: field.TypeInt64},
-		{Name: "order_key", Type: field.TypeInt64, Nullable: true},
-		{Name: "content", Type: field.TypeString, Nullable: true},
-		{Name: "x", Type: field.TypeFloat64, Nullable: true},
-		{Name: "y", Type: field.TypeFloat64, Nullable: true},
+		{Name: "page_id", Type: field.TypeInt64},
+		{Name: "order", Type: field.TypeInt64},
+		{Name: "raw", Type: field.TypeString, Nullable: true},
+		{Name: "x", Type: field.TypeFloat64, Nullable: true, SchemaType: map[string]string{"postgres": "numeric(5,4)"}},
+		{Name: "y", Type: field.TypeFloat64, Nullable: true, SchemaType: map[string]string{"postgres": "numeric(5,4)"}},
 		{Name: "position_type", Type: field.TypeString, Nullable: true},
-		{Name: "requirement", Type: field.TypeString, Nullable: true},
-		{Name: "archived", Type: field.TypeBool, Nullable: true},
-		{Name: "text_version", Type: field.TypeInt64, Nullable: true},
-		{Name: "version", Type: field.TypeInt64, Nullable: true},
 	}
-	// SourcesTable holds the schema information for the "sources" table.
-	SourcesTable = &schema.Table{
-		Name:       "sources",
-		Columns:    SourcesColumns,
-		PrimaryKey: []*schema.Column{SourcesColumns[0]},
+	// SourceTable holds the schema information for the "source" table.
+	SourceTable = &schema.Table{
+		Name:       "source",
+		Columns:    SourceColumns,
+		PrimaryKey: []*schema.Column{SourceColumns[0]},
 	}
-	// SourceHistoryColumns holds the columns for the "source_history" table.
-	SourceHistoryColumns = []*schema.Column{
+	// TaskColumns holds the columns for the "task" table.
+	TaskColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt64, Increment: true},
-		{Name: "source_id", Type: field.TypeInt64},
-		{Name: "content", Type: field.TypeString},
-		{Name: "x", Type: field.TypeFloat64, Nullable: true},
-		{Name: "y", Type: field.TypeFloat64, Nullable: true},
-		{Name: "position_type", Type: field.TypeString, Nullable: true},
-		{Name: "source_version", Type: field.TypeInt64, Nullable: true},
-		{Name: "editor_name", Type: field.TypeString},
-		{Name: "occurred_at", Type: field.TypeTime, Nullable: true},
-		{Name: "recorded_at", Type: field.TypeTime, Nullable: true},
+		{Name: "status", Type: field.TypeString, Default: "queued"},
+		{Name: "storage_bytes", Type: field.TypeInt64, Default: 0},
+		{Name: "queued_at", Type: field.TypeInt64, Nullable: true},
+		{Name: "started_at", Type: field.TypeInt64, Nullable: true},
+		{Name: "finished_at", Type: field.TypeInt64, Nullable: true},
+		{Name: "run_id", Type: field.TypeInt64, Nullable: true},
 	}
-	// SourceHistoryTable holds the schema information for the "source_history" table.
-	SourceHistoryTable = &schema.Table{
-		Name:       "source_history",
-		Columns:    SourceHistoryColumns,
-		PrimaryKey: []*schema.Column{SourceHistoryColumns[0]},
+	// TaskTable holds the schema information for the "task" table.
+	TaskTable = &schema.Table{
+		Name:       "task",
+		Columns:    TaskColumns,
+		PrimaryKey: []*schema.Column{TaskColumns[0]},
 	}
-	// TargetsColumns holds the columns for the "targets" table.
-	TargetsColumns = []*schema.Column{
+	// TaskItemColumns holds the columns for the "task_item" table.
+	TaskItemColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt64, Increment: true},
+		{Name: "run_id", Type: field.TypeInt64},
+		{Name: "task_id", Type: field.TypeInt64},
+		{Name: "ordinal", Type: field.TypeInt},
 		{Name: "project_id", Type: field.TypeInt64},
-		{Name: "description", Type: field.TypeString, Nullable: true},
-		{Name: "version", Type: field.TypeInt64, Nullable: true},
+		{Name: "page_id", Type: field.TypeInt64, Nullable: true},
+		{Name: "display_name", Type: field.TypeString, Default: ""},
+		{Name: "skip_reason", Type: field.TypeString, Nullable: true},
 	}
-	// TargetsTable holds the schema information for the "targets" table.
-	TargetsTable = &schema.Table{
-		Name:       "targets",
-		Columns:    TargetsColumns,
-		PrimaryKey: []*schema.Column{TargetsColumns[0]},
+	// TaskItemTable holds the schema information for the "task_item" table.
+	TaskItemTable = &schema.Table{
+		Name:       "task_item",
+		Columns:    TaskItemColumns,
+		PrimaryKey: []*schema.Column{TaskItemColumns[0]},
 	}
-	// TeamsColumns holds the columns for the "teams" table.
-	TeamsColumns = []*schema.Column{
+	// TeamColumns holds the columns for the "team" table.
+	TeamColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt64, Increment: true},
 		{Name: "name", Type: field.TypeString},
 		{Name: "description", Type: field.TypeString, Nullable: true},
-		{Name: "avatar_asset_id", Type: field.TypeInt64, Nullable: true},
+		{Name: "join_policy", Type: field.TypeString, Default: "approval"},
 		{Name: "version", Type: field.TypeInt64, Nullable: true},
 	}
-	// TeamsTable holds the schema information for the "teams" table.
-	TeamsTable = &schema.Table{
-		Name:       "teams",
-		Columns:    TeamsColumns,
-		PrimaryKey: []*schema.Column{TeamsColumns[0]},
+	// TeamTable holds the schema information for the "team" table.
+	TeamTable = &schema.Table{
+		Name:       "team",
+		Columns:    TeamColumns,
+		PrimaryKey: []*schema.Column{TeamColumns[0]},
 	}
-	// TermsColumns holds the columns for the "terms" table.
-	TermsColumns = []*schema.Column{
+	// TermColumns holds the columns for the "term" table.
+	TermColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt64, Increment: true},
 		{Name: "term_base_id", Type: field.TypeInt64},
 		{Name: "source", Type: field.TypeString},
 		{Name: "target", Type: field.TypeString},
 		{Name: "tip", Type: field.TypeString, Nullable: true},
-		{Name: "origin", Type: field.TypeInt, Nullable: true},
-		{Name: "last_editor_name", Type: field.TypeString},
-		{Name: "edit_time", Type: field.TypeTime, Nullable: true},
-		{Name: "version", Type: field.TypeInt64, Nullable: true},
-		{Name: "created_at", Type: field.TypeTime, Nullable: true},
+		{Name: "type", Type: field.TypeInt, Default: 999},
+		{Name: "source_project_name", Type: field.TypeString, Nullable: true},
+		{Name: "created_by", Type: field.TypeInt64, Nullable: true},
+		{Name: "creator_name", Type: field.TypeString, Nullable: true},
+		{Name: "created_at", Type: field.TypeInt64, Nullable: true},
 	}
-	// TermsTable holds the schema information for the "terms" table.
-	TermsTable = &schema.Table{
-		Name:       "terms",
-		Columns:    TermsColumns,
-		PrimaryKey: []*schema.Column{TermsColumns[0]},
+	// TermTable holds the schema information for the "term" table.
+	TermTable = &schema.Table{
+		Name:       "term",
+		Columns:    TermColumns,
+		PrimaryKey: []*schema.Column{TermColumns[0]},
 	}
-	// TermBasesColumns holds the columns for the "term_bases" table.
-	TermBasesColumns = []*schema.Column{
+	// TermBaseColumns holds the columns for the "term_base" table.
+	TermBaseColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt64, Increment: true},
 		{Name: "project_set_id", Type: field.TypeInt64},
-		{Name: "edit_time", Type: field.TypeTime, Nullable: true},
 		{Name: "version", Type: field.TypeInt64, Nullable: true},
 	}
-	// TermBasesTable holds the schema information for the "term_bases" table.
-	TermBasesTable = &schema.Table{
-		Name:       "term_bases",
-		Columns:    TermBasesColumns,
-		PrimaryKey: []*schema.Column{TermBasesColumns[0]},
+	// TermBaseTable holds the schema information for the "term_base" table.
+	TermBaseTable = &schema.Table{
+		Name:       "term_base",
+		Columns:    TermBaseColumns,
+		PrimaryKey: []*schema.Column{TermBaseColumns[0]},
 	}
-	// TermHistoryColumns holds the columns for the "term_history" table.
-	TermHistoryColumns = []*schema.Column{
+	// TranslationColumns holds the columns for the "translation" table.
+	TranslationColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt64, Increment: true},
-		{Name: "term_id", Type: field.TypeInt64},
-		{Name: "source", Type: field.TypeString},
-		{Name: "target", Type: field.TypeString},
-		{Name: "tip", Type: field.TypeString},
-		{Name: "editor_name", Type: field.TypeString},
-		{Name: "term_version", Type: field.TypeInt64},
-		{Name: "recorded_at", Type: field.TypeTime, Nullable: true},
-	}
-	// TermHistoryTable holds the schema information for the "term_history" table.
-	TermHistoryTable = &schema.Table{
-		Name:       "term_history",
-		Columns:    TermHistoryColumns,
-		PrimaryKey: []*schema.Column{TermHistoryColumns[0]},
-	}
-	// TranslationsColumns holds the columns for the "translations" table.
-	TranslationsColumns = []*schema.Column{
-		{Name: "id", Type: field.TypeInt64, Increment: true},
-		{Name: "project_id", Type: field.TypeInt64},
 		{Name: "source_id", Type: field.TypeInt64},
-		{Name: "target_id", Type: field.TypeInt64},
-		{Name: "contributor_id", Type: field.TypeInt64},
 		{Name: "content", Type: field.TypeString, Nullable: true},
-		{Name: "selected", Type: field.TypeBool, Nullable: true},
-		{Name: "selector_id", Type: field.TypeInt64, Nullable: true},
-		{Name: "selected_at", Type: field.TypeTime, Nullable: true},
-		{Name: "source_text_version", Type: field.TypeInt64},
-		{Name: "version", Type: field.TypeInt64, Nullable: true},
-		{Name: "updated_by", Type: field.TypeInt64, Nullable: true},
-		{Name: "created_at", Type: field.TypeTime, Nullable: true},
-		{Name: "updated_at", Type: field.TypeTime, Nullable: true},
+		{Name: "created_by", Type: field.TypeInt64, Nullable: true},
+		{Name: "creator_name", Type: field.TypeString, Nullable: true},
+		{Name: "created_at", Type: field.TypeInt64, Nullable: true},
 	}
-	// TranslationsTable holds the schema information for the "translations" table.
-	TranslationsTable = &schema.Table{
-		Name:       "translations",
-		Columns:    TranslationsColumns,
-		PrimaryKey: []*schema.Column{TranslationsColumns[0]},
+	// TranslationTable holds the schema information for the "translation" table.
+	TranslationTable = &schema.Table{
+		Name:       "translation",
+		Columns:    TranslationColumns,
+		PrimaryKey: []*schema.Column{TranslationColumns[0]},
 	}
-	// TranslationHistoryColumns holds the columns for the "translation_history" table.
-	TranslationHistoryColumns = []*schema.Column{
-		{Name: "id", Type: field.TypeInt64, Increment: true},
-		{Name: "translation_id", Type: field.TypeInt64},
-		{Name: "content", Type: field.TypeString},
-		{Name: "selected", Type: field.TypeBool, Nullable: true},
-		{Name: "translation_version", Type: field.TypeInt64, Nullable: true},
-		{Name: "editor_name", Type: field.TypeString},
-		{Name: "occurred_at", Type: field.TypeTime, Nullable: true},
-		{Name: "recorded_at", Type: field.TypeTime, Nullable: true},
-		{Name: "task_id", Type: field.TypeInt64, Nullable: true},
-	}
-	// TranslationHistoryTable holds the schema information for the "translation_history" table.
-	TranslationHistoryTable = &schema.Table{
-		Name:       "translation_history",
-		Columns:    TranslationHistoryColumns,
-		PrimaryKey: []*schema.Column{TranslationHistoryColumns[0]},
-	}
-	// UsersColumns holds the columns for the "users" table.
-	UsersColumns = []*schema.Column{
+	// UsrColumns holds the columns for the "usr" table.
+	UsrColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt64, Increment: true},
 		{Name: "name", Type: field.TypeString},
 		{Name: "email", Type: field.TypeString},
@@ -466,119 +304,116 @@ var (
 		{Name: "disabled", Type: field.TypeBool, Nullable: true},
 		{Name: "admin", Type: field.TypeBool, Nullable: true},
 		{Name: "is_placeholder", Type: field.TypeBool, Nullable: true},
-		{Name: "avatar_asset_id", Type: field.TypeInt64, Nullable: true},
-		{Name: "created_at", Type: field.TypeTime, Nullable: true},
 	}
-	// UsersTable holds the schema information for the "users" table.
-	UsersTable = &schema.Table{
-		Name:       "users",
-		Columns:    UsersColumns,
-		PrimaryKey: []*schema.Column{UsersColumns[0]},
+	// UsrTable holds the schema information for the "usr" table.
+	UsrTable = &schema.Table{
+		Name:       "usr",
+		Columns:    UsrColumns,
+		PrimaryKey: []*schema.Column{UsrColumns[0]},
+	}
+	// WorkRunColumns holds the columns for the "work_run" table.
+	WorkRunColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt64, Increment: true},
+		{Name: "kind", Type: field.TypeString},
+		{Name: "scope", Type: field.TypeString},
+		{Name: "project_set_id", Type: field.TypeInt64},
+		{Name: "project_id", Type: field.TypeInt64, Nullable: true},
+		{Name: "page_id", Type: field.TypeInt64, Nullable: true},
+		{Name: "initiated_by", Type: field.TypeInt64},
+		{Name: "retry_count", Type: field.TypeInt, Default: 0},
+		{Name: "cancelled", Type: field.TypeBool, Default: false},
+		{Name: "created_at", Type: field.TypeInt64, Nullable: true},
+	}
+	// WorkRunTable holds the schema information for the "work_run" table.
+	WorkRunTable = &schema.Table{
+		Name:       "work_run",
+		Columns:    WorkRunColumns,
+		PrimaryKey: []*schema.Column{WorkRunColumns[0]},
 	}
 	// Tables holds all the tables in the schema.
 	Tables = []*schema.Table{
-		AnalysisTasksTable,
-		AssetsTable,
-		CommentsTable,
-		ExportTasksTable,
-		FilesTable,
-		FileVersionsTable,
-		JoinSettingsTable,
-		MembershipsTable,
-		MembershipRequestsTable,
-		OutboxTable,
-		PrefillTasksTable,
-		ProjectsTable,
-		ProjectSetsTable,
-		RolesTable,
-		SessionsTable,
-		SourcesTable,
-		SourceHistoryTable,
-		TargetsTable,
-		TeamsTable,
-		TermsTable,
-		TermBasesTable,
-		TermHistoryTable,
-		TranslationsTable,
-		TranslationHistoryTable,
-		UsersTable,
+		AnalysisRunTable,
+		AssetTable,
+		CommentTable,
+		ExportRunTable,
+		MembershipTable,
+		MembershipRequestTable,
+		PageTable,
+		ProjectTable,
+		ProjectSetTable,
+		ProofTable,
+		RoleTable,
+		SourceTable,
+		TaskTable,
+		TaskItemTable,
+		TeamTable,
+		TermTable,
+		TermBaseTable,
+		TranslationTable,
+		UsrTable,
+		WorkRunTable,
 	}
 )
 
 func init() {
-	AnalysisTasksTable.Annotation = &entsql.Annotation{
-		Table: "analysis_tasks",
+	AnalysisRunTable.Annotation = &entsql.Annotation{
+		Table: "analysis_run",
 	}
-	AssetsTable.Annotation = &entsql.Annotation{
-		Table: "assets",
+	AssetTable.Annotation = &entsql.Annotation{
+		Table: "asset",
 	}
-	CommentsTable.Annotation = &entsql.Annotation{
-		Table: "comments",
+	CommentTable.Annotation = &entsql.Annotation{
+		Table: "comment",
 	}
-	ExportTasksTable.Annotation = &entsql.Annotation{
-		Table: "export_tasks",
+	ExportRunTable.Annotation = &entsql.Annotation{
+		Table: "export_run",
 	}
-	FilesTable.Annotation = &entsql.Annotation{
-		Table: "files",
+	MembershipTable.Annotation = &entsql.Annotation{
+		Table: "membership",
 	}
-	FileVersionsTable.Annotation = &entsql.Annotation{
-		Table: "file_versions",
+	MembershipRequestTable.Annotation = &entsql.Annotation{
+		Table: "membership_request",
 	}
-	JoinSettingsTable.Annotation = &entsql.Annotation{
-		Table: "join_settings",
+	PageTable.Annotation = &entsql.Annotation{
+		Table: "page",
 	}
-	MembershipsTable.Annotation = &entsql.Annotation{
-		Table: "memberships",
+	ProjectTable.Annotation = &entsql.Annotation{
+		Table: "project",
 	}
-	MembershipRequestsTable.Annotation = &entsql.Annotation{
-		Table: "membership_requests",
+	ProjectSetTable.Annotation = &entsql.Annotation{
+		Table: "project_set",
 	}
-	OutboxTable.Annotation = &entsql.Annotation{
-		Table: "outbox",
+	ProofTable.Annotation = &entsql.Annotation{
+		Table: "proof",
 	}
-	PrefillTasksTable.Annotation = &entsql.Annotation{
-		Table: "prefill_tasks",
+	RoleTable.Annotation = &entsql.Annotation{
+		Table: "role",
 	}
-	ProjectsTable.Annotation = &entsql.Annotation{
-		Table: "projects",
+	SourceTable.Annotation = &entsql.Annotation{
+		Table: "source",
 	}
-	ProjectSetsTable.Annotation = &entsql.Annotation{
-		Table: "project_sets",
+	TaskTable.Annotation = &entsql.Annotation{
+		Table: "task",
 	}
-	RolesTable.Annotation = &entsql.Annotation{
-		Table: "roles",
+	TaskItemTable.Annotation = &entsql.Annotation{
+		Table: "task_item",
 	}
-	SessionsTable.Annotation = &entsql.Annotation{
-		Table: "sessions",
+	TeamTable.Annotation = &entsql.Annotation{
+		Table: "team",
 	}
-	SourcesTable.Annotation = &entsql.Annotation{
-		Table: "sources",
+	TermTable.Annotation = &entsql.Annotation{
+		Table: "term",
 	}
-	SourceHistoryTable.Annotation = &entsql.Annotation{
-		Table: "source_history",
+	TermBaseTable.Annotation = &entsql.Annotation{
+		Table: "term_base",
 	}
-	TargetsTable.Annotation = &entsql.Annotation{
-		Table: "targets",
+	TranslationTable.Annotation = &entsql.Annotation{
+		Table: "translation",
 	}
-	TeamsTable.Annotation = &entsql.Annotation{
-		Table: "teams",
+	UsrTable.Annotation = &entsql.Annotation{
+		Table: "usr",
 	}
-	TermsTable.Annotation = &entsql.Annotation{
-		Table: "terms",
-	}
-	TermBasesTable.Annotation = &entsql.Annotation{
-		Table: "term_bases",
-	}
-	TermHistoryTable.Annotation = &entsql.Annotation{
-		Table: "term_history",
-	}
-	TranslationsTable.Annotation = &entsql.Annotation{
-		Table: "translations",
-	}
-	TranslationHistoryTable.Annotation = &entsql.Annotation{
-		Table: "translation_history",
-	}
-	UsersTable.Annotation = &entsql.Annotation{
-		Table: "users",
+	WorkRunTable.Annotation = &entsql.Annotation{
+		Table: "work_run",
 	}
 }

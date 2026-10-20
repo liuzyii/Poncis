@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"poncis/backend/internal/data/ent/termbasedetail"
 	"strings"
-	"time"
 
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
@@ -23,8 +22,6 @@ type TermBaseDetail struct {
 	SourceLanguage string `json:"source_language,omitempty"`
 	// TargetLanguage holds the value of the "target_language" field.
 	TargetLanguage string `json:"target_language,omitempty"`
-	// EditTime holds the value of the "edit_time" field.
-	EditTime time.Time `json:"edit_time,omitempty"`
 	// Version holds the value of the "version" field.
 	Version      int64 `json:"version,omitempty"`
 	selectValues sql.SelectValues
@@ -39,8 +36,6 @@ func (*TermBaseDetail) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullInt64)
 		case termbasedetail.FieldSourceLanguage, termbasedetail.FieldTargetLanguage:
 			values[i] = new(sql.NullString)
-		case termbasedetail.FieldEditTime:
-			values[i] = new(sql.NullTime)
 		default:
 			values[i] = new(sql.UnknownType)
 		}
@@ -79,12 +74,6 @@ func (_m *TermBaseDetail) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field target_language", values[i])
 			} else if value.Valid {
 				_m.TargetLanguage = value.String
-			}
-		case termbasedetail.FieldEditTime:
-			if value, ok := values[i].(*sql.NullTime); !ok {
-				return fmt.Errorf("unexpected type %T for field edit_time", values[i])
-			} else if value.Valid {
-				_m.EditTime = value.Time
 			}
 		case termbasedetail.FieldVersion:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
@@ -131,9 +120,6 @@ func (_m *TermBaseDetail) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("target_language=")
 	builder.WriteString(_m.TargetLanguage)
-	builder.WriteString(", ")
-	builder.WriteString("edit_time=")
-	builder.WriteString(_m.EditTime.Format(time.ANSIC))
 	builder.WriteString(", ")
 	builder.WriteString("version=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Version))

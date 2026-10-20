@@ -27,10 +27,10 @@ vi.mock("@tanstack/react-router", () => ({
 vi.mock("../lib/queries", async importOriginal => ({ ...await importOriginal<typeof import("../lib/queries")>(), useCollaboration: () => false }));
 
 const account: User = { id: "8001", name: "刚注册的用户", email: "new@example.invalid", admin: false, disabled: false, is_placeholder: false };
-const team: Team = { id: "8101", name: "我的新团队", description: "", version: 1 };
+const team: Team = { id: "8101", name: "我的新团队", description: "", version: 1, join_policy: "approval" };
 const request: MembershipRequest = { id: "8201", kind: "application", team_id: team.id, user_id: account.id, created_by: account.id,
   role_id: null, status: "pending", version: 1, created_at: "2026-10-11T00:00:00Z", expires_at: "2030-10-11T00:00:00Z",
-  decided_by: null, decided_at: null, user_name: account.name, creator_name: account.name, scope_name: team.name, role_name: null };
+  decided_at: null, user_name: account.name, creator_name: account.name, scope_name: team.name, role_name: null };
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
 
 beforeEach(() => {
@@ -113,9 +113,9 @@ it("keeps one's ID, profile and password settings available without a team", asy
 it("opens a direct personal requests link and lets a teamless account submit an approval request", async () => {
   const { fetch } = setup(<SettingsPage />, { pathname: "/settings", panel: "requests" });
   await screen.findByRole("heading", { name: "申请加入团队" });
-  fireEvent.change(screen.getByLabelText("标识"), { target: { value: team.id } });
+  fireEvent.change(screen.getByLabelText("团队 ID"), { target: { value: team.id } });
   fireEvent.click(screen.getByRole("button", { name: "查看" }));
-  await screen.findByText("管理员批准后，以读者身份加入。");
+  await screen.findByText("提交申请，管理员批准后以读者身份加入。");
   fireEvent.click(screen.getByRole("button", { name: "申请加入" }));
   await screen.findByText("申请已提交，等待管理员处理。");
   const applications = within(screen.getByRole("region", { name: "我的申请" }));
@@ -130,9 +130,9 @@ it("opens a direct personal requests link and lets a teamless account submit an 
 it("does not offer an application for an invitation-only team", async () => {
   const { fetch } = setup(<SettingsPage />, { pathname: "/settings", panel: "requests", policy: "closed" });
   await screen.findByRole("heading", { name: "申请加入团队" });
-  fireEvent.change(screen.getByLabelText("标识"), { target: { value: team.id } });
+  fireEvent.change(screen.getByLabelText("团队 ID"), { target: { value: team.id } });
   fireEvent.click(screen.getByRole("button", { name: "查看" }));
-  await screen.findByText("仅限邀请，请联系管理员。");
+  await screen.findByText("仅限管理员邀请，请联系管理员。");
   expect((screen.getByRole("button", { name: "申请加入" }) as HTMLButtonElement).disabled).toBe(true);
   expect(paths(fetch).some(path => path.endsWith("/applications"))).toBe(false);
 });

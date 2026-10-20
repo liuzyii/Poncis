@@ -12,8 +12,8 @@ const (
 	ReadProject       = "project.read"
 	ManageProject     = "project.manage"
 	ManageMembers     = "members.manage"
-	ReadFile          = "file.read"
-	EditFile          = "file.edit"
+	ReadPage          = "file.read"
+	EditPage          = "file.edit"
 	EditSource        = "source.edit"
 	EditTranslation   = "translation.edit"
 	EditCommentOwn    = "comment.edit_own"
@@ -25,7 +25,7 @@ const (
 	ProjectAdminLevel = 400
 )
 
-var projectPermissions = []string{ReadProject, ManageProject, ManageMembers, ReadFile, EditFile, EditSource, EditTranslation, EditCommentOwn, EditCommentOthers, Select, Prefill, Export}
+var projectPermissions = []string{ReadProject, ManageProject, ManageMembers, ReadPage, EditPage, EditSource, EditTranslation, EditCommentOwn, EditCommentOthers, Select, Prefill, Export}
 var teamPermissions = append([]string{CreateProject}, projectPermissions...)
 
 type Scope struct {
@@ -36,12 +36,11 @@ type ResourceKind string
 
 const (
 	ResourceSource      ResourceKind = "source"
+	ResourceComment     ResourceKind = "comment"
 	ResourceTeam        ResourceKind = "team"
 	ResourceProject     ResourceKind = "project"
 	ResourceTranslation ResourceKind = "translation"
-	ResourceFile        ResourceKind = "file"
-	ResourceFileVersion ResourceKind = "file_version"
-	ResourceTarget      ResourceKind = "target"
+	ResourcePage        ResourceKind = "page"
 	ResourceProjectSet  ResourceKind = "project_set"
 	ResourceTermBase    ResourceKind = "term_base"
 	ResourceTerm        ResourceKind = "term"

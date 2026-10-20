@@ -10,7 +10,6 @@ import (
 )
 
 type joinSettingsResponse struct {
-	ID      *int64 `json:"id,string"`
 	TeamID  int64  `json:"team_id,string"`
 	Policy  string `json:"policy"`
 	Version int64  `json:"version"`
@@ -20,6 +19,10 @@ type joinInfoResponse struct {
 	Kind   string `json:"kind"`
 	Name   string `json:"name"`
 	Policy string `json:"policy"`
+}
+type joinResultResponse struct {
+	Joined  bool                       `json:"joined"`
+	Request *membershipRequestResponse `json:"request,omitempty"`
 }
 type membershipRequestResponse struct {
 	ID          int64      `json:"id,string"`
@@ -32,7 +35,6 @@ type membershipRequestResponse struct {
 	Version     int64      `json:"version"`
 	CreatedAt   time.Time  `json:"created_at"`
 	ExpiresAt   time.Time  `json:"expires_at"`
-	DecidedBy   *int64     `json:"decided_by,string"`
 	DecidedAt   *time.Time `json:"decided_at"`
 	UserName    string     `json:"user_name"`
 	CreatorName string     `json:"creator_name"`
@@ -40,22 +42,28 @@ type membershipRequestResponse struct {
 	RoleName    *string    `json:"role_name"`
 }
 
-// joinSettingsView publishes the team that owns the setting. A missing row stays empty, closed
-// and at version zero.
+// joinSettingsView publishes the team that owns the setting. The version is the team row's own
+// version; a missing policy row is the documented closed state at version zero.
 func joinSettingsView(value iam.JoinSettings) joinSettingsResponse {
-	response := joinSettingsResponse{TeamID: value.Scope.ID, Policy: value.Policy, Version: value.Version}
-	if value.ID > 0 {
-		response.ID = &value.ID
-	}
-	return response
+	return joinSettingsResponse{TeamID: value.Scope.ID, Policy: value.Policy, Version: value.Version}
 }
 
 func joinInfoView(value iam.JoinInfo) joinInfoResponse {
 	return joinInfoResponse{ID: value.ID, Kind: value.Kind, Name: value.Name, Policy: value.Policy}
 }
 
-// requestView publishes the required team, keeping the decision and role
-// columns absent when they are absent.
+// joinResultView distinguishes an immediate join from a pending application.
+func joinResultView(value iam.JoinResult) joinResultResponse {
+	out := joinResultResponse{Joined: value.Joined}
+	if value.Request != nil {
+		request := requestView(*value.Request)
+		out.Request = &request
+	}
+	return out
+}
+
+// requestView publishes the required team, keeping the decision time and role columns absent when
+// they are absent. The creator name is the creator's current account name, not a stored snapshot.
 func requestView(value iam.MembershipRequest) membershipRequestResponse {
 	response := membershipRequestResponse{
 		ID:          value.ID,
@@ -68,7 +76,6 @@ func requestView(value iam.MembershipRequest) membershipRequestResponse {
 		Version:     value.Version,
 		CreatedAt:   value.CreatedAt,
 		ExpiresAt:   value.ExpiresAt,
-		DecidedBy:   value.DecidedBy,
 		DecidedAt:   value.DecidedAt,
 		UserName:    value.UserName,
 		CreatorName: value.CreatorName,

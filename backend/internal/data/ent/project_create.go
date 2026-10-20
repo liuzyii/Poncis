@@ -4,11 +4,9 @@ package ent
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"poncis/backend/internal/data/ent/project"
-	"time"
 
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
@@ -37,34 +35,6 @@ func (_c *ProjectCreate) SetDescription(v string) *ProjectCreate {
 func (_c *ProjectCreate) SetNillableDescription(v *string) *ProjectCreate {
 	if v != nil {
 		_c.SetDescription(*v)
-	}
-	return _c
-}
-
-// SetSourceTitle sets the "source_title" field.
-func (_c *ProjectCreate) SetSourceTitle(v string) *ProjectCreate {
-	_c.mutation.SetSourceTitle(v)
-	return _c
-}
-
-// SetNillableSourceTitle sets the "source_title" field if the given value is not nil.
-func (_c *ProjectCreate) SetNillableSourceTitle(v *string) *ProjectCreate {
-	if v != nil {
-		_c.SetSourceTitle(*v)
-	}
-	return _c
-}
-
-// SetTargetTitle sets the "target_title" field.
-func (_c *ProjectCreate) SetTargetTitle(v string) *ProjectCreate {
-	_c.mutation.SetTargetTitle(v)
-	return _c
-}
-
-// SetNillableTargetTitle sets the "target_title" field if the given value is not nil.
-func (_c *ProjectCreate) SetNillableTargetTitle(v *string) *ProjectCreate {
-	if v != nil {
-		_c.SetTargetTitle(*v)
 	}
 	return _c
 }
@@ -103,62 +73,14 @@ func (_c *ProjectCreate) SetProjectSetID(v int64) *ProjectCreate {
 	return _c
 }
 
-// SetTermExtractToken sets the "term_extract_token" field.
-func (_c *ProjectCreate) SetTermExtractToken(v string) *ProjectCreate {
-	_c.mutation.SetTermExtractToken(v)
-	return _c
-}
-
-// SetNillableTermExtractToken sets the "term_extract_token" field if the given value is not nil.
-func (_c *ProjectCreate) SetNillableTermExtractToken(v *string) *ProjectCreate {
-	if v != nil {
-		_c.SetTermExtractToken(*v)
-	}
-	return _c
-}
-
-// SetTermExtractStartedAt sets the "term_extract_started_at" field.
-func (_c *ProjectCreate) SetTermExtractStartedAt(v time.Time) *ProjectCreate {
-	_c.mutation.SetTermExtractStartedAt(v)
-	return _c
-}
-
-// SetNillableTermExtractStartedAt sets the "term_extract_started_at" field if the given value is not nil.
-func (_c *ProjectCreate) SetNillableTermExtractStartedAt(v *time.Time) *ProjectCreate {
-	if v != nil {
-		_c.SetTermExtractStartedAt(*v)
-	}
-	return _c
-}
-
-// SetLastTermExtractHash sets the "last_term_extract_hash" field.
-func (_c *ProjectCreate) SetLastTermExtractHash(v string) *ProjectCreate {
-	_c.mutation.SetLastTermExtractHash(v)
-	return _c
-}
-
-// SetNillableLastTermExtractHash sets the "last_term_extract_hash" field if the given value is not nil.
-func (_c *ProjectCreate) SetNillableLastTermExtractHash(v *string) *ProjectCreate {
-	if v != nil {
-		_c.SetLastTermExtractHash(*v)
-	}
-	return _c
-}
-
-// SetLastTermExtractResult sets the "last_term_extract_result" field.
-func (_c *ProjectCreate) SetLastTermExtractResult(v json.RawMessage) *ProjectCreate {
-	_c.mutation.SetLastTermExtractResult(v)
-	return _c
-}
-
 // SetCreatedAt sets the "created_at" field.
-func (_c *ProjectCreate) SetCreatedAt(v time.Time) *ProjectCreate {
+func (_c *ProjectCreate) SetCreatedAt(v int64) *ProjectCreate {
 	_c.mutation.SetCreatedAt(v)
 	return _c
 }
 
 // SetNillableCreatedAt sets the "created_at" field if the given value is not nil.
-func (_c *ProjectCreate) SetNillableCreatedAt(v *time.Time) *ProjectCreate {
+func (_c *ProjectCreate) SetNillableCreatedAt(v *int64) *ProjectCreate {
 	if v != nil {
 		_c.SetCreatedAt(*v)
 	}
@@ -256,14 +178,6 @@ func (_c *ProjectCreate) createSpec() (*Project, *sqlgraph.CreateSpec) {
 		_spec.SetField(project.FieldDescription, field.TypeString, value)
 		_node.Description = value
 	}
-	if value, ok := _c.mutation.SourceTitle(); ok {
-		_spec.SetField(project.FieldSourceTitle, field.TypeString, value)
-		_node.SourceTitle = &value
-	}
-	if value, ok := _c.mutation.TargetTitle(); ok {
-		_spec.SetField(project.FieldTargetTitle, field.TypeString, value)
-		_node.TargetTitle = &value
-	}
 	if value, ok := _c.mutation.Status(); ok {
 		_spec.SetField(project.FieldStatus, field.TypeString, value)
 		_node.Status = value
@@ -276,24 +190,8 @@ func (_c *ProjectCreate) createSpec() (*Project, *sqlgraph.CreateSpec) {
 		_spec.SetField(project.FieldProjectSetID, field.TypeInt64, value)
 		_node.ProjectSetID = value
 	}
-	if value, ok := _c.mutation.TermExtractToken(); ok {
-		_spec.SetField(project.FieldTermExtractToken, field.TypeString, value)
-		_node.TermExtractToken = &value
-	}
-	if value, ok := _c.mutation.TermExtractStartedAt(); ok {
-		_spec.SetField(project.FieldTermExtractStartedAt, field.TypeTime, value)
-		_node.TermExtractStartedAt = &value
-	}
-	if value, ok := _c.mutation.LastTermExtractHash(); ok {
-		_spec.SetField(project.FieldLastTermExtractHash, field.TypeString, value)
-		_node.LastTermExtractHash = value
-	}
-	if value, ok := _c.mutation.LastTermExtractResult(); ok {
-		_spec.SetField(project.FieldLastTermExtractResult, field.TypeJSON, value)
-		_node.LastTermExtractResult = value
-	}
 	if value, ok := _c.mutation.CreatedAt(); ok {
-		_spec.SetField(project.FieldCreatedAt, field.TypeTime, value)
+		_spec.SetField(project.FieldCreatedAt, field.TypeInt64, value)
 		_node.CreatedAt = value
 	}
 	return _node, _spec

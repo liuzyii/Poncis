@@ -24,17 +24,6 @@ func boundContext(value TranslationContext) TranslationContext {
 	}
 	take(&value.Project.Name, 1000)
 	take(&value.Project.Description, 12000)
-	take(&value.Project.SourceTitle, 1000)
-	take(&value.Project.TargetTitle, 1000)
-	take(&value.TargetDescription, 8000)
-	if len(value.Project.Tags) > 100 {
-		value.Project.Tags = value.Project.Tags[:100]
-		value.Truncated = true
-	}
-	value.Project.Tags = slices.Clone(value.Project.Tags)
-	for i := range value.Project.Tags {
-		take(&value.Project.Tags[i], 200)
-	}
 	boundPage := func(page *PageContext, limit int) {
 		if len(page.Sources) > limit {
 			page.Sources = page.Sources[:limit]
@@ -52,6 +41,7 @@ func boundContext(value TranslationContext) TranslationContext {
 			}
 			line.Truncated = take(&line.Content, 8192) || line.Truncated
 			line.Truncated = take(&line.Translation, 16384) || line.Truncated
+			line.X, line.Y = editing.RoundSourceCoordinatePointer(line.X), editing.RoundSourceCoordinatePointer(line.Y)
 			page.Truncated = page.Truncated || line.Truncated
 			kept = append(kept, line)
 		}
@@ -107,7 +97,6 @@ func modelInput(input Input, image []byte, contentType string) TranslationInput 
 		TargetLanguage: input.TargetLanguage,
 		Terms:          input.Terms,
 		Context:        input.Context,
-		InitialPage:    input.InitialPage,
 		Sources:        make([]ProviderSource, len(input.Sources)),
 	}
 	for i, source := range input.Sources {
@@ -126,7 +115,7 @@ func providerSources(sources []editing.Source) []ProviderSource {
 
 func providerSource(source editing.Source) ProviderSource {
 	return ProviderSource{
-		ID: source.ID, Content: source.Content, OrderKey: source.OrderKey,
-		X: source.X, Y: source.Y, PositionType: source.PositionType,
+		ID: source.ID, Content: source.Raw, Order: source.Order,
+		X: editing.RoundSourceCoordinatePointer(source.X), Y: editing.RoundSourceCoordinatePointer(source.Y), PositionType: source.PositionType,
 	}
 }

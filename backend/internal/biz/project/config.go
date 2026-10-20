@@ -3,7 +3,6 @@ package project
 import (
 	"context"
 	"errors"
-	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -24,12 +23,6 @@ type ChapterEdit struct {
 	Description     *string
 	SourceLanguage  *string
 	Status          *string
-	Tags            *[]string
-	ExpectedVersion int64
-}
-type TargetEdit struct {
-	ID              int64
-	Description     string
 	ExpectedVersion int64
 }
 type WorkWriter interface {
@@ -39,19 +32,12 @@ type WorkWriter interface {
 }
 type ChapterWriter interface {
 	Chapter() Chapter
-	Store(context.Context, Chapter, bool) (Chapter, error)
-	Notify(context.Context, int64, string) error
-}
-type TargetWriter interface {
-	Target() Target
-	Store(context.Context, Target) (Target, error)
+	Store(context.Context, Chapter) (Chapter, error)
 	Notify(context.Context, int64, string) error
 }
 type ConfigRepository interface {
 	WithinWork(context.Context, int64, func(WorkWriter) error) error
 	WithinChapter(context.Context, int64, int64, func(ChapterWriter) error) error
-	WithinTarget(context.Context, int64, int64, func(TargetWriter) error) error
-	TargetForChapter(context.Context, int64) (Target, error)
 }
 type ConfigService struct{ repository ConfigRepository }
 
@@ -98,23 +84,6 @@ func (c Chapter) Validate() error {
 	return nil
 }
 
-// normalizedTags keeps the tag text exactly as written, sorts and deduplicates it, and never returns
-// nil. The limit applies to the offered list, before duplicates are removed.
-func normalizedTags(tags []string) ([]string, error) {
-	if len(tags) > 100 {
-		return nil, &biz.Error{Code: biz.CodeInvalid, Message: "Too many project tags"}
-	}
-	normalized := make([]string, 0, len(tags))
-	for _, tag := range tags {
-		if strings.TrimSpace(tag) == "" || utf8.RuneCountInString(tag) > 100 {
-			return nil, &biz.Error{Code: biz.CodeInvalid, Message: "Invalid project tag"}
-		}
-		normalized = append(normalized, tag)
-	}
-	slices.Sort(normalized)
-	return slices.Compact(normalized), nil
-}
-
 // EditWork rewrites the work metadata. A language change is only allowed while nothing depends on
 // this work yet, which is checked inside the same transaction.
 func (s *ConfigService) EditWork(ctx context.Context, in WorkEdit) (Work, error) {
@@ -159,8 +128,7 @@ func (s *ConfigService) EditWork(ctx context.Context, in WorkEdit) (Work, error)
 }
 
 // EditChapter merges the offered metadata. The inherited source language can only be restated, the
-// tags are replaced only when they are offered, and both the update and its notification commit
-// together.
+// and both the update and its notification commit together.
 func (s *ConfigService) EditChapter(ctx context.Context, actor biz.Actor, in ChapterEdit) (Chapter, error) {
 	if in.ExpectedVersion < 1 {
 		return Chapter{}, &biz.Error{Code: biz.CodeInvalid, Message: "expected_version required"}
@@ -189,20 +157,11 @@ func (s *ConfigService) EditChapter(ctx context.Context, actor biz.Actor, in Cha
 			}
 			next.SourceLanguage = *in.SourceLanguage
 		}
-		replaceTags := false
-		if in.Tags != nil {
-			tags, err := normalizedTags(*in.Tags)
-			if err != nil {
-				return err
-			}
-			next.Tags = tags
-			replaceTags = true
-		}
 		if err := next.Validate(); err != nil {
 			return err
 		}
 		var err error
-		stored, err = w.Store(ctx, next, replaceTags)
+		stored, err = w.Store(ctx, next)
 		if err != nil {
 			return err
 		}
@@ -212,49 +171,4 @@ func (s *ConfigService) EditChapter(ctx context.Context, actor biz.Actor, in Cha
 		return Chapter{}, err
 	}
 	return stored, nil
-}
-
-// EditTarget rewrites one target's description and notifies its project in the same transaction.
-func (s *ConfigService) EditTarget(ctx context.Context, actor biz.Actor, in TargetEdit) (Target, error) {
-	if in.ExpectedVersion < 1 {
-		return Target{}, &biz.Error{Code: biz.CodeInvalid, Message: "expected_version required"}
-	}
-	if utf8.RuneCountInString(in.Description) > 10000 {
-		return Target{}, &biz.Error{Code: biz.CodeInvalid, Message: "Target description too large"}
-	}
-	var stored Target
-	err := s.repository.WithinTarget(ctx, in.ID, actor.ID, func(w TargetWriter) error {
-		current := w.Target()
-		if current.Version != in.ExpectedVersion {
-			return &biz.Error{Code: biz.CodeConflict, Message: "Target version changed"}
-		}
-		next := current
-		next.Description = in.Description
-		var err error
-		stored, err = w.Store(ctx, next)
-		if err != nil {
-			return err
-		}
-		return w.Notify(ctx, stored.ID, "target")
-	})
-	if err != nil {
-		return Target{}, err
-	}
-	return stored, nil
-}
-
-// EnsureTarget keeps the existing compatibility answer of the project target route: the project's
-// one target must already carry this language, and nothing is created or changed here.
-func (s *ConfigService) EnsureTarget(ctx context.Context, projectID int64, code string) (Target, error) {
-	if !ValidLanguage(code) {
-		return Target{}, &biz.Error{Code: biz.CodeInvalid, Message: "Invalid language code"}
-	}
-	target, err := s.repository.TargetForChapter(ctx, projectID)
-	if err != nil {
-		return Target{}, err
-	}
-	if !strings.EqualFold(target.LanguageCode, code) {
-		return Target{}, &biz.Error{Code: biz.CodeInvalid, Message: "Target language is configured on the project set"}
-	}
-	return target, nil
 }

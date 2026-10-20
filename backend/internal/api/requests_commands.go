@@ -16,7 +16,6 @@ type invitationRequest struct {
 }
 type requestDecisionRequest struct {
 	Decision        string `json:"decision"`
-	RoleID          *int64 `json:"role_id,string"`
 	ExpectedVersion *int64 `json:"expected_version"`
 }
 
@@ -78,11 +77,11 @@ func (a *API) createApplication(c *gin.Context) (any, error) {
 	if _, err := decode[struct{}](c); err != nil {
 		return nil, err
 	}
-	request, err := a.RequestCommands.Apply(c.Request.Context(), serverActor(c), c.MustGet("requestScope").(iam.Scope))
+	result, err := a.RequestCommands.Apply(c.Request.Context(), serverActor(c), c.MustGet("requestScope").(iam.Scope))
 	if err != nil {
 		return nil, err
 	}
-	return requestView(request), nil
+	return joinResultView(result), nil
 }
 
 // decideMembershipRequest consumes the command the entry already prepared from the real request.
@@ -124,11 +123,6 @@ func (a *API) authorizeRequestWrites(c *gin.Context) (bool, error) {
 		if err != nil {
 			return true, err
 		}
-		if in.RoleID != nil {
-			if err = requireID(*in.RoleID); err != nil {
-				return true, err
-			}
-		}
 		expected, err := requiredVersion(in.ExpectedVersion, false)
 		if err != nil {
 			return true, err
@@ -150,10 +144,11 @@ func (a *API) authorizeRequestWrites(c *gin.Context) (bool, error) {
 		}
 		c.Set("requestScope", current.Scope)
 		c.Set("requestCapabilities", capabilities)
+		// A decision never accepts a client-supplied role: strict decoding rejects the field
+		// before any business action, so no extra capability lookup is required.
 		c.Set("requestDecision", iam.RequestDecision{
 			ID:              requestID(c.Param("id")),
 			Decision:        in.Decision,
-			RoleID:          in.RoleID,
 			ExpectedVersion: expected,
 		})
 		return true, nil

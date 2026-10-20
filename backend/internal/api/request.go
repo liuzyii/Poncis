@@ -9,9 +9,12 @@ import (
 )
 
 func decode[T any](c *gin.Context) (T, error) {
+	return decodeLimit[T](c, 1024*1024)
+}
+func decodeLimit[T any](c *gin.Context, limit int64) (T, error) {
 	var v T
 	var value *T
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1024*1024)
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, limit)
 	if c.ContentType() != "application/json" {
 		return v, invalid("Content-Type must be application/json")
 	}

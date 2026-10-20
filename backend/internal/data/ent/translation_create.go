@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"poncis/backend/internal/data/ent/translation"
-	"time"
 
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
@@ -20,27 +19,9 @@ type TranslationCreate struct {
 	hooks    []Hook
 }
 
-// SetProjectID sets the "project_id" field.
-func (_c *TranslationCreate) SetProjectID(v int64) *TranslationCreate {
-	_c.mutation.SetProjectID(v)
-	return _c
-}
-
 // SetSourceID sets the "source_id" field.
 func (_c *TranslationCreate) SetSourceID(v int64) *TranslationCreate {
 	_c.mutation.SetSourceID(v)
-	return _c
-}
-
-// SetTargetID sets the "target_id" field.
-func (_c *TranslationCreate) SetTargetID(v int64) *TranslationCreate {
-	_c.mutation.SetTargetID(v)
-	return _c
-}
-
-// SetContributorID sets the "contributor_id" field.
-func (_c *TranslationCreate) SetContributorID(v int64) *TranslationCreate {
-	_c.mutation.SetContributorID(v)
 	return _c
 }
 
@@ -58,106 +39,44 @@ func (_c *TranslationCreate) SetNillableContent(v *string) *TranslationCreate {
 	return _c
 }
 
-// SetSelected sets the "selected" field.
-func (_c *TranslationCreate) SetSelected(v bool) *TranslationCreate {
-	_c.mutation.SetSelected(v)
+// SetCreatedBy sets the "created_by" field.
+func (_c *TranslationCreate) SetCreatedBy(v int64) *TranslationCreate {
+	_c.mutation.SetCreatedBy(v)
 	return _c
 }
 
-// SetNillableSelected sets the "selected" field if the given value is not nil.
-func (_c *TranslationCreate) SetNillableSelected(v *bool) *TranslationCreate {
+// SetNillableCreatedBy sets the "created_by" field if the given value is not nil.
+func (_c *TranslationCreate) SetNillableCreatedBy(v *int64) *TranslationCreate {
 	if v != nil {
-		_c.SetSelected(*v)
+		_c.SetCreatedBy(*v)
 	}
 	return _c
 }
 
-// SetSelectorID sets the "selector_id" field.
-func (_c *TranslationCreate) SetSelectorID(v int64) *TranslationCreate {
-	_c.mutation.SetSelectorID(v)
+// SetCreatorName sets the "creator_name" field.
+func (_c *TranslationCreate) SetCreatorName(v string) *TranslationCreate {
+	_c.mutation.SetCreatorName(v)
 	return _c
 }
 
-// SetNillableSelectorID sets the "selector_id" field if the given value is not nil.
-func (_c *TranslationCreate) SetNillableSelectorID(v *int64) *TranslationCreate {
+// SetNillableCreatorName sets the "creator_name" field if the given value is not nil.
+func (_c *TranslationCreate) SetNillableCreatorName(v *string) *TranslationCreate {
 	if v != nil {
-		_c.SetSelectorID(*v)
-	}
-	return _c
-}
-
-// SetSelectedAt sets the "selected_at" field.
-func (_c *TranslationCreate) SetSelectedAt(v time.Time) *TranslationCreate {
-	_c.mutation.SetSelectedAt(v)
-	return _c
-}
-
-// SetNillableSelectedAt sets the "selected_at" field if the given value is not nil.
-func (_c *TranslationCreate) SetNillableSelectedAt(v *time.Time) *TranslationCreate {
-	if v != nil {
-		_c.SetSelectedAt(*v)
-	}
-	return _c
-}
-
-// SetSourceTextVersion sets the "source_text_version" field.
-func (_c *TranslationCreate) SetSourceTextVersion(v int64) *TranslationCreate {
-	_c.mutation.SetSourceTextVersion(v)
-	return _c
-}
-
-// SetVersion sets the "version" field.
-func (_c *TranslationCreate) SetVersion(v int64) *TranslationCreate {
-	_c.mutation.SetVersion(v)
-	return _c
-}
-
-// SetNillableVersion sets the "version" field if the given value is not nil.
-func (_c *TranslationCreate) SetNillableVersion(v *int64) *TranslationCreate {
-	if v != nil {
-		_c.SetVersion(*v)
-	}
-	return _c
-}
-
-// SetUpdatedBy sets the "updated_by" field.
-func (_c *TranslationCreate) SetUpdatedBy(v int64) *TranslationCreate {
-	_c.mutation.SetUpdatedBy(v)
-	return _c
-}
-
-// SetNillableUpdatedBy sets the "updated_by" field if the given value is not nil.
-func (_c *TranslationCreate) SetNillableUpdatedBy(v *int64) *TranslationCreate {
-	if v != nil {
-		_c.SetUpdatedBy(*v)
+		_c.SetCreatorName(*v)
 	}
 	return _c
 }
 
 // SetCreatedAt sets the "created_at" field.
-func (_c *TranslationCreate) SetCreatedAt(v time.Time) *TranslationCreate {
+func (_c *TranslationCreate) SetCreatedAt(v int64) *TranslationCreate {
 	_c.mutation.SetCreatedAt(v)
 	return _c
 }
 
 // SetNillableCreatedAt sets the "created_at" field if the given value is not nil.
-func (_c *TranslationCreate) SetNillableCreatedAt(v *time.Time) *TranslationCreate {
+func (_c *TranslationCreate) SetNillableCreatedAt(v *int64) *TranslationCreate {
 	if v != nil {
 		_c.SetCreatedAt(*v)
-	}
-	return _c
-}
-
-// SetUpdatedAt sets the "updated_at" field.
-func (_c *TranslationCreate) SetUpdatedAt(v time.Time) *TranslationCreate {
-	_c.mutation.SetUpdatedAt(v)
-	return _c
-}
-
-// SetNillableUpdatedAt sets the "updated_at" field if the given value is not nil.
-func (_c *TranslationCreate) SetNillableUpdatedAt(v *time.Time) *TranslationCreate {
-	if v != nil {
-		_c.SetUpdatedAt(*v)
 	}
 	return _c
 }
@@ -202,20 +121,8 @@ func (_c *TranslationCreate) ExecX(ctx context.Context) {
 
 // check runs all checks and user-defined validators on the builder.
 func (_c *TranslationCreate) check() error {
-	if _, ok := _c.mutation.ProjectID(); !ok {
-		return &ValidationError{Name: "project_id", err: errors.New(`ent: missing required field "Translation.project_id"`)}
-	}
 	if _, ok := _c.mutation.SourceID(); !ok {
 		return &ValidationError{Name: "source_id", err: errors.New(`ent: missing required field "Translation.source_id"`)}
-	}
-	if _, ok := _c.mutation.TargetID(); !ok {
-		return &ValidationError{Name: "target_id", err: errors.New(`ent: missing required field "Translation.target_id"`)}
-	}
-	if _, ok := _c.mutation.ContributorID(); !ok {
-		return &ValidationError{Name: "contributor_id", err: errors.New(`ent: missing required field "Translation.contributor_id"`)}
-	}
-	if _, ok := _c.mutation.SourceTextVersion(); !ok {
-		return &ValidationError{Name: "source_text_version", err: errors.New(`ent: missing required field "Translation.source_text_version"`)}
 	}
 	if v, ok := _c.mutation.ID(); ok {
 		if err := translation.IDValidator(v); err != nil {
@@ -254,57 +161,25 @@ func (_c *TranslationCreate) createSpec() (*Translation, *sqlgraph.CreateSpec) {
 		_node.ID = id
 		_spec.ID.Value = id
 	}
-	if value, ok := _c.mutation.ProjectID(); ok {
-		_spec.SetField(translation.FieldProjectID, field.TypeInt64, value)
-		_node.ProjectID = value
-	}
 	if value, ok := _c.mutation.SourceID(); ok {
 		_spec.SetField(translation.FieldSourceID, field.TypeInt64, value)
 		_node.SourceID = value
-	}
-	if value, ok := _c.mutation.TargetID(); ok {
-		_spec.SetField(translation.FieldTargetID, field.TypeInt64, value)
-		_node.TargetID = value
-	}
-	if value, ok := _c.mutation.ContributorID(); ok {
-		_spec.SetField(translation.FieldContributorID, field.TypeInt64, value)
-		_node.ContributorID = value
 	}
 	if value, ok := _c.mutation.Content(); ok {
 		_spec.SetField(translation.FieldContent, field.TypeString, value)
 		_node.Content = value
 	}
-	if value, ok := _c.mutation.Selected(); ok {
-		_spec.SetField(translation.FieldSelected, field.TypeBool, value)
-		_node.Selected = value
+	if value, ok := _c.mutation.CreatedBy(); ok {
+		_spec.SetField(translation.FieldCreatedBy, field.TypeInt64, value)
+		_node.CreatedBy = &value
 	}
-	if value, ok := _c.mutation.SelectorID(); ok {
-		_spec.SetField(translation.FieldSelectorID, field.TypeInt64, value)
-		_node.SelectorID = &value
-	}
-	if value, ok := _c.mutation.SelectedAt(); ok {
-		_spec.SetField(translation.FieldSelectedAt, field.TypeTime, value)
-		_node.SelectedAt = &value
-	}
-	if value, ok := _c.mutation.SourceTextVersion(); ok {
-		_spec.SetField(translation.FieldSourceTextVersion, field.TypeInt64, value)
-		_node.SourceTextVersion = value
-	}
-	if value, ok := _c.mutation.Version(); ok {
-		_spec.SetField(translation.FieldVersion, field.TypeInt64, value)
-		_node.Version = value
-	}
-	if value, ok := _c.mutation.UpdatedBy(); ok {
-		_spec.SetField(translation.FieldUpdatedBy, field.TypeInt64, value)
-		_node.UpdatedBy = &value
+	if value, ok := _c.mutation.CreatorName(); ok {
+		_spec.SetField(translation.FieldCreatorName, field.TypeString, value)
+		_node.CreatorName = value
 	}
 	if value, ok := _c.mutation.CreatedAt(); ok {
-		_spec.SetField(translation.FieldCreatedAt, field.TypeTime, value)
+		_spec.SetField(translation.FieldCreatedAt, field.TypeInt64, value)
 		_node.CreatedAt = &value
-	}
-	if value, ok := _c.mutation.UpdatedAt(); ok {
-		_spec.SetField(translation.FieldUpdatedAt, field.TypeTime, value)
-		_node.UpdatedAt = &value
 	}
 	return _node, _spec
 }

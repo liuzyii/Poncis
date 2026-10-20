@@ -3,11 +3,32 @@ package api
 import (
 	"errors"
 	"log/slog"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
 	"poncis/backend/internal/biz"
+	"poncis/backend/internal/biz/tasks"
 )
+
+// taskResponseMeta is the shared public lifecycle projection for background tasks.
+// Concrete task responses embed it so their JSON stays flat.
+type taskResponseMeta struct {
+	ID           int64      `json:"id,string"`
+	ProjectID    int64      `json:"project_id,string"`
+	Status       string     `json:"status"`
+	RetryCount   int        `json:"retry_count"`
+	StorageBytes int64      `json:"storage_bytes"`
+	QueuedAt     time.Time  `json:"queued_at"`
+	StartedAt    *time.Time `json:"started_at"`
+	FinishedAt   *time.Time `json:"finished_at"`
+}
+
+func publicTaskMeta(meta tasks.Metadata) taskResponseMeta {
+	return taskResponseMeta{ID: meta.ID, ProjectID: meta.ProjectID, Status: meta.Status,
+		RetryCount: meta.RetryCount, StorageBytes: meta.StorageBytes,
+		QueuedAt: meta.QueuedAt, StartedAt: meta.StartedAt, FinishedAt: meta.FinishedAt}
+}
 
 var businessStatuses = map[biz.Code]int{
 	biz.CodeInvalid:      400,

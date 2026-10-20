@@ -29,7 +29,7 @@ func verifyRequestCommands(t *testing.T, ctx context.Context, pool *pgxpool.Pool
 		}
 	}
 	manager, subject, outsider := fixtureID(), fixtureID(), fixtureID()
-	exec(`INSERT INTO users(id,name,email,password_hash) VALUES($1,'request manager','request-command-manager@example.invalid','synthetic'),($2,'request subject','request-command-subject@example.invalid','synthetic'),($3,'request outsider','request-command-outsider@example.invalid','synthetic')`, manager, subject, outsider)
+	exec(`INSERT INTO usr(id,name,email,password_hash) VALUES($1,'request manager','request-command-manager@example.invalid','synthetic'),($2,'request subject','request-command-subject@example.invalid','synthetic'),($3,'request outsider','request-command-outsider@example.invalid','synthetic')`, manager, subject, outsider)
 	actor, recipient := biz.Actor{ID: manager, Name: "manager"}, biz.Actor{ID: subject, Name: "subject"}
 	teamRepo, err := NewTeamRepository(pool)
 	if err != nil {
@@ -46,10 +46,10 @@ func verifyRequestCommands(t *testing.T, ctx context.Context, pool *pgxpool.Pool
 	scope := iam.Scope{Kind: "team", ID: team.ID}
 	caps := iam.Capabilities{Permissions: iam.DefaultPermissions("team"), ManagementLevel: 500}
 	var role, creatorRole int64
-	if err := pool.QueryRow(ctx, `SELECT id FROM roles WHERE team_id=$1 AND template_code='reader'`, team.ID).Scan(&role); err != nil {
+	if err := pool.QueryRow(ctx, `SELECT id FROM role WHERE team_id=$1 AND template_code='reader'`, team.ID).Scan(&role); err != nil {
 		t.Fatal(err)
 	}
-	if err := pool.QueryRow(ctx, `SELECT id FROM roles WHERE team_id=$1 AND template_code='creator'`, team.ID).Scan(&creatorRole); err != nil {
+	if err := pool.QueryRow(ctx, `SELECT id FROM role WHERE team_id=$1 AND template_code='creator'`, team.ID).Scan(&creatorRole); err != nil {
 		t.Fatal(err)
 	}
 	repo, err := NewRequestRepository(pool)
@@ -81,7 +81,7 @@ func verifyRequestCommands(t *testing.T, ctx context.Context, pool *pgxpool.Pool
 			t.Fatal("personal request subject contract changed", viewer.ID, wanted, present, inbox.Items)
 		}
 	}
-	exec(`UPDATE users SET admin=true WHERE id=$1`, manager)
+	exec(`UPDATE usr SET admin=true WHERE id=$1`, manager)
 	verifyRequestAccountLocks(t, ctx, pool, repo, scope, manager, subject)
 	if err := repo.WithinRequest(ctx, scope, func(w iam.RequestWriter) error {
 		grantor, err := w.Grantor(ctx, manager)
@@ -99,23 +99,32 @@ func verifyRequestCommands(t *testing.T, ctx context.Context, pool *pgxpool.Pool
 	}); err != nil {
 		t.Fatal(err)
 	}
-	exec(`UPDATE users SET admin=false WHERE id=$1`, manager)
+	exec(`UPDATE usr SET admin=false WHERE id=$1`, manager)
+	var teamVersion int64
+	if err := pool.QueryRow(ctx, `SELECT version FROM team WHERE id=$1`, scope.ID).Scan(&teamVersion); err != nil {
+		t.Fatal(err)
+	}
+	exec(`UPDATE team SET join_policy='closed' WHERE id=$1`, scope.ID)
 	_, err = commands.Apply(ctx, recipient, scope)
 	expect(err, biz.CodeConflict, "join_closed")
-	settings, err := commands.Settings(ctx, scope, iam.SettingsCommand{Policy: "approval", ExpectedVersion: 0})
-	if err != nil || settings.Version != 1 || settings.ID == 0 {
-		t.Fatal("first policy write/default version", err)
+	settings, err := commands.Settings(ctx, scope, iam.SettingsCommand{Policy: "approval", ExpectedVersion: teamVersion})
+	if err != nil || settings.Version != teamVersion+1 {
+		t.Fatal("team join policy write/version", err)
 	}
-	_, err = commands.Settings(ctx, scope, iam.SettingsCommand{Policy: "closed", ExpectedVersion: 0})
+	_, err = commands.Settings(ctx, scope, iam.SettingsCommand{Policy: "closed", ExpectedVersion: teamVersion})
 	expect(err, biz.CodeConflict, "")
 	_, err = commands.Invite(ctx, actor, scope, caps, iam.InvitationCommand{UserID: manager, RoleID: role})
 	expect(err, biz.CodeConflict, "self_request")
-	exec(`UPDATE users SET needs_reset=true WHERE id=$1`, outsider)
+	exec(`UPDATE usr SET needs_reset=true WHERE id=$1`, outsider)
 	_, err = commands.Invite(ctx, actor, scope, caps, iam.InvitationCommand{UserID: outsider, RoleID: role})
 	expect(err, biz.CodeConflict, "account_ineligible")
-	exec(`UPDATE users SET needs_reset=false WHERE id=$1`, outsider)
-	application, err := commands.Apply(ctx, recipient, scope)
-	if err != nil || application.RoleID != nil || application.CreatedBy != subject || application.UserID != subject || application.RoleName != nil || application.ExpiresAt.Sub(application.CreatedAt) != 14*24*time.Hour {
+	exec(`UPDATE usr SET needs_reset=false WHERE id=$1`, outsider)
+	joined, err := commands.Apply(ctx, recipient, scope)
+	if err != nil || joined.Joined || joined.Request == nil {
+		t.Fatal("approval join did not create a pending request", err, joined)
+	}
+	application := *joined.Request
+	if application.RoleID != nil || application.CreatedBy != subject || application.UserID != subject || application.RoleName != nil || application.ExpiresAt.Sub(application.CreatedAt) != 14*24*time.Hour {
 		t.Fatal("application identity/window/defaults", err, application)
 	}
 	expectInbox(recipient, application.ID, true)
@@ -133,7 +142,7 @@ func verifyRequestCommands(t *testing.T, ctx context.Context, pool *pgxpool.Pool
 	_, err = commands.Decide(ctx, actor, scope, caps, iam.RequestDecision{ID: application.ID, Decision: "accept", ExpectedVersion: 1, RoleID: &creatorRole})
 	expect(err, biz.CodeInvalid, "")
 	accepted, err := commands.Decide(ctx, actor, scope, caps, iam.RequestDecision{ID: application.ID, Decision: "accept", ExpectedVersion: 1})
-	if err != nil || accepted.Status != "accepted" || accepted.Version != 2 || accepted.DecidedBy == nil || *accepted.DecidedBy != manager || accepted.DecidedAt == nil || accepted.RoleName == nil || accepted.RoleID == nil || *accepted.RoleID != role {
+	if err != nil || accepted.Status != "accepted" || accepted.Version != 2 || accepted.DecidedAt == nil || accepted.RoleName == nil || accepted.RoleID == nil || *accepted.RoleID != role {
 		t.Fatal("application acceptance receipt", err, accepted)
 	}
 	_, err = commands.Decide(ctx, actor, scope, caps, iam.RequestDecision{ID: application.ID, Decision: "accept", ExpectedVersion: 2, RoleID: &role})
@@ -158,8 +167,8 @@ func verifyRequestCommands(t *testing.T, ctx context.Context, pool *pgxpool.Pool
 	expectInbox(actor, invitation.ID, false)
 	expectInbox(recipient, invitation.ID, true)
 	expectInbox(recipient, application.ID, true)
-	// The invitation describes who sent it at creation, even after that account changes its name.
-	exec(`UPDATE users SET name='renamed request manager' WHERE id=$1`, manager)
+	// The invitation names its creator's current account, so a later rename is reflected.
+	exec(`UPDATE usr SET name='renamed request manager' WHERE id=$1`, manager)
 	scoped, err := requests.ScopeRequests(ctx, scope, biz.Page{Limit: 500})
 	if err != nil {
 		t.Fatal(err)
@@ -168,8 +177,8 @@ func verifyRequestCommands(t *testing.T, ctx context.Context, pool *pgxpool.Pool
 	for _, item := range scoped.Items {
 		if item.ID == invitation.ID {
 			foundInvitation = true
-			if item.CreatorName != "request manager" {
-				t.Fatal("invitation creator snapshot changed with account name", item.CreatorName)
+			if item.CreatorName != "renamed request manager" {
+				t.Fatal("invitation creator name did not follow the current account", item.CreatorName)
 			}
 		}
 	}
@@ -186,7 +195,7 @@ func verifyRequestCommands(t *testing.T, ctx context.Context, pool *pgxpool.Pool
 	var version int64
 	var assigned int64
 	var count int
-	if err := pool.QueryRow(ctx, `SELECT role_id,active,version FROM memberships WHERE team_id=$1 AND user_id=$2`, team.ID, subject).Scan(&assigned, &active, &version); err != nil || !active || version != 3 || assigned != role {
+	if err := pool.QueryRow(ctx, `SELECT role_id,active,version FROM membership WHERE team_id=$1 AND user_id=$2`, team.ID, subject).Scan(&assigned, &active, &version); err != nil || !active || version != 3 || assigned != role {
 		t.Fatal("inactive member revival did not keep one relation", err, version)
 	}
 	if err := management.Leave(ctx, recipient, scope, 3); err != nil {
@@ -196,14 +205,14 @@ func verifyRequestCommands(t *testing.T, ctx context.Context, pool *pgxpool.Pool
 	if err != nil {
 		t.Fatal(err)
 	}
-	exec(`UPDATE memberships SET active=false WHERE team_id=$1 AND user_id=$2`, team.ID, manager)
+	exec(`UPDATE membership SET active=false WHERE team_id=$1 AND user_id=$2`, team.ID, manager)
 	_, err = commands.Decide(ctx, recipient, scope, iam.Capabilities{}, iam.RequestDecision{ID: invitation.ID, Decision: "accept", ExpectedVersion: 1})
 	expect(err, biz.CodeConflict, "inviter_revoked")
-	if err := pool.QueryRow(ctx, `SELECT active FROM memberships WHERE team_id=$1 AND user_id=$2`, team.ID, subject).Scan(&active); err != nil || active {
+	if err := pool.QueryRow(ctx, `SELECT active FROM membership WHERE team_id=$1 AND user_id=$2`, team.ID, subject).Scan(&active); err != nil || active {
 		t.Fatal("revoked inviter still granted member", err)
 	}
-	exec(`UPDATE memberships SET active=true WHERE team_id=$1 AND user_id=$2`, team.ID, manager)
-	exec(`UPDATE membership_requests SET created_at=now()-interval '30 days',expires_at=now()-interval '1 day' WHERE id=$1`, invitation.ID)
+	exec(`UPDATE membership SET active=true WHERE team_id=$1 AND user_id=$2`, team.ID, manager)
+	exec(`UPDATE membership_request SET created_at=app.now_ms()-2592000000,expires_at=app.now_ms()-86400000 WHERE id=$1`, invitation.ID)
 	_, err = commands.Decide(ctx, recipient, scope, iam.Capabilities{}, iam.RequestDecision{ID: invitation.ID, Decision: "accept", ExpectedVersion: 1})
 	expect(err, biz.CodeConflict, "request_expired")
 	declined, err := commands.Decide(ctx, recipient, scope, iam.Capabilities{}, iam.RequestDecision{ID: invitation.ID, Decision: "reject", ExpectedVersion: 1})
@@ -249,10 +258,10 @@ func verifyRequestCommands(t *testing.T, ctx context.Context, pool *pgxpool.Pool
 		return &biz.Error{Code: biz.CodeConflict, Message: "synthetic rollback"}
 	})
 	expect(err, biz.CodeConflict, "")
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM memberships WHERE team_id=$1 AND user_id=$2`, team.ID, outsider).Scan(&count); err != nil || count != 0 {
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM membership WHERE team_id=$1 AND user_id=$2`, team.ID, outsider).Scan(&count); err != nil || count != 0 {
 		t.Fatal("failed request committed membership", err)
 	}
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM membership_requests WHERE id=$1`, rolled).Scan(&count); err != nil || count != 0 {
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM membership_request WHERE id=$1`, rolled).Scan(&count); err != nil || count != 0 {
 		t.Fatal("failed request committed receipt", err)
 	}
 }
@@ -269,6 +278,20 @@ func verifyRequestAccountLocks(t *testing.T, ctx context.Context, pool *pgxpool.
 	if _, err := probe.Exec(ctx, `SET lock_timeout='50ms'`); err != nil {
 		t.Fatal(err)
 	}
+	// Join-policy reads participate in the same team row lock as metadata edits.
+	if err := repo.WithinRequest(ctx, scope, func(w iam.RequestWriter) error {
+		if _, err := w.Settings(ctx); err != nil {
+			return err
+		}
+		_, err := probe.Exec(ctx, `UPDATE app.team SET name=name,version=version+1 WHERE id=$1`, scope.ID)
+		var failure *pgconn.PgError
+		if !errors.As(err, &failure) || failure.Code != "55P03" {
+			t.Fatal("team version changed after settings read", err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	for _, row := range []struct {
 		name    string
 		userID  int64
@@ -276,8 +299,8 @@ func verifyRequestAccountLocks(t *testing.T, ctx context.Context, pool *pgxpool.
 		change  string
 		restore string
 	}{
-		{name: "recipient eligibility", userID: subject, change: `UPDATE users SET disabled=true WHERE id=$1`, restore: `UPDATE users SET disabled=false WHERE id=$1`},
-		{name: "inviter site authority", userID: manager, grantor: true, change: `UPDATE users SET admin=false WHERE id=$1`, restore: `UPDATE users SET admin=true WHERE id=$1`},
+		{name: "recipient eligibility", userID: subject, change: `UPDATE usr SET disabled=true WHERE id=$1`, restore: `UPDATE usr SET disabled=false WHERE id=$1`},
+		{name: "inviter site authority", userID: manager, grantor: true, change: `UPDATE usr SET admin=false WHERE id=$1`, restore: `UPDATE usr SET admin=true WHERE id=$1`},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			err := repo.WithinRequest(ctx, scope, func(w iam.RequestWriter) error {

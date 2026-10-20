@@ -4,3 +4,7 @@ dist/
 .env.*.local
 coverage/
 *.tsbuildinfo
+
+# Local Python font-subsetting cache.
+__pycache__/
+*.py[cod]

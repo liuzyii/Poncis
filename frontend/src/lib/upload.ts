@@ -1,6 +1,6 @@
 import { api, errorMessage, operationKey } from "./api";
 import { readTextLines } from "./text";
-import type { Asset, FileVersion, ProjectFile } from "./types";
+import type { Page } from "./types";
 
 /** Show a local selection without its extension before the server creates its display name. */
 export function uploadDisplayName(name: string): string {
@@ -24,26 +24,29 @@ export function isImageUpload(raw: File): boolean {
   return imageTypes.has(raw.type.toLowerCase()) || imageExtension.test(raw.name);
 }
 
-export function uploadKind(raw: File): ProjectFile["kind"] {
-  return isImageUpload(raw) || raw.type.startsWith("image/") || unsupportedImageExtension.test(raw.name)
-    ? "image"
-    : raw.type === "text/plain" || /\.txt$/i.test(raw.name) ? "text" : "attachment";
+/** A project page is only an image or a plain text manuscript. */
+export function uploadKind(raw: File): Page["kind"] {
+  if (isImageUpload(raw) || raw.type.startsWith("image/") || unsupportedImageExtension.test(raw.name)) return "image";
+  if (raw.type === "text/plain" || /\.txt$/i.test(raw.name)) return "text";
+  throw new Error(`“${raw.name}”不是支持的图片或文本文件。仅支持 JPG/JPEG、PNG、GIF、WebP、BMP 与 TXT。`);
 }
 
 export function validateUploadFile(raw: File, kind = uploadKind(raw)) {
   if (!raw.size) throw new Error(`${uploadDisplayName(raw.name)} 是空文件。`);
   if (kind === "image" && !isImageUpload(raw)) throw new Error("图片仅支持 JPG/JPEG、PNG、GIF、WebP、BMP，请转换格式后上传。");
   if (kind === "image" && raw.size > maxImageBytes) throw new Error(`图片“${raw.name}”超过 16 MB 限制，请缩小图片后重新选择。`);
+  if (kind === "text" && !(raw.type === "text/plain" || /\.txt$/i.test(raw.name)))
+    throw new Error(`“${raw.name}”不是 TXT 文本文件。`);
   if (raw.size > 32 * 1024 * 1024) throw new Error(`${uploadDisplayName(raw.name)} 超过 32 MiB 限制。`);
 }
 
-export function validateUploadName(name: string, existing: ProjectFile[], excludeFileId?: string) {
-  if (existing.some(file => !file.archived && file.kind !== "folder" && file.id !== excludeFileId && file.name === name))
-    throw new Error(`文件“${name}”与项目已有文件的真实文件名重复，包括文件夹中的文件。请更改本地文件名，或在已有页面的文件设置中更换图片；修改显示名称不能解决重名。`);
+export function validateUploadName(name: string, existing: Page[], excludePageId?: string) {
+  if (existing.some(page => page.id !== excludePageId && page.name === name))
+    throw new Error(`文件“${name}”与项目已有页面的真实文件名重复。请更改本地文件名，或在已有页面的页面设置中更换原稿；修改显示名称不能解决重名。`);
 }
 
 /** Validate the entire selection before the first page or asset is written. */
-export function validateUploadBatch(selected: File[], existing: ProjectFile[]) {
+export function validateUploadBatch(selected: File[], existing: Page[]) {
   const names = new Set<string>();
   for (const raw of selected) {
     validateUploadFile(raw);
@@ -51,58 +54,66 @@ export function validateUploadBatch(selected: File[], existing: ProjectFile[]) {
     names.add(raw.name);
     validateUploadName(raw.name, existing);
   }
-  const current = existing.filter(file => !file.archived && ["image", "text"].includes(file.kind)).length,
-    added = selected.filter(raw => ["image", "text"].includes(uploadKind(raw))).length;
-  if (current + added > maxProjectPages)
-    throw new Error(`项目最多允许 ${maxProjectPages} 个页面，当前有 ${current} 个，本次选择新增 ${added} 个，超过上限。请减少选择或删除已有页面；文件夹不计入页面数，更换已有图片不增加页面。`);
+  if (existing.length + selected.length > maxProjectPages)
+    throw new Error(`项目最多允许 ${maxProjectPages} 个页面，当前有 ${existing.length} 个，本次选择新增 ${selected.length} 个，超过上限。请减少选择或删除已有页面；更换已有原稿不增加页面。`);
 }
 
-async function uploadAsset(projectId: string, kind: string, raw: File, excludeFileId: string, signal?: AbortSignal): Promise<Asset> {
+async function uploadAsset(projectId: string, kind: Page["kind"], raw: File, excludePageId: string, signal?: AbortSignal): Promise<{ id: string }> {
   const body = new FormData();
   body.set("kind", kind);
   body.set("file", raw);
-  body.set("exclude_file_id", excludeFileId);
-  const asset = await api<Asset>(`/projects/${projectId}/assets`, { method: "POST", key: operationKey(), body, signal });
+  body.set("exclude_page_id", excludePageId);
+  const asset = await api<{ id: string }>(`/projects/${projectId}/assets`, { method: "POST", key: operationKey(), body, signal });
   signal?.throwIfAborted();
   return asset;
 }
 
-/** Replace the current image while keeping that page's source and translation records. */
-export async function replaceImage(projectId: string, record: ProjectFile, raw: File, signal?: AbortSignal): Promise<FileVersion> {
-  signal?.throwIfAborted();
-  if (record.kind !== "image") throw new Error("只能更换图片页面的原稿。");
-  validateUploadFile(raw, "image");
-  const asset = await uploadAsset(projectId, "image", raw, record.id, signal);
-  return api<FileVersion>(`/files/${record.id}/image`, { method: "PUT",
-    body: { asset_id: asset.id, expected_version: record.version }, signal });
+/** Bind one uploaded asset to the page without changing its entries, translations or proof. */
+function bindPageAsset(pageId: string, assetId: string, signal?: AbortSignal) {
+  return api<Page>(`/pages/${pageId}/asset`, {
+    method: "PUT",
+    body: { asset_id: assetId },
+    signal,
+  });
 }
 
-export async function uploadVersion(
+/** Replace an existing page's raw file; entries, translations and proof keep their identity. */
+export async function replacePageAsset(projectId: string, record: Page, raw: File, signal?: AbortSignal): Promise<Page> {
+  signal?.throwIfAborted();
+  validateUploadFile(raw, record.kind);
+  const asset = await uploadAsset(projectId, record.kind, raw, record.id, signal);
+  return bindPageAsset(record.id, asset.id, signal);
+}
+
+/**
+ * Fill one newly created page: upload the original file, bind it to page.asset_id,
+ * then import a text page's lines as ordinary entries. Replacing the raw file keeps
+ * the page's entries, translations and proof.
+ */
+export async function uploadPage(
   projectId: string,
-  record: ProjectFile,
+  record: Page,
   raw: File,
   importText: boolean,
   signal?: AbortSignal,
-): Promise<FileVersion> {
+): Promise<Page> {
   signal?.throwIfAborted();
   validateUploadFile(raw, record.kind);
-  const lines =
-    record.kind === "text" && importText ? await readTextLines(raw) : [];
-  signal?.throwIfAborted();
   const asset = await uploadAsset(projectId, record.kind, raw, record.id, signal);
-  const version = await api<FileVersion>(`/files/${record.id}/versions`, {
-    method: "POST",
-    body: { asset_id: asset.id, expected_version: record.version },
-    signal,
-  });
+  const page = await bindPageAsset(record.id, asset.id, signal);
+  if (record.kind === "image") return page;
+  const lines = importText ? await readTextLines(raw) : [];
   signal?.throwIfAborted();
   let added = 0;
   try {
     for (const line of lines) {
       signal?.throwIfAborted();
-      await api(`/file-versions/${version.id}/sources`, {
+      await api(`/pages/${record.id}/sources`, {
         method: "POST",
-        body: line,
+        body: {
+          raw: line.content,
+          order: line.order,
+        },
         signal,
       });
       added++;
@@ -110,9 +121,9 @@ export async function uploadVersion(
   } catch (error) {
     signal?.throwIfAborted();
     throw new Error(
-      `原稿已保存，已导入 ${added} / ${lines.length} 行。原文导入失败：${errorMessage(error)} 请在工作台补齐剩余条目。`,
+      `文本页原稿已保存，已导入 ${added} / ${lines.length} 行。原文导入失败：${errorMessage(error)} 请在工作台补齐剩余条目。`,
     );
   }
   signal?.throwIfAborted();
-  return version;
+  return page;
 }

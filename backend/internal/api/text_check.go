@@ -11,15 +11,15 @@ import (
 )
 
 func (a *API) registerTextChecks(g *gin.RouterGroup) {
-	g.POST("/files/:id/check-text", a.respond(200, a.checkText))
+	g.POST("/pages/:id/check-text", a.respond(200, a.checkText))
 }
 
 func (a *API) authorizeTextChecks(c *gin.Context) (bool, error) {
-	if c.Request.Method+" "+c.FullPath() != "POST /api/files/:id/check-text" {
+	if c.Request.Method+" "+c.FullPath() != "POST /api/pages/:id/check-text" {
 		return false, nil
 	}
 	ctx := c.Request.Context()
-	scope, err := a.Access.Resolve(ctx, iam.Resource{Kind: iam.ResourceFile, ID: requestID(c.Param("id"))})
+	scope, err := a.Access.Resolve(ctx, iam.Resource{Kind: iam.ResourcePage, ID: requestID(c.Param("id"))})
 	if err != nil {
 		return true, err
 	}
@@ -27,22 +27,19 @@ func (a *API) authorizeTextChecks(c *gin.Context) (bool, error) {
 	if err != nil {
 		return true, err
 	}
-	if !slices.Contains(capabilities.Permissions, iam.ReadFile) {
+	if !slices.Contains(capabilities.Permissions, iam.ReadPage) {
 		return true, forbidden()
 	}
 	return true, nil
 }
 
 type checkLineResponse struct {
-	SourceID                     int64   `json:"source_id,string"`
-	SourceTextVersion            int64   `json:"source_text_version"`
-	Source                       string  `json:"source"`
-	TranslationID                int64   `json:"translation_id,string"`
-	TranslationVersion           int64   `json:"translation_version"`
-	TranslationSourceTextVersion int64   `json:"translation_source_text_version"`
-	Target                       string  `json:"target"`
-	CheckedSource                *string `json:"checked_source,omitempty"`
-	CheckedTarget                *string `json:"checked_target,omitempty"`
+	SourceID      int64   `json:"source_id,string"`
+	Source        string  `json:"source"`
+	TranslationID int64   `json:"translation_id,string"`
+	Target        string  `json:"target"`
+	CheckedSource *string `json:"checked_source,omitempty"`
+	CheckedTarget *string `json:"checked_target,omitempty"`
 }
 type checkDraftRequest struct {
 	SourceID int64   `json:"source_id,string"`
@@ -58,9 +55,7 @@ type checkFindingResponse struct {
 	Replacement string `json:"replacement"`
 }
 type checkResponse struct {
-	FileID          int64                  `json:"file_id,string"`
-	FileVersionID   int64                  `json:"file_version_id,string"`
-	TargetID        int64                  `json:"target_id,string"`
+	PageID          int64                  `json:"page_id,string"`
 	TermBaseID      int64                  `json:"term_base_id,string"`
 	TermBaseVersion int64                  `json:"term_base_version"`
 	Lines           []checkLineResponse    `json:"lines"`
@@ -76,30 +71,30 @@ type checkResponse struct {
 
 func (a *API) checkText(c *gin.Context) (any, error) {
 	in, err := decode[struct {
-		FileVersionID int64               `json:"file_version_id,string"`
-		TargetID      int64               `json:"target_id,string"`
-		Drafts        []checkDraftRequest `json:"drafts"`
+		PageID int64               `json:"page_id,string"`
+		Drafts []checkDraftRequest `json:"drafts"`
 	}](c)
 	if err != nil {
 		return nil, err
 	}
-	for _, id := range []int64{in.FileVersionID, in.TargetID} {
-		if err := requireID(id); err != nil {
-			return nil, err
-		}
+	if in.PageID != requestID(c.Param("id")) {
+		return nil, invalid("page_id does not match the requested page")
+	}
+	if err := requireID(in.PageID); err != nil {
+		return nil, err
 	}
 	drafts := mapItems(in.Drafts, func(v checkDraftRequest) automation.CheckDraft {
 		return automation.CheckDraft{SourceID: v.SourceID, Source: v.Source, Target: v.Target}
 	})
-	report, err := a.TextChecks.Check(c.Request.Context(), automation.CheckRequest{FileID: requestID(c.Param("id")), FileVersionID: in.FileVersionID, TargetID: in.TargetID, Drafts: drafts})
+	report, err := a.TextChecks.Check(c.Request.Context(), automation.CheckRequest{PageID: in.PageID, Drafts: drafts})
 	if err != nil {
 		return nil, err
 	}
-	slog.Info("Text check completed", "file_id", report.FileID, "lines", len(report.Lines), "drafts", len(drafts),
+	slog.Info("Text check completed", "page_id", report.PageID, "lines", len(report.Lines), "drafts", len(drafts),
 		"suggestions", len(report.Findings), "filtered", report.Filtered)
-	out := checkResponse{FileID: report.FileID, FileVersionID: report.FileVersionID, TargetID: report.TargetID, TermBaseID: report.TermBaseID, TermBaseVersion: report.TermBaseVersion, Filtered: report.Filtered, GlossaryTruncated: report.GlossaryTruncated}
+	out := checkResponse{PageID: report.PageID, TermBaseID: report.TermBaseID, TermBaseVersion: report.TermBaseVersion, Filtered: report.Filtered, GlossaryTruncated: report.GlossaryTruncated}
 	out.Lines = mapItems(report.Lines, func(v automation.CheckLine) checkLineResponse {
-		return checkLineResponse{SourceID: v.SourceID, SourceTextVersion: v.SourceTextVersion, Source: v.Source, TranslationID: v.TranslationID, TranslationVersion: v.TranslationVersion, TranslationSourceTextVersion: v.TranslationSourceTextVersion, Target: v.Target, CheckedSource: v.CheckedSource, CheckedTarget: v.CheckedTarget}
+		return checkLineResponse{SourceID: v.SourceID, Source: v.Source, TranslationID: v.TranslationID, Target: v.Target, CheckedSource: v.CheckedSource, CheckedTarget: v.CheckedTarget}
 	})
 	out.Findings = mapItems(report.Findings, func(v automation.CheckFinding) checkFindingResponse {
 		return checkFindingResponse{v.SourceID, v.Kind, v.Before, v.After, v.Reason, v.Replacement}

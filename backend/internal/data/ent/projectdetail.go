@@ -3,12 +3,9 @@
 package ent
 
 import (
-	"encoding/json"
 	"fmt"
-	"poncis/backend/internal/data/ent/dbtype"
 	"poncis/backend/internal/data/ent/projectdetail"
 	"strings"
-	"time"
 
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
@@ -23,35 +20,23 @@ type ProjectDetail struct {
 	Name string `json:"name,omitempty"`
 	// Description holds the value of the "description" field.
 	Description string `json:"description,omitempty"`
-	// SourceTitle holds the value of the "source_title" field.
-	SourceTitle *string `json:"source_title,omitempty"`
-	// TargetTitle holds the value of the "target_title" field.
-	TargetTitle *string `json:"target_title,omitempty"`
 	// Status holds the value of the "status" field.
 	Status string `json:"status,omitempty"`
 	// Version holds the value of the "version" field.
 	Version int64 `json:"version,omitempty"`
 	// ProjectSetID holds the value of the "project_set_id" field.
 	ProjectSetID int64 `json:"project_set_id,omitempty"`
-	// TermExtractToken holds the value of the "term_extract_token" field.
-	TermExtractToken *string `json:"term_extract_token,omitempty"`
-	// TermExtractStartedAt holds the value of the "term_extract_started_at" field.
-	TermExtractStartedAt *time.Time `json:"term_extract_started_at,omitempty"`
-	// LastTermExtractHash holds the value of the "last_term_extract_hash" field.
-	LastTermExtractHash *string `json:"last_term_extract_hash,omitempty"`
-	// LastTermExtractResult holds the value of the "last_term_extract_result" field.
-	LastTermExtractResult json.RawMessage `json:"last_term_extract_result,omitempty"`
 	// CreatedAt holds the value of the "created_at" field.
-	CreatedAt time.Time `json:"created_at,omitempty"`
+	CreatedAt int64 `json:"created_at,omitempty"`
 	// TeamID holds the value of the "team_id" field.
 	TeamID int64 `json:"team_id,omitempty"`
 	// SourceLanguage holds the value of the "source_language" field.
 	SourceLanguage string `json:"source_language,omitempty"`
+	// TargetLanguage holds the value of the "target_language" field.
+	TargetLanguage string `json:"target_language,omitempty"`
 	// CollectionLabel holds the value of the "collection_label" field.
 	CollectionLabel string `json:"collection_label,omitempty"`
-	// Tags holds the value of the "tags" field.
-	Tags         dbtype.StringArray `json:"tags,omitempty"`
-	selectValues sql.SelectValues
+	selectValues    sql.SelectValues
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -59,16 +44,10 @@ func (*ProjectDetail) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case projectdetail.FieldLastTermExtractResult:
-			values[i] = new([]byte)
-		case projectdetail.FieldTags:
-			values[i] = new(dbtype.StringArray)
-		case projectdetail.FieldID, projectdetail.FieldVersion, projectdetail.FieldProjectSetID, projectdetail.FieldTeamID:
+		case projectdetail.FieldID, projectdetail.FieldVersion, projectdetail.FieldProjectSetID, projectdetail.FieldCreatedAt, projectdetail.FieldTeamID:
 			values[i] = new(sql.NullInt64)
-		case projectdetail.FieldName, projectdetail.FieldDescription, projectdetail.FieldSourceTitle, projectdetail.FieldTargetTitle, projectdetail.FieldStatus, projectdetail.FieldTermExtractToken, projectdetail.FieldLastTermExtractHash, projectdetail.FieldSourceLanguage, projectdetail.FieldCollectionLabel:
+		case projectdetail.FieldName, projectdetail.FieldDescription, projectdetail.FieldStatus, projectdetail.FieldSourceLanguage, projectdetail.FieldTargetLanguage, projectdetail.FieldCollectionLabel:
 			values[i] = new(sql.NullString)
-		case projectdetail.FieldTermExtractStartedAt, projectdetail.FieldCreatedAt:
-			values[i] = new(sql.NullTime)
 		default:
 			values[i] = new(sql.UnknownType)
 		}
@@ -102,20 +81,6 @@ func (_m *ProjectDetail) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.Description = value.String
 			}
-		case projectdetail.FieldSourceTitle:
-			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field source_title", values[i])
-			} else if value.Valid {
-				_m.SourceTitle = new(string)
-				*_m.SourceTitle = value.String
-			}
-		case projectdetail.FieldTargetTitle:
-			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field target_title", values[i])
-			} else if value.Valid {
-				_m.TargetTitle = new(string)
-				*_m.TargetTitle = value.String
-			}
 		case projectdetail.FieldStatus:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field status", values[i])
@@ -134,40 +99,11 @@ func (_m *ProjectDetail) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.ProjectSetID = value.Int64
 			}
-		case projectdetail.FieldTermExtractToken:
-			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field term_extract_token", values[i])
-			} else if value.Valid {
-				_m.TermExtractToken = new(string)
-				*_m.TermExtractToken = value.String
-			}
-		case projectdetail.FieldTermExtractStartedAt:
-			if value, ok := values[i].(*sql.NullTime); !ok {
-				return fmt.Errorf("unexpected type %T for field term_extract_started_at", values[i])
-			} else if value.Valid {
-				_m.TermExtractStartedAt = new(time.Time)
-				*_m.TermExtractStartedAt = value.Time
-			}
-		case projectdetail.FieldLastTermExtractHash:
-			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field last_term_extract_hash", values[i])
-			} else if value.Valid {
-				_m.LastTermExtractHash = new(string)
-				*_m.LastTermExtractHash = value.String
-			}
-		case projectdetail.FieldLastTermExtractResult:
-			if value, ok := values[i].(*[]byte); !ok {
-				return fmt.Errorf("unexpected type %T for field last_term_extract_result", values[i])
-			} else if value != nil && len(*value) > 0 {
-				if err := json.Unmarshal(*value, &_m.LastTermExtractResult); err != nil {
-					return fmt.Errorf("unmarshal field last_term_extract_result: %w", err)
-				}
-			}
 		case projectdetail.FieldCreatedAt:
-			if value, ok := values[i].(*sql.NullTime); !ok {
+			if value, ok := values[i].(*sql.NullInt64); !ok {
 				return fmt.Errorf("unexpected type %T for field created_at", values[i])
 			} else if value.Valid {
-				_m.CreatedAt = value.Time
+				_m.CreatedAt = value.Int64
 			}
 		case projectdetail.FieldTeamID:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
@@ -181,17 +117,17 @@ func (_m *ProjectDetail) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.SourceLanguage = value.String
 			}
+		case projectdetail.FieldTargetLanguage:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field target_language", values[i])
+			} else if value.Valid {
+				_m.TargetLanguage = value.String
+			}
 		case projectdetail.FieldCollectionLabel:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field collection_label", values[i])
 			} else if value.Valid {
 				_m.CollectionLabel = value.String
-			}
-		case projectdetail.FieldTags:
-			if value, ok := values[i].(*dbtype.StringArray); !ok {
-				return fmt.Errorf("unexpected type %T for field tags", values[i])
-			} else if value != nil {
-				_m.Tags = *value
 			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
@@ -230,16 +166,6 @@ func (_m *ProjectDetail) String() string {
 	builder.WriteString("description=")
 	builder.WriteString(_m.Description)
 	builder.WriteString(", ")
-	if v := _m.SourceTitle; v != nil {
-		builder.WriteString("source_title=")
-		builder.WriteString(*v)
-	}
-	builder.WriteString(", ")
-	if v := _m.TargetTitle; v != nil {
-		builder.WriteString("target_title=")
-		builder.WriteString(*v)
-	}
-	builder.WriteString(", ")
 	builder.WriteString("status=")
 	builder.WriteString(_m.Status)
 	builder.WriteString(", ")
@@ -249,26 +175,8 @@ func (_m *ProjectDetail) String() string {
 	builder.WriteString("project_set_id=")
 	builder.WriteString(fmt.Sprintf("%v", _m.ProjectSetID))
 	builder.WriteString(", ")
-	if v := _m.TermExtractToken; v != nil {
-		builder.WriteString("term_extract_token=")
-		builder.WriteString(*v)
-	}
-	builder.WriteString(", ")
-	if v := _m.TermExtractStartedAt; v != nil {
-		builder.WriteString("term_extract_started_at=")
-		builder.WriteString(v.Format(time.ANSIC))
-	}
-	builder.WriteString(", ")
-	if v := _m.LastTermExtractHash; v != nil {
-		builder.WriteString("last_term_extract_hash=")
-		builder.WriteString(*v)
-	}
-	builder.WriteString(", ")
-	builder.WriteString("last_term_extract_result=")
-	builder.WriteString(fmt.Sprintf("%v", _m.LastTermExtractResult))
-	builder.WriteString(", ")
 	builder.WriteString("created_at=")
-	builder.WriteString(_m.CreatedAt.Format(time.ANSIC))
+	builder.WriteString(fmt.Sprintf("%v", _m.CreatedAt))
 	builder.WriteString(", ")
 	builder.WriteString("team_id=")
 	builder.WriteString(fmt.Sprintf("%v", _m.TeamID))
@@ -276,11 +184,11 @@ func (_m *ProjectDetail) String() string {
 	builder.WriteString("source_language=")
 	builder.WriteString(_m.SourceLanguage)
 	builder.WriteString(", ")
+	builder.WriteString("target_language=")
+	builder.WriteString(_m.TargetLanguage)
+	builder.WriteString(", ")
 	builder.WriteString("collection_label=")
 	builder.WriteString(_m.CollectionLabel)
-	builder.WriteString(", ")
-	builder.WriteString("tags=")
-	builder.WriteString(fmt.Sprintf("%v", _m.Tags))
 	builder.WriteByte(')')
 	return builder.String()
 }

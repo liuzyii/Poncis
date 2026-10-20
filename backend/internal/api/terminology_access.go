@@ -57,19 +57,15 @@ func (a *API) authorizeTerminology(c *gin.Context) (bool, error) {
 		}
 		return true, a.Access.RequireTeamMember(ctx, actor, scope, "")
 	default:
-		targetID := requestID(c.Query("target_id"))
-		if err := requireID(targetID); err != nil {
-			return true, err
-		}
-		fileID := requestID(c.Query("file_id"))
+		pageID := requestID(c.Query("page_id"))
 		scope, err := a.Access.Resolve(ctx, biziam.Resource{Kind: biziam.ResourceProject, ID: requestID(c.Param("id"))})
 		if err != nil {
 			return true, err
 		}
 		// A page reference needs file reading as well, decided from the same membership snapshot.
 		permission := ""
-		if fileID != 0 {
-			permission = biziam.ReadFile
+		if pageID != 0 {
+			permission = biziam.ReadPage
 		}
 		return true, a.Access.RequireTeamMember(ctx, actor, scope, permission)
 	}

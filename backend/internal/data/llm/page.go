@@ -14,8 +14,7 @@ type modelInput struct {
 	Sources        []automation.ProviderSource
 	Terms          []automation.TermReference
 	Context        *automation.TranslationContext
-	InitialPage    bool
-	AnalysisMode   string
+	Recognition    bool
 }
 
 var _ automation.PageAnalyzer = (*OpenAIClient)(nil)
@@ -24,14 +23,13 @@ var _ automation.TermExtractor = (*OpenAIClient)(nil)
 
 // AnalyzePage adapts the explicit recognition capability to this provider's private request.
 func (c *OpenAIClient) AnalyzePage(ctx context.Context, input automation.PageAnalysisInput) (automation.ModelResult, automation.ModelMetadata, error) {
-	// The operation mode travels with the recognition call, never with a translation call.
+	// Recognition always reads the complete page and supplements all supplied entries.
 	return c.generate(ctx, modelInput{
 		Image:          input.Image,
 		ContentType:    input.ContentType,
 		SourceLanguage: input.SourceLanguage,
 		Sources:        input.Sources,
-		InitialPage:    input.InitialPage,
-		AnalysisMode:   input.Mode,
+		Recognition:    true,
 	})
 }
 
@@ -45,6 +43,5 @@ func (c *OpenAIClient) GenerateTranslations(ctx context.Context, input automatio
 		Sources:        input.Sources,
 		Terms:          input.Terms,
 		Context:        input.Context,
-		InitialPage:    input.InitialPage,
 	})
 }

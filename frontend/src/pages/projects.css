@@ -1,0 +1,21 @@
+.project-inherited-context { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); margin: 0 0 var(--space-5); color: var(--secondary-text-color); font-size: var(--text-list-meta); }
+.tree-view-all { display: flex; align-items: center; gap: var(--space-1); width: fit-content; min-height: var(--control-touch); padding: var(--space-2) var(--space-3); color: var(--accent-ink); font-family: var(--font-ui); font-size: var(--text-list-meta); }
+.project-language-fact { margin: 0; color: var(--primary-text-color); font-family: var(--font-ui); font-size: var(--text-list-body); }
+.project-readonly-metadata { margin: 0; display: grid; gap: var(--space-5); }
+.project-readonly-metadata dt { color: var(--secondary-text-color); font-family: var(--font-ui); font-size: var(--text-list-meta); margin-bottom: var(--space-2); }
+.project-readonly-metadata dd { margin: 0; font-family: var(--font-reading); font-weight: var(--weight-reading); font-size: var(--text-list-body); line-height: var(--leading-prose); white-space: pre-wrap; overflow-wrap: anywhere; }
+.project-readonly-metadata .project-metadata-state { font-family: var(--font-ui); font-weight: var(--weight-regular); }
+.upload-report { margin: var(--space-4) 0; padding-block: var(--space-3); border-block: 1px solid var(--line); }
+.upload-report-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2); }
+.upload-report-heading p { margin: 0; font-size: var(--text-list-meta); }
+.upload-report-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.upload-report details { margin-top: var(--space-2); font-size: var(--text-list-meta); }
+.upload-report summary { min-height: var(--control-touch); padding-block: var(--space-2); cursor: pointer; color: var(--accent-ink); }
+.upload-report ul { margin: 0; padding-left: var(--space-5); max-height: min(35dvh, 320px); overflow: auto; }
+.upload-report li { margin-bottom: var(--space-2); overflow-wrap: anywhere; }
+.upload-report li strong { font-weight: var(--weight-medium); }
+.upload-report li a { margin-left: var(--space-2); color: var(--accent-ink); }
+@media (max-width: 760px) {
+  .upload-report-heading { align-items: flex-start; }
+  .upload-report-actions .button { min-height: var(--control-touch); }
+}

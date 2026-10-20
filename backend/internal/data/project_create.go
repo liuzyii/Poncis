@@ -13,8 +13,9 @@ import (
 )
 
 type creationWriter struct {
-	tx   pgx.Tx
-	work project.Work
+	tx      pgx.Tx
+	work    project.Work
+	actorID int64
 }
 
 var _ project.CreationRepository = (*ProjectRepository)(nil)
@@ -22,8 +23,7 @@ var _ project.CreationWriter = (*creationWriter)(nil)
 
 func (w *creationWriter) Work() project.Work { return w.work }
 
-// CreateWork writes one work; the database owns its defaults and creates the unnamed shared term
-// base of the work.
+// CreateWork writes one work and its single unnamed shared term base in the same transaction.
 func (r *ProjectRepository) CreateWork(ctx context.Context, draft project.WorkDraft) (project.Work, error) {
 	var created project.Work
 	err := postgres.InTx(ctx, r.db, func(tx pgx.Tx) error {
@@ -36,6 +36,13 @@ func (r *ProjectRepository) CreateWork(ctx context.Context, draft project.WorkDr
 			SetTargetLanguage(draft.TargetLanguage).
 			Save(ctx)
 		if err != nil {
+			return err
+		}
+		baseID, err := postgres.NextID(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if _, err = client.TermBase.Create().SetID(baseID).SetProjectSetID(row.ID).Save(ctx); err != nil {
 			return err
 		}
 		row, err = client.ProjectSet.Query().Where(projectset.IDEQ(row.ID)).Only(ctx)
@@ -51,22 +58,19 @@ func (r *ProjectRepository) CreateWork(ctx context.Context, draft project.WorkDr
 	return created, nil
 }
 
-// WithinCreation locks the work and binds the chapter command to one real transaction, attributing
-// the edits of this transaction to the creating account.
+// WithinCreation locks the work and binds the chapter command to one real transaction, handing the
+// creating account to the command so each creation edit credits that account explicitly.
 func (r *ProjectRepository) WithinCreation(ctx context.Context, workID int64, actorID int64, command func(project.CreationWriter) error) error {
 	return storageError(postgres.InTx(ctx, r.db, func(tx pgx.Tx) error {
-		if err := postgres.BindEditActor(ctx, tx, actorID); err != nil {
-			return err
-		}
 		row, err := postgres.ORM(tx).ProjectSet.Query().Where(projectset.IDEQ(workID)).ForUpdate().Only(ctx)
 		if err != nil {
 			return err
 		}
-		return command(&creationWriter{tx: tx, work: workValue(row)})
+		return command(&creationWriter{tx: tx, work: workValue(row), actorID: actorID})
 	}))
 }
 
-// Create writes one chapter of the locked work, its already normalized tags, and reads the created
+// Create writes one chapter of the locked work and reads the created
 // chapter back. The database owns status, creation time and version.
 func (w *creationWriter) Create(ctx context.Context, draft project.ChapterDraft) (project.Chapter, error) {
 	created, err := postgres.ORM(w.tx).Project.Create().
@@ -78,9 +82,6 @@ func (w *creationWriter) Create(ctx context.Context, draft project.ChapterDraft)
 		return project.Chapter{}, err
 	}
 	id := created.ID
-	if err := replaceProjectTags(ctx, w.tx, id, draft.Tags); err != nil {
-		return project.Chapter{}, err
-	}
 	row, err := postgres.ORM(w.tx).ProjectDetail.Query().Where(projectdetail.IDEQ(id)).Only(ctx)
 	if err != nil {
 		return project.Chapter{}, err
@@ -99,7 +100,8 @@ func (w *creationWriter) InitializeCreator(ctx context.Context, chapterID int64,
 	)
 }
 
-// Notify publishes the creation notification of one chapter to its own project.
+// Notify publishes the creation notification of one chapter to its own project and credits the
+// creating account with the edit.
 func (w *creationWriter) Notify(ctx context.Context, id int64) error {
-	return postgres.Notify(ctx, w.tx, id, id, "project")
+	return postgres.NotifyEdit(ctx, w.tx, w.actorID, id, id, "project")
 }

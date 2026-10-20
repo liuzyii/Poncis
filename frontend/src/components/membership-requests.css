@@ -1,8 +1,9 @@
 .membership-request-groups {
   display: grid;
-  gap: var(--space-6);
-  margin-top: var(--space-6);
+  gap: var(--space-8);
+  margin-top: var(--space-8);
 }
+.join-policy-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-4); }
 .membership-request-group h3 {
   display: flex;
   align-items: baseline;
@@ -40,6 +41,7 @@
   border-bottom: 1px solid var(--line);
   font-size: var(--text-list-meta);
   color: var(--secondary-text-color);
+  font-weight: var(--weight-control);
 }
 .request-list-labels > :last-child { text-align: right; }
 .request-list[data-history="true"] .request-list-labels,
@@ -66,6 +68,7 @@
   font-family: var(--font-ui);
   font-size: var(--text-list-meta);
   line-height: var(--leading-body);
+  font-weight: var(--weight-control);
 }
 .request-history summary span { margin-left: var(--space-2); }
 .request-history summary:hover { color: var(--primary-text-color); }
@@ -78,6 +81,14 @@
   color: var(--primary-text-color);
   overflow-wrap: anywhere;
 }
+.membership-inbox .join-form { padding: 0; }
+.membership-inbox .join-form-heading { margin-bottom: var(--space-4); }
+.membership-inbox .join-target > .button { height: auto; min-height: var(--input-height); }
+.membership-inbox .join-target input { font-size: var(--text-form); }
+.membership-inbox .request-main strong { font-size: var(--text-list-title); font-weight: var(--weight-title); }
+.membership-inbox .request-list-labels,
+.membership-inbox .request-row { column-gap: var(--space-4); }
+.membership-inbox .request-row { padding-block: var(--space-5); }
 @media (max-width: 650px) {
   .request-list-labels { display: none; }
   .membership-request-groups .request-row {
@@ -90,4 +101,6 @@
   .membership-request-groups .request-date { grid-column: 1; }
   .membership-request-groups .request-row .row-actions { grid-column: 2; justify-content: flex-end; }
   .request-date { font-size: var(--text-list-meta); }
+  .request-history summary { display: list-item; min-height: var(--control-touch); padding-block: var(--space-3); }
+  .membership-inbox .join-target > .button { min-height: var(--control-touch); }
 }

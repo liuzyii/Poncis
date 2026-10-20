@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"poncis/backend/internal/data/ent/user"
 	"strings"
-	"time"
 
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
@@ -33,11 +32,7 @@ type User struct {
 	Admin bool `json:"admin,omitempty"`
 	// IsPlaceholder holds the value of the "is_placeholder" field.
 	IsPlaceholder bool `json:"is_placeholder,omitempty"`
-	// AvatarAssetID holds the value of the "avatar_asset_id" field.
-	AvatarAssetID *int64 `json:"avatar_asset_id,omitempty"`
-	// CreatedAt holds the value of the "created_at" field.
-	CreatedAt    time.Time `json:"created_at,omitempty"`
-	selectValues sql.SelectValues
+	selectValues  sql.SelectValues
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -47,12 +42,10 @@ func (*User) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case user.FieldNeedsReset, user.FieldDisabled, user.FieldAdmin, user.FieldIsPlaceholder:
 			values[i] = new(sql.NullBool)
-		case user.FieldID, user.FieldAvatarAssetID:
+		case user.FieldID:
 			values[i] = new(sql.NullInt64)
 		case user.FieldName, user.FieldEmail, user.FieldPasswordHash, user.FieldPasswordScheme:
 			values[i] = new(sql.NullString)
-		case user.FieldCreatedAt:
-			values[i] = new(sql.NullTime)
 		default:
 			values[i] = new(sql.UnknownType)
 		}
@@ -122,19 +115,6 @@ func (_m *User) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.IsPlaceholder = value.Bool
 			}
-		case user.FieldAvatarAssetID:
-			if value, ok := values[i].(*sql.NullInt64); !ok {
-				return fmt.Errorf("unexpected type %T for field avatar_asset_id", values[i])
-			} else if value.Valid {
-				_m.AvatarAssetID = new(int64)
-				*_m.AvatarAssetID = value.Int64
-			}
-		case user.FieldCreatedAt:
-			if value, ok := values[i].(*sql.NullTime); !ok {
-				return fmt.Errorf("unexpected type %T for field created_at", values[i])
-			} else if value.Valid {
-				_m.CreatedAt = value.Time
-			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -194,14 +174,6 @@ func (_m *User) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("is_placeholder=")
 	builder.WriteString(fmt.Sprintf("%v", _m.IsPlaceholder))
-	builder.WriteString(", ")
-	if v := _m.AvatarAssetID; v != nil {
-		builder.WriteString("avatar_asset_id=")
-		builder.WriteString(fmt.Sprintf("%v", *v))
-	}
-	builder.WriteString(", ")
-	builder.WriteString("created_at=")
-	builder.WriteString(_m.CreatedAt.Format(time.ANSIC))
 	builder.WriteByte(')')
 	return builder.String()
 }

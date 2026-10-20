@@ -16,28 +16,18 @@ type Source struct {
 	config `json:"-"`
 	// ID of the ent.
 	ID int64 `json:"id,omitempty"`
-	// FileVersionID holds the value of the "file_version_id" field.
-	FileVersionID int64 `json:"file_version_id,omitempty"`
-	// ProjectID holds the value of the "project_id" field.
-	ProjectID int64 `json:"project_id,omitempty"`
-	// OrderKey holds the value of the "order_key" field.
-	OrderKey int64 `json:"order_key,omitempty"`
-	// Content holds the value of the "content" field.
-	Content string `json:"content,omitempty"`
+	// PageID holds the value of the "page_id" field.
+	PageID int64 `json:"page_id,omitempty"`
+	// Order holds the value of the "order" field.
+	Order int64 `json:"order,omitempty"`
+	// Raw holds the value of the "raw" field.
+	Raw string `json:"raw,omitempty"`
 	// X holds the value of the "x" field.
 	X *float64 `json:"x,omitempty"`
 	// Y holds the value of the "y" field.
 	Y *float64 `json:"y,omitempty"`
 	// PositionType holds the value of the "position_type" field.
 	PositionType *string `json:"position_type,omitempty"`
-	// Requirement holds the value of the "requirement" field.
-	Requirement string `json:"requirement,omitempty"`
-	// Archived holds the value of the "archived" field.
-	Archived bool `json:"archived,omitempty"`
-	// TextVersion holds the value of the "text_version" field.
-	TextVersion int64 `json:"text_version,omitempty"`
-	// Version holds the value of the "version" field.
-	Version      int64 `json:"version,omitempty"`
 	selectValues sql.SelectValues
 }
 
@@ -46,13 +36,11 @@ func (*Source) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case source.FieldArchived:
-			values[i] = new(sql.NullBool)
 		case source.FieldX, source.FieldY:
 			values[i] = new(sql.NullFloat64)
-		case source.FieldID, source.FieldFileVersionID, source.FieldProjectID, source.FieldOrderKey, source.FieldTextVersion, source.FieldVersion:
+		case source.FieldID, source.FieldPageID, source.FieldOrder:
 			values[i] = new(sql.NullInt64)
-		case source.FieldContent, source.FieldPositionType, source.FieldRequirement:
+		case source.FieldRaw, source.FieldPositionType:
 			values[i] = new(sql.NullString)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -75,29 +63,23 @@ func (_m *Source) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field id", value)
 			}
 			_m.ID = int64(value.Int64)
-		case source.FieldFileVersionID:
+		case source.FieldPageID:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
-				return fmt.Errorf("unexpected type %T for field file_version_id", values[i])
+				return fmt.Errorf("unexpected type %T for field page_id", values[i])
 			} else if value.Valid {
-				_m.FileVersionID = value.Int64
+				_m.PageID = value.Int64
 			}
-		case source.FieldProjectID:
+		case source.FieldOrder:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
-				return fmt.Errorf("unexpected type %T for field project_id", values[i])
+				return fmt.Errorf("unexpected type %T for field order", values[i])
 			} else if value.Valid {
-				_m.ProjectID = value.Int64
+				_m.Order = value.Int64
 			}
-		case source.FieldOrderKey:
-			if value, ok := values[i].(*sql.NullInt64); !ok {
-				return fmt.Errorf("unexpected type %T for field order_key", values[i])
-			} else if value.Valid {
-				_m.OrderKey = value.Int64
-			}
-		case source.FieldContent:
+		case source.FieldRaw:
 			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field content", values[i])
+				return fmt.Errorf("unexpected type %T for field raw", values[i])
 			} else if value.Valid {
-				_m.Content = value.String
+				_m.Raw = value.String
 			}
 		case source.FieldX:
 			if value, ok := values[i].(*sql.NullFloat64); !ok {
@@ -119,30 +101,6 @@ func (_m *Source) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.PositionType = new(string)
 				*_m.PositionType = value.String
-			}
-		case source.FieldRequirement:
-			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field requirement", values[i])
-			} else if value.Valid {
-				_m.Requirement = value.String
-			}
-		case source.FieldArchived:
-			if value, ok := values[i].(*sql.NullBool); !ok {
-				return fmt.Errorf("unexpected type %T for field archived", values[i])
-			} else if value.Valid {
-				_m.Archived = value.Bool
-			}
-		case source.FieldTextVersion:
-			if value, ok := values[i].(*sql.NullInt64); !ok {
-				return fmt.Errorf("unexpected type %T for field text_version", values[i])
-			} else if value.Valid {
-				_m.TextVersion = value.Int64
-			}
-		case source.FieldVersion:
-			if value, ok := values[i].(*sql.NullInt64); !ok {
-				return fmt.Errorf("unexpected type %T for field version", values[i])
-			} else if value.Valid {
-				_m.Version = value.Int64
 			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
@@ -180,17 +138,14 @@ func (_m *Source) String() string {
 	var builder strings.Builder
 	builder.WriteString("Source(")
 	builder.WriteString(fmt.Sprintf("id=%v, ", _m.ID))
-	builder.WriteString("file_version_id=")
-	builder.WriteString(fmt.Sprintf("%v", _m.FileVersionID))
+	builder.WriteString("page_id=")
+	builder.WriteString(fmt.Sprintf("%v", _m.PageID))
 	builder.WriteString(", ")
-	builder.WriteString("project_id=")
-	builder.WriteString(fmt.Sprintf("%v", _m.ProjectID))
+	builder.WriteString("order=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Order))
 	builder.WriteString(", ")
-	builder.WriteString("order_key=")
-	builder.WriteString(fmt.Sprintf("%v", _m.OrderKey))
-	builder.WriteString(", ")
-	builder.WriteString("content=")
-	builder.WriteString(_m.Content)
+	builder.WriteString("raw=")
+	builder.WriteString(_m.Raw)
 	builder.WriteString(", ")
 	if v := _m.X; v != nil {
 		builder.WriteString("x=")
@@ -206,18 +161,6 @@ func (_m *Source) String() string {
 		builder.WriteString("position_type=")
 		builder.WriteString(*v)
 	}
-	builder.WriteString(", ")
-	builder.WriteString("requirement=")
-	builder.WriteString(_m.Requirement)
-	builder.WriteString(", ")
-	builder.WriteString("archived=")
-	builder.WriteString(fmt.Sprintf("%v", _m.Archived))
-	builder.WriteString(", ")
-	builder.WriteString("text_version=")
-	builder.WriteString(fmt.Sprintf("%v", _m.TextVersion))
-	builder.WriteString(", ")
-	builder.WriteString("version=")
-	builder.WriteString(fmt.Sprintf("%v", _m.Version))
 	builder.WriteByte(')')
 	return builder.String()
 }

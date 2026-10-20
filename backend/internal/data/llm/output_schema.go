@@ -1,13 +1,18 @@
 package llm
 
-import "sort"
+import (
+	"sort"
 
-// Each capability has a closed wire contract, enforced by the provider and
-// validated again against the captured business input before any write.
+	"poncis/backend/internal/biz/terminology"
+)
+
+// Each capability declares a closed wire contract for the provider and validates its actual
+// answer against the captured business input before any write.
 type outputSchema struct {
 	Name   string         `json:"name"`
 	Schema map[string]any `json:"schema"`
 	Type   string         `json:"type"`
+	Strict bool           `json:"strict,omitempty"`
 }
 
 func objectSchema(fields map[string]any) map[string]any {
@@ -27,28 +32,43 @@ func listSchema(name, key string, fields map[string]any) outputSchema {
 	})}
 }
 
-func pageOutputSchema(initial, analysis bool) outputSchema {
-	fields := map[string]any{"item_key": stringSchema()}
-	if !initial {
-		fields["source_id"] = stringSchema()
+func pageOutputSchema() outputSchema {
+	return listSchema("page_translation", "items", map[string]any{
+		"item_key":    map[string]any{"type": "string", "minLength": 1},
+		"source_id":   stringSchema(),
+		"translation": map[string]any{"type": "string", "minLength": 1},
+	})
+}
+
+// Identity coverage and captured positions are validated against the actual input after decoding.
+// One flat shape keeps the visual transcription independent of per-page schema construction.
+func recognitionOutputSchema() outputSchema {
+	fields := map[string]any{
+		"content":       map[string]any{"type": "string"},
+		"x":             map[string]any{"type": "number", "minimum": 0, "maximum": 1},
+		"y":             map[string]any{"type": "number", "minimum": 0, "maximum": 1},
+		"position_type": map[string]any{"type": "string", "enum": []string{"inside", "outside"}},
+		"order":         map[string]any{"type": "integer", "minimum": 1},
+		"source_id":     stringSchema(),
 	}
-	if initial || analysis {
-		fields["content"] = map[string]any{"type": "string", "minLength": 1}
-		fields["x"] = map[string]any{"type": "number", "minimum": 0, "maximum": 1}
-		fields["y"] = map[string]any{"type": "number", "minimum": 0, "maximum": 1}
-		fields["position_type"] = map[string]any{"type": "string", "enum": []string{"inside", "outside"}}
-	}
-	name := "page_translation"
-	if analysis {
-		name = "page_original"
-	} else {
-		fields["translation"] = map[string]any{"type": "string", "minLength": 1}
-	}
-	return listSchema(name, "items", fields)
+	schema := listSchema("page_original", "items", fields)
+	schema.Strict = true
+	return schema
 }
 
 func termOutputSchema() outputSchema {
-	return listSchema("terminology", "terms", map[string]any{"source": stringSchema(), "target": stringSchema(), "tip": stringSchema()})
+	schema := listSchema("terminology", "terms", map[string]any{
+		"raw":         map[string]any{"type": "string", "minLength": 1, "maxLength": 40},
+		"translation": map[string]any{"type": "string", "minLength": 1, "maxLength": 40},
+		"tip":         map[string]any{"type": "string", "maxLength": 140},
+		"type": map[string]any{"type": "integer", "enum": []int{
+			terminology.TypePerson, terminology.TypePlace, terminology.TypeTime, terminology.TypeItem,
+			terminology.TypeSkill, terminology.TypeEvent, terminology.TypeOther,
+		}},
+	})
+	schema.Schema["properties"].(map[string]any)["terms"].(map[string]any)["maxItems"] = 50
+	schema.Strict = true
+	return schema
 }
 
 func checkOutputSchema() outputSchema {

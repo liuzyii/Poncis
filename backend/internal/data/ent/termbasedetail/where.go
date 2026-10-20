@@ -4,7 +4,6 @@ package termbasedetail
 
 import (
 	"poncis/backend/internal/data/ent/predicate"
-	"time"
 
 	"entgo.io/ent/dialect/sql"
 )
@@ -27,11 +26,6 @@ func SourceLanguage(v string) predicate.TermBaseDetail {
 // TargetLanguage applies equality check predicate on the "target_language" field. It's identical to TargetLanguageEQ.
 func TargetLanguage(v string) predicate.TermBaseDetail {
 	return predicate.TermBaseDetail(sql.FieldEQ(FieldTargetLanguage, v))
-}
-
-// EditTime applies equality check predicate on the "edit_time" field. It's identical to EditTimeEQ.
-func EditTime(v time.Time) predicate.TermBaseDetail {
-	return predicate.TermBaseDetail(sql.FieldEQ(FieldEditTime, v))
 }
 
 // Version applies equality check predicate on the "version" field. It's identical to VersionEQ.
@@ -247,46 +241,6 @@ func TargetLanguageEqualFold(v string) predicate.TermBaseDetail {
 // TargetLanguageContainsFold applies the ContainsFold predicate on the "target_language" field.
 func TargetLanguageContainsFold(v string) predicate.TermBaseDetail {
 	return predicate.TermBaseDetail(sql.FieldContainsFold(FieldTargetLanguage, v))
-}
-
-// EditTimeEQ applies the EQ predicate on the "edit_time" field.
-func EditTimeEQ(v time.Time) predicate.TermBaseDetail {
-	return predicate.TermBaseDetail(sql.FieldEQ(FieldEditTime, v))
-}
-
-// EditTimeNEQ applies the NEQ predicate on the "edit_time" field.
-func EditTimeNEQ(v time.Time) predicate.TermBaseDetail {
-	return predicate.TermBaseDetail(sql.FieldNEQ(FieldEditTime, v))
-}
-
-// EditTimeIn applies the In predicate on the "edit_time" field.
-func EditTimeIn(vs ...time.Time) predicate.TermBaseDetail {
-	return predicate.TermBaseDetail(sql.FieldIn(FieldEditTime, vs...))
-}
-
-// EditTimeNotIn applies the NotIn predicate on the "edit_time" field.
-func EditTimeNotIn(vs ...time.Time) predicate.TermBaseDetail {
-	return predicate.TermBaseDetail(sql.FieldNotIn(FieldEditTime, vs...))
-}
-
-// EditTimeGT applies the GT predicate on the "edit_time" field.
-func EditTimeGT(v time.Time) predicate.TermBaseDetail {
-	return predicate.TermBaseDetail(sql.FieldGT(FieldEditTime, v))
-}
-
-// EditTimeGTE applies the GTE predicate on the "edit_time" field.
-func EditTimeGTE(v time.Time) predicate.TermBaseDetail {
-	return predicate.TermBaseDetail(sql.FieldGTE(FieldEditTime, v))
-}
-
-// EditTimeLT applies the LT predicate on the "edit_time" field.
-func EditTimeLT(v time.Time) predicate.TermBaseDetail {
-	return predicate.TermBaseDetail(sql.FieldLT(FieldEditTime, v))
-}
-
-// EditTimeLTE applies the LTE predicate on the "edit_time" field.
-func EditTimeLTE(v time.Time) predicate.TermBaseDetail {
-	return predicate.TermBaseDetail(sql.FieldLTE(FieldEditTime, v))
 }
 
 // VersionEQ applies the EQ predicate on the "version" field.

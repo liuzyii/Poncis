@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"poncis/backend/internal/data/ent/predicate"
 	"poncis/backend/internal/data/ent/termbase"
-	"time"
 
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
@@ -47,26 +46,6 @@ func (_u *TermBaseUpdate) SetNillableProjectSetID(v *int64) *TermBaseUpdate {
 // AddProjectSetID adds value to the "project_set_id" field.
 func (_u *TermBaseUpdate) AddProjectSetID(v int64) *TermBaseUpdate {
 	_u.mutation.AddProjectSetID(v)
-	return _u
-}
-
-// SetEditTime sets the "edit_time" field.
-func (_u *TermBaseUpdate) SetEditTime(v time.Time) *TermBaseUpdate {
-	_u.mutation.SetEditTime(v)
-	return _u
-}
-
-// SetNillableEditTime sets the "edit_time" field if the given value is not nil.
-func (_u *TermBaseUpdate) SetNillableEditTime(v *time.Time) *TermBaseUpdate {
-	if v != nil {
-		_u.SetEditTime(*v)
-	}
-	return _u
-}
-
-// ClearEditTime clears the value of the "edit_time" field.
-func (_u *TermBaseUpdate) ClearEditTime() *TermBaseUpdate {
-	_u.mutation.ClearEditTime()
 	return _u
 }
 
@@ -150,12 +129,6 @@ func (_u *TermBaseUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if value, ok := _u.mutation.AddedProjectSetID(); ok {
 		_spec.AddField(termbase.FieldProjectSetID, field.TypeInt64, value)
 	}
-	if value, ok := _u.mutation.EditTime(); ok {
-		_spec.SetField(termbase.FieldEditTime, field.TypeTime, value)
-	}
-	if _u.mutation.EditTimeCleared() {
-		_spec.ClearField(termbase.FieldEditTime, field.TypeTime)
-	}
 	if value, ok := _u.mutation.Version(); ok {
 		_spec.SetField(termbase.FieldVersion, field.TypeInt64, value)
 	}
@@ -205,26 +178,6 @@ func (_u *TermBaseUpdateOne) SetNillableProjectSetID(v *int64) *TermBaseUpdateOn
 // AddProjectSetID adds value to the "project_set_id" field.
 func (_u *TermBaseUpdateOne) AddProjectSetID(v int64) *TermBaseUpdateOne {
 	_u.mutation.AddProjectSetID(v)
-	return _u
-}
-
-// SetEditTime sets the "edit_time" field.
-func (_u *TermBaseUpdateOne) SetEditTime(v time.Time) *TermBaseUpdateOne {
-	_u.mutation.SetEditTime(v)
-	return _u
-}
-
-// SetNillableEditTime sets the "edit_time" field if the given value is not nil.
-func (_u *TermBaseUpdateOne) SetNillableEditTime(v *time.Time) *TermBaseUpdateOne {
-	if v != nil {
-		_u.SetEditTime(*v)
-	}
-	return _u
-}
-
-// ClearEditTime clears the value of the "edit_time" field.
-func (_u *TermBaseUpdateOne) ClearEditTime() *TermBaseUpdateOne {
-	_u.mutation.ClearEditTime()
 	return _u
 }
 
@@ -337,12 +290,6 @@ func (_u *TermBaseUpdateOne) sqlSave(ctx context.Context) (_node *TermBase, err 
 	}
 	if value, ok := _u.mutation.AddedProjectSetID(); ok {
 		_spec.AddField(termbase.FieldProjectSetID, field.TypeInt64, value)
-	}
-	if value, ok := _u.mutation.EditTime(); ok {
-		_spec.SetField(termbase.FieldEditTime, field.TypeTime, value)
-	}
-	if _u.mutation.EditTimeCleared() {
-		_spec.ClearField(termbase.FieldEditTime, field.TypeTime)
 	}
 	if value, ok := _u.mutation.Version(); ok {
 		_spec.SetField(termbase.FieldVersion, field.TypeInt64, value)

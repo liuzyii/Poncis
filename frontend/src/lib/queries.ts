@@ -1,19 +1,21 @@
-import { MutationCache, QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
+import { QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { api, listAll } from "./api";
 import { useWorkspace } from "./store";
+import { receiveAutomationResult } from "./automation-drafts";
+import { pageAutomationPending, taskQueryPrefix } from "./task-queries";
 import type {
   Project,
   ProjectDetail,
-  ProjectFile,
+  Page,
   Team,
   User,
   ProjectSet,
   RecentProject,
+  Task,
 } from "./types";
 
 export const queryClient = new QueryClient({
-  mutationCache: new MutationCache({onSuccess: (): void => { void queryClient.invalidateQueries({queryKey:["recent-projects"]}); }}),
   defaultOptions: {
     queries: {
       staleTime: 15000,
@@ -62,9 +64,9 @@ export const useProject = (id: string) =>
   });
 export const useFiles = (id: string) =>
   useQuery({
-    queryKey: ["files", id],
+    queryKey: ["pages", id],
     queryFn: ({ signal }) =>
-      listAll<ProjectFile>(`/projects/${id}/files`, signal),
+      listAll<Page>(`/projects/${id}/pages`, signal),
     enabled: !!id,
   });
 export const useMe = () =>
@@ -74,10 +76,23 @@ export const useMe = () =>
     retry: false,
     staleTime: 60000,
   });
+// Task metadata polls and terminal outputs keep their own cache and identity fence, so a
+// collaboration event refreshes shared content without restarting those reads. This scopes
+// query keys, not event kinds: prefill/analysis/export notifications still refresh content.
+const collaborationIgnored = new Set([
+  "me",
+  "asset-url",
+  "asset-ratio",
+  taskQueryPrefix,
+  "task-run-detail",
+  "task-result-discovery",
+  "task-output",
+]);
 export function useCollaboration(projectId: string) {
   const client = useQueryClient(),
     userId = useWorkspace((s) => s.user?.id),
-    teamId = useWorkspace((s) => s.activeTeamId);
+    teamId = useWorkspace((s) => s.activeTeamId),
+    identityVersion = useWorkspace((s) => s.identityVersion);
   const [connected, setConnected] = useState(false);
   useEffect(() => {
     if (!projectId || !userId) return;
@@ -97,10 +112,16 @@ export function useCollaboration(projectId: string) {
         refreshTimer = undefined;
         refreshRequested = false;
         refreshing = true;
-        void client.invalidateQueries({
-          // Signed URLs follow their expiry, not edits to the page's text or markers.
-          predicate: (q) => !["me", "task", "asset-url", "asset-ratio"].includes(String(q.queryKey[0])),
-        }, { cancelRefetch: false }).finally(() => {
+        const saves = client.getMutationCache().findAll({ mutationKey: ["save-project-pages"], status: "pending" });
+        const projectSaving = saves.some(save => save.options.mutationKey?.[1] === projectId);
+        const deferred = (key: readonly unknown[]) => key[0] === "recent-projects" ? saves.length > 0 :
+          projectSaving && ["pages", "progress", "project-statistics"].includes(String(key[0])) && key[1] === projectId;
+        const observed = (key: readonly unknown[]) => !collaborationIgnored.has(String(key[0]));
+        // Preserve collaborative invalidations while a bulk save is running, but let its
+        // final refresh read shared lists once. Other page changes still refresh normally.
+        const reads = [client.invalidateQueries({ predicate: q => observed(q.queryKey) && !deferred(q.queryKey) }, { cancelRefetch: false })];
+        if (saves.length) reads.push(client.invalidateQueries({ predicate: q => observed(q.queryKey) && deferred(q.queryKey), refetchType: "none" }));
+        void Promise.all(reads).finally(() => {
           refreshing = false;
           if (!stopped && refreshRequested) refresh();
         });
@@ -118,7 +139,44 @@ export function useCollaboration(projectId: string) {
         setConnected(true);
         refresh();
       };
-      currentSocket.onmessage = () => { if (current()) refresh(); };
+      currentSocket.onmessage = (event) => {
+        if (!current()) return;
+        let message: { kind?: string; project_id?: string; object_id?: string; task?: Task };
+        try {
+          message = JSON.parse(event.data);
+        } catch {
+          refresh();
+          return;
+        }
+        const kind =
+          message?.kind === "prefill_result"
+            ? "prefill"
+            : message?.kind === "analysis_result"
+              ? "analysis"
+              : null;
+        if (!kind) {
+          refresh();
+          return;
+        }
+        const task = message!.task;
+        if (
+          message!.project_id !== projectId ||
+          !task || task.project_id !== projectId ||
+          !task.id || task.id !== message!.object_id ||
+          task.status !== "succeeded" || !Array.isArray(task.result?.items)
+        ) return;
+        // The websocket carries the output itself. History reads only recover a
+        // missed delivery while the server's short-lived memory copy still exists.
+        if (!useWorkspace.getState().draftHydrationReady) return;
+        // The initiating request owns its frozen draft baseline and overwrite choice.
+        if (pageAutomationPending(client, kind, projectId, task.page_id)) return;
+        void receiveAutomationResult(client, kind, task, {
+          userId,
+          teamId,
+          projectId,
+          identityVersion,
+        }).catch(() => { if (current()) refresh(); });
+      };
       currentSocket.onerror = () => { if (current()) currentSocket.close(); };
       currentSocket.onclose = (event) => {
         if (!current()) return;
@@ -142,6 +200,6 @@ export function useCollaboration(projectId: string) {
       socket?.close();
       setConnected(false);
     };
-  }, [client, projectId, userId, teamId]);
+  }, [client, projectId, userId, teamId, identityVersion]);
   return connected;
 }

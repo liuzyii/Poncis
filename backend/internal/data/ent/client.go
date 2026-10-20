@@ -11,31 +11,26 @@ import (
 
 	"poncis/backend/internal/data/ent/migrate"
 
-	"poncis/backend/internal/data/ent/analysistask"
+	"poncis/backend/internal/data/ent/analysisrun"
 	"poncis/backend/internal/data/ent/asset"
 	"poncis/backend/internal/data/ent/comment"
-	"poncis/backend/internal/data/ent/exporttask"
-	"poncis/backend/internal/data/ent/file"
-	"poncis/backend/internal/data/ent/fileversion"
-	"poncis/backend/internal/data/ent/joinsetting"
+	"poncis/backend/internal/data/ent/exportrun"
 	"poncis/backend/internal/data/ent/membership"
 	"poncis/backend/internal/data/ent/membershiprequest"
-	"poncis/backend/internal/data/ent/outbox"
-	"poncis/backend/internal/data/ent/prefilltask"
+	"poncis/backend/internal/data/ent/page"
 	"poncis/backend/internal/data/ent/project"
 	"poncis/backend/internal/data/ent/projectset"
+	"poncis/backend/internal/data/ent/proof"
 	"poncis/backend/internal/data/ent/role"
-	"poncis/backend/internal/data/ent/session"
 	"poncis/backend/internal/data/ent/source"
-	"poncis/backend/internal/data/ent/sourcehistory"
-	"poncis/backend/internal/data/ent/target"
+	"poncis/backend/internal/data/ent/task"
+	"poncis/backend/internal/data/ent/taskitem"
 	"poncis/backend/internal/data/ent/team"
 	"poncis/backend/internal/data/ent/term"
 	"poncis/backend/internal/data/ent/termbase"
-	"poncis/backend/internal/data/ent/termhistory"
 	"poncis/backend/internal/data/ent/translation"
-	"poncis/backend/internal/data/ent/translationhistory"
 	"poncis/backend/internal/data/ent/user"
+	"poncis/backend/internal/data/ent/workrun"
 
 	"entgo.io/ent"
 	"entgo.io/ent/dialect"
@@ -47,58 +42,54 @@ type Client struct {
 	config
 	// Schema is the client for creating, migrating and dropping schema.
 	Schema *migrate.Schema
-	// AnalysisTask is the client for interacting with the AnalysisTask builders.
-	AnalysisTask *AnalysisTaskClient
+	// AnalysisRun is the client for interacting with the AnalysisRun builders.
+	AnalysisRun *AnalysisRunClient
 	// Asset is the client for interacting with the Asset builders.
 	Asset *AssetClient
 	// Comment is the client for interacting with the Comment builders.
 	Comment *CommentClient
-	// ExportTask is the client for interacting with the ExportTask builders.
-	ExportTask *ExportTaskClient
-	// File is the client for interacting with the File builders.
-	File *FileClient
-	// FileVersion is the client for interacting with the FileVersion builders.
-	FileVersion *FileVersionClient
-	// JoinSetting is the client for interacting with the JoinSetting builders.
-	JoinSetting *JoinSettingClient
+	// CommentDetail is the client for interacting with the CommentDetail builders.
+	CommentDetail *CommentDetailClient
+	// CurrentProof is the client for interacting with the CurrentProof builders.
+	CurrentProof *CurrentProofClient
+	// CurrentTerm is the client for interacting with the CurrentTerm builders.
+	CurrentTerm *CurrentTermClient
+	// CurrentTranslation is the client for interacting with the CurrentTranslation builders.
+	CurrentTranslation *CurrentTranslationClient
+	// ExportRun is the client for interacting with the ExportRun builders.
+	ExportRun *ExportRunClient
 	// Membership is the client for interacting with the Membership builders.
 	Membership *MembershipClient
 	// MembershipRequest is the client for interacting with the MembershipRequest builders.
 	MembershipRequest *MembershipRequestClient
 	// MembershipRequestDetail is the client for interacting with the MembershipRequestDetail builders.
 	MembershipRequestDetail *MembershipRequestDetailClient
-	// OperationRequest is the client for interacting with the OperationRequest builders.
-	OperationRequest *OperationRequestClient
-	// Outbox is the client for interacting with the Outbox builders.
-	Outbox *OutboxClient
-	// PrefillTask is the client for interacting with the PrefillTask builders.
-	PrefillTask *PrefillTaskClient
+	// Page is the client for interacting with the Page builders.
+	Page *PageClient
 	// Project is the client for interacting with the Project builders.
 	Project *ProjectClient
 	// ProjectDetail is the client for interacting with the ProjectDetail builders.
 	ProjectDetail *ProjectDetailClient
 	// ProjectSet is the client for interacting with the ProjectSet builders.
 	ProjectSet *ProjectSetClient
-	// ProjectTag is the client for interacting with the ProjectTag builders.
-	ProjectTag *ProjectTagClient
 	// ProjectUserEdit is the client for interacting with the ProjectUserEdit builders.
 	ProjectUserEdit *ProjectUserEditClient
+	// Proof is the client for interacting with the Proof builders.
+	Proof *ProofClient
 	// Role is the client for interacting with the Role builders.
 	Role *RoleClient
 	// RoleDetail is the client for interacting with the RoleDetail builders.
 	RoleDetail *RoleDetailClient
 	// RolePermission is the client for interacting with the RolePermission builders.
 	RolePermission *RolePermissionClient
-	// Session is the client for interacting with the Session builders.
-	Session *SessionClient
 	// Source is the client for interacting with the Source builders.
 	Source *SourceClient
-	// SourceHistory is the client for interacting with the SourceHistory builders.
-	SourceHistory *SourceHistoryClient
-	// Target is the client for interacting with the Target builders.
-	Target *TargetClient
-	// TargetDetail is the client for interacting with the TargetDetail builders.
-	TargetDetail *TargetDetailClient
+	// SourceDetail is the client for interacting with the SourceDetail builders.
+	SourceDetail *SourceDetailClient
+	// Task is the client for interacting with the Task builders.
+	Task *TaskClient
+	// TaskItem is the client for interacting with the TaskItem builders.
+	TaskItem *TaskItemClient
 	// Team is the client for interacting with the Team builders.
 	Team *TeamClient
 	// Term is the client for interacting with the Term builders.
@@ -107,14 +98,12 @@ type Client struct {
 	TermBase *TermBaseClient
 	// TermBaseDetail is the client for interacting with the TermBaseDetail builders.
 	TermBaseDetail *TermBaseDetailClient
-	// TermHistory is the client for interacting with the TermHistory builders.
-	TermHistory *TermHistoryClient
 	// Translation is the client for interacting with the Translation builders.
 	Translation *TranslationClient
-	// TranslationHistory is the client for interacting with the TranslationHistory builders.
-	TranslationHistory *TranslationHistoryClient
 	// User is the client for interacting with the User builders.
 	User *UserClient
+	// WorkRun is the client for interacting with the WorkRun builders.
+	WorkRun *WorkRunClient
 }
 
 // NewClient creates a new client configured with the given options.
@@ -126,40 +115,37 @@ func NewClient(opts ...Option) *Client {
 
 func (c *Client) init() {
 	c.Schema = migrate.NewSchema(c.driver)
-	c.AnalysisTask = NewAnalysisTaskClient(c.config)
+	c.AnalysisRun = NewAnalysisRunClient(c.config)
 	c.Asset = NewAssetClient(c.config)
 	c.Comment = NewCommentClient(c.config)
-	c.ExportTask = NewExportTaskClient(c.config)
-	c.File = NewFileClient(c.config)
-	c.FileVersion = NewFileVersionClient(c.config)
-	c.JoinSetting = NewJoinSettingClient(c.config)
+	c.CommentDetail = NewCommentDetailClient(c.config)
+	c.CurrentProof = NewCurrentProofClient(c.config)
+	c.CurrentTerm = NewCurrentTermClient(c.config)
+	c.CurrentTranslation = NewCurrentTranslationClient(c.config)
+	c.ExportRun = NewExportRunClient(c.config)
 	c.Membership = NewMembershipClient(c.config)
 	c.MembershipRequest = NewMembershipRequestClient(c.config)
 	c.MembershipRequestDetail = NewMembershipRequestDetailClient(c.config)
-	c.OperationRequest = NewOperationRequestClient(c.config)
-	c.Outbox = NewOutboxClient(c.config)
-	c.PrefillTask = NewPrefillTaskClient(c.config)
+	c.Page = NewPageClient(c.config)
 	c.Project = NewProjectClient(c.config)
 	c.ProjectDetail = NewProjectDetailClient(c.config)
 	c.ProjectSet = NewProjectSetClient(c.config)
-	c.ProjectTag = NewProjectTagClient(c.config)
 	c.ProjectUserEdit = NewProjectUserEditClient(c.config)
+	c.Proof = NewProofClient(c.config)
 	c.Role = NewRoleClient(c.config)
 	c.RoleDetail = NewRoleDetailClient(c.config)
 	c.RolePermission = NewRolePermissionClient(c.config)
-	c.Session = NewSessionClient(c.config)
 	c.Source = NewSourceClient(c.config)
-	c.SourceHistory = NewSourceHistoryClient(c.config)
-	c.Target = NewTargetClient(c.config)
-	c.TargetDetail = NewTargetDetailClient(c.config)
+	c.SourceDetail = NewSourceDetailClient(c.config)
+	c.Task = NewTaskClient(c.config)
+	c.TaskItem = NewTaskItemClient(c.config)
 	c.Team = NewTeamClient(c.config)
 	c.Term = NewTermClient(c.config)
 	c.TermBase = NewTermBaseClient(c.config)
 	c.TermBaseDetail = NewTermBaseDetailClient(c.config)
-	c.TermHistory = NewTermHistoryClient(c.config)
 	c.Translation = NewTranslationClient(c.config)
-	c.TranslationHistory = NewTranslationHistoryClient(c.config)
 	c.User = NewUserClient(c.config)
+	c.WorkRun = NewWorkRunClient(c.config)
 }
 
 type (
@@ -252,40 +238,37 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 	return &Tx{
 		ctx:                     ctx,
 		config:                  cfg,
-		AnalysisTask:            NewAnalysisTaskClient(cfg),
+		AnalysisRun:             NewAnalysisRunClient(cfg),
 		Asset:                   NewAssetClient(cfg),
 		Comment:                 NewCommentClient(cfg),
-		ExportTask:              NewExportTaskClient(cfg),
-		File:                    NewFileClient(cfg),
-		FileVersion:             NewFileVersionClient(cfg),
-		JoinSetting:             NewJoinSettingClient(cfg),
+		CommentDetail:           NewCommentDetailClient(cfg),
+		CurrentProof:            NewCurrentProofClient(cfg),
+		CurrentTerm:             NewCurrentTermClient(cfg),
+		CurrentTranslation:      NewCurrentTranslationClient(cfg),
+		ExportRun:               NewExportRunClient(cfg),
 		Membership:              NewMembershipClient(cfg),
 		MembershipRequest:       NewMembershipRequestClient(cfg),
 		MembershipRequestDetail: NewMembershipRequestDetailClient(cfg),
-		OperationRequest:        NewOperationRequestClient(cfg),
-		Outbox:                  NewOutboxClient(cfg),
-		PrefillTask:             NewPrefillTaskClient(cfg),
+		Page:                    NewPageClient(cfg),
 		Project:                 NewProjectClient(cfg),
 		ProjectDetail:           NewProjectDetailClient(cfg),
 		ProjectSet:              NewProjectSetClient(cfg),
-		ProjectTag:              NewProjectTagClient(cfg),
 		ProjectUserEdit:         NewProjectUserEditClient(cfg),
+		Proof:                   NewProofClient(cfg),
 		Role:                    NewRoleClient(cfg),
 		RoleDetail:              NewRoleDetailClient(cfg),
 		RolePermission:          NewRolePermissionClient(cfg),
-		Session:                 NewSessionClient(cfg),
 		Source:                  NewSourceClient(cfg),
-		SourceHistory:           NewSourceHistoryClient(cfg),
-		Target:                  NewTargetClient(cfg),
-		TargetDetail:            NewTargetDetailClient(cfg),
+		SourceDetail:            NewSourceDetailClient(cfg),
+		Task:                    NewTaskClient(cfg),
+		TaskItem:                NewTaskItemClient(cfg),
 		Team:                    NewTeamClient(cfg),
 		Term:                    NewTermClient(cfg),
 		TermBase:                NewTermBaseClient(cfg),
 		TermBaseDetail:          NewTermBaseDetailClient(cfg),
-		TermHistory:             NewTermHistoryClient(cfg),
 		Translation:             NewTranslationClient(cfg),
-		TranslationHistory:      NewTranslationHistoryClient(cfg),
 		User:                    NewUserClient(cfg),
+		WorkRun:                 NewWorkRunClient(cfg),
 	}, nil
 }
 
@@ -305,47 +288,44 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 	return &Tx{
 		ctx:                     ctx,
 		config:                  cfg,
-		AnalysisTask:            NewAnalysisTaskClient(cfg),
+		AnalysisRun:             NewAnalysisRunClient(cfg),
 		Asset:                   NewAssetClient(cfg),
 		Comment:                 NewCommentClient(cfg),
-		ExportTask:              NewExportTaskClient(cfg),
-		File:                    NewFileClient(cfg),
-		FileVersion:             NewFileVersionClient(cfg),
-		JoinSetting:             NewJoinSettingClient(cfg),
+		CommentDetail:           NewCommentDetailClient(cfg),
+		CurrentProof:            NewCurrentProofClient(cfg),
+		CurrentTerm:             NewCurrentTermClient(cfg),
+		CurrentTranslation:      NewCurrentTranslationClient(cfg),
+		ExportRun:               NewExportRunClient(cfg),
 		Membership:              NewMembershipClient(cfg),
 		MembershipRequest:       NewMembershipRequestClient(cfg),
 		MembershipRequestDetail: NewMembershipRequestDetailClient(cfg),
-		OperationRequest:        NewOperationRequestClient(cfg),
-		Outbox:                  NewOutboxClient(cfg),
-		PrefillTask:             NewPrefillTaskClient(cfg),
+		Page:                    NewPageClient(cfg),
 		Project:                 NewProjectClient(cfg),
 		ProjectDetail:           NewProjectDetailClient(cfg),
 		ProjectSet:              NewProjectSetClient(cfg),
-		ProjectTag:              NewProjectTagClient(cfg),
 		ProjectUserEdit:         NewProjectUserEditClient(cfg),
+		Proof:                   NewProofClient(cfg),
 		Role:                    NewRoleClient(cfg),
 		RoleDetail:              NewRoleDetailClient(cfg),
 		RolePermission:          NewRolePermissionClient(cfg),
-		Session:                 NewSessionClient(cfg),
 		Source:                  NewSourceClient(cfg),
-		SourceHistory:           NewSourceHistoryClient(cfg),
-		Target:                  NewTargetClient(cfg),
-		TargetDetail:            NewTargetDetailClient(cfg),
+		SourceDetail:            NewSourceDetailClient(cfg),
+		Task:                    NewTaskClient(cfg),
+		TaskItem:                NewTaskItemClient(cfg),
 		Team:                    NewTeamClient(cfg),
 		Term:                    NewTermClient(cfg),
 		TermBase:                NewTermBaseClient(cfg),
 		TermBaseDetail:          NewTermBaseDetailClient(cfg),
-		TermHistory:             NewTermHistoryClient(cfg),
 		Translation:             NewTranslationClient(cfg),
-		TranslationHistory:      NewTranslationHistoryClient(cfg),
 		User:                    NewUserClient(cfg),
+		WorkRun:                 NewWorkRunClient(cfg),
 	}, nil
 }
 
 // Debug returns a new debug-client. It's used to get verbose logging on specific operations.
 //
 //	client.Debug().
-//		AnalysisTask.
+//		AnalysisRun.
 //		Query().
 //		Count(ctx)
 func (c *Client) Debug() *Client {
@@ -368,11 +348,10 @@ func (c *Client) Close() error {
 // In order to add hooks to a specific client, call: `client.Node.Use(...)`.
 func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
-		c.AnalysisTask, c.Asset, c.Comment, c.ExportTask, c.File, c.FileVersion,
-		c.JoinSetting, c.Membership, c.MembershipRequest, c.Outbox, c.PrefillTask,
-		c.Project, c.ProjectSet, c.Role, c.Session, c.Source, c.SourceHistory,
-		c.Target, c.Team, c.Term, c.TermBase, c.TermHistory, c.Translation,
-		c.TranslationHistory, c.User,
+		c.AnalysisRun, c.Asset, c.Comment, c.ExportRun, c.Membership,
+		c.MembershipRequest, c.Page, c.Project, c.ProjectSet, c.Proof, c.Role,
+		c.Source, c.Task, c.TaskItem, c.Team, c.Term, c.TermBase, c.Translation,
+		c.User, c.WorkRun,
 	} {
 		n.Use(hooks...)
 	}
@@ -382,13 +361,12 @@ func (c *Client) Use(hooks ...Hook) {
 // In order to add interceptors to a specific client, call: `client.Node.Intercept(...)`.
 func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
-		c.AnalysisTask, c.Asset, c.Comment, c.ExportTask, c.File, c.FileVersion,
-		c.JoinSetting, c.Membership, c.MembershipRequest, c.MembershipRequestDetail,
-		c.OperationRequest, c.Outbox, c.PrefillTask, c.Project, c.ProjectDetail,
-		c.ProjectSet, c.ProjectTag, c.ProjectUserEdit, c.Role, c.RoleDetail,
-		c.RolePermission, c.Session, c.Source, c.SourceHistory, c.Target,
-		c.TargetDetail, c.Team, c.Term, c.TermBase, c.TermBaseDetail, c.TermHistory,
-		c.Translation, c.TranslationHistory, c.User,
+		c.AnalysisRun, c.Asset, c.Comment, c.CommentDetail, c.CurrentProof,
+		c.CurrentTerm, c.CurrentTranslation, c.ExportRun, c.Membership,
+		c.MembershipRequest, c.MembershipRequestDetail, c.Page, c.Project,
+		c.ProjectDetail, c.ProjectSet, c.ProjectUserEdit, c.Proof, c.Role,
+		c.RoleDetail, c.RolePermission, c.Source, c.SourceDetail, c.Task, c.TaskItem,
+		c.Team, c.Term, c.TermBase, c.TermBaseDetail, c.Translation, c.User, c.WorkRun,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -397,162 +375,152 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 // Mutate implements the ent.Mutator interface.
 func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 	switch m := m.(type) {
-	case *AnalysisTaskMutation:
-		return c.AnalysisTask.mutate(ctx, m)
+	case *AnalysisRunMutation:
+		return c.AnalysisRun.mutate(ctx, m)
 	case *AssetMutation:
 		return c.Asset.mutate(ctx, m)
 	case *CommentMutation:
 		return c.Comment.mutate(ctx, m)
-	case *ExportTaskMutation:
-		return c.ExportTask.mutate(ctx, m)
-	case *FileMutation:
-		return c.File.mutate(ctx, m)
-	case *FileVersionMutation:
-		return c.FileVersion.mutate(ctx, m)
-	case *JoinSettingMutation:
-		return c.JoinSetting.mutate(ctx, m)
+	case *ExportRunMutation:
+		return c.ExportRun.mutate(ctx, m)
 	case *MembershipMutation:
 		return c.Membership.mutate(ctx, m)
 	case *MembershipRequestMutation:
 		return c.MembershipRequest.mutate(ctx, m)
-	case *OutboxMutation:
-		return c.Outbox.mutate(ctx, m)
-	case *PrefillTaskMutation:
-		return c.PrefillTask.mutate(ctx, m)
+	case *PageMutation:
+		return c.Page.mutate(ctx, m)
 	case *ProjectMutation:
 		return c.Project.mutate(ctx, m)
 	case *ProjectSetMutation:
 		return c.ProjectSet.mutate(ctx, m)
+	case *ProofMutation:
+		return c.Proof.mutate(ctx, m)
 	case *RoleMutation:
 		return c.Role.mutate(ctx, m)
-	case *SessionMutation:
-		return c.Session.mutate(ctx, m)
 	case *SourceMutation:
 		return c.Source.mutate(ctx, m)
-	case *SourceHistoryMutation:
-		return c.SourceHistory.mutate(ctx, m)
-	case *TargetMutation:
-		return c.Target.mutate(ctx, m)
+	case *TaskMutation:
+		return c.Task.mutate(ctx, m)
+	case *TaskItemMutation:
+		return c.TaskItem.mutate(ctx, m)
 	case *TeamMutation:
 		return c.Team.mutate(ctx, m)
 	case *TermMutation:
 		return c.Term.mutate(ctx, m)
 	case *TermBaseMutation:
 		return c.TermBase.mutate(ctx, m)
-	case *TermHistoryMutation:
-		return c.TermHistory.mutate(ctx, m)
 	case *TranslationMutation:
 		return c.Translation.mutate(ctx, m)
-	case *TranslationHistoryMutation:
-		return c.TranslationHistory.mutate(ctx, m)
 	case *UserMutation:
 		return c.User.mutate(ctx, m)
+	case *WorkRunMutation:
+		return c.WorkRun.mutate(ctx, m)
 	default:
 		return nil, fmt.Errorf("ent: unknown mutation type %T", m)
 	}
 }
 
-// AnalysisTaskClient is a client for the AnalysisTask schema.
-type AnalysisTaskClient struct {
+// AnalysisRunClient is a client for the AnalysisRun schema.
+type AnalysisRunClient struct {
 	config
 }
 
-// NewAnalysisTaskClient returns a client for the AnalysisTask from the given config.
-func NewAnalysisTaskClient(c config) *AnalysisTaskClient {
-	return &AnalysisTaskClient{config: c}
+// NewAnalysisRunClient returns a client for the AnalysisRun from the given config.
+func NewAnalysisRunClient(c config) *AnalysisRunClient {
+	return &AnalysisRunClient{config: c}
 }
 
 // Use adds a list of mutation hooks to the hooks stack.
-// A call to `Use(f, g, h)` equals to `analysistask.Hooks(f(g(h())))`.
-func (c *AnalysisTaskClient) Use(hooks ...Hook) {
-	c.hooks.AnalysisTask = append(c.hooks.AnalysisTask, hooks...)
+// A call to `Use(f, g, h)` equals to `analysisrun.Hooks(f(g(h())))`.
+func (c *AnalysisRunClient) Use(hooks ...Hook) {
+	c.hooks.AnalysisRun = append(c.hooks.AnalysisRun, hooks...)
 }
 
 // Intercept adds a list of query interceptors to the interceptors stack.
-// A call to `Intercept(f, g, h)` equals to `analysistask.Intercept(f(g(h())))`.
-func (c *AnalysisTaskClient) Intercept(interceptors ...Interceptor) {
-	c.inters.AnalysisTask = append(c.inters.AnalysisTask, interceptors...)
+// A call to `Intercept(f, g, h)` equals to `analysisrun.Intercept(f(g(h())))`.
+func (c *AnalysisRunClient) Intercept(interceptors ...Interceptor) {
+	c.inters.AnalysisRun = append(c.inters.AnalysisRun, interceptors...)
 }
 
-// Create returns a builder for creating a AnalysisTask entity.
-func (c *AnalysisTaskClient) Create() *AnalysisTaskCreate {
-	mutation := newAnalysisTaskMutation(c.config, OpCreate)
-	return &AnalysisTaskCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+// Create returns a builder for creating a AnalysisRun entity.
+func (c *AnalysisRunClient) Create() *AnalysisRunCreate {
+	mutation := newAnalysisRunMutation(c.config, OpCreate)
+	return &AnalysisRunCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
 }
 
-// CreateBulk returns a builder for creating a bulk of AnalysisTask entities.
-func (c *AnalysisTaskClient) CreateBulk(builders ...*AnalysisTaskCreate) *AnalysisTaskCreateBulk {
-	return &AnalysisTaskCreateBulk{config: c.config, builders: builders}
+// CreateBulk returns a builder for creating a bulk of AnalysisRun entities.
+func (c *AnalysisRunClient) CreateBulk(builders ...*AnalysisRunCreate) *AnalysisRunCreateBulk {
+	return &AnalysisRunCreateBulk{config: c.config, builders: builders}
 }
 
 // MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
 // a builder and applies setFunc on it.
-func (c *AnalysisTaskClient) MapCreateBulk(slice any, setFunc func(*AnalysisTaskCreate, int)) *AnalysisTaskCreateBulk {
+func (c *AnalysisRunClient) MapCreateBulk(slice any, setFunc func(*AnalysisRunCreate, int)) *AnalysisRunCreateBulk {
 	rv := reflect.ValueOf(slice)
 	if rv.Kind() != reflect.Slice {
-		return &AnalysisTaskCreateBulk{err: fmt.Errorf("calling to AnalysisTaskClient.MapCreateBulk with wrong type %T, need slice", slice)}
+		return &AnalysisRunCreateBulk{err: fmt.Errorf("calling to AnalysisRunClient.MapCreateBulk with wrong type %T, need slice", slice)}
 	}
-	builders := make([]*AnalysisTaskCreate, rv.Len())
+	builders := make([]*AnalysisRunCreate, rv.Len())
 	for i := 0; i < rv.Len(); i++ {
 		builders[i] = c.Create()
 		setFunc(builders[i], i)
 	}
-	return &AnalysisTaskCreateBulk{config: c.config, builders: builders}
+	return &AnalysisRunCreateBulk{config: c.config, builders: builders}
 }
 
-// Update returns an update builder for AnalysisTask.
-func (c *AnalysisTaskClient) Update() *AnalysisTaskUpdate {
-	mutation := newAnalysisTaskMutation(c.config, OpUpdate)
-	return &AnalysisTaskUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+// Update returns an update builder for AnalysisRun.
+func (c *AnalysisRunClient) Update() *AnalysisRunUpdate {
+	mutation := newAnalysisRunMutation(c.config, OpUpdate)
+	return &AnalysisRunUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
 }
 
 // UpdateOne returns an update builder for the given entity.
-func (c *AnalysisTaskClient) UpdateOne(_m *AnalysisTask) *AnalysisTaskUpdateOne {
-	mutation := newAnalysisTaskMutation(c.config, OpUpdateOne, withAnalysisTask(_m))
-	return &AnalysisTaskUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+func (c *AnalysisRunClient) UpdateOne(_m *AnalysisRun) *AnalysisRunUpdateOne {
+	mutation := newAnalysisRunMutation(c.config, OpUpdateOne, withAnalysisRun(_m))
+	return &AnalysisRunUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
 }
 
 // UpdateOneID returns an update builder for the given id.
-func (c *AnalysisTaskClient) UpdateOneID(id int64) *AnalysisTaskUpdateOne {
-	mutation := newAnalysisTaskMutation(c.config, OpUpdateOne, withAnalysisTaskID(id))
-	return &AnalysisTaskUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+func (c *AnalysisRunClient) UpdateOneID(id int64) *AnalysisRunUpdateOne {
+	mutation := newAnalysisRunMutation(c.config, OpUpdateOne, withAnalysisRunID(id))
+	return &AnalysisRunUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
 }
 
-// Delete returns a delete builder for AnalysisTask.
-func (c *AnalysisTaskClient) Delete() *AnalysisTaskDelete {
-	mutation := newAnalysisTaskMutation(c.config, OpDelete)
-	return &AnalysisTaskDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+// Delete returns a delete builder for AnalysisRun.
+func (c *AnalysisRunClient) Delete() *AnalysisRunDelete {
+	mutation := newAnalysisRunMutation(c.config, OpDelete)
+	return &AnalysisRunDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
 }
 
 // DeleteOne returns a builder for deleting the given entity.
-func (c *AnalysisTaskClient) DeleteOne(_m *AnalysisTask) *AnalysisTaskDeleteOne {
+func (c *AnalysisRunClient) DeleteOne(_m *AnalysisRun) *AnalysisRunDeleteOne {
 	return c.DeleteOneID(_m.ID)
 }
 
 // DeleteOneID returns a builder for deleting the given entity by its id.
-func (c *AnalysisTaskClient) DeleteOneID(id int64) *AnalysisTaskDeleteOne {
-	builder := c.Delete().Where(analysistask.ID(id))
+func (c *AnalysisRunClient) DeleteOneID(id int64) *AnalysisRunDeleteOne {
+	builder := c.Delete().Where(analysisrun.ID(id))
 	builder.mutation.id = &id
 	builder.mutation.op = OpDeleteOne
-	return &AnalysisTaskDeleteOne{builder}
+	return &AnalysisRunDeleteOne{builder}
 }
 
-// Query returns a query builder for AnalysisTask.
-func (c *AnalysisTaskClient) Query() *AnalysisTaskQuery {
-	return &AnalysisTaskQuery{
+// Query returns a query builder for AnalysisRun.
+func (c *AnalysisRunClient) Query() *AnalysisRunQuery {
+	return &AnalysisRunQuery{
 		config: c.config,
-		ctx:    &QueryContext{Type: TypeAnalysisTask},
+		ctx:    &QueryContext{Type: TypeAnalysisRun},
 		inters: c.Interceptors(),
 	}
 }
 
-// Get returns a AnalysisTask entity by its id.
-func (c *AnalysisTaskClient) Get(ctx context.Context, id int64) (*AnalysisTask, error) {
-	return c.Query().Where(analysistask.ID(id)).Only(ctx)
+// Get returns a AnalysisRun entity by its id.
+func (c *AnalysisRunClient) Get(ctx context.Context, id int64) (*AnalysisRun, error) {
+	return c.Query().Where(analysisrun.ID(id)).Only(ctx)
 }
 
 // GetX is like Get, but panics if an error occurs.
-func (c *AnalysisTaskClient) GetX(ctx context.Context, id int64) *AnalysisTask {
+func (c *AnalysisRunClient) GetX(ctx context.Context, id int64) *AnalysisRun {
 	obj, err := c.Get(ctx, id)
 	if err != nil {
 		panic(err)
@@ -561,27 +529,27 @@ func (c *AnalysisTaskClient) GetX(ctx context.Context, id int64) *AnalysisTask {
 }
 
 // Hooks returns the client hooks.
-func (c *AnalysisTaskClient) Hooks() []Hook {
-	return c.hooks.AnalysisTask
+func (c *AnalysisRunClient) Hooks() []Hook {
+	return c.hooks.AnalysisRun
 }
 
 // Interceptors returns the client interceptors.
-func (c *AnalysisTaskClient) Interceptors() []Interceptor {
-	return c.inters.AnalysisTask
+func (c *AnalysisRunClient) Interceptors() []Interceptor {
+	return c.inters.AnalysisRun
 }
 
-func (c *AnalysisTaskClient) mutate(ctx context.Context, m *AnalysisTaskMutation) (Value, error) {
+func (c *AnalysisRunClient) mutate(ctx context.Context, m *AnalysisRunMutation) (Value, error) {
 	switch m.Op() {
 	case OpCreate:
-		return (&AnalysisTaskCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+		return (&AnalysisRunCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
 	case OpUpdate:
-		return (&AnalysisTaskUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+		return (&AnalysisRunUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
 	case OpUpdateOne:
-		return (&AnalysisTaskUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+		return (&AnalysisRunUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
 	case OpDelete, OpDeleteOne:
-		return (&AnalysisTaskDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+		return (&AnalysisRunDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
-		return nil, fmt.Errorf("ent: unknown AnalysisTask mutation op: %q", m.Op())
+		return nil, fmt.Errorf("ent: unknown AnalysisRun mutation op: %q", m.Op())
 	}
 }
 
@@ -851,107 +819,227 @@ func (c *CommentClient) mutate(ctx context.Context, m *CommentMutation) (Value, 
 	}
 }
 
-// ExportTaskClient is a client for the ExportTask schema.
-type ExportTaskClient struct {
+// CommentDetailClient is a client for the CommentDetail schema.
+type CommentDetailClient struct {
 	config
 }
 
-// NewExportTaskClient returns a client for the ExportTask from the given config.
-func NewExportTaskClient(c config) *ExportTaskClient {
-	return &ExportTaskClient{config: c}
-}
-
-// Use adds a list of mutation hooks to the hooks stack.
-// A call to `Use(f, g, h)` equals to `exporttask.Hooks(f(g(h())))`.
-func (c *ExportTaskClient) Use(hooks ...Hook) {
-	c.hooks.ExportTask = append(c.hooks.ExportTask, hooks...)
+// NewCommentDetailClient returns a client for the CommentDetail from the given config.
+func NewCommentDetailClient(c config) *CommentDetailClient {
+	return &CommentDetailClient{config: c}
 }
 
 // Intercept adds a list of query interceptors to the interceptors stack.
-// A call to `Intercept(f, g, h)` equals to `exporttask.Intercept(f(g(h())))`.
-func (c *ExportTaskClient) Intercept(interceptors ...Interceptor) {
-	c.inters.ExportTask = append(c.inters.ExportTask, interceptors...)
+// A call to `Intercept(f, g, h)` equals to `commentdetail.Intercept(f(g(h())))`.
+func (c *CommentDetailClient) Intercept(interceptors ...Interceptor) {
+	c.inters.CommentDetail = append(c.inters.CommentDetail, interceptors...)
 }
 
-// Create returns a builder for creating a ExportTask entity.
-func (c *ExportTaskClient) Create() *ExportTaskCreate {
-	mutation := newExportTaskMutation(c.config, OpCreate)
-	return &ExportTaskCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// CreateBulk returns a builder for creating a bulk of ExportTask entities.
-func (c *ExportTaskClient) CreateBulk(builders ...*ExportTaskCreate) *ExportTaskCreateBulk {
-	return &ExportTaskCreateBulk{config: c.config, builders: builders}
-}
-
-// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
-// a builder and applies setFunc on it.
-func (c *ExportTaskClient) MapCreateBulk(slice any, setFunc func(*ExportTaskCreate, int)) *ExportTaskCreateBulk {
-	rv := reflect.ValueOf(slice)
-	if rv.Kind() != reflect.Slice {
-		return &ExportTaskCreateBulk{err: fmt.Errorf("calling to ExportTaskClient.MapCreateBulk with wrong type %T, need slice", slice)}
-	}
-	builders := make([]*ExportTaskCreate, rv.Len())
-	for i := 0; i < rv.Len(); i++ {
-		builders[i] = c.Create()
-		setFunc(builders[i], i)
-	}
-	return &ExportTaskCreateBulk{config: c.config, builders: builders}
-}
-
-// Update returns an update builder for ExportTask.
-func (c *ExportTaskClient) Update() *ExportTaskUpdate {
-	mutation := newExportTaskMutation(c.config, OpUpdate)
-	return &ExportTaskUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOne returns an update builder for the given entity.
-func (c *ExportTaskClient) UpdateOne(_m *ExportTask) *ExportTaskUpdateOne {
-	mutation := newExportTaskMutation(c.config, OpUpdateOne, withExportTask(_m))
-	return &ExportTaskUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOneID returns an update builder for the given id.
-func (c *ExportTaskClient) UpdateOneID(id int64) *ExportTaskUpdateOne {
-	mutation := newExportTaskMutation(c.config, OpUpdateOne, withExportTaskID(id))
-	return &ExportTaskUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// Delete returns a delete builder for ExportTask.
-func (c *ExportTaskClient) Delete() *ExportTaskDelete {
-	mutation := newExportTaskMutation(c.config, OpDelete)
-	return &ExportTaskDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// DeleteOne returns a builder for deleting the given entity.
-func (c *ExportTaskClient) DeleteOne(_m *ExportTask) *ExportTaskDeleteOne {
-	return c.DeleteOneID(_m.ID)
-}
-
-// DeleteOneID returns a builder for deleting the given entity by its id.
-func (c *ExportTaskClient) DeleteOneID(id int64) *ExportTaskDeleteOne {
-	builder := c.Delete().Where(exporttask.ID(id))
-	builder.mutation.id = &id
-	builder.mutation.op = OpDeleteOne
-	return &ExportTaskDeleteOne{builder}
-}
-
-// Query returns a query builder for ExportTask.
-func (c *ExportTaskClient) Query() *ExportTaskQuery {
-	return &ExportTaskQuery{
+// Query returns a query builder for CommentDetail.
+func (c *CommentDetailClient) Query() *CommentDetailQuery {
+	return &CommentDetailQuery{
 		config: c.config,
-		ctx:    &QueryContext{Type: TypeExportTask},
+		ctx:    &QueryContext{Type: TypeCommentDetail},
 		inters: c.Interceptors(),
 	}
 }
 
-// Get returns a ExportTask entity by its id.
-func (c *ExportTaskClient) Get(ctx context.Context, id int64) (*ExportTask, error) {
-	return c.Query().Where(exporttask.ID(id)).Only(ctx)
+// Interceptors returns the client interceptors.
+func (c *CommentDetailClient) Interceptors() []Interceptor {
+	return c.inters.CommentDetail
+}
+
+// CurrentProofClient is a client for the CurrentProof schema.
+type CurrentProofClient struct {
+	config
+}
+
+// NewCurrentProofClient returns a client for the CurrentProof from the given config.
+func NewCurrentProofClient(c config) *CurrentProofClient {
+	return &CurrentProofClient{config: c}
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `currentproof.Intercept(f(g(h())))`.
+func (c *CurrentProofClient) Intercept(interceptors ...Interceptor) {
+	c.inters.CurrentProof = append(c.inters.CurrentProof, interceptors...)
+}
+
+// Query returns a query builder for CurrentProof.
+func (c *CurrentProofClient) Query() *CurrentProofQuery {
+	return &CurrentProofQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeCurrentProof},
+		inters: c.Interceptors(),
+	}
+}
+
+// Interceptors returns the client interceptors.
+func (c *CurrentProofClient) Interceptors() []Interceptor {
+	return c.inters.CurrentProof
+}
+
+// CurrentTermClient is a client for the CurrentTerm schema.
+type CurrentTermClient struct {
+	config
+}
+
+// NewCurrentTermClient returns a client for the CurrentTerm from the given config.
+func NewCurrentTermClient(c config) *CurrentTermClient {
+	return &CurrentTermClient{config: c}
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `currentterm.Intercept(f(g(h())))`.
+func (c *CurrentTermClient) Intercept(interceptors ...Interceptor) {
+	c.inters.CurrentTerm = append(c.inters.CurrentTerm, interceptors...)
+}
+
+// Query returns a query builder for CurrentTerm.
+func (c *CurrentTermClient) Query() *CurrentTermQuery {
+	return &CurrentTermQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeCurrentTerm},
+		inters: c.Interceptors(),
+	}
+}
+
+// Interceptors returns the client interceptors.
+func (c *CurrentTermClient) Interceptors() []Interceptor {
+	return c.inters.CurrentTerm
+}
+
+// CurrentTranslationClient is a client for the CurrentTranslation schema.
+type CurrentTranslationClient struct {
+	config
+}
+
+// NewCurrentTranslationClient returns a client for the CurrentTranslation from the given config.
+func NewCurrentTranslationClient(c config) *CurrentTranslationClient {
+	return &CurrentTranslationClient{config: c}
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `currenttranslation.Intercept(f(g(h())))`.
+func (c *CurrentTranslationClient) Intercept(interceptors ...Interceptor) {
+	c.inters.CurrentTranslation = append(c.inters.CurrentTranslation, interceptors...)
+}
+
+// Query returns a query builder for CurrentTranslation.
+func (c *CurrentTranslationClient) Query() *CurrentTranslationQuery {
+	return &CurrentTranslationQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeCurrentTranslation},
+		inters: c.Interceptors(),
+	}
+}
+
+// Interceptors returns the client interceptors.
+func (c *CurrentTranslationClient) Interceptors() []Interceptor {
+	return c.inters.CurrentTranslation
+}
+
+// ExportRunClient is a client for the ExportRun schema.
+type ExportRunClient struct {
+	config
+}
+
+// NewExportRunClient returns a client for the ExportRun from the given config.
+func NewExportRunClient(c config) *ExportRunClient {
+	return &ExportRunClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `exportrun.Hooks(f(g(h())))`.
+func (c *ExportRunClient) Use(hooks ...Hook) {
+	c.hooks.ExportRun = append(c.hooks.ExportRun, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `exportrun.Intercept(f(g(h())))`.
+func (c *ExportRunClient) Intercept(interceptors ...Interceptor) {
+	c.inters.ExportRun = append(c.inters.ExportRun, interceptors...)
+}
+
+// Create returns a builder for creating a ExportRun entity.
+func (c *ExportRunClient) Create() *ExportRunCreate {
+	mutation := newExportRunMutation(c.config, OpCreate)
+	return &ExportRunCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of ExportRun entities.
+func (c *ExportRunClient) CreateBulk(builders ...*ExportRunCreate) *ExportRunCreateBulk {
+	return &ExportRunCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *ExportRunClient) MapCreateBulk(slice any, setFunc func(*ExportRunCreate, int)) *ExportRunCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &ExportRunCreateBulk{err: fmt.Errorf("calling to ExportRunClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*ExportRunCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &ExportRunCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for ExportRun.
+func (c *ExportRunClient) Update() *ExportRunUpdate {
+	mutation := newExportRunMutation(c.config, OpUpdate)
+	return &ExportRunUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *ExportRunClient) UpdateOne(_m *ExportRun) *ExportRunUpdateOne {
+	mutation := newExportRunMutation(c.config, OpUpdateOne, withExportRun(_m))
+	return &ExportRunUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *ExportRunClient) UpdateOneID(id int64) *ExportRunUpdateOne {
+	mutation := newExportRunMutation(c.config, OpUpdateOne, withExportRunID(id))
+	return &ExportRunUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for ExportRun.
+func (c *ExportRunClient) Delete() *ExportRunDelete {
+	mutation := newExportRunMutation(c.config, OpDelete)
+	return &ExportRunDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *ExportRunClient) DeleteOne(_m *ExportRun) *ExportRunDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *ExportRunClient) DeleteOneID(id int64) *ExportRunDeleteOne {
+	builder := c.Delete().Where(exportrun.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &ExportRunDeleteOne{builder}
+}
+
+// Query returns a query builder for ExportRun.
+func (c *ExportRunClient) Query() *ExportRunQuery {
+	return &ExportRunQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeExportRun},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a ExportRun entity by its id.
+func (c *ExportRunClient) Get(ctx context.Context, id int64) (*ExportRun, error) {
+	return c.Query().Where(exportrun.ID(id)).Only(ctx)
 }
 
 // GetX is like Get, but panics if an error occurs.
-func (c *ExportTaskClient) GetX(ctx context.Context, id int64) *ExportTask {
+func (c *ExportRunClient) GetX(ctx context.Context, id int64) *ExportRun {
 	obj, err := c.Get(ctx, id)
 	if err != nil {
 		panic(err)
@@ -960,426 +1048,27 @@ func (c *ExportTaskClient) GetX(ctx context.Context, id int64) *ExportTask {
 }
 
 // Hooks returns the client hooks.
-func (c *ExportTaskClient) Hooks() []Hook {
-	return c.hooks.ExportTask
+func (c *ExportRunClient) Hooks() []Hook {
+	return c.hooks.ExportRun
 }
 
 // Interceptors returns the client interceptors.
-func (c *ExportTaskClient) Interceptors() []Interceptor {
-	return c.inters.ExportTask
+func (c *ExportRunClient) Interceptors() []Interceptor {
+	return c.inters.ExportRun
 }
 
-func (c *ExportTaskClient) mutate(ctx context.Context, m *ExportTaskMutation) (Value, error) {
+func (c *ExportRunClient) mutate(ctx context.Context, m *ExportRunMutation) (Value, error) {
 	switch m.Op() {
 	case OpCreate:
-		return (&ExportTaskCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+		return (&ExportRunCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
 	case OpUpdate:
-		return (&ExportTaskUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+		return (&ExportRunUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
 	case OpUpdateOne:
-		return (&ExportTaskUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+		return (&ExportRunUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
 	case OpDelete, OpDeleteOne:
-		return (&ExportTaskDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+		return (&ExportRunDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
-		return nil, fmt.Errorf("ent: unknown ExportTask mutation op: %q", m.Op())
-	}
-}
-
-// FileClient is a client for the File schema.
-type FileClient struct {
-	config
-}
-
-// NewFileClient returns a client for the File from the given config.
-func NewFileClient(c config) *FileClient {
-	return &FileClient{config: c}
-}
-
-// Use adds a list of mutation hooks to the hooks stack.
-// A call to `Use(f, g, h)` equals to `file.Hooks(f(g(h())))`.
-func (c *FileClient) Use(hooks ...Hook) {
-	c.hooks.File = append(c.hooks.File, hooks...)
-}
-
-// Intercept adds a list of query interceptors to the interceptors stack.
-// A call to `Intercept(f, g, h)` equals to `file.Intercept(f(g(h())))`.
-func (c *FileClient) Intercept(interceptors ...Interceptor) {
-	c.inters.File = append(c.inters.File, interceptors...)
-}
-
-// Create returns a builder for creating a File entity.
-func (c *FileClient) Create() *FileCreate {
-	mutation := newFileMutation(c.config, OpCreate)
-	return &FileCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// CreateBulk returns a builder for creating a bulk of File entities.
-func (c *FileClient) CreateBulk(builders ...*FileCreate) *FileCreateBulk {
-	return &FileCreateBulk{config: c.config, builders: builders}
-}
-
-// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
-// a builder and applies setFunc on it.
-func (c *FileClient) MapCreateBulk(slice any, setFunc func(*FileCreate, int)) *FileCreateBulk {
-	rv := reflect.ValueOf(slice)
-	if rv.Kind() != reflect.Slice {
-		return &FileCreateBulk{err: fmt.Errorf("calling to FileClient.MapCreateBulk with wrong type %T, need slice", slice)}
-	}
-	builders := make([]*FileCreate, rv.Len())
-	for i := 0; i < rv.Len(); i++ {
-		builders[i] = c.Create()
-		setFunc(builders[i], i)
-	}
-	return &FileCreateBulk{config: c.config, builders: builders}
-}
-
-// Update returns an update builder for File.
-func (c *FileClient) Update() *FileUpdate {
-	mutation := newFileMutation(c.config, OpUpdate)
-	return &FileUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOne returns an update builder for the given entity.
-func (c *FileClient) UpdateOne(_m *File) *FileUpdateOne {
-	mutation := newFileMutation(c.config, OpUpdateOne, withFile(_m))
-	return &FileUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOneID returns an update builder for the given id.
-func (c *FileClient) UpdateOneID(id int64) *FileUpdateOne {
-	mutation := newFileMutation(c.config, OpUpdateOne, withFileID(id))
-	return &FileUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// Delete returns a delete builder for File.
-func (c *FileClient) Delete() *FileDelete {
-	mutation := newFileMutation(c.config, OpDelete)
-	return &FileDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// DeleteOne returns a builder for deleting the given entity.
-func (c *FileClient) DeleteOne(_m *File) *FileDeleteOne {
-	return c.DeleteOneID(_m.ID)
-}
-
-// DeleteOneID returns a builder for deleting the given entity by its id.
-func (c *FileClient) DeleteOneID(id int64) *FileDeleteOne {
-	builder := c.Delete().Where(file.ID(id))
-	builder.mutation.id = &id
-	builder.mutation.op = OpDeleteOne
-	return &FileDeleteOne{builder}
-}
-
-// Query returns a query builder for File.
-func (c *FileClient) Query() *FileQuery {
-	return &FileQuery{
-		config: c.config,
-		ctx:    &QueryContext{Type: TypeFile},
-		inters: c.Interceptors(),
-	}
-}
-
-// Get returns a File entity by its id.
-func (c *FileClient) Get(ctx context.Context, id int64) (*File, error) {
-	return c.Query().Where(file.ID(id)).Only(ctx)
-}
-
-// GetX is like Get, but panics if an error occurs.
-func (c *FileClient) GetX(ctx context.Context, id int64) *File {
-	obj, err := c.Get(ctx, id)
-	if err != nil {
-		panic(err)
-	}
-	return obj
-}
-
-// Hooks returns the client hooks.
-func (c *FileClient) Hooks() []Hook {
-	return c.hooks.File
-}
-
-// Interceptors returns the client interceptors.
-func (c *FileClient) Interceptors() []Interceptor {
-	return c.inters.File
-}
-
-func (c *FileClient) mutate(ctx context.Context, m *FileMutation) (Value, error) {
-	switch m.Op() {
-	case OpCreate:
-		return (&FileCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpUpdate:
-		return (&FileUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpUpdateOne:
-		return (&FileUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpDelete, OpDeleteOne:
-		return (&FileDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
-	default:
-		return nil, fmt.Errorf("ent: unknown File mutation op: %q", m.Op())
-	}
-}
-
-// FileVersionClient is a client for the FileVersion schema.
-type FileVersionClient struct {
-	config
-}
-
-// NewFileVersionClient returns a client for the FileVersion from the given config.
-func NewFileVersionClient(c config) *FileVersionClient {
-	return &FileVersionClient{config: c}
-}
-
-// Use adds a list of mutation hooks to the hooks stack.
-// A call to `Use(f, g, h)` equals to `fileversion.Hooks(f(g(h())))`.
-func (c *FileVersionClient) Use(hooks ...Hook) {
-	c.hooks.FileVersion = append(c.hooks.FileVersion, hooks...)
-}
-
-// Intercept adds a list of query interceptors to the interceptors stack.
-// A call to `Intercept(f, g, h)` equals to `fileversion.Intercept(f(g(h())))`.
-func (c *FileVersionClient) Intercept(interceptors ...Interceptor) {
-	c.inters.FileVersion = append(c.inters.FileVersion, interceptors...)
-}
-
-// Create returns a builder for creating a FileVersion entity.
-func (c *FileVersionClient) Create() *FileVersionCreate {
-	mutation := newFileVersionMutation(c.config, OpCreate)
-	return &FileVersionCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// CreateBulk returns a builder for creating a bulk of FileVersion entities.
-func (c *FileVersionClient) CreateBulk(builders ...*FileVersionCreate) *FileVersionCreateBulk {
-	return &FileVersionCreateBulk{config: c.config, builders: builders}
-}
-
-// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
-// a builder and applies setFunc on it.
-func (c *FileVersionClient) MapCreateBulk(slice any, setFunc func(*FileVersionCreate, int)) *FileVersionCreateBulk {
-	rv := reflect.ValueOf(slice)
-	if rv.Kind() != reflect.Slice {
-		return &FileVersionCreateBulk{err: fmt.Errorf("calling to FileVersionClient.MapCreateBulk with wrong type %T, need slice", slice)}
-	}
-	builders := make([]*FileVersionCreate, rv.Len())
-	for i := 0; i < rv.Len(); i++ {
-		builders[i] = c.Create()
-		setFunc(builders[i], i)
-	}
-	return &FileVersionCreateBulk{config: c.config, builders: builders}
-}
-
-// Update returns an update builder for FileVersion.
-func (c *FileVersionClient) Update() *FileVersionUpdate {
-	mutation := newFileVersionMutation(c.config, OpUpdate)
-	return &FileVersionUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOne returns an update builder for the given entity.
-func (c *FileVersionClient) UpdateOne(_m *FileVersion) *FileVersionUpdateOne {
-	mutation := newFileVersionMutation(c.config, OpUpdateOne, withFileVersion(_m))
-	return &FileVersionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOneID returns an update builder for the given id.
-func (c *FileVersionClient) UpdateOneID(id int64) *FileVersionUpdateOne {
-	mutation := newFileVersionMutation(c.config, OpUpdateOne, withFileVersionID(id))
-	return &FileVersionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// Delete returns a delete builder for FileVersion.
-func (c *FileVersionClient) Delete() *FileVersionDelete {
-	mutation := newFileVersionMutation(c.config, OpDelete)
-	return &FileVersionDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// DeleteOne returns a builder for deleting the given entity.
-func (c *FileVersionClient) DeleteOne(_m *FileVersion) *FileVersionDeleteOne {
-	return c.DeleteOneID(_m.ID)
-}
-
-// DeleteOneID returns a builder for deleting the given entity by its id.
-func (c *FileVersionClient) DeleteOneID(id int64) *FileVersionDeleteOne {
-	builder := c.Delete().Where(fileversion.ID(id))
-	builder.mutation.id = &id
-	builder.mutation.op = OpDeleteOne
-	return &FileVersionDeleteOne{builder}
-}
-
-// Query returns a query builder for FileVersion.
-func (c *FileVersionClient) Query() *FileVersionQuery {
-	return &FileVersionQuery{
-		config: c.config,
-		ctx:    &QueryContext{Type: TypeFileVersion},
-		inters: c.Interceptors(),
-	}
-}
-
-// Get returns a FileVersion entity by its id.
-func (c *FileVersionClient) Get(ctx context.Context, id int64) (*FileVersion, error) {
-	return c.Query().Where(fileversion.ID(id)).Only(ctx)
-}
-
-// GetX is like Get, but panics if an error occurs.
-func (c *FileVersionClient) GetX(ctx context.Context, id int64) *FileVersion {
-	obj, err := c.Get(ctx, id)
-	if err != nil {
-		panic(err)
-	}
-	return obj
-}
-
-// Hooks returns the client hooks.
-func (c *FileVersionClient) Hooks() []Hook {
-	return c.hooks.FileVersion
-}
-
-// Interceptors returns the client interceptors.
-func (c *FileVersionClient) Interceptors() []Interceptor {
-	return c.inters.FileVersion
-}
-
-func (c *FileVersionClient) mutate(ctx context.Context, m *FileVersionMutation) (Value, error) {
-	switch m.Op() {
-	case OpCreate:
-		return (&FileVersionCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpUpdate:
-		return (&FileVersionUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpUpdateOne:
-		return (&FileVersionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpDelete, OpDeleteOne:
-		return (&FileVersionDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
-	default:
-		return nil, fmt.Errorf("ent: unknown FileVersion mutation op: %q", m.Op())
-	}
-}
-
-// JoinSettingClient is a client for the JoinSetting schema.
-type JoinSettingClient struct {
-	config
-}
-
-// NewJoinSettingClient returns a client for the JoinSetting from the given config.
-func NewJoinSettingClient(c config) *JoinSettingClient {
-	return &JoinSettingClient{config: c}
-}
-
-// Use adds a list of mutation hooks to the hooks stack.
-// A call to `Use(f, g, h)` equals to `joinsetting.Hooks(f(g(h())))`.
-func (c *JoinSettingClient) Use(hooks ...Hook) {
-	c.hooks.JoinSetting = append(c.hooks.JoinSetting, hooks...)
-}
-
-// Intercept adds a list of query interceptors to the interceptors stack.
-// A call to `Intercept(f, g, h)` equals to `joinsetting.Intercept(f(g(h())))`.
-func (c *JoinSettingClient) Intercept(interceptors ...Interceptor) {
-	c.inters.JoinSetting = append(c.inters.JoinSetting, interceptors...)
-}
-
-// Create returns a builder for creating a JoinSetting entity.
-func (c *JoinSettingClient) Create() *JoinSettingCreate {
-	mutation := newJoinSettingMutation(c.config, OpCreate)
-	return &JoinSettingCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// CreateBulk returns a builder for creating a bulk of JoinSetting entities.
-func (c *JoinSettingClient) CreateBulk(builders ...*JoinSettingCreate) *JoinSettingCreateBulk {
-	return &JoinSettingCreateBulk{config: c.config, builders: builders}
-}
-
-// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
-// a builder and applies setFunc on it.
-func (c *JoinSettingClient) MapCreateBulk(slice any, setFunc func(*JoinSettingCreate, int)) *JoinSettingCreateBulk {
-	rv := reflect.ValueOf(slice)
-	if rv.Kind() != reflect.Slice {
-		return &JoinSettingCreateBulk{err: fmt.Errorf("calling to JoinSettingClient.MapCreateBulk with wrong type %T, need slice", slice)}
-	}
-	builders := make([]*JoinSettingCreate, rv.Len())
-	for i := 0; i < rv.Len(); i++ {
-		builders[i] = c.Create()
-		setFunc(builders[i], i)
-	}
-	return &JoinSettingCreateBulk{config: c.config, builders: builders}
-}
-
-// Update returns an update builder for JoinSetting.
-func (c *JoinSettingClient) Update() *JoinSettingUpdate {
-	mutation := newJoinSettingMutation(c.config, OpUpdate)
-	return &JoinSettingUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOne returns an update builder for the given entity.
-func (c *JoinSettingClient) UpdateOne(_m *JoinSetting) *JoinSettingUpdateOne {
-	mutation := newJoinSettingMutation(c.config, OpUpdateOne, withJoinSetting(_m))
-	return &JoinSettingUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOneID returns an update builder for the given id.
-func (c *JoinSettingClient) UpdateOneID(id int64) *JoinSettingUpdateOne {
-	mutation := newJoinSettingMutation(c.config, OpUpdateOne, withJoinSettingID(id))
-	return &JoinSettingUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// Delete returns a delete builder for JoinSetting.
-func (c *JoinSettingClient) Delete() *JoinSettingDelete {
-	mutation := newJoinSettingMutation(c.config, OpDelete)
-	return &JoinSettingDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// DeleteOne returns a builder for deleting the given entity.
-func (c *JoinSettingClient) DeleteOne(_m *JoinSetting) *JoinSettingDeleteOne {
-	return c.DeleteOneID(_m.ID)
-}
-
-// DeleteOneID returns a builder for deleting the given entity by its id.
-func (c *JoinSettingClient) DeleteOneID(id int64) *JoinSettingDeleteOne {
-	builder := c.Delete().Where(joinsetting.ID(id))
-	builder.mutation.id = &id
-	builder.mutation.op = OpDeleteOne
-	return &JoinSettingDeleteOne{builder}
-}
-
-// Query returns a query builder for JoinSetting.
-func (c *JoinSettingClient) Query() *JoinSettingQuery {
-	return &JoinSettingQuery{
-		config: c.config,
-		ctx:    &QueryContext{Type: TypeJoinSetting},
-		inters: c.Interceptors(),
-	}
-}
-
-// Get returns a JoinSetting entity by its id.
-func (c *JoinSettingClient) Get(ctx context.Context, id int64) (*JoinSetting, error) {
-	return c.Query().Where(joinsetting.ID(id)).Only(ctx)
-}
-
-// GetX is like Get, but panics if an error occurs.
-func (c *JoinSettingClient) GetX(ctx context.Context, id int64) *JoinSetting {
-	obj, err := c.Get(ctx, id)
-	if err != nil {
-		panic(err)
-	}
-	return obj
-}
-
-// Hooks returns the client hooks.
-func (c *JoinSettingClient) Hooks() []Hook {
-	return c.hooks.JoinSetting
-}
-
-// Interceptors returns the client interceptors.
-func (c *JoinSettingClient) Interceptors() []Interceptor {
-	return c.inters.JoinSetting
-}
-
-func (c *JoinSettingClient) mutate(ctx context.Context, m *JoinSettingMutation) (Value, error) {
-	switch m.Op() {
-	case OpCreate:
-		return (&JoinSettingCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpUpdate:
-		return (&JoinSettingUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpUpdateOne:
-		return (&JoinSettingUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpDelete, OpDeleteOne:
-		return (&JoinSettingDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
-	default:
-		return nil, fmt.Errorf("ent: unknown JoinSetting mutation op: %q", m.Op())
+		return nil, fmt.Errorf("ent: unknown ExportRun mutation op: %q", m.Op())
 	}
 }
 
@@ -1679,137 +1368,107 @@ func (c *MembershipRequestDetailClient) Interceptors() []Interceptor {
 	return c.inters.MembershipRequestDetail
 }
 
-// OperationRequestClient is a client for the OperationRequest schema.
-type OperationRequestClient struct {
+// PageClient is a client for the Page schema.
+type PageClient struct {
 	config
 }
 
-// NewOperationRequestClient returns a client for the OperationRequest from the given config.
-func NewOperationRequestClient(c config) *OperationRequestClient {
-	return &OperationRequestClient{config: c}
-}
-
-// Intercept adds a list of query interceptors to the interceptors stack.
-// A call to `Intercept(f, g, h)` equals to `operationrequest.Intercept(f(g(h())))`.
-func (c *OperationRequestClient) Intercept(interceptors ...Interceptor) {
-	c.inters.OperationRequest = append(c.inters.OperationRequest, interceptors...)
-}
-
-// Query returns a query builder for OperationRequest.
-func (c *OperationRequestClient) Query() *OperationRequestQuery {
-	return &OperationRequestQuery{
-		config: c.config,
-		ctx:    &QueryContext{Type: TypeOperationRequest},
-		inters: c.Interceptors(),
-	}
-}
-
-// Interceptors returns the client interceptors.
-func (c *OperationRequestClient) Interceptors() []Interceptor {
-	return c.inters.OperationRequest
-}
-
-// OutboxClient is a client for the Outbox schema.
-type OutboxClient struct {
-	config
-}
-
-// NewOutboxClient returns a client for the Outbox from the given config.
-func NewOutboxClient(c config) *OutboxClient {
-	return &OutboxClient{config: c}
+// NewPageClient returns a client for the Page from the given config.
+func NewPageClient(c config) *PageClient {
+	return &PageClient{config: c}
 }
 
 // Use adds a list of mutation hooks to the hooks stack.
-// A call to `Use(f, g, h)` equals to `outbox.Hooks(f(g(h())))`.
-func (c *OutboxClient) Use(hooks ...Hook) {
-	c.hooks.Outbox = append(c.hooks.Outbox, hooks...)
+// A call to `Use(f, g, h)` equals to `page.Hooks(f(g(h())))`.
+func (c *PageClient) Use(hooks ...Hook) {
+	c.hooks.Page = append(c.hooks.Page, hooks...)
 }
 
 // Intercept adds a list of query interceptors to the interceptors stack.
-// A call to `Intercept(f, g, h)` equals to `outbox.Intercept(f(g(h())))`.
-func (c *OutboxClient) Intercept(interceptors ...Interceptor) {
-	c.inters.Outbox = append(c.inters.Outbox, interceptors...)
+// A call to `Intercept(f, g, h)` equals to `page.Intercept(f(g(h())))`.
+func (c *PageClient) Intercept(interceptors ...Interceptor) {
+	c.inters.Page = append(c.inters.Page, interceptors...)
 }
 
-// Create returns a builder for creating a Outbox entity.
-func (c *OutboxClient) Create() *OutboxCreate {
-	mutation := newOutboxMutation(c.config, OpCreate)
-	return &OutboxCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+// Create returns a builder for creating a Page entity.
+func (c *PageClient) Create() *PageCreate {
+	mutation := newPageMutation(c.config, OpCreate)
+	return &PageCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
 }
 
-// CreateBulk returns a builder for creating a bulk of Outbox entities.
-func (c *OutboxClient) CreateBulk(builders ...*OutboxCreate) *OutboxCreateBulk {
-	return &OutboxCreateBulk{config: c.config, builders: builders}
+// CreateBulk returns a builder for creating a bulk of Page entities.
+func (c *PageClient) CreateBulk(builders ...*PageCreate) *PageCreateBulk {
+	return &PageCreateBulk{config: c.config, builders: builders}
 }
 
 // MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
 // a builder and applies setFunc on it.
-func (c *OutboxClient) MapCreateBulk(slice any, setFunc func(*OutboxCreate, int)) *OutboxCreateBulk {
+func (c *PageClient) MapCreateBulk(slice any, setFunc func(*PageCreate, int)) *PageCreateBulk {
 	rv := reflect.ValueOf(slice)
 	if rv.Kind() != reflect.Slice {
-		return &OutboxCreateBulk{err: fmt.Errorf("calling to OutboxClient.MapCreateBulk with wrong type %T, need slice", slice)}
+		return &PageCreateBulk{err: fmt.Errorf("calling to PageClient.MapCreateBulk with wrong type %T, need slice", slice)}
 	}
-	builders := make([]*OutboxCreate, rv.Len())
+	builders := make([]*PageCreate, rv.Len())
 	for i := 0; i < rv.Len(); i++ {
 		builders[i] = c.Create()
 		setFunc(builders[i], i)
 	}
-	return &OutboxCreateBulk{config: c.config, builders: builders}
+	return &PageCreateBulk{config: c.config, builders: builders}
 }
 
-// Update returns an update builder for Outbox.
-func (c *OutboxClient) Update() *OutboxUpdate {
-	mutation := newOutboxMutation(c.config, OpUpdate)
-	return &OutboxUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+// Update returns an update builder for Page.
+func (c *PageClient) Update() *PageUpdate {
+	mutation := newPageMutation(c.config, OpUpdate)
+	return &PageUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
 }
 
 // UpdateOne returns an update builder for the given entity.
-func (c *OutboxClient) UpdateOne(_m *Outbox) *OutboxUpdateOne {
-	mutation := newOutboxMutation(c.config, OpUpdateOne, withOutbox(_m))
-	return &OutboxUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+func (c *PageClient) UpdateOne(_m *Page) *PageUpdateOne {
+	mutation := newPageMutation(c.config, OpUpdateOne, withPage(_m))
+	return &PageUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
 }
 
 // UpdateOneID returns an update builder for the given id.
-func (c *OutboxClient) UpdateOneID(id int64) *OutboxUpdateOne {
-	mutation := newOutboxMutation(c.config, OpUpdateOne, withOutboxID(id))
-	return &OutboxUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+func (c *PageClient) UpdateOneID(id int64) *PageUpdateOne {
+	mutation := newPageMutation(c.config, OpUpdateOne, withPageID(id))
+	return &PageUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
 }
 
-// Delete returns a delete builder for Outbox.
-func (c *OutboxClient) Delete() *OutboxDelete {
-	mutation := newOutboxMutation(c.config, OpDelete)
-	return &OutboxDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+// Delete returns a delete builder for Page.
+func (c *PageClient) Delete() *PageDelete {
+	mutation := newPageMutation(c.config, OpDelete)
+	return &PageDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
 }
 
 // DeleteOne returns a builder for deleting the given entity.
-func (c *OutboxClient) DeleteOne(_m *Outbox) *OutboxDeleteOne {
+func (c *PageClient) DeleteOne(_m *Page) *PageDeleteOne {
 	return c.DeleteOneID(_m.ID)
 }
 
 // DeleteOneID returns a builder for deleting the given entity by its id.
-func (c *OutboxClient) DeleteOneID(id int64) *OutboxDeleteOne {
-	builder := c.Delete().Where(outbox.ID(id))
+func (c *PageClient) DeleteOneID(id int64) *PageDeleteOne {
+	builder := c.Delete().Where(page.ID(id))
 	builder.mutation.id = &id
 	builder.mutation.op = OpDeleteOne
-	return &OutboxDeleteOne{builder}
+	return &PageDeleteOne{builder}
 }
 
-// Query returns a query builder for Outbox.
-func (c *OutboxClient) Query() *OutboxQuery {
-	return &OutboxQuery{
+// Query returns a query builder for Page.
+func (c *PageClient) Query() *PageQuery {
+	return &PageQuery{
 		config: c.config,
-		ctx:    &QueryContext{Type: TypeOutbox},
+		ctx:    &QueryContext{Type: TypePage},
 		inters: c.Interceptors(),
 	}
 }
 
-// Get returns a Outbox entity by its id.
-func (c *OutboxClient) Get(ctx context.Context, id int64) (*Outbox, error) {
-	return c.Query().Where(outbox.ID(id)).Only(ctx)
+// Get returns a Page entity by its id.
+func (c *PageClient) Get(ctx context.Context, id int64) (*Page, error) {
+	return c.Query().Where(page.ID(id)).Only(ctx)
 }
 
 // GetX is like Get, but panics if an error occurs.
-func (c *OutboxClient) GetX(ctx context.Context, id int64) *Outbox {
+func (c *PageClient) GetX(ctx context.Context, id int64) *Page {
 	obj, err := c.Get(ctx, id)
 	if err != nil {
 		panic(err)
@@ -1818,160 +1477,27 @@ func (c *OutboxClient) GetX(ctx context.Context, id int64) *Outbox {
 }
 
 // Hooks returns the client hooks.
-func (c *OutboxClient) Hooks() []Hook {
-	return c.hooks.Outbox
+func (c *PageClient) Hooks() []Hook {
+	return c.hooks.Page
 }
 
 // Interceptors returns the client interceptors.
-func (c *OutboxClient) Interceptors() []Interceptor {
-	return c.inters.Outbox
+func (c *PageClient) Interceptors() []Interceptor {
+	return c.inters.Page
 }
 
-func (c *OutboxClient) mutate(ctx context.Context, m *OutboxMutation) (Value, error) {
+func (c *PageClient) mutate(ctx context.Context, m *PageMutation) (Value, error) {
 	switch m.Op() {
 	case OpCreate:
-		return (&OutboxCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+		return (&PageCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
 	case OpUpdate:
-		return (&OutboxUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+		return (&PageUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
 	case OpUpdateOne:
-		return (&OutboxUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+		return (&PageUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
 	case OpDelete, OpDeleteOne:
-		return (&OutboxDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+		return (&PageDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
-		return nil, fmt.Errorf("ent: unknown Outbox mutation op: %q", m.Op())
-	}
-}
-
-// PrefillTaskClient is a client for the PrefillTask schema.
-type PrefillTaskClient struct {
-	config
-}
-
-// NewPrefillTaskClient returns a client for the PrefillTask from the given config.
-func NewPrefillTaskClient(c config) *PrefillTaskClient {
-	return &PrefillTaskClient{config: c}
-}
-
-// Use adds a list of mutation hooks to the hooks stack.
-// A call to `Use(f, g, h)` equals to `prefilltask.Hooks(f(g(h())))`.
-func (c *PrefillTaskClient) Use(hooks ...Hook) {
-	c.hooks.PrefillTask = append(c.hooks.PrefillTask, hooks...)
-}
-
-// Intercept adds a list of query interceptors to the interceptors stack.
-// A call to `Intercept(f, g, h)` equals to `prefilltask.Intercept(f(g(h())))`.
-func (c *PrefillTaskClient) Intercept(interceptors ...Interceptor) {
-	c.inters.PrefillTask = append(c.inters.PrefillTask, interceptors...)
-}
-
-// Create returns a builder for creating a PrefillTask entity.
-func (c *PrefillTaskClient) Create() *PrefillTaskCreate {
-	mutation := newPrefillTaskMutation(c.config, OpCreate)
-	return &PrefillTaskCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// CreateBulk returns a builder for creating a bulk of PrefillTask entities.
-func (c *PrefillTaskClient) CreateBulk(builders ...*PrefillTaskCreate) *PrefillTaskCreateBulk {
-	return &PrefillTaskCreateBulk{config: c.config, builders: builders}
-}
-
-// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
-// a builder and applies setFunc on it.
-func (c *PrefillTaskClient) MapCreateBulk(slice any, setFunc func(*PrefillTaskCreate, int)) *PrefillTaskCreateBulk {
-	rv := reflect.ValueOf(slice)
-	if rv.Kind() != reflect.Slice {
-		return &PrefillTaskCreateBulk{err: fmt.Errorf("calling to PrefillTaskClient.MapCreateBulk with wrong type %T, need slice", slice)}
-	}
-	builders := make([]*PrefillTaskCreate, rv.Len())
-	for i := 0; i < rv.Len(); i++ {
-		builders[i] = c.Create()
-		setFunc(builders[i], i)
-	}
-	return &PrefillTaskCreateBulk{config: c.config, builders: builders}
-}
-
-// Update returns an update builder for PrefillTask.
-func (c *PrefillTaskClient) Update() *PrefillTaskUpdate {
-	mutation := newPrefillTaskMutation(c.config, OpUpdate)
-	return &PrefillTaskUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOne returns an update builder for the given entity.
-func (c *PrefillTaskClient) UpdateOne(_m *PrefillTask) *PrefillTaskUpdateOne {
-	mutation := newPrefillTaskMutation(c.config, OpUpdateOne, withPrefillTask(_m))
-	return &PrefillTaskUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOneID returns an update builder for the given id.
-func (c *PrefillTaskClient) UpdateOneID(id int64) *PrefillTaskUpdateOne {
-	mutation := newPrefillTaskMutation(c.config, OpUpdateOne, withPrefillTaskID(id))
-	return &PrefillTaskUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// Delete returns a delete builder for PrefillTask.
-func (c *PrefillTaskClient) Delete() *PrefillTaskDelete {
-	mutation := newPrefillTaskMutation(c.config, OpDelete)
-	return &PrefillTaskDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// DeleteOne returns a builder for deleting the given entity.
-func (c *PrefillTaskClient) DeleteOne(_m *PrefillTask) *PrefillTaskDeleteOne {
-	return c.DeleteOneID(_m.ID)
-}
-
-// DeleteOneID returns a builder for deleting the given entity by its id.
-func (c *PrefillTaskClient) DeleteOneID(id int64) *PrefillTaskDeleteOne {
-	builder := c.Delete().Where(prefilltask.ID(id))
-	builder.mutation.id = &id
-	builder.mutation.op = OpDeleteOne
-	return &PrefillTaskDeleteOne{builder}
-}
-
-// Query returns a query builder for PrefillTask.
-func (c *PrefillTaskClient) Query() *PrefillTaskQuery {
-	return &PrefillTaskQuery{
-		config: c.config,
-		ctx:    &QueryContext{Type: TypePrefillTask},
-		inters: c.Interceptors(),
-	}
-}
-
-// Get returns a PrefillTask entity by its id.
-func (c *PrefillTaskClient) Get(ctx context.Context, id int64) (*PrefillTask, error) {
-	return c.Query().Where(prefilltask.ID(id)).Only(ctx)
-}
-
-// GetX is like Get, but panics if an error occurs.
-func (c *PrefillTaskClient) GetX(ctx context.Context, id int64) *PrefillTask {
-	obj, err := c.Get(ctx, id)
-	if err != nil {
-		panic(err)
-	}
-	return obj
-}
-
-// Hooks returns the client hooks.
-func (c *PrefillTaskClient) Hooks() []Hook {
-	return c.hooks.PrefillTask
-}
-
-// Interceptors returns the client interceptors.
-func (c *PrefillTaskClient) Interceptors() []Interceptor {
-	return c.inters.PrefillTask
-}
-
-func (c *PrefillTaskClient) mutate(ctx context.Context, m *PrefillTaskMutation) (Value, error) {
-	switch m.Op() {
-	case OpCreate:
-		return (&PrefillTaskCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpUpdate:
-		return (&PrefillTaskUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpUpdateOne:
-		return (&PrefillTaskUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpDelete, OpDeleteOne:
-		return (&PrefillTaskDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
-	default:
-		return nil, fmt.Errorf("ent: unknown PrefillTask mutation op: %q", m.Op())
+		return nil, fmt.Errorf("ent: unknown Page mutation op: %q", m.Op())
 	}
 }
 
@@ -2271,36 +1797,6 @@ func (c *ProjectSetClient) mutate(ctx context.Context, m *ProjectSetMutation) (V
 	}
 }
 
-// ProjectTagClient is a client for the ProjectTag schema.
-type ProjectTagClient struct {
-	config
-}
-
-// NewProjectTagClient returns a client for the ProjectTag from the given config.
-func NewProjectTagClient(c config) *ProjectTagClient {
-	return &ProjectTagClient{config: c}
-}
-
-// Intercept adds a list of query interceptors to the interceptors stack.
-// A call to `Intercept(f, g, h)` equals to `projecttag.Intercept(f(g(h())))`.
-func (c *ProjectTagClient) Intercept(interceptors ...Interceptor) {
-	c.inters.ProjectTag = append(c.inters.ProjectTag, interceptors...)
-}
-
-// Query returns a query builder for ProjectTag.
-func (c *ProjectTagClient) Query() *ProjectTagQuery {
-	return &ProjectTagQuery{
-		config: c.config,
-		ctx:    &QueryContext{Type: TypeProjectTag},
-		inters: c.Interceptors(),
-	}
-}
-
-// Interceptors returns the client interceptors.
-func (c *ProjectTagClient) Interceptors() []Interceptor {
-	return c.inters.ProjectTag
-}
-
 // ProjectUserEditClient is a client for the ProjectUserEdit schema.
 type ProjectUserEditClient struct {
 	config
@@ -2329,6 +1825,139 @@ func (c *ProjectUserEditClient) Query() *ProjectUserEditQuery {
 // Interceptors returns the client interceptors.
 func (c *ProjectUserEditClient) Interceptors() []Interceptor {
 	return c.inters.ProjectUserEdit
+}
+
+// ProofClient is a client for the Proof schema.
+type ProofClient struct {
+	config
+}
+
+// NewProofClient returns a client for the Proof from the given config.
+func NewProofClient(c config) *ProofClient {
+	return &ProofClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `proof.Hooks(f(g(h())))`.
+func (c *ProofClient) Use(hooks ...Hook) {
+	c.hooks.Proof = append(c.hooks.Proof, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `proof.Intercept(f(g(h())))`.
+func (c *ProofClient) Intercept(interceptors ...Interceptor) {
+	c.inters.Proof = append(c.inters.Proof, interceptors...)
+}
+
+// Create returns a builder for creating a Proof entity.
+func (c *ProofClient) Create() *ProofCreate {
+	mutation := newProofMutation(c.config, OpCreate)
+	return &ProofCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of Proof entities.
+func (c *ProofClient) CreateBulk(builders ...*ProofCreate) *ProofCreateBulk {
+	return &ProofCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *ProofClient) MapCreateBulk(slice any, setFunc func(*ProofCreate, int)) *ProofCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &ProofCreateBulk{err: fmt.Errorf("calling to ProofClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*ProofCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &ProofCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for Proof.
+func (c *ProofClient) Update() *ProofUpdate {
+	mutation := newProofMutation(c.config, OpUpdate)
+	return &ProofUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *ProofClient) UpdateOne(_m *Proof) *ProofUpdateOne {
+	mutation := newProofMutation(c.config, OpUpdateOne, withProof(_m))
+	return &ProofUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *ProofClient) UpdateOneID(id int64) *ProofUpdateOne {
+	mutation := newProofMutation(c.config, OpUpdateOne, withProofID(id))
+	return &ProofUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for Proof.
+func (c *ProofClient) Delete() *ProofDelete {
+	mutation := newProofMutation(c.config, OpDelete)
+	return &ProofDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *ProofClient) DeleteOne(_m *Proof) *ProofDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *ProofClient) DeleteOneID(id int64) *ProofDeleteOne {
+	builder := c.Delete().Where(proof.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &ProofDeleteOne{builder}
+}
+
+// Query returns a query builder for Proof.
+func (c *ProofClient) Query() *ProofQuery {
+	return &ProofQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeProof},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a Proof entity by its id.
+func (c *ProofClient) Get(ctx context.Context, id int64) (*Proof, error) {
+	return c.Query().Where(proof.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *ProofClient) GetX(ctx context.Context, id int64) *Proof {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *ProofClient) Hooks() []Hook {
+	return c.hooks.Proof
+}
+
+// Interceptors returns the client interceptors.
+func (c *ProofClient) Interceptors() []Interceptor {
+	return c.inters.Proof
+}
+
+func (c *ProofClient) mutate(ctx context.Context, m *ProofMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&ProofCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&ProofUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&ProofUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&ProofDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown Proof mutation op: %q", m.Op())
+	}
 }
 
 // RoleClient is a client for the Role schema.
@@ -2524,139 +2153,6 @@ func (c *RolePermissionClient) Interceptors() []Interceptor {
 	return c.inters.RolePermission
 }
 
-// SessionClient is a client for the Session schema.
-type SessionClient struct {
-	config
-}
-
-// NewSessionClient returns a client for the Session from the given config.
-func NewSessionClient(c config) *SessionClient {
-	return &SessionClient{config: c}
-}
-
-// Use adds a list of mutation hooks to the hooks stack.
-// A call to `Use(f, g, h)` equals to `session.Hooks(f(g(h())))`.
-func (c *SessionClient) Use(hooks ...Hook) {
-	c.hooks.Session = append(c.hooks.Session, hooks...)
-}
-
-// Intercept adds a list of query interceptors to the interceptors stack.
-// A call to `Intercept(f, g, h)` equals to `session.Intercept(f(g(h())))`.
-func (c *SessionClient) Intercept(interceptors ...Interceptor) {
-	c.inters.Session = append(c.inters.Session, interceptors...)
-}
-
-// Create returns a builder for creating a Session entity.
-func (c *SessionClient) Create() *SessionCreate {
-	mutation := newSessionMutation(c.config, OpCreate)
-	return &SessionCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// CreateBulk returns a builder for creating a bulk of Session entities.
-func (c *SessionClient) CreateBulk(builders ...*SessionCreate) *SessionCreateBulk {
-	return &SessionCreateBulk{config: c.config, builders: builders}
-}
-
-// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
-// a builder and applies setFunc on it.
-func (c *SessionClient) MapCreateBulk(slice any, setFunc func(*SessionCreate, int)) *SessionCreateBulk {
-	rv := reflect.ValueOf(slice)
-	if rv.Kind() != reflect.Slice {
-		return &SessionCreateBulk{err: fmt.Errorf("calling to SessionClient.MapCreateBulk with wrong type %T, need slice", slice)}
-	}
-	builders := make([]*SessionCreate, rv.Len())
-	for i := 0; i < rv.Len(); i++ {
-		builders[i] = c.Create()
-		setFunc(builders[i], i)
-	}
-	return &SessionCreateBulk{config: c.config, builders: builders}
-}
-
-// Update returns an update builder for Session.
-func (c *SessionClient) Update() *SessionUpdate {
-	mutation := newSessionMutation(c.config, OpUpdate)
-	return &SessionUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOne returns an update builder for the given entity.
-func (c *SessionClient) UpdateOne(_m *Session) *SessionUpdateOne {
-	mutation := newSessionMutation(c.config, OpUpdateOne, withSession(_m))
-	return &SessionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOneID returns an update builder for the given id.
-func (c *SessionClient) UpdateOneID(id int64) *SessionUpdateOne {
-	mutation := newSessionMutation(c.config, OpUpdateOne, withSessionID(id))
-	return &SessionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// Delete returns a delete builder for Session.
-func (c *SessionClient) Delete() *SessionDelete {
-	mutation := newSessionMutation(c.config, OpDelete)
-	return &SessionDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// DeleteOne returns a builder for deleting the given entity.
-func (c *SessionClient) DeleteOne(_m *Session) *SessionDeleteOne {
-	return c.DeleteOneID(_m.ID)
-}
-
-// DeleteOneID returns a builder for deleting the given entity by its id.
-func (c *SessionClient) DeleteOneID(id int64) *SessionDeleteOne {
-	builder := c.Delete().Where(session.ID(id))
-	builder.mutation.id = &id
-	builder.mutation.op = OpDeleteOne
-	return &SessionDeleteOne{builder}
-}
-
-// Query returns a query builder for Session.
-func (c *SessionClient) Query() *SessionQuery {
-	return &SessionQuery{
-		config: c.config,
-		ctx:    &QueryContext{Type: TypeSession},
-		inters: c.Interceptors(),
-	}
-}
-
-// Get returns a Session entity by its id.
-func (c *SessionClient) Get(ctx context.Context, id int64) (*Session, error) {
-	return c.Query().Where(session.ID(id)).Only(ctx)
-}
-
-// GetX is like Get, but panics if an error occurs.
-func (c *SessionClient) GetX(ctx context.Context, id int64) *Session {
-	obj, err := c.Get(ctx, id)
-	if err != nil {
-		panic(err)
-	}
-	return obj
-}
-
-// Hooks returns the client hooks.
-func (c *SessionClient) Hooks() []Hook {
-	return c.hooks.Session
-}
-
-// Interceptors returns the client interceptors.
-func (c *SessionClient) Interceptors() []Interceptor {
-	return c.inters.Session
-}
-
-func (c *SessionClient) mutate(ctx context.Context, m *SessionMutation) (Value, error) {
-	switch m.Op() {
-	case OpCreate:
-		return (&SessionCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpUpdate:
-		return (&SessionUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpUpdateOne:
-		return (&SessionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpDelete, OpDeleteOne:
-		return (&SessionDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
-	default:
-		return nil, fmt.Errorf("ent: unknown Session mutation op: %q", m.Op())
-	}
-}
-
 // SourceClient is a client for the Source schema.
 type SourceClient struct {
 	config
@@ -2790,107 +2286,137 @@ func (c *SourceClient) mutate(ctx context.Context, m *SourceMutation) (Value, er
 	}
 }
 
-// SourceHistoryClient is a client for the SourceHistory schema.
-type SourceHistoryClient struct {
+// SourceDetailClient is a client for the SourceDetail schema.
+type SourceDetailClient struct {
 	config
 }
 
-// NewSourceHistoryClient returns a client for the SourceHistory from the given config.
-func NewSourceHistoryClient(c config) *SourceHistoryClient {
-	return &SourceHistoryClient{config: c}
-}
-
-// Use adds a list of mutation hooks to the hooks stack.
-// A call to `Use(f, g, h)` equals to `sourcehistory.Hooks(f(g(h())))`.
-func (c *SourceHistoryClient) Use(hooks ...Hook) {
-	c.hooks.SourceHistory = append(c.hooks.SourceHistory, hooks...)
+// NewSourceDetailClient returns a client for the SourceDetail from the given config.
+func NewSourceDetailClient(c config) *SourceDetailClient {
+	return &SourceDetailClient{config: c}
 }
 
 // Intercept adds a list of query interceptors to the interceptors stack.
-// A call to `Intercept(f, g, h)` equals to `sourcehistory.Intercept(f(g(h())))`.
-func (c *SourceHistoryClient) Intercept(interceptors ...Interceptor) {
-	c.inters.SourceHistory = append(c.inters.SourceHistory, interceptors...)
+// A call to `Intercept(f, g, h)` equals to `sourcedetail.Intercept(f(g(h())))`.
+func (c *SourceDetailClient) Intercept(interceptors ...Interceptor) {
+	c.inters.SourceDetail = append(c.inters.SourceDetail, interceptors...)
 }
 
-// Create returns a builder for creating a SourceHistory entity.
-func (c *SourceHistoryClient) Create() *SourceHistoryCreate {
-	mutation := newSourceHistoryMutation(c.config, OpCreate)
-	return &SourceHistoryCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// CreateBulk returns a builder for creating a bulk of SourceHistory entities.
-func (c *SourceHistoryClient) CreateBulk(builders ...*SourceHistoryCreate) *SourceHistoryCreateBulk {
-	return &SourceHistoryCreateBulk{config: c.config, builders: builders}
-}
-
-// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
-// a builder and applies setFunc on it.
-func (c *SourceHistoryClient) MapCreateBulk(slice any, setFunc func(*SourceHistoryCreate, int)) *SourceHistoryCreateBulk {
-	rv := reflect.ValueOf(slice)
-	if rv.Kind() != reflect.Slice {
-		return &SourceHistoryCreateBulk{err: fmt.Errorf("calling to SourceHistoryClient.MapCreateBulk with wrong type %T, need slice", slice)}
-	}
-	builders := make([]*SourceHistoryCreate, rv.Len())
-	for i := 0; i < rv.Len(); i++ {
-		builders[i] = c.Create()
-		setFunc(builders[i], i)
-	}
-	return &SourceHistoryCreateBulk{config: c.config, builders: builders}
-}
-
-// Update returns an update builder for SourceHistory.
-func (c *SourceHistoryClient) Update() *SourceHistoryUpdate {
-	mutation := newSourceHistoryMutation(c.config, OpUpdate)
-	return &SourceHistoryUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOne returns an update builder for the given entity.
-func (c *SourceHistoryClient) UpdateOne(_m *SourceHistory) *SourceHistoryUpdateOne {
-	mutation := newSourceHistoryMutation(c.config, OpUpdateOne, withSourceHistory(_m))
-	return &SourceHistoryUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOneID returns an update builder for the given id.
-func (c *SourceHistoryClient) UpdateOneID(id int64) *SourceHistoryUpdateOne {
-	mutation := newSourceHistoryMutation(c.config, OpUpdateOne, withSourceHistoryID(id))
-	return &SourceHistoryUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// Delete returns a delete builder for SourceHistory.
-func (c *SourceHistoryClient) Delete() *SourceHistoryDelete {
-	mutation := newSourceHistoryMutation(c.config, OpDelete)
-	return &SourceHistoryDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// DeleteOne returns a builder for deleting the given entity.
-func (c *SourceHistoryClient) DeleteOne(_m *SourceHistory) *SourceHistoryDeleteOne {
-	return c.DeleteOneID(_m.ID)
-}
-
-// DeleteOneID returns a builder for deleting the given entity by its id.
-func (c *SourceHistoryClient) DeleteOneID(id int64) *SourceHistoryDeleteOne {
-	builder := c.Delete().Where(sourcehistory.ID(id))
-	builder.mutation.id = &id
-	builder.mutation.op = OpDeleteOne
-	return &SourceHistoryDeleteOne{builder}
-}
-
-// Query returns a query builder for SourceHistory.
-func (c *SourceHistoryClient) Query() *SourceHistoryQuery {
-	return &SourceHistoryQuery{
+// Query returns a query builder for SourceDetail.
+func (c *SourceDetailClient) Query() *SourceDetailQuery {
+	return &SourceDetailQuery{
 		config: c.config,
-		ctx:    &QueryContext{Type: TypeSourceHistory},
+		ctx:    &QueryContext{Type: TypeSourceDetail},
 		inters: c.Interceptors(),
 	}
 }
 
-// Get returns a SourceHistory entity by its id.
-func (c *SourceHistoryClient) Get(ctx context.Context, id int64) (*SourceHistory, error) {
-	return c.Query().Where(sourcehistory.ID(id)).Only(ctx)
+// Interceptors returns the client interceptors.
+func (c *SourceDetailClient) Interceptors() []Interceptor {
+	return c.inters.SourceDetail
+}
+
+// TaskClient is a client for the Task schema.
+type TaskClient struct {
+	config
+}
+
+// NewTaskClient returns a client for the Task from the given config.
+func NewTaskClient(c config) *TaskClient {
+	return &TaskClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `task.Hooks(f(g(h())))`.
+func (c *TaskClient) Use(hooks ...Hook) {
+	c.hooks.Task = append(c.hooks.Task, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `task.Intercept(f(g(h())))`.
+func (c *TaskClient) Intercept(interceptors ...Interceptor) {
+	c.inters.Task = append(c.inters.Task, interceptors...)
+}
+
+// Create returns a builder for creating a Task entity.
+func (c *TaskClient) Create() *TaskCreate {
+	mutation := newTaskMutation(c.config, OpCreate)
+	return &TaskCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of Task entities.
+func (c *TaskClient) CreateBulk(builders ...*TaskCreate) *TaskCreateBulk {
+	return &TaskCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *TaskClient) MapCreateBulk(slice any, setFunc func(*TaskCreate, int)) *TaskCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &TaskCreateBulk{err: fmt.Errorf("calling to TaskClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*TaskCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &TaskCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for Task.
+func (c *TaskClient) Update() *TaskUpdate {
+	mutation := newTaskMutation(c.config, OpUpdate)
+	return &TaskUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *TaskClient) UpdateOne(_m *Task) *TaskUpdateOne {
+	mutation := newTaskMutation(c.config, OpUpdateOne, withTask(_m))
+	return &TaskUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *TaskClient) UpdateOneID(id int64) *TaskUpdateOne {
+	mutation := newTaskMutation(c.config, OpUpdateOne, withTaskID(id))
+	return &TaskUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for Task.
+func (c *TaskClient) Delete() *TaskDelete {
+	mutation := newTaskMutation(c.config, OpDelete)
+	return &TaskDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *TaskClient) DeleteOne(_m *Task) *TaskDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *TaskClient) DeleteOneID(id int64) *TaskDeleteOne {
+	builder := c.Delete().Where(task.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &TaskDeleteOne{builder}
+}
+
+// Query returns a query builder for Task.
+func (c *TaskClient) Query() *TaskQuery {
+	return &TaskQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeTask},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a Task entity by its id.
+func (c *TaskClient) Get(ctx context.Context, id int64) (*Task, error) {
+	return c.Query().Where(task.ID(id)).Only(ctx)
 }
 
 // GetX is like Get, but panics if an error occurs.
-func (c *SourceHistoryClient) GetX(ctx context.Context, id int64) *SourceHistory {
+func (c *TaskClient) GetX(ctx context.Context, id int64) *Task {
 	obj, err := c.Get(ctx, id)
 	if err != nil {
 		panic(err)
@@ -2899,131 +2425,131 @@ func (c *SourceHistoryClient) GetX(ctx context.Context, id int64) *SourceHistory
 }
 
 // Hooks returns the client hooks.
-func (c *SourceHistoryClient) Hooks() []Hook {
-	return c.hooks.SourceHistory
+func (c *TaskClient) Hooks() []Hook {
+	return c.hooks.Task
 }
 
 // Interceptors returns the client interceptors.
-func (c *SourceHistoryClient) Interceptors() []Interceptor {
-	return c.inters.SourceHistory
+func (c *TaskClient) Interceptors() []Interceptor {
+	return c.inters.Task
 }
 
-func (c *SourceHistoryClient) mutate(ctx context.Context, m *SourceHistoryMutation) (Value, error) {
+func (c *TaskClient) mutate(ctx context.Context, m *TaskMutation) (Value, error) {
 	switch m.Op() {
 	case OpCreate:
-		return (&SourceHistoryCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+		return (&TaskCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
 	case OpUpdate:
-		return (&SourceHistoryUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+		return (&TaskUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
 	case OpUpdateOne:
-		return (&SourceHistoryUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+		return (&TaskUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
 	case OpDelete, OpDeleteOne:
-		return (&SourceHistoryDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+		return (&TaskDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
-		return nil, fmt.Errorf("ent: unknown SourceHistory mutation op: %q", m.Op())
+		return nil, fmt.Errorf("ent: unknown Task mutation op: %q", m.Op())
 	}
 }
 
-// TargetClient is a client for the Target schema.
-type TargetClient struct {
+// TaskItemClient is a client for the TaskItem schema.
+type TaskItemClient struct {
 	config
 }
 
-// NewTargetClient returns a client for the Target from the given config.
-func NewTargetClient(c config) *TargetClient {
-	return &TargetClient{config: c}
+// NewTaskItemClient returns a client for the TaskItem from the given config.
+func NewTaskItemClient(c config) *TaskItemClient {
+	return &TaskItemClient{config: c}
 }
 
 // Use adds a list of mutation hooks to the hooks stack.
-// A call to `Use(f, g, h)` equals to `target.Hooks(f(g(h())))`.
-func (c *TargetClient) Use(hooks ...Hook) {
-	c.hooks.Target = append(c.hooks.Target, hooks...)
+// A call to `Use(f, g, h)` equals to `taskitem.Hooks(f(g(h())))`.
+func (c *TaskItemClient) Use(hooks ...Hook) {
+	c.hooks.TaskItem = append(c.hooks.TaskItem, hooks...)
 }
 
 // Intercept adds a list of query interceptors to the interceptors stack.
-// A call to `Intercept(f, g, h)` equals to `target.Intercept(f(g(h())))`.
-func (c *TargetClient) Intercept(interceptors ...Interceptor) {
-	c.inters.Target = append(c.inters.Target, interceptors...)
+// A call to `Intercept(f, g, h)` equals to `taskitem.Intercept(f(g(h())))`.
+func (c *TaskItemClient) Intercept(interceptors ...Interceptor) {
+	c.inters.TaskItem = append(c.inters.TaskItem, interceptors...)
 }
 
-// Create returns a builder for creating a Target entity.
-func (c *TargetClient) Create() *TargetCreate {
-	mutation := newTargetMutation(c.config, OpCreate)
-	return &TargetCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+// Create returns a builder for creating a TaskItem entity.
+func (c *TaskItemClient) Create() *TaskItemCreate {
+	mutation := newTaskItemMutation(c.config, OpCreate)
+	return &TaskItemCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
 }
 
-// CreateBulk returns a builder for creating a bulk of Target entities.
-func (c *TargetClient) CreateBulk(builders ...*TargetCreate) *TargetCreateBulk {
-	return &TargetCreateBulk{config: c.config, builders: builders}
+// CreateBulk returns a builder for creating a bulk of TaskItem entities.
+func (c *TaskItemClient) CreateBulk(builders ...*TaskItemCreate) *TaskItemCreateBulk {
+	return &TaskItemCreateBulk{config: c.config, builders: builders}
 }
 
 // MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
 // a builder and applies setFunc on it.
-func (c *TargetClient) MapCreateBulk(slice any, setFunc func(*TargetCreate, int)) *TargetCreateBulk {
+func (c *TaskItemClient) MapCreateBulk(slice any, setFunc func(*TaskItemCreate, int)) *TaskItemCreateBulk {
 	rv := reflect.ValueOf(slice)
 	if rv.Kind() != reflect.Slice {
-		return &TargetCreateBulk{err: fmt.Errorf("calling to TargetClient.MapCreateBulk with wrong type %T, need slice", slice)}
+		return &TaskItemCreateBulk{err: fmt.Errorf("calling to TaskItemClient.MapCreateBulk with wrong type %T, need slice", slice)}
 	}
-	builders := make([]*TargetCreate, rv.Len())
+	builders := make([]*TaskItemCreate, rv.Len())
 	for i := 0; i < rv.Len(); i++ {
 		builders[i] = c.Create()
 		setFunc(builders[i], i)
 	}
-	return &TargetCreateBulk{config: c.config, builders: builders}
+	return &TaskItemCreateBulk{config: c.config, builders: builders}
 }
 
-// Update returns an update builder for Target.
-func (c *TargetClient) Update() *TargetUpdate {
-	mutation := newTargetMutation(c.config, OpUpdate)
-	return &TargetUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+// Update returns an update builder for TaskItem.
+func (c *TaskItemClient) Update() *TaskItemUpdate {
+	mutation := newTaskItemMutation(c.config, OpUpdate)
+	return &TaskItemUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
 }
 
 // UpdateOne returns an update builder for the given entity.
-func (c *TargetClient) UpdateOne(_m *Target) *TargetUpdateOne {
-	mutation := newTargetMutation(c.config, OpUpdateOne, withTarget(_m))
-	return &TargetUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+func (c *TaskItemClient) UpdateOne(_m *TaskItem) *TaskItemUpdateOne {
+	mutation := newTaskItemMutation(c.config, OpUpdateOne, withTaskItem(_m))
+	return &TaskItemUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
 }
 
 // UpdateOneID returns an update builder for the given id.
-func (c *TargetClient) UpdateOneID(id int64) *TargetUpdateOne {
-	mutation := newTargetMutation(c.config, OpUpdateOne, withTargetID(id))
-	return &TargetUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+func (c *TaskItemClient) UpdateOneID(id int64) *TaskItemUpdateOne {
+	mutation := newTaskItemMutation(c.config, OpUpdateOne, withTaskItemID(id))
+	return &TaskItemUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
 }
 
-// Delete returns a delete builder for Target.
-func (c *TargetClient) Delete() *TargetDelete {
-	mutation := newTargetMutation(c.config, OpDelete)
-	return &TargetDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+// Delete returns a delete builder for TaskItem.
+func (c *TaskItemClient) Delete() *TaskItemDelete {
+	mutation := newTaskItemMutation(c.config, OpDelete)
+	return &TaskItemDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
 }
 
 // DeleteOne returns a builder for deleting the given entity.
-func (c *TargetClient) DeleteOne(_m *Target) *TargetDeleteOne {
+func (c *TaskItemClient) DeleteOne(_m *TaskItem) *TaskItemDeleteOne {
 	return c.DeleteOneID(_m.ID)
 }
 
 // DeleteOneID returns a builder for deleting the given entity by its id.
-func (c *TargetClient) DeleteOneID(id int64) *TargetDeleteOne {
-	builder := c.Delete().Where(target.ID(id))
+func (c *TaskItemClient) DeleteOneID(id int64) *TaskItemDeleteOne {
+	builder := c.Delete().Where(taskitem.ID(id))
 	builder.mutation.id = &id
 	builder.mutation.op = OpDeleteOne
-	return &TargetDeleteOne{builder}
+	return &TaskItemDeleteOne{builder}
 }
 
-// Query returns a query builder for Target.
-func (c *TargetClient) Query() *TargetQuery {
-	return &TargetQuery{
+// Query returns a query builder for TaskItem.
+func (c *TaskItemClient) Query() *TaskItemQuery {
+	return &TaskItemQuery{
 		config: c.config,
-		ctx:    &QueryContext{Type: TypeTarget},
+		ctx:    &QueryContext{Type: TypeTaskItem},
 		inters: c.Interceptors(),
 	}
 }
 
-// Get returns a Target entity by its id.
-func (c *TargetClient) Get(ctx context.Context, id int64) (*Target, error) {
-	return c.Query().Where(target.ID(id)).Only(ctx)
+// Get returns a TaskItem entity by its id.
+func (c *TaskItemClient) Get(ctx context.Context, id int64) (*TaskItem, error) {
+	return c.Query().Where(taskitem.ID(id)).Only(ctx)
 }
 
 // GetX is like Get, but panics if an error occurs.
-func (c *TargetClient) GetX(ctx context.Context, id int64) *Target {
+func (c *TaskItemClient) GetX(ctx context.Context, id int64) *TaskItem {
 	obj, err := c.Get(ctx, id)
 	if err != nil {
 		panic(err)
@@ -3032,58 +2558,28 @@ func (c *TargetClient) GetX(ctx context.Context, id int64) *Target {
 }
 
 // Hooks returns the client hooks.
-func (c *TargetClient) Hooks() []Hook {
-	return c.hooks.Target
+func (c *TaskItemClient) Hooks() []Hook {
+	return c.hooks.TaskItem
 }
 
 // Interceptors returns the client interceptors.
-func (c *TargetClient) Interceptors() []Interceptor {
-	return c.inters.Target
+func (c *TaskItemClient) Interceptors() []Interceptor {
+	return c.inters.TaskItem
 }
 
-func (c *TargetClient) mutate(ctx context.Context, m *TargetMutation) (Value, error) {
+func (c *TaskItemClient) mutate(ctx context.Context, m *TaskItemMutation) (Value, error) {
 	switch m.Op() {
 	case OpCreate:
-		return (&TargetCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+		return (&TaskItemCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
 	case OpUpdate:
-		return (&TargetUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+		return (&TaskItemUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
 	case OpUpdateOne:
-		return (&TargetUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+		return (&TaskItemUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
 	case OpDelete, OpDeleteOne:
-		return (&TargetDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+		return (&TaskItemDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
-		return nil, fmt.Errorf("ent: unknown Target mutation op: %q", m.Op())
+		return nil, fmt.Errorf("ent: unknown TaskItem mutation op: %q", m.Op())
 	}
-}
-
-// TargetDetailClient is a client for the TargetDetail schema.
-type TargetDetailClient struct {
-	config
-}
-
-// NewTargetDetailClient returns a client for the TargetDetail from the given config.
-func NewTargetDetailClient(c config) *TargetDetailClient {
-	return &TargetDetailClient{config: c}
-}
-
-// Intercept adds a list of query interceptors to the interceptors stack.
-// A call to `Intercept(f, g, h)` equals to `targetdetail.Intercept(f(g(h())))`.
-func (c *TargetDetailClient) Intercept(interceptors ...Interceptor) {
-	c.inters.TargetDetail = append(c.inters.TargetDetail, interceptors...)
-}
-
-// Query returns a query builder for TargetDetail.
-func (c *TargetDetailClient) Query() *TargetDetailQuery {
-	return &TargetDetailQuery{
-		config: c.config,
-		ctx:    &QueryContext{Type: TypeTargetDetail},
-		inters: c.Interceptors(),
-	}
-}
-
-// Interceptors returns the client interceptors.
-func (c *TargetDetailClient) Interceptors() []Interceptor {
-	return c.inters.TargetDetail
 }
 
 // TeamClient is a client for the Team schema.
@@ -3515,139 +3011,6 @@ func (c *TermBaseDetailClient) Interceptors() []Interceptor {
 	return c.inters.TermBaseDetail
 }
 
-// TermHistoryClient is a client for the TermHistory schema.
-type TermHistoryClient struct {
-	config
-}
-
-// NewTermHistoryClient returns a client for the TermHistory from the given config.
-func NewTermHistoryClient(c config) *TermHistoryClient {
-	return &TermHistoryClient{config: c}
-}
-
-// Use adds a list of mutation hooks to the hooks stack.
-// A call to `Use(f, g, h)` equals to `termhistory.Hooks(f(g(h())))`.
-func (c *TermHistoryClient) Use(hooks ...Hook) {
-	c.hooks.TermHistory = append(c.hooks.TermHistory, hooks...)
-}
-
-// Intercept adds a list of query interceptors to the interceptors stack.
-// A call to `Intercept(f, g, h)` equals to `termhistory.Intercept(f(g(h())))`.
-func (c *TermHistoryClient) Intercept(interceptors ...Interceptor) {
-	c.inters.TermHistory = append(c.inters.TermHistory, interceptors...)
-}
-
-// Create returns a builder for creating a TermHistory entity.
-func (c *TermHistoryClient) Create() *TermHistoryCreate {
-	mutation := newTermHistoryMutation(c.config, OpCreate)
-	return &TermHistoryCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// CreateBulk returns a builder for creating a bulk of TermHistory entities.
-func (c *TermHistoryClient) CreateBulk(builders ...*TermHistoryCreate) *TermHistoryCreateBulk {
-	return &TermHistoryCreateBulk{config: c.config, builders: builders}
-}
-
-// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
-// a builder and applies setFunc on it.
-func (c *TermHistoryClient) MapCreateBulk(slice any, setFunc func(*TermHistoryCreate, int)) *TermHistoryCreateBulk {
-	rv := reflect.ValueOf(slice)
-	if rv.Kind() != reflect.Slice {
-		return &TermHistoryCreateBulk{err: fmt.Errorf("calling to TermHistoryClient.MapCreateBulk with wrong type %T, need slice", slice)}
-	}
-	builders := make([]*TermHistoryCreate, rv.Len())
-	for i := 0; i < rv.Len(); i++ {
-		builders[i] = c.Create()
-		setFunc(builders[i], i)
-	}
-	return &TermHistoryCreateBulk{config: c.config, builders: builders}
-}
-
-// Update returns an update builder for TermHistory.
-func (c *TermHistoryClient) Update() *TermHistoryUpdate {
-	mutation := newTermHistoryMutation(c.config, OpUpdate)
-	return &TermHistoryUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOne returns an update builder for the given entity.
-func (c *TermHistoryClient) UpdateOne(_m *TermHistory) *TermHistoryUpdateOne {
-	mutation := newTermHistoryMutation(c.config, OpUpdateOne, withTermHistory(_m))
-	return &TermHistoryUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOneID returns an update builder for the given id.
-func (c *TermHistoryClient) UpdateOneID(id int64) *TermHistoryUpdateOne {
-	mutation := newTermHistoryMutation(c.config, OpUpdateOne, withTermHistoryID(id))
-	return &TermHistoryUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// Delete returns a delete builder for TermHistory.
-func (c *TermHistoryClient) Delete() *TermHistoryDelete {
-	mutation := newTermHistoryMutation(c.config, OpDelete)
-	return &TermHistoryDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// DeleteOne returns a builder for deleting the given entity.
-func (c *TermHistoryClient) DeleteOne(_m *TermHistory) *TermHistoryDeleteOne {
-	return c.DeleteOneID(_m.ID)
-}
-
-// DeleteOneID returns a builder for deleting the given entity by its id.
-func (c *TermHistoryClient) DeleteOneID(id int64) *TermHistoryDeleteOne {
-	builder := c.Delete().Where(termhistory.ID(id))
-	builder.mutation.id = &id
-	builder.mutation.op = OpDeleteOne
-	return &TermHistoryDeleteOne{builder}
-}
-
-// Query returns a query builder for TermHistory.
-func (c *TermHistoryClient) Query() *TermHistoryQuery {
-	return &TermHistoryQuery{
-		config: c.config,
-		ctx:    &QueryContext{Type: TypeTermHistory},
-		inters: c.Interceptors(),
-	}
-}
-
-// Get returns a TermHistory entity by its id.
-func (c *TermHistoryClient) Get(ctx context.Context, id int64) (*TermHistory, error) {
-	return c.Query().Where(termhistory.ID(id)).Only(ctx)
-}
-
-// GetX is like Get, but panics if an error occurs.
-func (c *TermHistoryClient) GetX(ctx context.Context, id int64) *TermHistory {
-	obj, err := c.Get(ctx, id)
-	if err != nil {
-		panic(err)
-	}
-	return obj
-}
-
-// Hooks returns the client hooks.
-func (c *TermHistoryClient) Hooks() []Hook {
-	return c.hooks.TermHistory
-}
-
-// Interceptors returns the client interceptors.
-func (c *TermHistoryClient) Interceptors() []Interceptor {
-	return c.inters.TermHistory
-}
-
-func (c *TermHistoryClient) mutate(ctx context.Context, m *TermHistoryMutation) (Value, error) {
-	switch m.Op() {
-	case OpCreate:
-		return (&TermHistoryCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpUpdate:
-		return (&TermHistoryUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpUpdateOne:
-		return (&TermHistoryUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpDelete, OpDeleteOne:
-		return (&TermHistoryDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
-	default:
-		return nil, fmt.Errorf("ent: unknown TermHistory mutation op: %q", m.Op())
-	}
-}
-
 // TranslationClient is a client for the Translation schema.
 type TranslationClient struct {
 	config
@@ -3778,139 +3141,6 @@ func (c *TranslationClient) mutate(ctx context.Context, m *TranslationMutation) 
 		return (&TranslationDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown Translation mutation op: %q", m.Op())
-	}
-}
-
-// TranslationHistoryClient is a client for the TranslationHistory schema.
-type TranslationHistoryClient struct {
-	config
-}
-
-// NewTranslationHistoryClient returns a client for the TranslationHistory from the given config.
-func NewTranslationHistoryClient(c config) *TranslationHistoryClient {
-	return &TranslationHistoryClient{config: c}
-}
-
-// Use adds a list of mutation hooks to the hooks stack.
-// A call to `Use(f, g, h)` equals to `translationhistory.Hooks(f(g(h())))`.
-func (c *TranslationHistoryClient) Use(hooks ...Hook) {
-	c.hooks.TranslationHistory = append(c.hooks.TranslationHistory, hooks...)
-}
-
-// Intercept adds a list of query interceptors to the interceptors stack.
-// A call to `Intercept(f, g, h)` equals to `translationhistory.Intercept(f(g(h())))`.
-func (c *TranslationHistoryClient) Intercept(interceptors ...Interceptor) {
-	c.inters.TranslationHistory = append(c.inters.TranslationHistory, interceptors...)
-}
-
-// Create returns a builder for creating a TranslationHistory entity.
-func (c *TranslationHistoryClient) Create() *TranslationHistoryCreate {
-	mutation := newTranslationHistoryMutation(c.config, OpCreate)
-	return &TranslationHistoryCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// CreateBulk returns a builder for creating a bulk of TranslationHistory entities.
-func (c *TranslationHistoryClient) CreateBulk(builders ...*TranslationHistoryCreate) *TranslationHistoryCreateBulk {
-	return &TranslationHistoryCreateBulk{config: c.config, builders: builders}
-}
-
-// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
-// a builder and applies setFunc on it.
-func (c *TranslationHistoryClient) MapCreateBulk(slice any, setFunc func(*TranslationHistoryCreate, int)) *TranslationHistoryCreateBulk {
-	rv := reflect.ValueOf(slice)
-	if rv.Kind() != reflect.Slice {
-		return &TranslationHistoryCreateBulk{err: fmt.Errorf("calling to TranslationHistoryClient.MapCreateBulk with wrong type %T, need slice", slice)}
-	}
-	builders := make([]*TranslationHistoryCreate, rv.Len())
-	for i := 0; i < rv.Len(); i++ {
-		builders[i] = c.Create()
-		setFunc(builders[i], i)
-	}
-	return &TranslationHistoryCreateBulk{config: c.config, builders: builders}
-}
-
-// Update returns an update builder for TranslationHistory.
-func (c *TranslationHistoryClient) Update() *TranslationHistoryUpdate {
-	mutation := newTranslationHistoryMutation(c.config, OpUpdate)
-	return &TranslationHistoryUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOne returns an update builder for the given entity.
-func (c *TranslationHistoryClient) UpdateOne(_m *TranslationHistory) *TranslationHistoryUpdateOne {
-	mutation := newTranslationHistoryMutation(c.config, OpUpdateOne, withTranslationHistory(_m))
-	return &TranslationHistoryUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOneID returns an update builder for the given id.
-func (c *TranslationHistoryClient) UpdateOneID(id int64) *TranslationHistoryUpdateOne {
-	mutation := newTranslationHistoryMutation(c.config, OpUpdateOne, withTranslationHistoryID(id))
-	return &TranslationHistoryUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// Delete returns a delete builder for TranslationHistory.
-func (c *TranslationHistoryClient) Delete() *TranslationHistoryDelete {
-	mutation := newTranslationHistoryMutation(c.config, OpDelete)
-	return &TranslationHistoryDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// DeleteOne returns a builder for deleting the given entity.
-func (c *TranslationHistoryClient) DeleteOne(_m *TranslationHistory) *TranslationHistoryDeleteOne {
-	return c.DeleteOneID(_m.ID)
-}
-
-// DeleteOneID returns a builder for deleting the given entity by its id.
-func (c *TranslationHistoryClient) DeleteOneID(id int64) *TranslationHistoryDeleteOne {
-	builder := c.Delete().Where(translationhistory.ID(id))
-	builder.mutation.id = &id
-	builder.mutation.op = OpDeleteOne
-	return &TranslationHistoryDeleteOne{builder}
-}
-
-// Query returns a query builder for TranslationHistory.
-func (c *TranslationHistoryClient) Query() *TranslationHistoryQuery {
-	return &TranslationHistoryQuery{
-		config: c.config,
-		ctx:    &QueryContext{Type: TypeTranslationHistory},
-		inters: c.Interceptors(),
-	}
-}
-
-// Get returns a TranslationHistory entity by its id.
-func (c *TranslationHistoryClient) Get(ctx context.Context, id int64) (*TranslationHistory, error) {
-	return c.Query().Where(translationhistory.ID(id)).Only(ctx)
-}
-
-// GetX is like Get, but panics if an error occurs.
-func (c *TranslationHistoryClient) GetX(ctx context.Context, id int64) *TranslationHistory {
-	obj, err := c.Get(ctx, id)
-	if err != nil {
-		panic(err)
-	}
-	return obj
-}
-
-// Hooks returns the client hooks.
-func (c *TranslationHistoryClient) Hooks() []Hook {
-	return c.hooks.TranslationHistory
-}
-
-// Interceptors returns the client interceptors.
-func (c *TranslationHistoryClient) Interceptors() []Interceptor {
-	return c.inters.TranslationHistory
-}
-
-func (c *TranslationHistoryClient) mutate(ctx context.Context, m *TranslationHistoryMutation) (Value, error) {
-	switch m.Op() {
-	case OpCreate:
-		return (&TranslationHistoryCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpUpdate:
-		return (&TranslationHistoryUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpUpdateOne:
-		return (&TranslationHistoryUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpDelete, OpDeleteOne:
-		return (&TranslationHistoryDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
-	default:
-		return nil, fmt.Errorf("ent: unknown TranslationHistory mutation op: %q", m.Op())
 	}
 }
 
@@ -4047,20 +3277,152 @@ func (c *UserClient) mutate(ctx context.Context, m *UserMutation) (Value, error)
 	}
 }
 
+// WorkRunClient is a client for the WorkRun schema.
+type WorkRunClient struct {
+	config
+}
+
+// NewWorkRunClient returns a client for the WorkRun from the given config.
+func NewWorkRunClient(c config) *WorkRunClient {
+	return &WorkRunClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `workrun.Hooks(f(g(h())))`.
+func (c *WorkRunClient) Use(hooks ...Hook) {
+	c.hooks.WorkRun = append(c.hooks.WorkRun, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `workrun.Intercept(f(g(h())))`.
+func (c *WorkRunClient) Intercept(interceptors ...Interceptor) {
+	c.inters.WorkRun = append(c.inters.WorkRun, interceptors...)
+}
+
+// Create returns a builder for creating a WorkRun entity.
+func (c *WorkRunClient) Create() *WorkRunCreate {
+	mutation := newWorkRunMutation(c.config, OpCreate)
+	return &WorkRunCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of WorkRun entities.
+func (c *WorkRunClient) CreateBulk(builders ...*WorkRunCreate) *WorkRunCreateBulk {
+	return &WorkRunCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *WorkRunClient) MapCreateBulk(slice any, setFunc func(*WorkRunCreate, int)) *WorkRunCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &WorkRunCreateBulk{err: fmt.Errorf("calling to WorkRunClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*WorkRunCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &WorkRunCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for WorkRun.
+func (c *WorkRunClient) Update() *WorkRunUpdate {
+	mutation := newWorkRunMutation(c.config, OpUpdate)
+	return &WorkRunUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *WorkRunClient) UpdateOne(_m *WorkRun) *WorkRunUpdateOne {
+	mutation := newWorkRunMutation(c.config, OpUpdateOne, withWorkRun(_m))
+	return &WorkRunUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *WorkRunClient) UpdateOneID(id int64) *WorkRunUpdateOne {
+	mutation := newWorkRunMutation(c.config, OpUpdateOne, withWorkRunID(id))
+	return &WorkRunUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for WorkRun.
+func (c *WorkRunClient) Delete() *WorkRunDelete {
+	mutation := newWorkRunMutation(c.config, OpDelete)
+	return &WorkRunDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *WorkRunClient) DeleteOne(_m *WorkRun) *WorkRunDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *WorkRunClient) DeleteOneID(id int64) *WorkRunDeleteOne {
+	builder := c.Delete().Where(workrun.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &WorkRunDeleteOne{builder}
+}
+
+// Query returns a query builder for WorkRun.
+func (c *WorkRunClient) Query() *WorkRunQuery {
+	return &WorkRunQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeWorkRun},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a WorkRun entity by its id.
+func (c *WorkRunClient) Get(ctx context.Context, id int64) (*WorkRun, error) {
+	return c.Query().Where(workrun.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *WorkRunClient) GetX(ctx context.Context, id int64) *WorkRun {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *WorkRunClient) Hooks() []Hook {
+	return c.hooks.WorkRun
+}
+
+// Interceptors returns the client interceptors.
+func (c *WorkRunClient) Interceptors() []Interceptor {
+	return c.inters.WorkRun
+}
+
+func (c *WorkRunClient) mutate(ctx context.Context, m *WorkRunMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&WorkRunCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&WorkRunUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&WorkRunUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&WorkRunDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown WorkRun mutation op: %q", m.Op())
+	}
+}
+
 // hooks and interceptors per client, for fast access.
 type (
 	hooks struct {
-		AnalysisTask, Asset, Comment, ExportTask, File, FileVersion, JoinSetting,
-		Membership, MembershipRequest, Outbox, PrefillTask, Project, ProjectSet, Role,
-		Session, Source, SourceHistory, Target, Team, Term, TermBase, TermHistory,
-		Translation, TranslationHistory, User []ent.Hook
+		AnalysisRun, Asset, Comment, ExportRun, Membership, MembershipRequest, Page,
+		Project, ProjectSet, Proof, Role, Source, Task, TaskItem, Team, Term, TermBase,
+		Translation, User, WorkRun []ent.Hook
 	}
 	inters struct {
-		AnalysisTask, Asset, Comment, ExportTask, File, FileVersion, JoinSetting,
-		Membership, MembershipRequest, MembershipRequestDetail, OperationRequest,
-		Outbox, PrefillTask, Project, ProjectDetail, ProjectSet, ProjectTag,
-		ProjectUserEdit, Role, RoleDetail, RolePermission, Session, Source,
-		SourceHistory, Target, TargetDetail, Team, Term, TermBase, TermBaseDetail,
-		TermHistory, Translation, TranslationHistory, User []ent.Interceptor
+		AnalysisRun, Asset, Comment, CommentDetail, CurrentProof, CurrentTerm,
+		CurrentTranslation, ExportRun, Membership, MembershipRequest,
+		MembershipRequestDetail, Page, Project, ProjectDetail, ProjectSet,
+		ProjectUserEdit, Proof, Role, RoleDetail, RolePermission, Source, SourceDetail,
+		Task, TaskItem, Team, Term, TermBase, TermBaseDetail, Translation, User,
+		WorkRun []ent.Interceptor
 	}
 )

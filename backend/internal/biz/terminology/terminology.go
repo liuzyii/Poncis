@@ -15,25 +15,36 @@ type Base struct {
 	ProjectSetID   int64
 	SourceLanguage string
 	TargetLanguage string
-	EditTime       time.Time
 	Version        int64
 }
+
+const (
+	TypePerson = 1
+	TypePlace  = 2
+	TypeTime   = 3
+	TypeItem   = 4
+	TypeSkill  = 5
+	TypeEvent  = 6
+	TypeOther  = 999
+)
+
 type Term struct {
-	ID             int64
-	TermBaseID     int64
-	Source         string
-	Target         string
-	Tip            string
-	Origin         int
-	LastEditorName string
-	EditTime       time.Time
-	CreatedAt      time.Time
-	Version        int64
+	ID                int64
+	TermBaseID        int64
+	Source            string
+	Target            string
+	Tip               string
+	Type              int
+	SourceProjectName string
+	CreatedBy         *int64
+	CreatorName       string
+	CreatedAt         time.Time
 }
 type Draft struct {
 	Source string
 	Target string
 	Tip    string
+	Type   int
 }
 type Cursor struct {
 	CreatedAt time.Time
@@ -49,14 +60,8 @@ type BaseQuery struct {
 	AllTeams bool
 	Page     biz.Page
 }
-type ContextSnapshot struct {
-	Base       Base
-	Terms      []Term
-	Reference  string
-	FilterPage bool
-}
 type TermContext struct {
-	Bases []Base
+	Base  Base
 	Terms []Term
 }
 type Conflict struct {
@@ -70,14 +75,14 @@ type MergeResult struct {
 	Conflicts []Conflict
 }
 type AddCommand struct {
-	BaseID int64
-	Draft  Draft
+	BaseID          int64
+	SourceProjectID int64
+	Draft           Draft
 }
 type EditCommand struct {
-	ID              int64
-	Draft           Draft
-	ExpectedVersion int64
-	Remove          bool
+	ID     int64
+	Draft  Draft
+	Remove bool
 }
 type Reader interface {
 	Bases(context.Context, BaseQuery) ([]Base, error)
@@ -86,21 +91,25 @@ type Reader interface {
 	Term(context.Context, int64) (Term, error)
 	History(context.Context, int64) ([]Revision, error)
 	Terms(context.Context, int64, Query) ([]Term, error)
-	All(context.Context, int64) ([]Term, error)
-	Context(context.Context, int64, int64, int64) (ContextSnapshot, error)
+	Context(context.Context, int64) (TermContext, error)
 }
 type Writer interface {
-	Base() Base
 	Term(context.Context, int64) (Term, error)
 	All(context.Context) ([]Term, error)
-	Add(context.Context, Draft, int, string) (Term, error)
+	SourceProjectName(context.Context, int64) (string, error)
+	// Add appends the first record of one natural group. The creator account is
+	// the actor bound to the transaction; only the display name is supplied here.
+	Add(context.Context, Draft, string, string) (Term, error)
+	// Store appends another record to an existing natural group instead of
+	// rewriting the current one.
 	Store(context.Context, Term) (Term, error)
+	// Remove deletes every record of the term's natural group.
 	Remove(context.Context, Term) error
 	Touch(context.Context) error
 }
 type Repository interface {
 	Reader
-	Within(context.Context, int64, func(Writer) error) error
+	Within(context.Context, int64, int64, func(Writer) error) error
 }
 type Service struct{ repository Repository }
 
@@ -115,6 +124,9 @@ func NewService(repository Repository) (*Service, error) {
 // or case folding here would silently change what a translator sees. Blank input is only a
 // validation question, never a rewrite.
 func (d Draft) Validate() error {
+	if d.Type != TypePerson && d.Type != TypePlace && d.Type != TypeTime && d.Type != TypeItem && d.Type != TypeSkill && d.Type != TypeEvent && d.Type != TypeOther {
+		return &biz.Error{Code: biz.CodeInvalid, Message: "Invalid terminology type"}
+	}
 	if strings.TrimSpace(d.Source) == "" || (d.Target != "" && strings.TrimSpace(d.Target) == "") ||
 		utf8.RuneCountInString(d.Source) > 40 || utf8.RuneCountInString(d.Target) > 40 || utf8.RuneCountInString(d.Tip) > 140 {
 		return &biz.Error{Code: biz.CodeInvalid, Message: "Source terms require 1-40 characters, translations at most 40 and tips at most 140"}
@@ -170,35 +182,53 @@ func (s *Service) Terms(ctx context.Context, id int64, q Query) ([]Term, error) 
 	return s.repository.Terms(ctx, id, Query{After: q.After, Limit: q.Limit + 1})
 }
 
-// Context is the shared bank of one project with the terms of the page's live text; a page without
-// an active version has no reference and keeps no matching term.
-func (s *Service) Context(ctx context.Context, projectID int64, targetID int64, fileID int64) (TermContext, error) {
-	snapshot, err := s.repository.Context(ctx, projectID, targetID, fileID)
-	if err != nil {
-		return TermContext{}, err
-	}
-	terms := snapshot.Terms
-	if snapshot.FilterPage {
-		matched := make([]Term, 0, len(terms))
-		for _, term := range terms {
-			if strings.Contains(snapshot.Reference, term.Source) {
-				matched = append(matched, term)
-			}
-		}
-		terms = matched
-	}
-	return TermContext{Bases: []Base{snapshot.Base}, Terms: terms}, nil
+// Context is the shared bank of one project; clients match the visible originals locally.
+func (s *Service) Context(ctx context.Context, projectID int64) (TermContext, error) {
+	return s.repository.Context(ctx, projectID)
 }
 
-// Add stores one human term: human origin, the actor's name as editor, and one revision of the
-// shared bank.
+// requireFreeSource rejects a save whose exact source already names another current term in the
+// same bank. The writer already holds the bank row lock, so concurrent writers cannot both pass
+// this check. Names are compared literally; trimming or case folding would change the key.
+func requireFreeSource(ctx context.Context, w Writer, source string) error {
+	terms, err := w.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, term := range terms {
+		if term.Source == source {
+			return &biz.Error{Code: biz.CodeConflict, Message: "Term source already exists"}
+		}
+	}
+	return nil
+}
+
+// Add appends one human term: the real actor as creator, and one record of the
+// shared bank. The source must not already be current in the bank.
 func (s *Service) Add(ctx context.Context, actor biz.Actor, in AddCommand) (Term, error) {
+	if actor.ID <= 0 {
+		return Term{}, &biz.Error{Code: biz.CodeInvalid, Message: "Term author required"}
+	}
+	if in.SourceProjectID < 0 {
+		return Term{}, &biz.Error{Code: biz.CodeInvalid, Message: "Invalid source project"}
+	}
 	if err := in.Draft.Validate(); err != nil {
 		return Term{}, err
 	}
 	var stored Term
-	err := s.repository.Within(ctx, in.BaseID, func(w Writer) error {
-		term, err := w.Add(ctx, in.Draft, 0, actor.Name)
+	err := s.repository.Within(ctx, in.BaseID, actor.ID, func(w Writer) error {
+		name := ""
+		if in.SourceProjectID != 0 {
+			var err error
+			name, err = w.SourceProjectName(ctx, in.SourceProjectID)
+			if err != nil {
+				return err
+			}
+		}
+		if err := requireFreeSource(ctx, w, in.Draft.Source); err != nil {
+			return err
+		}
+		term, err := w.Add(ctx, in.Draft, actor.Name, name)
 		if err != nil {
 			return err
 		}
@@ -214,11 +244,12 @@ func (s *Service) Add(ctx context.Context, actor biz.Actor, in AddCommand) (Term
 	return stored, nil
 }
 
-// Edit changes or removes one term. The term names its bank, and inside the transaction the same
-// term is loaded again and locked before the expected version decides.
+// Edit saves a term or removes it. The record identifier is the current token of its natural
+// group. A save of target, tip or type appends one record; a changed source removes the old group
+// and appends the new group in the same transaction, so old text can never revive a previous value.
 func (s *Service) Edit(ctx context.Context, actor biz.Actor, in EditCommand) (Term, error) {
-	if in.ExpectedVersion < 1 {
-		return Term{}, &biz.Error{Code: biz.CodeInvalid, Message: "expected_version required"}
+	if actor.ID <= 0 {
+		return Term{}, &biz.Error{Code: biz.CodeInvalid, Message: "Term author required"}
 	}
 	if !in.Remove {
 		if err := in.Draft.Validate(); err != nil {
@@ -230,27 +261,40 @@ func (s *Service) Edit(ctx context.Context, actor biz.Actor, in EditCommand) (Te
 		return Term{}, err
 	}
 	var stored Term
-	err = s.repository.Within(ctx, located.TermBaseID, func(w Writer) error {
+	err = s.repository.Within(ctx, located.TermBaseID, actor.ID, func(w Writer) error {
 		current, err := w.Term(ctx, in.ID)
 		if err != nil {
 			return err
-		}
-		if current.Version != in.ExpectedVersion {
-			return &biz.Error{Code: biz.CodeConflict, Message: "Term version changed"}
 		}
 		if in.Remove {
 			if err = w.Remove(ctx, current); err != nil {
 				return err
 			}
-			// The existing response reports the removed term itself, so the caller still sees which
+			// The response reports the removed term itself, so the caller still sees which
 			// entry is gone rather than an empty identifier.
 			stored = current
 			return w.Touch(ctx)
 		}
+		if current.Source != in.Draft.Source {
+			// A renamed term starts a new natural group. Its old records are deleted in this
+			// transaction; they are never rewritten into the new key as if they had always
+			// carried the new text.
+			if err = requireFreeSource(ctx, w, in.Draft.Source); err != nil {
+				return err
+			}
+			if err = w.Remove(ctx, current); err != nil {
+				return err
+			}
+			if stored, err = w.Add(ctx, in.Draft, actor.Name, current.SourceProjectName); err != nil {
+				return err
+			}
+			return w.Touch(ctx)
+		}
 		next := current
-		// An edit rewrites the text, the tip and the byline; origin, creation time and the bank stay.
-		next.Source, next.Target, next.Tip = in.Draft.Source, in.Draft.Target, in.Draft.Tip
-		next.LastEditorName = actor.Name
+		// A same-source edit appends the new text, tip and type; the natural key and
+		// creation provenance of the group stay.
+		next.Target, next.Tip, next.Type = in.Draft.Target, in.Draft.Tip, in.Draft.Type
+		next.CreatorName = actor.Name
 		if stored, err = w.Store(ctx, next); err != nil {
 			return err
 		}
@@ -262,11 +306,17 @@ func (s *Service) Edit(ctx context.Context, actor biz.Actor, in EditCommand) (Te
 	return stored, nil
 }
 
-// Merge is also the automation submission command; it consumes an already bound Writer.
-func Merge(ctx context.Context, w Writer, proposals []Draft) (MergeResult, error) {
+// Merge is also the automation submission command; it consumes an already bound Writer. The
+// writer's transaction already names the real actor who confirmed the proposals. Automated
+// records keep "AI" as the display creator.
+func Merge(ctx context.Context, w Writer, proposals []Draft, projectID int64) (MergeResult, error) {
 	out := MergeResult{Added: []Term{}, Conflicts: []Conflict{}}
 	if len(proposals) == 0 {
 		return out, nil
+	}
+	name, err := w.SourceProjectName(ctx, projectID)
+	if err != nil {
+		return MergeResult{}, err
 	}
 	existing, err := w.All(ctx)
 	if err != nil {
@@ -289,7 +339,7 @@ func Merge(ctx context.Context, w Writer, proposals []Draft) (MergeResult, error
 			}
 			continue
 		}
-		added, err := w.Add(ctx, proposal, 1, "AI")
+		added, err := w.Add(ctx, proposal, "AI", name)
 		if err != nil {
 			return MergeResult{}, err
 		}

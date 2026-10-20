@@ -11,8 +11,6 @@ const (
 	Label = "role"
 	// FieldID holds the string denoting the id field in the database.
 	FieldID = "id"
-	// FieldScope holds the string denoting the scope field in the database.
-	FieldScope = "scope"
 	// FieldTeamID holds the string denoting the team_id field in the database.
 	FieldTeamID = "team_id"
 	// FieldProjectID holds the string denoting the project_id field in the database.
@@ -26,13 +24,12 @@ const (
 	// FieldVersion holds the string denoting the version field in the database.
 	FieldVersion = "version"
 	// Table holds the table name of the role in the database.
-	Table = "roles"
+	Table = "role"
 )
 
 // Columns holds all SQL columns for role fields.
 var Columns = []string{
 	FieldID,
-	FieldScope,
 	FieldTeamID,
 	FieldProjectID,
 	FieldTemplateCode,
@@ -62,11 +59,6 @@ type OrderOption func(*sql.Selector)
 // ByID orders the results by the id field.
 func ByID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldID, opts...).ToFunc()
-}
-
-// ByScope orders the results by the scope field.
-func ByScope(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldScope, opts...).ToFunc()
 }
 
 // ByTeamID orders the results by the team_id field.

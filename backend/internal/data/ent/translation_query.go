@@ -265,12 +265,12 @@ func (_q *TranslationQuery) Clone() *TranslationQuery {
 // Example:
 //
 //	var v []struct {
-//		ProjectID int64 `json:"project_id,omitempty"`
+//		SourceID int64 `json:"source_id,omitempty"`
 //		Count int `json:"count,omitempty"`
 //	}
 //
 //	client.Translation.Query().
-//		GroupBy(translation.FieldProjectID).
+//		GroupBy(translation.FieldSourceID).
 //		Aggregate(ent.Count()).
 //		Scan(ctx, &v)
 func (_q *TranslationQuery) GroupBy(field string, fields ...string) *TranslationGroupBy {
@@ -288,11 +288,11 @@ func (_q *TranslationQuery) GroupBy(field string, fields ...string) *Translation
 // Example:
 //
 //	var v []struct {
-//		ProjectID int64 `json:"project_id,omitempty"`
+//		SourceID int64 `json:"source_id,omitempty"`
 //	}
 //
 //	client.Translation.Query().
-//		Select(translation.FieldProjectID).
+//		Select(translation.FieldSourceID).
 //		Scan(ctx, &v)
 func (_q *TranslationQuery) Select(fields ...string) *TranslationSelect {
 	_q.ctx.Fields = append(_q.ctx.Fields, fields...)

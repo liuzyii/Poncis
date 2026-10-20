@@ -4,7 +4,6 @@ package membershiprequest
 
 import (
 	"poncis/backend/internal/data/ent/predicate"
-	"time"
 
 	"entgo.io/ent/dialect/sql"
 )
@@ -74,11 +73,6 @@ func CreatedBy(v int64) predicate.MembershipRequest {
 	return predicate.MembershipRequest(sql.FieldEQ(FieldCreatedBy, v))
 }
 
-// CreatorNameSnapshot applies equality check predicate on the "creator_name_snapshot" field. It's identical to CreatorNameSnapshotEQ.
-func CreatorNameSnapshot(v string) predicate.MembershipRequest {
-	return predicate.MembershipRequest(sql.FieldEQ(FieldCreatorNameSnapshot, v))
-}
-
 // RoleID applies equality check predicate on the "role_id" field. It's identical to RoleIDEQ.
 func RoleID(v int64) predicate.MembershipRequest {
 	return predicate.MembershipRequest(sql.FieldEQ(FieldRoleID, v))
@@ -95,22 +89,17 @@ func Version(v int64) predicate.MembershipRequest {
 }
 
 // CreatedAt applies equality check predicate on the "created_at" field. It's identical to CreatedAtEQ.
-func CreatedAt(v time.Time) predicate.MembershipRequest {
+func CreatedAt(v int64) predicate.MembershipRequest {
 	return predicate.MembershipRequest(sql.FieldEQ(FieldCreatedAt, v))
 }
 
 // ExpiresAt applies equality check predicate on the "expires_at" field. It's identical to ExpiresAtEQ.
-func ExpiresAt(v time.Time) predicate.MembershipRequest {
+func ExpiresAt(v int64) predicate.MembershipRequest {
 	return predicate.MembershipRequest(sql.FieldEQ(FieldExpiresAt, v))
 }
 
-// DecidedBy applies equality check predicate on the "decided_by" field. It's identical to DecidedByEQ.
-func DecidedBy(v int64) predicate.MembershipRequest {
-	return predicate.MembershipRequest(sql.FieldEQ(FieldDecidedBy, v))
-}
-
 // DecidedAt applies equality check predicate on the "decided_at" field. It's identical to DecidedAtEQ.
-func DecidedAt(v time.Time) predicate.MembershipRequest {
+func DecidedAt(v int64) predicate.MembershipRequest {
 	return predicate.MembershipRequest(sql.FieldEQ(FieldDecidedAt, v))
 }
 
@@ -299,71 +288,6 @@ func CreatedByLTE(v int64) predicate.MembershipRequest {
 	return predicate.MembershipRequest(sql.FieldLTE(FieldCreatedBy, v))
 }
 
-// CreatorNameSnapshotEQ applies the EQ predicate on the "creator_name_snapshot" field.
-func CreatorNameSnapshotEQ(v string) predicate.MembershipRequest {
-	return predicate.MembershipRequest(sql.FieldEQ(FieldCreatorNameSnapshot, v))
-}
-
-// CreatorNameSnapshotNEQ applies the NEQ predicate on the "creator_name_snapshot" field.
-func CreatorNameSnapshotNEQ(v string) predicate.MembershipRequest {
-	return predicate.MembershipRequest(sql.FieldNEQ(FieldCreatorNameSnapshot, v))
-}
-
-// CreatorNameSnapshotIn applies the In predicate on the "creator_name_snapshot" field.
-func CreatorNameSnapshotIn(vs ...string) predicate.MembershipRequest {
-	return predicate.MembershipRequest(sql.FieldIn(FieldCreatorNameSnapshot, vs...))
-}
-
-// CreatorNameSnapshotNotIn applies the NotIn predicate on the "creator_name_snapshot" field.
-func CreatorNameSnapshotNotIn(vs ...string) predicate.MembershipRequest {
-	return predicate.MembershipRequest(sql.FieldNotIn(FieldCreatorNameSnapshot, vs...))
-}
-
-// CreatorNameSnapshotGT applies the GT predicate on the "creator_name_snapshot" field.
-func CreatorNameSnapshotGT(v string) predicate.MembershipRequest {
-	return predicate.MembershipRequest(sql.FieldGT(FieldCreatorNameSnapshot, v))
-}
-
-// CreatorNameSnapshotGTE applies the GTE predicate on the "creator_name_snapshot" field.
-func CreatorNameSnapshotGTE(v string) predicate.MembershipRequest {
-	return predicate.MembershipRequest(sql.FieldGTE(FieldCreatorNameSnapshot, v))
-}
-
-// CreatorNameSnapshotLT applies the LT predicate on the "creator_name_snapshot" field.
-func CreatorNameSnapshotLT(v string) predicate.MembershipRequest {
-	return predicate.MembershipRequest(sql.FieldLT(FieldCreatorNameSnapshot, v))
-}
-
-// CreatorNameSnapshotLTE applies the LTE predicate on the "creator_name_snapshot" field.
-func CreatorNameSnapshotLTE(v string) predicate.MembershipRequest {
-	return predicate.MembershipRequest(sql.FieldLTE(FieldCreatorNameSnapshot, v))
-}
-
-// CreatorNameSnapshotContains applies the Contains predicate on the "creator_name_snapshot" field.
-func CreatorNameSnapshotContains(v string) predicate.MembershipRequest {
-	return predicate.MembershipRequest(sql.FieldContains(FieldCreatorNameSnapshot, v))
-}
-
-// CreatorNameSnapshotHasPrefix applies the HasPrefix predicate on the "creator_name_snapshot" field.
-func CreatorNameSnapshotHasPrefix(v string) predicate.MembershipRequest {
-	return predicate.MembershipRequest(sql.FieldHasPrefix(FieldCreatorNameSnapshot, v))
-}
-
-// CreatorNameSnapshotHasSuffix applies the HasSuffix predicate on the "creator_name_snapshot" field.
-func CreatorNameSnapshotHasSuffix(v string) predicate.MembershipRequest {
-	return predicate.MembershipRequest(sql.FieldHasSuffix(FieldCreatorNameSnapshot, v))
-}
-
-// CreatorNameSnapshotEqualFold applies the EqualFold predicate on the "creator_name_snapshot" field.
-func CreatorNameSnapshotEqualFold(v string) predicate.MembershipRequest {
-	return predicate.MembershipRequest(sql.FieldEqualFold(FieldCreatorNameSnapshot, v))
-}
-
-// CreatorNameSnapshotContainsFold applies the ContainsFold predicate on the "creator_name_snapshot" field.
-func CreatorNameSnapshotContainsFold(v string) predicate.MembershipRequest {
-	return predicate.MembershipRequest(sql.FieldContainsFold(FieldCreatorNameSnapshot, v))
-}
-
 // RoleIDEQ applies the EQ predicate on the "role_id" field.
 func RoleIDEQ(v int64) predicate.MembershipRequest {
 	return predicate.MembershipRequest(sql.FieldEQ(FieldRoleID, v))
@@ -540,42 +464,42 @@ func VersionNotNil() predicate.MembershipRequest {
 }
 
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.
-func CreatedAtEQ(v time.Time) predicate.MembershipRequest {
+func CreatedAtEQ(v int64) predicate.MembershipRequest {
 	return predicate.MembershipRequest(sql.FieldEQ(FieldCreatedAt, v))
 }
 
 // CreatedAtNEQ applies the NEQ predicate on the "created_at" field.
-func CreatedAtNEQ(v time.Time) predicate.MembershipRequest {
+func CreatedAtNEQ(v int64) predicate.MembershipRequest {
 	return predicate.MembershipRequest(sql.FieldNEQ(FieldCreatedAt, v))
 }
 
 // CreatedAtIn applies the In predicate on the "created_at" field.
-func CreatedAtIn(vs ...time.Time) predicate.MembershipRequest {
+func CreatedAtIn(vs ...int64) predicate.MembershipRequest {
 	return predicate.MembershipRequest(sql.FieldIn(FieldCreatedAt, vs...))
 }
 
 // CreatedAtNotIn applies the NotIn predicate on the "created_at" field.
-func CreatedAtNotIn(vs ...time.Time) predicate.MembershipRequest {
+func CreatedAtNotIn(vs ...int64) predicate.MembershipRequest {
 	return predicate.MembershipRequest(sql.FieldNotIn(FieldCreatedAt, vs...))
 }
 
 // CreatedAtGT applies the GT predicate on the "created_at" field.
-func CreatedAtGT(v time.Time) predicate.MembershipRequest {
+func CreatedAtGT(v int64) predicate.MembershipRequest {
 	return predicate.MembershipRequest(sql.FieldGT(FieldCreatedAt, v))
 }
 
 // CreatedAtGTE applies the GTE predicate on the "created_at" field.
-func CreatedAtGTE(v time.Time) predicate.MembershipRequest {
+func CreatedAtGTE(v int64) predicate.MembershipRequest {
 	return predicate.MembershipRequest(sql.FieldGTE(FieldCreatedAt, v))
 }
 
 // CreatedAtLT applies the LT predicate on the "created_at" field.
-func CreatedAtLT(v time.Time) predicate.MembershipRequest {
+func CreatedAtLT(v int64) predicate.MembershipRequest {
 	return predicate.MembershipRequest(sql.FieldLT(FieldCreatedAt, v))
 }
 
 // CreatedAtLTE applies the LTE predicate on the "created_at" field.
-func CreatedAtLTE(v time.Time) predicate.MembershipRequest {
+func CreatedAtLTE(v int64) predicate.MembershipRequest {
 	return predicate.MembershipRequest(sql.FieldLTE(FieldCreatedAt, v))
 }
 
@@ -590,132 +514,82 @@ func CreatedAtNotNil() predicate.MembershipRequest {
 }
 
 // ExpiresAtEQ applies the EQ predicate on the "expires_at" field.
-func ExpiresAtEQ(v time.Time) predicate.MembershipRequest {
+func ExpiresAtEQ(v int64) predicate.MembershipRequest {
 	return predicate.MembershipRequest(sql.FieldEQ(FieldExpiresAt, v))
 }
 
 // ExpiresAtNEQ applies the NEQ predicate on the "expires_at" field.
-func ExpiresAtNEQ(v time.Time) predicate.MembershipRequest {
+func ExpiresAtNEQ(v int64) predicate.MembershipRequest {
 	return predicate.MembershipRequest(sql.FieldNEQ(FieldExpiresAt, v))
 }
 
 // ExpiresAtIn applies the In predicate on the "expires_at" field.
-func ExpiresAtIn(vs ...time.Time) predicate.MembershipRequest {
+func ExpiresAtIn(vs ...int64) predicate.MembershipRequest {
 	return predicate.MembershipRequest(sql.FieldIn(FieldExpiresAt, vs...))
 }
 
 // ExpiresAtNotIn applies the NotIn predicate on the "expires_at" field.
-func ExpiresAtNotIn(vs ...time.Time) predicate.MembershipRequest {
+func ExpiresAtNotIn(vs ...int64) predicate.MembershipRequest {
 	return predicate.MembershipRequest(sql.FieldNotIn(FieldExpiresAt, vs...))
 }
 
 // ExpiresAtGT applies the GT predicate on the "expires_at" field.
-func ExpiresAtGT(v time.Time) predicate.MembershipRequest {
+func ExpiresAtGT(v int64) predicate.MembershipRequest {
 	return predicate.MembershipRequest(sql.FieldGT(FieldExpiresAt, v))
 }
 
 // ExpiresAtGTE applies the GTE predicate on the "expires_at" field.
-func ExpiresAtGTE(v time.Time) predicate.MembershipRequest {
+func ExpiresAtGTE(v int64) predicate.MembershipRequest {
 	return predicate.MembershipRequest(sql.FieldGTE(FieldExpiresAt, v))
 }
 
 // ExpiresAtLT applies the LT predicate on the "expires_at" field.
-func ExpiresAtLT(v time.Time) predicate.MembershipRequest {
+func ExpiresAtLT(v int64) predicate.MembershipRequest {
 	return predicate.MembershipRequest(sql.FieldLT(FieldExpiresAt, v))
 }
 
 // ExpiresAtLTE applies the LTE predicate on the "expires_at" field.
-func ExpiresAtLTE(v time.Time) predicate.MembershipRequest {
+func ExpiresAtLTE(v int64) predicate.MembershipRequest {
 	return predicate.MembershipRequest(sql.FieldLTE(FieldExpiresAt, v))
 }
 
-// DecidedByEQ applies the EQ predicate on the "decided_by" field.
-func DecidedByEQ(v int64) predicate.MembershipRequest {
-	return predicate.MembershipRequest(sql.FieldEQ(FieldDecidedBy, v))
-}
-
-// DecidedByNEQ applies the NEQ predicate on the "decided_by" field.
-func DecidedByNEQ(v int64) predicate.MembershipRequest {
-	return predicate.MembershipRequest(sql.FieldNEQ(FieldDecidedBy, v))
-}
-
-// DecidedByIn applies the In predicate on the "decided_by" field.
-func DecidedByIn(vs ...int64) predicate.MembershipRequest {
-	return predicate.MembershipRequest(sql.FieldIn(FieldDecidedBy, vs...))
-}
-
-// DecidedByNotIn applies the NotIn predicate on the "decided_by" field.
-func DecidedByNotIn(vs ...int64) predicate.MembershipRequest {
-	return predicate.MembershipRequest(sql.FieldNotIn(FieldDecidedBy, vs...))
-}
-
-// DecidedByGT applies the GT predicate on the "decided_by" field.
-func DecidedByGT(v int64) predicate.MembershipRequest {
-	return predicate.MembershipRequest(sql.FieldGT(FieldDecidedBy, v))
-}
-
-// DecidedByGTE applies the GTE predicate on the "decided_by" field.
-func DecidedByGTE(v int64) predicate.MembershipRequest {
-	return predicate.MembershipRequest(sql.FieldGTE(FieldDecidedBy, v))
-}
-
-// DecidedByLT applies the LT predicate on the "decided_by" field.
-func DecidedByLT(v int64) predicate.MembershipRequest {
-	return predicate.MembershipRequest(sql.FieldLT(FieldDecidedBy, v))
-}
-
-// DecidedByLTE applies the LTE predicate on the "decided_by" field.
-func DecidedByLTE(v int64) predicate.MembershipRequest {
-	return predicate.MembershipRequest(sql.FieldLTE(FieldDecidedBy, v))
-}
-
-// DecidedByIsNil applies the IsNil predicate on the "decided_by" field.
-func DecidedByIsNil() predicate.MembershipRequest {
-	return predicate.MembershipRequest(sql.FieldIsNull(FieldDecidedBy))
-}
-
-// DecidedByNotNil applies the NotNil predicate on the "decided_by" field.
-func DecidedByNotNil() predicate.MembershipRequest {
-	return predicate.MembershipRequest(sql.FieldNotNull(FieldDecidedBy))
-}
-
 // DecidedAtEQ applies the EQ predicate on the "decided_at" field.
-func DecidedAtEQ(v time.Time) predicate.MembershipRequest {
+func DecidedAtEQ(v int64) predicate.MembershipRequest {
 	return predicate.MembershipRequest(sql.FieldEQ(FieldDecidedAt, v))
 }
 
 // DecidedAtNEQ applies the NEQ predicate on the "decided_at" field.
-func DecidedAtNEQ(v time.Time) predicate.MembershipRequest {
+func DecidedAtNEQ(v int64) predicate.MembershipRequest {
 	return predicate.MembershipRequest(sql.FieldNEQ(FieldDecidedAt, v))
 }
 
 // DecidedAtIn applies the In predicate on the "decided_at" field.
-func DecidedAtIn(vs ...time.Time) predicate.MembershipRequest {
+func DecidedAtIn(vs ...int64) predicate.MembershipRequest {
 	return predicate.MembershipRequest(sql.FieldIn(FieldDecidedAt, vs...))
 }
 
 // DecidedAtNotIn applies the NotIn predicate on the "decided_at" field.
-func DecidedAtNotIn(vs ...time.Time) predicate.MembershipRequest {
+func DecidedAtNotIn(vs ...int64) predicate.MembershipRequest {
 	return predicate.MembershipRequest(sql.FieldNotIn(FieldDecidedAt, vs...))
 }
 
 // DecidedAtGT applies the GT predicate on the "decided_at" field.
-func DecidedAtGT(v time.Time) predicate.MembershipRequest {
+func DecidedAtGT(v int64) predicate.MembershipRequest {
 	return predicate.MembershipRequest(sql.FieldGT(FieldDecidedAt, v))
 }
 
 // DecidedAtGTE applies the GTE predicate on the "decided_at" field.
-func DecidedAtGTE(v time.Time) predicate.MembershipRequest {
+func DecidedAtGTE(v int64) predicate.MembershipRequest {
 	return predicate.MembershipRequest(sql.FieldGTE(FieldDecidedAt, v))
 }
 
 // DecidedAtLT applies the LT predicate on the "decided_at" field.
-func DecidedAtLT(v time.Time) predicate.MembershipRequest {
+func DecidedAtLT(v int64) predicate.MembershipRequest {
 	return predicate.MembershipRequest(sql.FieldLT(FieldDecidedAt, v))
 }
 
 // DecidedAtLTE applies the LTE predicate on the "decided_at" field.
-func DecidedAtLTE(v time.Time) predicate.MembershipRequest {
+func DecidedAtLTE(v int64) predicate.MembershipRequest {
 	return predicate.MembershipRequest(sql.FieldLTE(FieldDecidedAt, v))
 }
 

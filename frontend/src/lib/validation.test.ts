@@ -1,5 +1,6 @@
+// @vitest-environment node
 import { expect, it } from "vitest";
-import { characterLimitError, nameError, newPasswordError } from "./validation";
+import { characterLimitError, confirmPasswordError, currentPasswordError, nameError, newPasswordError } from "./validation";
 
 it.each(["a", "中", "🙂"])("counts %s as one display-name character", character => {
   expect(nameError(character.repeat(100))).toBeUndefined();
@@ -33,4 +34,16 @@ it.each<[string, boolean]>([
   ["ａｂｃ123", false],
 ])("checks visible ASCII characters and length for %j", (password, expected) => {
   expect(newPasswordError(password) === undefined).toBe(expected);
+});
+
+it("keeps the current password policy separate from the new-password policy", () => {
+  expect(currentPasswordError("")).toBe("请输入密码。");
+  expect(currentPasswordError(" x ")).toBeUndefined();
+  expect(currentPasswordError("字".repeat(342))).toBe("密码过长，请检查输入。");
+});
+
+it("requires a matching confirmation for a new password", () => {
+  expect(confirmPasswordError("", "new-pass")).toBe("请再输入一次新密码。");
+  expect(confirmPasswordError("different", "new-pass")).toBe("两次输入的新密码不一致。");
+  expect(confirmPasswordError("new-pass", "new-pass")).toBeUndefined();
 });

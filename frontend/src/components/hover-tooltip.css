@@ -1,0 +1,17 @@
+.hover-tooltip { display: inline-flex; min-width: 0; max-width: 100%; }
+.hover-tooltip-content {
+  position: fixed;
+  z-index: var(--layer-select);
+  width: max-content;
+  max-width: min(320px, calc(100vw - 24px));
+  padding: var(--space-3);
+  border: 1px solid var(--input-line);
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-md);
+  color: var(--secondary-text-color);
+  font-family: var(--font-ui);
+  font-size: var(--text-list-meta);
+  line-height: var(--leading-body);
+  overflow-wrap: anywhere;
+}
