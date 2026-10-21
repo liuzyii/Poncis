@@ -34,10 +34,6 @@ func verifySourceOrdering(t *testing.T, ctx context.Context, pool *pgxpool.Pool,
 	if err != nil {
 		t.Fatal(err)
 	}
-	documents, err := editing.NewDocumentService(repo)
-	if err != nil {
-		t.Fatal(err)
-	}
 	actor := biz.Actor{ID: actorID}
 	checkOrder := func(expected []int64) []editing.Source {
 		t.Helper()
@@ -55,7 +51,7 @@ func verifySourceOrdering(t *testing.T, ctx context.Context, pool *pgxpool.Pool,
 		}
 		return rows
 	}
-	inserted, err := documents.AddSource(ctx, actor, editing.SourceDraft{PageID: pageID, Source: editing.Source{Raw: "inserted fifth", Order: 5}})
+	inserted, err := edits.AddSource(ctx, actor, editing.SourceDraft{PageID: pageID, Source: editing.Source{Raw: "inserted fifth", Order: 5}})
 	if err != nil || inserted.Order != 5 {
 		t.Fatalf("insert did not return logical position 5: %+v, %v", inserted, err)
 	}
@@ -84,7 +80,7 @@ func verifySourceOrdering(t *testing.T, ctx context.Context, pool *pgxpool.Pool,
 	}
 	expected = append(append([]int64{}, ids...), inserted.ID)
 	checkOrder(expected)
-	appended, err := documents.AddSource(ctx, actor, editing.SourceDraft{PageID: pageID, Source: editing.Source{Raw: "append without explicit position"}})
+	appended, err := edits.AddSource(ctx, actor, editing.SourceDraft{PageID: pageID, Source: editing.Source{Raw: "append without explicit position"}})
 	if err != nil || appended.Order != 8 {
 		t.Fatalf("unspecified position did not append: %+v, %v", appended, err)
 	}
@@ -130,7 +126,7 @@ func verifySourceOrdering(t *testing.T, ctx context.Context, pool *pgxpool.Pool,
 			t.Fatal("invalid source positions left partial changes", err)
 		}
 	}
-	if err = documents.DeleteSource(ctx, actor, insertedID); err != nil {
+	if err = edits.DeleteSource(ctx, actor, insertedID); err != nil {
 		t.Fatal("delete inserted original", err)
 	}
 	wantBulk = []int64{bulkIDs[2], bulkIDs[0], bulkIDs[1]}
@@ -147,7 +143,7 @@ func verifySourceOrdering(t *testing.T, ctx context.Context, pool *pgxpool.Pool,
 	if err != nil {
 		t.Fatal(err)
 	}
-	parallelDocuments, err := editing.NewDocumentService(parallelRepository)
+	parallelDocuments, err := editing.NewService(parallelRepository)
 	if err != nil {
 		t.Fatal(err)
 	}

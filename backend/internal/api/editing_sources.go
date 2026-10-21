@@ -74,5 +74,5 @@ func proofDTO(value editing.Proof) proofResponse {
 }
 
 func (a *API) deleteSource(c *gin.Context) (any, error) {
-	return nil, a.Documents.DeleteSource(c.Request.Context(), biz.Actor{ID: actor(c).ID}, requestID(c.Param("id")))
+	return nil, a.Editing.DeleteSource(c.Request.Context(), biz.Actor{ID: actor(c).ID}, requestID(c.Param("id")))
 }

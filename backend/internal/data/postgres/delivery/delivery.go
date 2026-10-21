@@ -246,12 +246,7 @@ func (w *assetWriter) UploadAdmission(ctx context.Context, projectID int64, excl
 // CreateUpload assigns a database identifier and stores the asset prepared by the business command.
 func (w *assetWriter) CreateUpload(ctx context.Context, value delivery.Asset) (delivery.Asset, error) {
 	client := postgres.ORM(w.tx)
-	id, err := postgres.NextID(ctx, w.tx)
-	if err != nil {
-		return delivery.Asset{}, err
-	}
 	row, err := client.Asset.Create().
-		SetID(id).
 		SetProjectID(value.ProjectID).
 		SetPurpose(value.Purpose).
 		SetName(value.Name).
@@ -587,15 +582,14 @@ func (w *exportWriter) CreateExport(ctx context.Context, projectID int64, actorI
 		return delivery.ExportTask{}, postgres.ErrInvalid("Export output path required")
 	}
 	projectRow, err := postgres.ORM(w.tx).Project.Query().Where(project.IDEQ(projectID)).
-		Select(project.FieldProjectSetID, project.FieldName).Only(ctx)
+		Select(project.FieldProjectSetID).Only(ctx)
 	if err != nil {
 		return delivery.ExportTask{}, err
 	}
 	scope, pageID := "project", int64(0)
-	name := projectRow.Name
 	if in.ScopePageID != nil {
 		pageRow, pageErr := postgres.ORM(w.tx).Page.Query().Where(page.IDEQ(*in.ScopePageID), page.ProjectIDEQ(projectID)).
-			Select(page.FieldDisplayName, page.FieldName, page.FieldKind).Only(ctx)
+			Select(page.FieldKind).Only(ctx)
 		if pageErr != nil {
 			return delivery.ExportTask{}, pageErr
 		}
@@ -603,34 +597,17 @@ func (w *exportWriter) CreateExport(ctx context.Context, projectID int64, actorI
 			return delivery.ExportTask{}, postgres.ErrInvalid("Export requires an image or text page")
 		}
 		scope, pageID = "page", *in.ScopePageID
-		name = pageRow.DisplayName
-		if name == "" {
-			name = pageRow.Name
-		}
 	}
-	runStore := tasksdata.NewStore(w.tx)
-	runID, err := runStore.CreateRun(ctx, tasks.Record{Kind: tasks.KindExport, Scope: scope,
-		ProjectSetID: projectRow.ProjectSetID, ProjectID: projectID, PageID: pageID, ActorID: actorID, RetryCount: retryCount})
+	runID, receipts, err := tasksdata.Admit(ctx, w.tx, tasks.Admission{Kind: tasks.KindExport, Scope: scope,
+		ProjectSetID: projectRow.ProjectSetID, ProjectID: projectID, PageID: pageID, ActorID: actorID, RetryCount: retryCount,
+		Drafts: []tasks.Draft{{ProjectID: projectID, PageID: pageID}}})
 	if err != nil {
 		return delivery.ExportTask{}, err
 	}
-	if err = runStore.CreateExportDetail(ctx, runID, in.Mode, in.Format, output.Path, 0); err != nil {
+	if err = tasksdata.NewStore(w.tx).CreateExportDetail(ctx, runID, in.Mode, in.Format, output.Path, 0); err != nil {
 		return delivery.ExportTask{}, err
 	}
-	id, err := postgres.NextID(ctx, w.tx)
-	if err != nil {
-		return delivery.ExportTask{}, err
-	}
-	metadata, err := tasksdata.CreateMetadata(ctx, w.tx, tasks.Metadata{ID: id, Kind: tasks.KindExport, ProjectID: projectID,
-		InitiatedBy: actorID, RetryCount: retryCount})
-	if err != nil {
-		return delivery.ExportTask{}, err
-	}
-	if err = runStore.BindTask(ctx, runID, 0,
-		tasks.Target{TaskID: id, ProjectID: projectID, PageID: pageID, Name: name}, ""); err != nil {
-		return delivery.ExportTask{}, err
-	}
-	return delivery.ExportTask{Base: metadata, ScopePageID: in.ScopePageID, Mode: in.Mode, Format: in.Format}, nil
+	return delivery.ExportTask{Base: receipts[0], ScopePageID: in.ScopePageID, Mode: in.Mode, Format: in.Format}, nil
 }
 
 // EnqueueExport inserts the worker job in the same transaction as the task row.
@@ -688,10 +665,7 @@ func (w *exportWriter) CompleteExport(ctx context.Context, value delivery.Export
 	if err != nil {
 		return delivery.ExportTask{}, err
 	}
-	if runID.RunID == nil {
-		return delivery.ExportTask{}, postgres.ErrInvalid("Export task has no work run")
-	}
-	if _, err = client.ExportRun.Update().Where(exportrun.IDEQ(*runID.RunID)).
+	if _, err = client.ExportRun.Update().Where(exportrun.IDEQ(runID.RunID)).
 		SetArtifactAssetID(artifactRow.ID).Save(ctx); err != nil {
 		return delivery.ExportTask{}, err
 	}

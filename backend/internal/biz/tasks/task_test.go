@@ -7,24 +7,28 @@ import (
 	"poncis/backend/internal/biz"
 )
 
-func TestRecordRequiresDistinctTargetsInItsAdmittedScope(t *testing.T) {
-	if err := (Record{Kind: KindExport, Scope: "project", ProjectID: 2, ActorID: 7,
-		Targets: []Target{{TaskID: 10, ProjectID: 2}}}).Validate(); err != nil {
-		t.Fatal("project export must not require a page target", err)
+func TestAdmissionChecksScopeAndInitialState(t *testing.T) {
+	if err := (Admission{Kind: KindExport, Scope: "project", ProjectID: 2, ActorID: 7,
+		Drafts: []Draft{{ProjectID: 2}}}).Validate(); err != nil {
+		t.Fatal("project export requires no page", err)
 	}
-	record := Record{Kind: KindAnalysis, Scope: "page", ProjectID: 2, PageID: 3, ActorID: 7,
-		Targets: []Target{{TaskID: 10, ProjectID: 2, PageID: 3}}}
-	if err := record.Validate(); err != nil {
+	admission := Admission{Kind: KindAnalysis, Scope: "page", ProjectID: 2, PageID: 3, ActorID: 7,
+		Drafts: []Draft{{ProjectID: 2, PageID: 3}}}
+	if err := admission.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	record.Targets = append(record.Targets, record.Targets[0])
-	if err := record.Validate(); err == nil {
-		t.Fatal("one receipt was admitted twice")
-	}
-	record.Targets = record.Targets[:1]
-	record.Targets[0].PageID = 4
-	if err := record.Validate(); err == nil {
+	admission.Drafts[0].PageID = 4
+	if err := admission.Validate(); err == nil {
 		t.Fatal("target escaped its admitted page")
+	}
+	admission.Drafts[0].PageID, admission.Drafts[0].SkipReason = 3, biz.ReasonNoSavedOriginalText
+	if err := admission.Validate(); err == nil {
+		t.Fatal("page inference cannot start completed")
+	}
+	admission = Admission{Kind: KindTerms, Scope: "project", ProjectID: 2, ActorID: 7,
+		Drafts: []Draft{{ProjectID: 2, SkipReason: biz.ReasonNoSavedOriginalText}}}
+	if err := admission.Validate(); err != nil {
+		t.Fatal("empty chapter skip was refused", err)
 	}
 }
 
@@ -59,7 +63,7 @@ func (t permissionTask) Actions(ctx ActionContext) Actions {
 }
 
 func TestGroupActionsUseCompleteScopeAndSeparateExecutionFromCancellation(t *testing.T) {
-	factory := func(base Metadata, _ string) (Task, error) { return permissionTask{base}, nil }
+	factory := func(base Metadata) (Task, error) { return permissionTask{base}, nil }
 	access := Access{Actor: biz.Actor{ID: 7}, Projects: map[int64]Permissions{
 		1: {Read: true, Source: true, Prefill: true},
 		2: {Read: true, Prefill: true},

@@ -36,17 +36,26 @@ type workflowFixture struct {
 	finishOnCheck bool
 	taskJobs      int
 	taskBatchJobs int
-	groups        []tasks.Record
+	groups        []tasks.Admission
 	groupError    error
 	createdTasks  []PrefillTask
 }
 
-func (f *workflowFixture) RecordWorkRun(_ context.Context, record tasks.Record) (int64, error) {
+func (f *workflowFixture) Admit(_ context.Context, admission tasks.Admission) (int64, []tasks.Metadata, error) {
 	if f.groupError != nil {
-		return 0, f.groupError
+		return 0, nil, f.groupError
 	}
-	f.groups = append(f.groups, record)
-	return 1, nil
+	f.groups = append(f.groups, admission)
+	receipts := make([]tasks.Metadata, 0, len(admission.Drafts))
+	for _, draft := range admission.Drafts {
+		metadata := tasks.Base{ID: max(int64(29), f.task.ID) + int64(len(f.createdTasks)+1),
+			Kind: admission.Kind, ProjectID: draft.ProjectID, InitiatedBy: admission.ActorID, RetryCount: admission.RetryCount, Status: "queued"}
+		f.input = Input{PageID: draft.PageID}
+		f.createdTasks = append(f.createdTasks, PrefillTask{Base: metadata, PageID: draft.PageID})
+		f.analysis = AnalysisTask{Base: metadata, PageID: draft.PageID, Mode: "text", Scope: admission.Scope}
+		receipts = append(receipts, metadata)
+	}
+	return 1, receipts, nil
 }
 
 func (f *workflowFixture) Within(ctx context.Context, run func(Writer) error) error {
@@ -82,13 +91,6 @@ func (f *workflowFixture) LiveSources(context.Context, int64) ([]editing.Source,
 }
 func (f *workflowFixture) CaptureContext(context.Context, int64, int64) (TranslationContext, []TermReference, error) {
 	return TranslationContext{}, nil, nil
-}
-func (f *workflowFixture) CreateTask(_ context.Context, projectID, pageID, actorID int64, retryCount int) (PrefillTask, error) {
-	f.input = Input{PageID: pageID}
-	task := PrefillTask{Base: tasks.Base{ID: max(int64(29), f.task.ID) + int64(len(f.createdTasks)+1),
-		ProjectID: projectID, InitiatedBy: actorID, RetryCount: retryCount, Status: "queued"}, PageID: pageID}
-	f.createdTasks = append(f.createdTasks, task)
-	return task, nil
 }
 func (f *workflowFixture) EnqueueTask(context.Context, int64) error {
 	f.taskJobs++
@@ -239,7 +241,7 @@ func TestPrefillRetryCreatesIndependentTaskAndPreservesGroupScope(t *testing.T) 
 			Scope:  scope}}
 		original := f.task
 		s, _ := NewService(f, nil, nil, nil)
-		ids, groupID, err := s.RetryPrefillBatch(context.Background(), biz.Actor{ID: 9}, []int64{30}, tasks.Record{})
+		ids, groupID, err := s.RetryPrefillBatch(context.Background(), biz.Actor{ID: 9}, []int64{30}, tasks.Admission{})
 		if err != nil || !reflect.DeepEqual(ids, []int64{31}) || groupID != 1 || !reflect.DeepEqual(f.task, original) || len(f.groups) != 1 || f.groups[0].Scope != scope {
 			t.Fatal("retry did not preserve the prior task or create a fresh group", ids, groupID, f.task, f.groups, err)
 		}
@@ -249,8 +251,8 @@ func TestPrefillRetryCreatesIndependentTaskAndPreservesGroupScope(t *testing.T) 
 			t.Fatal("business retry admission inherited execution data or lost its retry count", created, f.groups[0])
 		}
 		wantJobs := 1
-		if f.taskJobs != wantJobs {
-			t.Fatal("retry used result retention to choose its execution path", f.taskJobs)
+		if f.taskBatchJobs != wantJobs {
+			t.Fatal("retry used result retention to choose its execution path", f.taskBatchJobs)
 		}
 	}
 }

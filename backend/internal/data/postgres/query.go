@@ -27,7 +27,6 @@ type Function uint8
 
 const (
 	NowMillis Function = iota
-	NextValue
 	Coalesce
 	Greatest
 	Absolute
@@ -59,8 +58,6 @@ func Call(function Function, arguments ...any) entsql.Querier {
 		switch function {
 		case NowMillis:
 			b.Ident("app").WriteByte('.').Ident("now_ms")
-		case NextValue:
-			b.Ident("pg_catalog").WriteByte('.').Ident("nextval")
 		case Coalesce:
 			b.WriteString("COALESCE")
 		case Greatest:

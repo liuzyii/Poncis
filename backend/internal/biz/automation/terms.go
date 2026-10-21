@@ -11,6 +11,9 @@ import (
 	"poncis/backend/internal/biz/terminology"
 )
 
+// MaxProposedTerms bounds one chapter's model output and its reviewed submission.
+const MaxProposedTerms = 50
+
 // ExtractionWriter contains the reads and commands used when reviewed terminology is saved.
 // Its terminology writer shares the transaction that verifies the chapter's own shared bank.
 type ExtractionWriter interface {
@@ -42,7 +45,7 @@ func (s *TermExtractionService) ApplyTerms(ctx context.Context, actor biz.Actor,
 	if actor.ID <= 0 {
 		return out, &biz.Error{Code: biz.CodeInvalid, Message: "Term author required"}
 	}
-	if baseID <= 0 || len(terms) > 50 {
+	if baseID <= 0 || len(terms) > MaxProposedTerms {
 		return out, &biz.Error{Code: biz.CodeInvalid, Message: "Invalid reviewed terminology"}
 	}
 	for _, draft := range proposals(terms) {
@@ -91,7 +94,7 @@ type validatedTerms struct {
 // Earlier chapter candidates prevent repeats in this batch without becoming approved standards.
 func ValidateProposedTerms(values []ProposedTerm, input TermExtractionInput) (validatedTerms, error) {
 	out := validatedTerms{Proposals: []ProposedTerm{}}
-	if len(values) > 50 {
+	if len(values) > MaxProposedTerms {
 		return out, fmt.Errorf("too many extracted terms")
 	}
 	for _, term := range values {

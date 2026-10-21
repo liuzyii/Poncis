@@ -381,7 +381,7 @@ func TestRecognitionSupplementsExistingEntriesAndSupportsEmptyPages(t *testing.T
 			t.Fatal("accepted exchanged existing identities")
 		}
 	})
-	t.Run("empty supplied originals may remain empty", func(t *testing.T) {
+	t.Run("empty supplied originals still require recognized text", func(t *testing.T) {
 		blankInput := input
 		blankInput.Sources = append([]automation.ProviderSource{}, input.Sources...)
 		blankInput.Sources[0].Content = ""
@@ -395,8 +395,8 @@ func TestRecognitionSupplementsExistingEntriesAndSupportsEmptyPages(t *testing.T
 			response = string(output)
 			before := calls.Load()
 			result, _, err := client.AnalyzePage(ctx, blankInput)
-			if err != nil || len(result.Items) != 1 || result.Items[0].Content == nil || *result.Items[0].Content != "" {
-				t.Fatalf("blank supplied text did not retain an empty result: %+v %v", result, err)
+			if err == nil || len(result.Items) != 0 {
+				t.Fatalf("blank recognition was accepted despite the complete-original contract: %+v %v", result, err)
 			}
 			if calls.Load() != before+1 {
 				t.Fatal("blank recognition caused an implicit provider retry", calls.Load()-before)
@@ -659,7 +659,7 @@ func TestTermExtractionProviderSupportsUntranslatedOriginalAndEmptyGlossary(t *t
 				item := terms["items"].(map[string]any)
 				fields := item["properties"].(map[string]any)
 				raw, translation := fields["raw"].(map[string]any), fields["translation"].(map[string]any)
-				if !body.Text.Format.Strict || item["additionalProperties"] != false || terms["maxItems"] != float64(50) ||
+				if !body.Text.Format.Strict || item["additionalProperties"] != false || terms["maxItems"] != float64(automation.MaxProposedTerms) ||
 					raw["minLength"] != float64(1) || raw["maxLength"] != float64(40) ||
 					translation["type"] != "string" || translation["minLength"] != float64(1) || translation["maxLength"] != float64(40) ||
 					fields["tip"].(map[string]any)["maxLength"] != float64(140) || fields["matched_source"] != nil {

@@ -33,7 +33,7 @@ func verifyTermRedisReceipts(t *testing.T, ctx context.Context, pool *pgxpool.Po
 	id := children[0].ID
 	access := tasks.Access{Actor: biz.Actor{ID: actorID}, TeamID: team,
 		Projects: map[int64]tasks.Permissions{project: {Read: true, Manage: true}}}
-	taskRepo, err := tasksdata.NewTaskRepository(pool, queue)
+	taskRepo, err := tasksdata.NewTaskRepository(pool, queue, taskFactory)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +146,7 @@ func verifyTermRedisReceipts(t *testing.T, ctx context.Context, pool *pgxpool.Po
 	if !errors.As(err, &problem) || problem.Code != biz.CodeUnavailable {
 		t.Fatal("Redis outage became cache miss", err)
 	}
-	brokenTaskRepo, _ := tasksdata.NewTaskRepository(pool, queue)
+	brokenTaskRepo, _ := tasksdata.NewTaskRepository(pool, queue, taskFactory)
 	brokenTasks := taskResultReadService(t, brokenTaskRepo, broken)
 	_, err = brokenTasks.Detail(ctx, access, group, tasks.Filter{})
 	if !errors.As(err, &problem) || problem.Code != biz.CodeUnavailable {

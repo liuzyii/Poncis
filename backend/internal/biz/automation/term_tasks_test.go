@@ -94,19 +94,26 @@ func (f *termTasksFixture) LockProject(_ context.Context, projectID int64) (bool
 func (f *termTasksFixture) TermInput(_ context.Context, projectID int64) (TermExtractionInput, error) {
 	return f.input[projectID], f.inputErrors[projectID]
 }
-func (f *termTasksFixture) NextID(context.Context) (int64, error) { f.next++; return f.next, nil }
-func (f *termTasksFixture) RecordWorkRun(_ context.Context, record tasks.Record) (int64, error) {
-	if len(record.Targets) == 0 {
-		return 0, errors.New("empty targets")
+func (f *termTasksFixture) Admit(_ context.Context, admission tasks.Admission) (int64, []tasks.Metadata, error) {
+	if err := admission.Validate(); err != nil {
+		return 0, nil, err
 	}
 	f.nextGroup++
 	id := f.nextGroup
-	f.groups[id] = TermTaskGroup{ID: id, ProjectSetID: record.ProjectSetID, InitiatedBy: record.ActorID, Scope: record.Scope}
-	return id, nil
-}
-func (f *termTasksFixture) CreateTermTask(_ context.Context, task TermTask) error {
-	f.children = append(f.children, task)
-	return nil
+	f.groups[id] = TermTaskGroup{ID: id, ProjectSetID: admission.ProjectSetID, InitiatedBy: admission.ActorID, Scope: admission.Scope}
+	receipts := make([]tasks.Metadata, 0, len(admission.Drafts))
+	for ordinal, draft := range admission.Drafts {
+		f.next++
+		status := tasks.StatusQueued
+		if draft.SkipReason != "" {
+			status = tasks.StatusSucceeded
+		}
+		metadata := tasks.Base{ID: f.next, Kind: tasks.KindTerms, ProjectID: draft.ProjectID,
+			InitiatedBy: admission.ActorID, RetryCount: admission.RetryCount, Status: status}
+		f.children = append(f.children, TermTask{Base: metadata, GroupID: id, Ordinal: ordinal, SkippedReason: draft.SkipReason})
+		receipts = append(receipts, metadata)
+	}
+	return id, receipts, nil
 }
 func (f *termTasksFixture) LockGroup(_ context.Context, id int64) (TermTaskGroup, error) {
 	return f.groups[id], nil

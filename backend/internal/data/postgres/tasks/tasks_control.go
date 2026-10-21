@@ -98,9 +98,6 @@ func lockWorkRun(ctx context.Context, tx postgres.Tx, access tasks.Access, id in
 			value.counts.Cancelled++
 		}
 	}
-	if _, err := taskModel(tasks.Metadata{Kind: value.kind}, ""); err != nil {
-		return value, err
-	}
 	return value, nil
 }
 
@@ -136,7 +133,7 @@ func (r *TaskRepository) CancelGroup(ctx context.Context, access tasks.Access, i
 		for i, target := range value.targets {
 			projectIDs[i] = target.ProjectID
 		}
-		actions, err := tasks.GroupActions(taskModel, access,
+		actions, err := tasks.GroupActions(r.factory, access,
 			tasks.Group{Kind: value.kind, InitiatedBy: value.actor, Counts: value.counts, Status: tasks.State(value.counts)},
 			tasks.GroupFacts{ProjectIDs: projectIDs, Stopped: value.stopped})
 		if err != nil {

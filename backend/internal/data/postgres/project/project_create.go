@@ -15,14 +15,12 @@ import (
 
 type creationWriter struct {
 	tx      pgx.Tx
-	work    project.Work
+	workID  int64
 	actorID int64
 }
 
 var _ project.CreationRepository = (*ProjectRepository)(nil)
 var _ project.CreationWriter = (*creationWriter)(nil)
-
-func (w *creationWriter) Work() project.Work { return w.work }
 
 // CreateWork writes one work and its single unnamed shared term base in the same transaction.
 func (r *ProjectRepository) CreateWork(ctx context.Context, draft project.WorkDraft) (project.Work, error) {
@@ -39,11 +37,7 @@ func (r *ProjectRepository) CreateWork(ctx context.Context, draft project.WorkDr
 		if err != nil {
 			return err
 		}
-		baseID, err := postgres.NextID(ctx, tx)
-		if err != nil {
-			return err
-		}
-		if _, err = client.TermBase.Create().SetID(baseID).SetProjectSetID(row.ID).Save(ctx); err != nil {
+		if err = client.TermBase.Create().SetProjectSetID(row.ID).Exec(ctx); err != nil {
 			return err
 		}
 		row, err = client.ProjectSet.Query().Where(projectset.IDEQ(row.ID)).Only(ctx)
@@ -63,11 +57,11 @@ func (r *ProjectRepository) CreateWork(ctx context.Context, draft project.WorkDr
 // creating account to the command so each creation edit credits that account explicitly.
 func (r *ProjectRepository) WithinCreation(ctx context.Context, workID int64, actorID int64, command func(project.CreationWriter) error) error {
 	return postgres.StorageError(postgres.InTx(ctx, r.db, func(tx pgx.Tx) error {
-		row, err := postgres.ORM(tx).ProjectSet.Query().Where(projectset.IDEQ(workID)).ForUpdate().Only(ctx)
+		_, err := postgres.ORM(tx).ProjectSet.Query().Where(projectset.IDEQ(workID)).Select(projectset.FieldID).ForUpdate().Only(ctx)
 		if err != nil {
 			return err
 		}
-		return command(&creationWriter{tx: tx, work: workValue(row), actorID: actorID})
+		return command(&creationWriter{tx: tx, workID: workID, actorID: actorID})
 	}))
 }
 
@@ -75,7 +69,7 @@ func (r *ProjectRepository) WithinCreation(ctx context.Context, workID int64, ac
 // chapter back. The database owns status, creation time and version.
 func (w *creationWriter) Create(ctx context.Context, draft project.ChapterDraft) (project.Chapter, error) {
 	created, err := postgres.ORM(w.tx).Project.Create().
-		SetProjectSetID(w.work.ID).
+		SetProjectSetID(w.workID).
 		SetName(draft.Name).
 		SetDescription(draft.Description).
 		Save(ctx)

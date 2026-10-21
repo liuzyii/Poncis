@@ -69,7 +69,7 @@ func TestOriginalExtractionRetainsSavedSourcesAndAddsNewOriginalsInReadingOrder(
 		t.Fatal("extraction lost content, coordinates or mutated provider output", result, raw)
 	}
 	for _, items := range [][]Item{nil, {}, {analysisItem("new", 1, nil, "原文")}} {
-		if err := validateAnalysisResult(AnalysisSnapshot{}, ModelResult{Items: items}); err != nil {
+		if err := (PageAnalysisInput{}).ValidateResult(ModelResult{Items: items}); err != nil {
 			t.Fatal("zero-input pages must allow empty output or discovered originals", err)
 		}
 	}
@@ -103,7 +103,7 @@ func TestOriginalExtractionRejectsIncompleteIdentitiesOrderAndGeometry(t *testin
 		t.Run(tc.name, func(t *testing.T) {
 			item := valid
 			tc.change(&item)
-			if err := validateAnalysisResult(snapshot, ModelResult{Items: []Item{item}}); err == nil {
+			if err := (PageAnalysisInput{Sources: providerSources(snapshot.Sources)}).ValidateResult(ModelResult{Items: []Item{item}}); err == nil {
 				t.Fatal("invalid full-page extraction accepted", item)
 			}
 		})
@@ -128,7 +128,7 @@ func TestOriginalExtractionRejectsIncompleteIdentitiesOrderAndGeometry(t *testin
 	}
 	valid.X, valid.Y = new(0.0), new(1.0)
 	newItem.PositionType = new("outside")
-	if err := validateAnalysisResult(snapshot, ModelResult{Items: []Item{valid, newItem}}); err != nil {
+	if err := (PageAnalysisInput{Sources: providerSources(snapshot.Sources)}).ValidateResult(ModelResult{Items: []Item{valid, newItem}}); err != nil {
 		t.Fatal("boundary positions and mixed saved/new originals rejected", err)
 	}
 }
@@ -222,7 +222,7 @@ func TestAutomationBodyLimitCountsUnicodeCharactersAndPreservesText(t *testing.T
 								item.SourceID = new(sourceID)
 								snapshot = AnalysisSnapshot{Sources: []editing.Source{{ID: sourceID}}}
 							}
-							err = validateAnalysisResult(snapshot, ModelResult{Items: []Item{item}})
+							err = (PageAnalysisInput{Sources: providerSources(snapshot.Sources)}).ValidateResult(ModelResult{Items: []Item{item}})
 						}
 						if (err == nil) != (extra == "") {
 							t.Fatalf("character boundary was applied incorrectly: extra=%q, error=%v", extra, err)

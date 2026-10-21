@@ -100,14 +100,13 @@ func verifyTaskLifecycleClock(t *testing.T, ctx context.Context, pool *pgxpool.P
 	}
 	var created automation.AnalysisTask
 	if err := repository.Within(ctx, func(w automation.Writer) error {
-		var err error
-		created, err = w.CreateAnalysis(ctx, projectID, pageID, actorID, 0)
+		_, receipts, err := w.Admit(ctx, tasks.Admission{Kind: tasks.KindAnalysis, Scope: "page",
+			ProjectID: projectID, PageID: pageID, ActorID: actorID, Drafts: []tasks.Draft{{ProjectID: projectID, PageID: pageID}}})
 		if err != nil {
 			return err
 		}
-		_, err = w.RecordWorkRun(ctx, tasks.Record{Kind: tasks.KindAnalysis, Scope: "page",
-			ProjectID: projectID, PageID: pageID, ActorID: actorID, Targets: []tasks.Target{{TaskID: created.ID, ProjectID: projectID, PageID: pageID}}})
-		return err
+		created = automation.AnalysisTask{Base: receipts[0], PageID: pageID}
+		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}

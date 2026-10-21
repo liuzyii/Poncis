@@ -24,26 +24,14 @@ func verifyWorkRunVisibility(t *testing.T, ctx context.Context, pool *pgxpool.Po
 	}
 	var groupID int64
 	if err := postgres.InTx(ctx, pool, func(tx postgres.Tx) error {
-		store := tasksdata.NewStore(tx)
-		run, err := store.CreateRun(ctx, tasks.Record{Kind: tasks.KindTerms, Scope: "project_set", ProjectSetID: setID, ActorID: actorID})
-		if err != nil {
-			return err
-		}
-		groupID = run
-		for ordinal, projectID := range []int64{firstProject, secondProject} {
-			taskID, err := createWorkTaskFixture(ctx, tx)
-			if err != nil {
-				return err
-			}
-			if err := store.BindTask(ctx, groupID, ordinal, tasks.Target{TaskID: taskID, ProjectID: projectID}, ""); err != nil {
-				return err
-			}
-		}
-		return nil
+		var err error
+		groupID, _, err = tasksdata.Admit(ctx, tx, tasks.Admission{Kind: tasks.KindTerms, Scope: "project_set", ProjectSetID: setID, ActorID: actorID,
+			Drafts: []tasks.Draft{{ProjectID: firstProject}, {ProjectID: secondProject}}})
+		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
-	repo, err := tasksdata.NewTaskRepository(pool, nil)
+	repo, err := tasksdata.NewTaskRepository(pool, nil, taskFactory)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +66,7 @@ func verifyWorkTargetExistence(t *testing.T, ctx context.Context, pool *pgxpool.
 	if err := pool.QueryRow(ctx, `SELECT team_id FROM app.project_set WHERE id=$1`, setID).Scan(&teamID); err != nil {
 		t.Fatal(err)
 	}
-	repo, err := tasksdata.NewTaskRepository(pool, nil)
+	repo, err := tasksdata.NewTaskRepository(pool, nil, taskFactory)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,26 +87,20 @@ func verifyWorkTargetExistence(t *testing.T, ctx context.Context, pool *pgxpool.
 	for i := range cases {
 		scenario := &cases[i]
 		if err := postgres.InTx(ctx, pool, func(tx postgres.Tx) error {
-			store := tasksdata.NewStore(tx)
-			run, err := store.CreateRun(ctx, tasks.Record{Kind: scenario.kind, Scope: scenario.scope, ProjectSetID: setID,
-				ProjectID: projectID, PageID: scenario.pageID, ActorID: actorID})
+			run, receipts, err := tasksdata.Admit(ctx, tx, tasks.Admission{Kind: scenario.kind, Scope: scenario.scope, ProjectSetID: setID,
+				ProjectID: projectID, PageID: scenario.pageID, ActorID: actorID,
+				Drafts: []tasks.Draft{{ProjectID: projectID, PageID: scenario.pageID}}})
 			if err != nil {
 				return err
 			}
 			scenario.runID = run
 			if scenario.kind == tasks.KindExport {
-				err = store.CreateExportDetail(ctx, run, "draft", "zip", "synthetic/deleted-page.zip", 0)
+				err = tasksdata.NewStore(tx).CreateExportDetail(ctx, run, "draft", "zip", "synthetic/deleted-page.zip", 0)
 			}
 			if err != nil {
 				return err
 			}
-			taskID, err := createWorkTaskFixture(ctx, tx)
-			if err != nil {
-				return err
-			}
-			if err = store.BindTask(ctx, run, 0, tasks.Target{TaskID: taskID, ProjectID: projectID, PageID: scenario.pageID}, ""); err != nil {
-				return err
-			}
+			taskID := receipts[0].ID
 			if _, _, err = tasksdata.ClaimMetadata(ctx, tx, taskID); err != nil {
 				return err
 			}

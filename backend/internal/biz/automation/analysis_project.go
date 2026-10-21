@@ -2,6 +2,7 @@ package automation
 
 import (
 	"context"
+	"fmt"
 	"sort"
 
 	"poncis/backend/internal/biz"
@@ -20,14 +21,14 @@ func (s *Service) AnalyzeProject(ctx context.Context, admission Admission, proje
 		return nil, &biz.Error{Code: biz.CodeInvalid, Message: "Invalid project"}
 	}
 	ids := []int64{}
-	targets := []tasks.Target{}
+	drafts := []tasks.Draft{}
 	err := s.repository.Within(ctx, func(w Writer) error {
 		pages, err := w.Pages(ctx, projectID, nil)
 		if err != nil {
 			return err
 		}
-		if len(pages) > 5000 {
-			return &biz.Error{Code: biz.CodeInvalid, Reason: biz.ReasonProjectPageLimitExceeded, Message: "Project has more than 5000 pages"}
+		if len(pages) > biz.MaxProjectPages {
+			return &biz.Error{Code: biz.CodeInvalid, Reason: biz.ReasonProjectPageLimitExceeded, Message: fmt.Sprintf("Project has more than %d pages", biz.MaxProjectPages)}
 		}
 		states, err := lockBatchPages(ctx, w, pages)
 		if err != nil {
@@ -44,27 +45,25 @@ func (s *Service) AnalyzeProject(ctx context.Context, admission Admission, proje
 			if err = validateAnalysisPage(state); err != nil {
 				return err
 			}
-			targets = append(targets, tasks.Target{TaskID: 0, ProjectID: projectID, PageID: page.ID, Name: page.DisplayName})
-			call, err := w.CreateAnalysis(ctx, projectID, page.ID, admission.Actor.ID, 0)
-			if err != nil {
-				return err
-			}
-			ids = append(ids, call.ID)
-			targets[len(targets)-1].TaskID = call.ID
+			drafts = append(drafts, tasks.Draft{ProjectID: projectID, PageID: page.ID})
 		}
-		if len(ids) == 0 {
-			// Nothing eligible is a valid empty submission: no group and no queue work is created.
+		if len(drafts) == 0 {
 			return nil
 		}
+		_, receipts, err := w.Admit(ctx, tasks.Admission{Kind: tasks.KindAnalysis, Scope: "project",
+			ProjectID: projectID, ActorID: admission.Actor.ID, Drafts: drafts})
+		if err != nil {
+			return err
+		}
+		ids = taskIDs(receipts)
+
 		if err = w.EnqueueTaskBatch(ctx, ids); err != nil {
 			return err
 		}
 		if err = w.Notify(ctx, projectID, ids[0], tasks.KindAnalysis); err != nil {
 			return err
 		}
-		_, err = w.RecordWorkRun(ctx, tasks.Record{Kind: tasks.KindAnalysis, Scope: "project",
-			ProjectID: projectID, ActorID: admission.Actor.ID, Targets: targets})
-		return err
+		return nil
 	})
 	if err != nil {
 		return nil, err

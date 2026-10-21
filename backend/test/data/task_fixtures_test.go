@@ -9,9 +9,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"poncis/backend/internal/biz"
+	"poncis/backend/internal/biz/automation"
+	"poncis/backend/internal/biz/delivery"
 	"poncis/backend/internal/biz/tasks"
-	"poncis/backend/internal/data/postgres"
-	tasksdata "poncis/backend/internal/data/postgres/tasks"
 	redisdata "poncis/backend/internal/data/redis"
 )
 
@@ -30,13 +31,6 @@ func resultTestStore(t *testing.T) *redisdata.Store {
 		t.Fatal(err)
 	}
 	return store
-}
-
-// Test setup uses the real execution admission and binding operations; no alternate lifecycle
-// implementation lives in the production work-store facade.
-func createWorkTaskFixture(ctx context.Context, tx postgres.Tx) (int64, error) {
-	meta, err := tasksdata.CreateMetadata(ctx, tx, tasks.Metadata{})
-	return meta.ID, err
 }
 
 func insertWorkFixture(t *testing.T, ctx context.Context, pool *pgxpool.Pool) (actorID, setID, projectID, pageID int64) {
@@ -69,4 +63,20 @@ func insertWorkFixture(t *testing.T, ctx context.Context, pool *pgxpool.Pool) (a
 		t.Fatal(err)
 	}
 	return actorID, setID, projectID, pageID
+}
+
+// Repository workflows use the real concrete policies; HTTP acceptance exercises production assembly.
+func taskFactory(base tasks.Metadata) (tasks.Task, error) {
+	switch base.Kind {
+	case tasks.KindAnalysis:
+		return automation.AnalysisTask{Base: base}, nil
+	case tasks.KindPrefill:
+		return automation.PrefillTask{Base: base}, nil
+	case tasks.KindTerms:
+		return automation.TermTask{Base: base}, nil
+	case tasks.KindExport:
+		return delivery.ExportTask{Base: base}, nil
+	default:
+		return nil, &biz.Error{Code: biz.CodeInvalid, Message: "Unknown task kind"}
+	}
 }

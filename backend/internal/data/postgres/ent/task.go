@@ -27,11 +27,11 @@ type Task struct {
 	// FinishedAt holds the value of the "finished_at" field.
 	FinishedAt *int64 `json:"finished_at,omitempty"`
 	// RunID holds the value of the "run_id" field.
-	RunID *int64 `json:"run_id,omitempty"`
+	RunID int64 `json:"run_id,omitempty"`
 	// Ordinal holds the value of the "ordinal" field.
-	Ordinal *int `json:"ordinal,omitempty"`
+	Ordinal int `json:"ordinal,omitempty"`
 	// ProjectID holds the value of the "project_id" field.
-	ProjectID *int64 `json:"project_id,omitempty"`
+	ProjectID int64 `json:"project_id,omitempty"`
 	// PageID holds the value of the "page_id" field.
 	PageID *int64 `json:"page_id,omitempty"`
 	// DisplayName holds the value of the "display_name" field.
@@ -107,22 +107,19 @@ func (_m *Task) assignValues(columns []string, values []any) error {
 			if value, ok := values[i].(*sql.NullInt64); !ok {
 				return fmt.Errorf("unexpected type %T for field run_id", values[i])
 			} else if value.Valid {
-				_m.RunID = new(int64)
-				*_m.RunID = value.Int64
+				_m.RunID = value.Int64
 			}
 		case task.FieldOrdinal:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
 				return fmt.Errorf("unexpected type %T for field ordinal", values[i])
 			} else if value.Valid {
-				_m.Ordinal = new(int)
-				*_m.Ordinal = int(value.Int64)
+				_m.Ordinal = int(value.Int64)
 			}
 		case task.FieldProjectID:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
 				return fmt.Errorf("unexpected type %T for field project_id", values[i])
 			} else if value.Valid {
-				_m.ProjectID = new(int64)
-				*_m.ProjectID = value.Int64
+				_m.ProjectID = value.Int64
 			}
 		case task.FieldPageID:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
@@ -199,20 +196,14 @@ func (_m *Task) String() string {
 		builder.WriteString(fmt.Sprintf("%v", *v))
 	}
 	builder.WriteString(", ")
-	if v := _m.RunID; v != nil {
-		builder.WriteString("run_id=")
-		builder.WriteString(fmt.Sprintf("%v", *v))
-	}
+	builder.WriteString("run_id=")
+	builder.WriteString(fmt.Sprintf("%v", _m.RunID))
 	builder.WriteString(", ")
-	if v := _m.Ordinal; v != nil {
-		builder.WriteString("ordinal=")
-		builder.WriteString(fmt.Sprintf("%v", *v))
-	}
+	builder.WriteString("ordinal=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Ordinal))
 	builder.WriteString(", ")
-	if v := _m.ProjectID; v != nil {
-		builder.WriteString("project_id=")
-		builder.WriteString(fmt.Sprintf("%v", *v))
-	}
+	builder.WriteString("project_id=")
+	builder.WriteString(fmt.Sprintf("%v", _m.ProjectID))
 	builder.WriteString(", ")
 	if v := _m.PageID; v != nil {
 		builder.WriteString("page_id=")

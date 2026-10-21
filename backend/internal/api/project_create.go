@@ -15,11 +15,9 @@ type workCreateInput struct {
 	TargetLanguage string `json:"target_language"`
 }
 type chapterCreateInput struct {
-	TeamID         int64  `json:"team_id,string"`
-	ProjectSetID   int64  `json:"project_set_id,string"`
-	Name           string `json:"name"`
-	Description    string `json:"description"`
-	SourceLanguage string `json:"source_language"`
+	ProjectSetID int64  `json:"project_set_id,string"`
+	Name         string `json:"name"`
+	Description  string `json:"description"`
 }
 
 func (a *API) registerProjectCreation(g *gin.RouterGroup) {
@@ -48,11 +46,9 @@ func (a *API) createWork(c *gin.Context) (any, error) {
 func (a *API) createChapter(c *gin.Context) (any, error) {
 	in := c.MustGet("chapterCreateInput").(chapterCreateInput)
 	chapter, err := a.ProjectCreation.CreateChapter(c.Request.Context(), serverActor(c), project.ChapterDraft{
-		TeamID:         in.TeamID,
-		ProjectSetID:   in.ProjectSetID,
-		Name:           in.Name,
-		Description:    in.Description,
-		SourceLanguage: in.SourceLanguage,
+		ProjectSetID: in.ProjectSetID,
+		Name:         in.Name,
+		Description:  in.Description,
 	})
 	if err != nil {
 		return nil, err
@@ -82,9 +78,6 @@ func (a *API) authorizeWorkCreation(c *gin.Context) error {
 func (a *API) authorizeChapterCreation(c *gin.Context) error {
 	in, err := decode[chapterCreateInput](c)
 	if err != nil {
-		return err
-	}
-	if err = requireID(in.TeamID); err != nil {
 		return err
 	}
 	if err = requireID(in.ProjectSetID); err != nil {

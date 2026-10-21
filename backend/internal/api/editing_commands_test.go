@@ -19,11 +19,13 @@ import (
 // commandRepository models the append-only save contract: every write appends a record and the
 // newest record is the current value.
 type commandRepository struct {
+	editing.Reader
 	page    editing.SourcePage
 	records []editing.Translation
 	proofs  []editing.Proof
 }
 type commandWriter struct {
+	editing.Writer
 	page    editing.SourcePage
 	records []editing.Translation
 	proofs  []editing.Proof

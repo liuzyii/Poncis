@@ -95,39 +95,15 @@ func (_c *TaskCreate) SetRunID(v int64) *TaskCreate {
 	return _c
 }
 
-// SetNillableRunID sets the "run_id" field if the given value is not nil.
-func (_c *TaskCreate) SetNillableRunID(v *int64) *TaskCreate {
-	if v != nil {
-		_c.SetRunID(*v)
-	}
-	return _c
-}
-
 // SetOrdinal sets the "ordinal" field.
 func (_c *TaskCreate) SetOrdinal(v int) *TaskCreate {
 	_c.mutation.SetOrdinal(v)
 	return _c
 }
 
-// SetNillableOrdinal sets the "ordinal" field if the given value is not nil.
-func (_c *TaskCreate) SetNillableOrdinal(v *int) *TaskCreate {
-	if v != nil {
-		_c.SetOrdinal(*v)
-	}
-	return _c
-}
-
 // SetProjectID sets the "project_id" field.
 func (_c *TaskCreate) SetProjectID(v int64) *TaskCreate {
 	_c.mutation.SetProjectID(v)
-	return _c
-}
-
-// SetNillableProjectID sets the "project_id" field if the given value is not nil.
-func (_c *TaskCreate) SetNillableProjectID(v *int64) *TaskCreate {
-	if v != nil {
-		_c.SetProjectID(*v)
-	}
 	return _c
 }
 
@@ -241,6 +217,25 @@ func (_c *TaskCreate) check() error {
 			return &ValidationError{Name: "storage_bytes", err: fmt.Errorf(`ent: validator failed for field "Task.storage_bytes": %w`, err)}
 		}
 	}
+	if _, ok := _c.mutation.RunID(); !ok {
+		return &ValidationError{Name: "run_id", err: errors.New(`ent: missing required field "Task.run_id"`)}
+	}
+	if _, ok := _c.mutation.Ordinal(); !ok {
+		return &ValidationError{Name: "ordinal", err: errors.New(`ent: missing required field "Task.ordinal"`)}
+	}
+	if v, ok := _c.mutation.Ordinal(); ok {
+		if err := task.OrdinalValidator(v); err != nil {
+			return &ValidationError{Name: "ordinal", err: fmt.Errorf(`ent: validator failed for field "Task.ordinal": %w`, err)}
+		}
+	}
+	if _, ok := _c.mutation.ProjectID(); !ok {
+		return &ValidationError{Name: "project_id", err: errors.New(`ent: missing required field "Task.project_id"`)}
+	}
+	if v, ok := _c.mutation.ProjectID(); ok {
+		if err := task.ProjectIDValidator(v); err != nil {
+			return &ValidationError{Name: "project_id", err: fmt.Errorf(`ent: validator failed for field "Task.project_id": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.DisplayName(); !ok {
 		return &ValidationError{Name: "display_name", err: errors.New(`ent: missing required field "Task.display_name"`)}
 	}
@@ -303,15 +298,15 @@ func (_c *TaskCreate) createSpec() (*Task, *sqlgraph.CreateSpec) {
 	}
 	if value, ok := _c.mutation.RunID(); ok {
 		_spec.SetField(task.FieldRunID, field.TypeInt64, value)
-		_node.RunID = &value
+		_node.RunID = value
 	}
 	if value, ok := _c.mutation.Ordinal(); ok {
 		_spec.SetField(task.FieldOrdinal, field.TypeInt, value)
-		_node.Ordinal = &value
+		_node.Ordinal = value
 	}
 	if value, ok := _c.mutation.ProjectID(); ok {
 		_spec.SetField(task.FieldProjectID, field.TypeInt64, value)
-		_node.ProjectID = &value
+		_node.ProjectID = value
 	}
 	if value, ok := _c.mutation.PageID(); ok {
 		_spec.SetField(task.FieldPageID, field.TypeInt64, value)

@@ -38,7 +38,7 @@ type RequestWriter interface {
 	Member(context.Context, int64) (*Membership, error)
 	StoreMember(context.Context, int64, int64, bool, *Membership) (Membership, error)
 	ClosePendingForMember(context.Context, int64) error
-	Subject(context.Context, int64) (MembershipSubject, error)
+	User(context.Context, int64) (MembershipSubject, error)
 	Grantor(context.Context, int64) (RequestGrantor, error)
 	Request(context.Context, int64) (MembershipRequest, error)
 	Create(context.Context, MembershipRequest) (MembershipRequest, error)
@@ -121,7 +121,7 @@ func DecisionNeedsManagement(actor biz.Actor, request MembershipRequest, decisio
 // requestRecipient checks the account that would receive the membership. An inactive relation of
 // this scope is returned so the decision can revive it instead of inserting a second row.
 func requestRecipient(ctx context.Context, w RequestWriter, userID int64) (*Membership, error) {
-	subject, err := w.Subject(ctx, userID)
+	subject, err := w.User(ctx, userID)
 	if err != nil {
 		return nil, err
 	}

@@ -59,9 +59,7 @@ type TermTaskWriter interface {
 	LockProject(context.Context, int64) (bool, error)
 	LanguagePair(context.Context, int64) (LanguagePair, error)
 	TermInput(context.Context, int64) (TermExtractionInput, error)
-	NextID(context.Context) (int64, error)
-	RecordWorkRun(context.Context, tasks.Record) (int64, error)
-	CreateTermTask(context.Context, TermTask) error
+	tasks.Admitter
 	LockGroup(context.Context, int64) (TermTaskGroup, error)
 	LockTermTask(context.Context, int64) (TermTask, error)
 	ClaimTermTask(context.Context, TermTask) (TermTask, error)
@@ -122,11 +120,10 @@ func (s *TermTaskService) Start(ctx context.Context, actor biz.Actor, projectSet
 		if s.extractor == nil {
 			return &biz.Error{Code: biz.CodeUnavailable, Reason: biz.ReasonTermExtractionNotConfigured, Message: "Term extraction model is not configured"}
 		}
-		children := make([]TermTask, 0, len(projects))
-		targets := make([]tasks.Target, 0, len(projects))
+		drafts := make([]tasks.Draft, 0, len(projects))
 		queued := false
 		var err error
-		for ordinal, project := range projects {
+		for _, project := range projects {
 			archived, err := w.LockProject(ctx, project.ID)
 			if err != nil {
 				return err
@@ -146,32 +143,23 @@ func (s *TermTaskService) Start(ctx context.Context, actor biz.Actor, projectSet
 			if err != nil {
 				return err
 			}
-			child := TermTask{Base: tasks.Base{ProjectID: project.ID, InitiatedBy: actor.ID, Status: tasks.StatusQueued},
-				Ordinal: ordinal}
+			draft := tasks.Draft{ProjectID: project.ID}
 			if len(input.Pairs) == 0 {
 				if !project.SkipEmpty {
 					return &biz.Error{Code: biz.CodeInvalid, Reason: biz.ReasonNoSavedOriginalText, Message: "No eligible saved original text"}
 				}
-				child.Status, child.SkippedReason = tasks.StatusSucceeded, biz.ReasonNoSavedOriginalText
+				draft.SkipReason = biz.ReasonNoSavedOriginalText
 			} else {
 				queued = true
 			}
-			if child.ID, err = w.NextID(ctx); err != nil {
-				return err
-			}
-			children = append(children, child)
-			targets = append(targets, tasks.Target{TaskID: child.ID, ProjectID: project.ID, Name: project.Name})
+			drafts = append(drafts, draft)
 		}
-		groupID, err = w.RecordWorkRun(ctx, tasks.Record{Kind: tasks.KindTerms, Scope: scope, ProjectSetID: projectSetID, ProjectID: projectID, ActorID: actor.ID, Targets: targets})
+		groupID, _, err = w.Admit(ctx, tasks.Admission{Kind: tasks.KindTerms, Scope: scope,
+			ProjectSetID: projectSetID, ProjectID: projectID, ActorID: actor.ID, Drafts: drafts})
 		if err != nil {
 			return err
 		}
-		for _, child := range children {
-			child.GroupID = groupID
-			if err = w.CreateTermTask(ctx, child); err != nil {
-				return err
-			}
-		}
+
 		if queued {
 			return w.QueueTermGroup(ctx, groupID)
 		}
@@ -376,7 +364,7 @@ func (s *TermTaskService) Run(ctx context.Context, groupID int64) error {
 
 func (s *TermTaskService) Change(ctx context.Context, actor biz.Actor, id int64, retry bool) (TermTask, error) {
 	if retry {
-		ids, _, err := s.RetryBatch(ctx, actor, []int64{id}, tasks.Record{})
+		ids, _, err := s.RetryBatch(ctx, actor, []int64{id}, tasks.Admission{})
 		if err != nil {
 			return TermTask{}, err
 		}

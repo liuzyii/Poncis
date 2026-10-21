@@ -17,7 +17,7 @@ func (s *Service) Start(ctx context.Context, admission Admission, projectID int6
 		return nil, &biz.Error{Code: biz.CodeUnavailable, Message: "Translation model is not configured"}
 	}
 	ids := []int64{}
-	targets := []tasks.Target{}
+	drafts := []tasks.Draft{}
 	err := s.repository.Within(ctx, func(w Writer) error {
 		archived, err := w.LockProject(ctx, projectID)
 		if err != nil {
@@ -70,32 +70,25 @@ func (s *Service) Start(ctx context.Context, admission Admission, projectID int6
 			if !eligible {
 				continue
 			}
-			task, err := w.CreateTask(ctx, projectID, page.ID, admission.Actor.ID, 0)
-			if err != nil {
-				return err
-			}
-			ids = append(ids, task.ID)
-			targets = append(targets, tasks.Target{TaskID: task.ID, ProjectID: projectID, PageID: page.ID, Name: page.DisplayName})
+			drafts = append(drafts, tasks.Draft{ProjectID: projectID, PageID: page.ID})
 		}
-		if len(ids) > 0 {
-			if err := w.EnqueueTaskBatch(ctx, ids); err != nil {
-				return err
-			}
-			if err := w.Notify(ctx, projectID, ids[0], tasks.KindPrefill); err != nil {
-				return err
-			}
+		if len(drafts) == 0 {
+			return nil
 		}
-		if len(ids) > 0 {
-			record := tasks.Record{Kind: tasks.KindPrefill, Scope: "project", ProjectID: projectID,
-				ActorID: admission.Actor.ID, Targets: targets}
-			if in.ScopePageID != nil {
-				record.Scope, record.PageID = "page", *in.ScopePageID
-			}
-			if _, err := w.RecordWorkRun(ctx, record); err != nil {
-				return err
-			}
+		request := tasks.Admission{Kind: tasks.KindPrefill, Scope: "project", ProjectID: projectID,
+			ActorID: admission.Actor.ID, Drafts: drafts}
+		if in.ScopePageID != nil {
+			request.Scope, request.PageID = "page", *in.ScopePageID
 		}
-		return nil
+		_, receipts, err := w.Admit(ctx, request)
+		if err != nil {
+			return err
+		}
+		ids = taskIDs(receipts)
+		if err := w.EnqueueTaskBatch(ctx, ids); err != nil {
+			return err
+		}
+		return w.Notify(ctx, projectID, ids[0], tasks.KindPrefill)
 	})
 	if err != nil {
 		return nil, err

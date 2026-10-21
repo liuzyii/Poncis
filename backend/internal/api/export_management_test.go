@@ -90,10 +90,6 @@ type exportAPIWriter struct {
 	repo *exportAPIRepository
 }
 
-func (w *exportAPIWriter) RecordWorkRun(context.Context, tasks.Record) (int64, error) {
-	return 1, nil
-}
-
 func (w *exportAPIWriter) CreateExport(_ context.Context, projectID, actorID int64, input delivery.ExportInput, output delivery.ObjectRef, retryCount int) (delivery.ExportTask, error) {
 	w.repo.projectID = projectID
 	w.repo.input = input

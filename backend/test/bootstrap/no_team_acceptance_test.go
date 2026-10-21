@@ -143,7 +143,7 @@ func TestNewAccountWithoutTeamPostgresHTTP(t *testing.T) {
 		"team_id": team, "name": "Private work", "source_language": "ja", "target_language": "zh-CN",
 	}, 201))["id"].(string)
 	project := object(request("POST", "/projects", owner, map[string]any{
-		"team_id": team, "project_set_id": work, "name": "Private chapter", "source_language": "ja",
+		"project_set_id": work, "name": "Private chapter",
 	}, 201))["id"].(string)
 	id, newcomer := newUser("newcomer")
 	if value := object(request("GET", "/me", newcomer, nil, 200)); value["id"] != id {

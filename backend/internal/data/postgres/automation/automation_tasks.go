@@ -86,13 +86,3 @@ func (w *automationWriter) CompleteTask(ctx context.Context, value automation.Pr
 	}
 	return readPrefillTask(ctx, w.tx, value.ID, false)
 }
-
-// CreateTask admits the shared receipt and its page detail with one identity.
-func (w *automationWriter) CreateTask(ctx context.Context, projectID, pageID, actorID int64, retryCount int) (automation.PrefillTask, error) {
-	meta, err := tasksdata.CreateMetadata(ctx, w.tx, tasks.Metadata{Kind: tasks.KindPrefill, ProjectID: projectID,
-		InitiatedBy: actorID, RetryCount: retryCount})
-	if err != nil {
-		return automation.PrefillTask{}, err
-	}
-	return automation.PrefillTask{Base: meta, PageID: pageID}, nil
-}

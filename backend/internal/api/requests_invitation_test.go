@@ -63,7 +63,7 @@ func (w *invitationWriter) Role(ctx context.Context, id int64) (iam.Role, error)
 	}
 	return role, err
 }
-func (w *invitationWriter) Subject(_ context.Context, id int64) (iam.MembershipSubject, error) {
+func (w *invitationWriter) User(_ context.Context, id int64) (iam.MembershipSubject, error) {
 	w.repo.subjectReads++
 	if w.repo.unknown {
 		return iam.MembershipSubject{}, &biz.Error{Code: biz.CodeNotFound, Message: "Account not found"}

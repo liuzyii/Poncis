@@ -38,12 +38,8 @@ func verifyEditingHistorySnapshotsAndRetention(t *testing.T, ctx context.Context
 	if err != nil {
 		t.Fatal(err)
 	}
-	documents, err := editing.NewDocumentService(repository)
-	if err != nil {
-		t.Fatal(err)
-	}
 	actor := biz.Actor{ID: actorID}
-	original, err := documents.AddSource(ctx, actor, editing.SourceDraft{
+	original, err := service.AddSource(ctx, actor, editing.SourceDraft{
 		PageID: pageID, Source: editing.Source{Raw: "原文", Order: 1},
 	})
 	if err != nil {
@@ -120,7 +116,7 @@ func verifyEditingHistorySnapshotsAndRetention(t *testing.T, ctx context.Context
 		t.Fatalf("restore rewrote or lost the saved record: %+v", records)
 	}
 	// A record of another source can never be restored through this source.
-	otherSource, err := documents.AddSource(ctx, actor, editing.SourceDraft{
+	otherSource, err := service.AddSource(ctx, actor, editing.SourceDraft{
 		PageID: pageID, Source: editing.Source{Raw: "另一行", Order: 2},
 	})
 	if err != nil {

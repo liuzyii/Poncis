@@ -369,7 +369,7 @@ func (r *TaskRepository) readWorkGroups(ctx context.Context, access tasks.Access
 		if value.Stopped && value.Group.Counts.Queued+value.Group.Counts.Running == 0 {
 			value.Group.Status = tasks.StatusCancelled
 		}
-		actions, err := tasks.GroupActions(taskModel, access, value.Group, value.facts())
+		actions, err := tasks.GroupActions(r.factory, access, value.Group, value.facts())
 		if err != nil {
 			return nil, 0, 0, err
 		}
@@ -474,8 +474,8 @@ func (r *TaskRepository) RetryCandidates(ctx context.Context, access tasks.Acces
 		return selection, postgres.StorageError(err)
 	}
 	for _, row := range rows {
-		model, err := taskModel(tasks.Metadata{ID: row.TaskID, Kind: group.Kind, ProjectID: row.ProjectID,
-			InitiatedBy: group.InitiatedBy, Status: row.Status}, group.Scope)
+		model, err := r.factory(tasks.Metadata{ID: row.TaskID, Kind: group.Kind, ProjectID: row.ProjectID,
+			InitiatedBy: group.InitiatedBy, Status: row.Status})
 		if err != nil {
 			return selection, err
 		}
@@ -505,7 +505,7 @@ func (r *TaskRepository) detailWork(ctx context.Context, access tasks.Access, id
 		return tasks.Detail{}, err
 	}
 	detail := tasks.Detail{Group: values[0].Group, Items: []tasks.Item{}, NextCursor: next}
-	controls, err := tasks.MemberActions(taskModel, access, detail.Group, values[0].facts())
+	controls, err := tasks.MemberActions(r.factory, access, detail.Group, values[0].facts())
 	if err != nil {
 		return tasks.Detail{}, err
 	}
@@ -515,8 +515,8 @@ func (r *TaskRepository) detailWork(ctx context.Context, access tasks.Access, id
 			StartedAt: postgres.TimePointer(row.StartedAt), FinishedAt: postgres.TimePointer(row.FinishedAt),
 			Kind: row.Kind, Status: row.Status, Available: row.Available, ArtifactAssetID: row.ArtifactAssetID,
 			SkippedReason: row.SkipReason}
-		model, err := taskModel(tasks.Metadata{ID: item.TaskID, Kind: item.Kind, ProjectID: item.ProjectID,
-			InitiatedBy: detail.Group.InitiatedBy, Status: item.Status}, detail.Group.Scope)
+		model, err := r.factory(tasks.Metadata{ID: item.TaskID, Kind: item.Kind, ProjectID: item.ProjectID,
+			InitiatedBy: detail.Group.InitiatedBy, Status: item.Status})
 		if err != nil {
 			return tasks.Detail{}, err
 		}
@@ -560,7 +560,7 @@ func (r *TaskRepository) scopeWork(ctx context.Context, id int64) (tasks.GroupSc
 	}
 	seen := map[int64]bool{}
 	for _, row := range rows {
-		projectID := *row.ProjectID
+		projectID := row.ProjectID
 		if !seen[projectID] {
 			seen[projectID] = true
 			scope.ProjectIDs = append(scope.ProjectIDs, projectID)

@@ -61,22 +61,19 @@ func verifyWorkRunRecords(t *testing.T, ctx context.Context, pool *pgxpool.Pool,
 		var ids []int64
 		err := repository.Within(ctx, func(w automation.Writer) error {
 			captures++
-			for _, fileID := range files {
-				task, err := w.CreateAnalysis(ctx, projectID, fileID, actorID, 0)
-				if err != nil {
-					return err
-				}
-				ids = append(ids, task.ID)
+			// Admission order is the frozen display order, independent of source page IDs.
+			_, receipts, err := w.Admit(ctx, tasks.Admission{Kind: "analysis", Scope: "project", ProjectID: groupProject,
+				ActorID: actorID, Drafts: []tasks.Draft{{ProjectID: projectID, PageID: files[1]}, {ProjectID: projectID, PageID: files[0]}}})
+			if err != nil {
+				return err
 			}
-			// The frozen batch retains caller order independently of primary-key order.
-			ids[0], ids[1] = ids[1], ids[0]
+			for _, receipt := range receipts {
+				ids = append(ids, receipt.ID)
+			}
 			if err := w.EnqueueTaskBatch(ctx, ids); err != nil {
 				return err
 			}
-			if _, err := w.RecordWorkRun(ctx, tasks.Record{Kind: "analysis", Scope: "project", ProjectID: groupProject,
-				ActorID: actorID, Targets: []tasks.Target{{TaskID: ids[0], ProjectID: projectID, PageID: files[1]}, {TaskID: ids[1], ProjectID: projectID, PageID: files[0]}}}); err != nil {
-				return err
-			}
+
 			if fail {
 				return forced
 			}
@@ -90,14 +87,14 @@ func verifyWorkRunRecords(t *testing.T, ctx context.Context, pool *pgxpool.Pool,
 		t.Fatal(err)
 	}
 	if count(`SELECT count(*) FROM app.work_run WHERE project_id=$1`, projectID) != 0 ||
-		count(`SELECT count(*) FROM app.work_run WHERE project_id=$1 AND kind='analysis'`, projectID) != 0 ||
+		count(`SELECT count(*) FROM app.task WHERE project_id=$1`, projectID) != 0 ||
 		count(`SELECT count(*) FROM app.river_job`) != queueBefore {
 		t.Fatal("parent, children and executable queue did not roll back together")
 	}
 	if _, err := admit(otherProject, false); err == nil {
 		t.Fatal("cross-project receipt was admitted")
 	}
-	if count(`SELECT count(*) FROM app.work_run WHERE project_id=$1 AND kind='analysis'`, projectID) != 0 || count(`SELECT count(*) FROM app.river_job`) != queueBefore {
+	if count(`SELECT count(*) FROM app.task WHERE project_id=$1`, projectID) != 0 || count(`SELECT count(*) FROM app.river_job`) != queueBefore {
 		t.Fatal("scope rejection leaked child or queue rows")
 	}
 	ids, err := admit(projectID, false)
@@ -144,37 +141,17 @@ func verifyWorkRunRecords(t *testing.T, ctx context.Context, pool *pgxpool.Pool,
 		t.Fatal("independent submission reused prior task identities", replay, err)
 	}
 	exec(`UPDATE app.page SET display_name='renamed' WHERE id=$1`, files[1])
-	if err := repository.Within(ctx, func(w automation.Writer) error {
-		_, err := w.RecordWorkRun(ctx, tasks.Record{Kind: "analysis", Scope: "project", ProjectID: projectID,
-			ActorID: actorID, Targets: []tasks.Target{{TaskID: ids[0], ProjectID: projectID, PageID: files[1]}, {TaskID: ids[1], ProjectID: projectID, PageID: files[0]}}})
-		return err
-	}); err == nil {
-		t.Fatal("the same concrete task was assigned another group")
-	}
-
 	_, afterRename := read()
 	if !reflect.DeepEqual(afterRename, frozen) {
-		t.Fatal("replay overwrote frozen target names", afterRename)
-	}
-	err = repository.Within(ctx, func(w automation.Writer) error {
-		_, err := w.RecordWorkRun(ctx, tasks.Record{Kind: "prefill", Scope: "project", ProjectID: projectID,
-			ActorID: actorID, Targets: []tasks.Target{{TaskID: ids[0]}}})
-		return err
-	})
-	if err == nil {
-		t.Fatal("analysis receipt was accepted as prefill")
+		t.Fatal("renaming a page overwrote frozen target names", afterRename)
 	}
 	if err := repository.Within(ctx, func(w automation.Writer) error {
-		task, err := w.CreateTask(ctx, projectID, files[0], actorID, 0)
+		_, receipts, err := w.Admit(ctx, tasks.Admission{Kind: "prefill", Scope: "page", ProjectID: projectID, PageID: files[0], ActorID: actorID,
+			Drafts: []tasks.Draft{{ProjectID: projectID, PageID: files[0]}}})
 		if err != nil {
 			return err
 		}
-		if err := w.EnqueueTask(ctx, task.ID); err != nil {
-			return err
-		}
-		_, err = w.RecordWorkRun(ctx, tasks.Record{Kind: "prefill", Scope: "page", ProjectID: projectID, PageID: files[0], ActorID: actorID,
-			Targets: []tasks.Target{{TaskID: task.ID, ProjectID: projectID, PageID: files[0]}}})
-		return err
+		return w.EnqueueTask(ctx, receipts[0].ID)
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +175,7 @@ func verifyWorkRunRecords(t *testing.T, ctx context.Context, pool *pgxpool.Pool,
 	if err := pool.QueryRow(ctx, `SELECT team_id FROM app.project_set WHERE id=$1`, setID).Scan(&teamID); err != nil {
 		t.Fatal(err)
 	}
-	taskRepository, err := tasksdata.NewTaskRepository(pool, queue)
+	taskRepository, err := tasksdata.NewTaskRepository(pool, queue, taskFactory)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +206,7 @@ func verifyWorkRunRecords(t *testing.T, ctx context.Context, pool *pgxpool.Pool,
 	if err != nil {
 		t.Fatal(err)
 	}
-	service, err := editing.NewDocumentService(documents)
+	service, err := editing.NewService(documents)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -250,7 +227,7 @@ func verifyWorkRunRecords(t *testing.T, ctx context.Context, pool *pgxpool.Pool,
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := service.DeleteFile(ctx, biz.Actor{ID: actorID}, editing.PageDelete{ID: file.ID}); err != nil {
+	if err := service.DeletePage(ctx, biz.Actor{ID: actorID}, editing.PageDelete{ID: file.ID}); err != nil {
 		t.Fatal(err)
 	}
 	_, afterDelete := read()

@@ -10,6 +10,7 @@ import (
 )
 
 type memoryRepository struct {
+	Reader
 	source   SourcePage
 	records  []Translation
 	proofs   []Proof
@@ -17,6 +18,7 @@ type memoryRepository struct {
 	storedAt *time.Time
 }
 type memoryWriter struct {
+	Writer
 	source   SourcePage
 	records  []Translation
 	proofs   []Proof

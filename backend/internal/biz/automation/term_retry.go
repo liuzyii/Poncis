@@ -9,7 +9,7 @@ import (
 
 // RetryBatch copies only identity and order into new receipts. Each retry reads its chapter's current
 // text and terms when it runs, and the previous receipts stay untouched.
-func (s *TermTaskService) RetryBatch(ctx context.Context, actor biz.Actor, ids []int64, record tasks.Record) ([]int64, int64, error) {
+func (s *TermTaskService) RetryBatch(ctx context.Context, actor biz.Actor, ids []int64, record tasks.Admission) ([]int64, int64, error) {
 	if len(ids) == 0 {
 		return nil, 0, &biz.Error{Code: biz.CodeInvalid, Message: "Invalid retry request"}
 	}
@@ -24,8 +24,8 @@ func (s *TermTaskService) RetryBatch(ctx context.Context, actor biz.Actor, ids [
 		if err != nil {
 			return err
 		}
-		children := make([]TermTask, 0, len(ids))
-		for ordinal, id := range ids {
+		record.Drafts = make([]tasks.Draft, 0, len(ids))
+		for _, id := range ids {
 			value, err := w.LockTermTask(ctx, id)
 			if err != nil {
 				return err
@@ -37,8 +37,7 @@ func (s *TermTaskService) RetryBatch(ctx context.Context, actor biz.Actor, ids [
 				return &biz.Error{Code: biz.CodeInvalid, Message: "Retry batch cannot mix groups"}
 			}
 			// Copy the operation's target, not the previous receipt or result.
-			children = append(children, TermTask{Base: tasks.Base{ProjectID: value.ProjectID,
-				InitiatedBy: actor.ID, RetryCount: value.RetryCount + 1, Status: tasks.StatusQueued}, Ordinal: ordinal})
+			record.Drafts = append(record.Drafts, tasks.Draft{ProjectID: value.ProjectID})
 		}
 		if record.Scope == "" {
 			record.Scope = "project"
@@ -48,24 +47,12 @@ func (s *TermTaskService) RetryBatch(ctx context.Context, actor biz.Actor, ids [
 		record.ActorID = actor.ID
 		record.ProjectSetID = parent.ProjectSetID
 		record.RetryCount = first.RetryCount + 1
-		for i := range children {
-			children[i].ID, err = w.NextID(ctx)
-			if err != nil {
-				return err
-			}
-			out = append(out, children[i].ID)
-			record.Targets = append(record.Targets, tasks.Target{TaskID: children[i].ID, ProjectID: children[i].ProjectID})
-		}
-		groupID, err = w.RecordWorkRun(ctx, record)
+		var receipts []tasks.Metadata
+		groupID, receipts, err = w.Admit(ctx, record)
 		if err != nil {
 			return err
 		}
-		for _, value := range children {
-			value.GroupID = groupID
-			if err = w.CreateTermTask(ctx, value); err != nil {
-				return err
-			}
-		}
+		out = taskIDs(receipts)
 		return w.QueueTermGroup(ctx, groupID)
 	})
 	return out, groupID, err

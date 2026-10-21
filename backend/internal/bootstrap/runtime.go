@@ -128,7 +128,7 @@ func New(db *pgxpool.Pool, cfg conf.Config, store delivery.ObjectStore, model *l
 	if err != nil {
 		return nil, err
 	}
-	taskRecords, err := tasksdata.NewTaskRepository(db, queue)
+	taskRecords, err := tasksdata.NewTaskRepository(db, queue, taskModel)
 	if err != nil {
 		return nil, err
 	}

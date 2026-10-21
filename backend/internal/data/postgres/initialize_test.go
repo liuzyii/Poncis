@@ -78,7 +78,7 @@ func TestTaskSchemaCompatibilityRejectsPreviousAndIncompleteModels(t *testing.T)
 		{"wrong operation counter type", `ALTER TABLE app.work_run ALTER COLUMN retry_count TYPE bigint`},
 		{"wrong target name type", `ALTER TABLE app.task ALTER COLUMN display_name TYPE varchar(255)`},
 		{"missing export output", `ALTER TABLE app.export_run RENAME COLUMN output_path TO missing_output_path`},
-		{"required temporary admission link", `ALTER TABLE app.task ALTER COLUMN run_id SET NOT NULL`},
+		{"nullable task owner link", `ALTER TABLE app.task ALTER COLUMN run_id DROP NOT NULL`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tx, err := pool.Begin(ctx)

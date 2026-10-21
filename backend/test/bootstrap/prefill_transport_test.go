@@ -210,7 +210,7 @@ func TestPrefillHTTPQueueAndPrivateTransientDeliveryPostgres(t *testing.T) {
 	otherID, other := newUser("prefill-peer")
 	team := field(request("POST", "/teams", owner, map[string]any{"name": "Synthetic team"}, 201), "id")
 	work := field(request("POST", "/project-sets", owner, map[string]any{"team_id": team, "name": "Synthetic work", "source_language": "ja", "target_language": "zh-CN"}, 201), "id")
-	project := field(request("POST", "/projects", owner, map[string]any{"team_id": team, "project_set_id": work, "name": "Synthetic chapter", "source_language": "ja"}, 201), "id")
+	project := field(request("POST", "/projects", owner, map[string]any{"project_set_id": work, "name": "Synthetic chapter"}, 201), "id")
 	exec := func(query string, args ...any) {
 		t.Helper()
 		if _, err := pool.Exec(ctx, query, args...); err != nil {

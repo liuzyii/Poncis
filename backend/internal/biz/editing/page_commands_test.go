@@ -10,7 +10,7 @@ import (
 )
 
 type pageCommandRepository struct {
-	DocumentRepository
+	Repository
 	page         PageState
 	asset        AssetReference
 	sources      map[int64]Source
@@ -24,14 +24,14 @@ type pageCommandRepository struct {
 }
 
 type pageCommandWriter struct {
-	DocumentWriter
+	Writer
 	repository *pageCommandRepository
 	page       PageState
 	sources    map[int64]Source
 	events     []biz.Event
 }
 
-func (r *pageCommandRepository) WithinDocument(ctx context.Context, actorID int64, run func(DocumentWriter) error) error {
+func (r *pageCommandRepository) Within(ctx context.Context, actorID int64, run func(Writer) error) error {
 	r.actorID = actorID
 	w := &pageCommandWriter{repository: r, page: r.page, sources: map[int64]Source{}}
 	for id, source := range r.sources {
@@ -144,7 +144,7 @@ func TestReplaceAssetKeepsPageAndEntriesOrRollsBack(t *testing.T) {
 			in := PageAssetReplacement{PageID: 11, AssetID: 7}
 			row.change(r, &in)
 			original, sources := r.page, r.sources
-			s, _ := NewDocumentService(r)
+			s, _ := NewService(r)
 			value, err := s.ReplaceAsset(context.Background(), biz.Actor{ID: 88}, in)
 			if row.code != "" {
 				var failure *biz.Error
@@ -184,7 +184,7 @@ func TestClearSourcesValidatesEveryCapturedRowBeforeDeleting(t *testing.T) {
 			r := newPageCommandRepository()
 			in := ClearSourcesCommand{PageID: 11, Sources: []SourceExpectation{{ID: 31}, {ID: 32}}}
 			row.change(r, &in)
-			s, _ := NewDocumentService(r)
+			s, _ := NewService(r)
 			_, err := s.ClearSources(context.Background(), biz.Actor{ID: 88}, in)
 			var failure *biz.Error
 			if !errors.As(err, &failure) || failure.Code != row.code || r.commits != 0 || r.sourceWrites != 0 {
@@ -204,7 +204,7 @@ func TestClearSourcesDeletesAtomically(t *testing.T) {
 				r.notifyErr = errors.New("notification failed")
 			}
 			original, sources := r.page, r.sources
-			s, _ := NewDocumentService(r)
+			s, _ := NewService(r)
 			value, err := s.ClearSources(context.Background(), biz.Actor{ID: 88}, ClearSourcesCommand{PageID: 11, Sources: []SourceExpectation{{ID: 31}, {ID: 32}}})
 			if failure != "success" {
 				if err == nil || r.sourceWrites != 2 || r.commits != 0 || len(r.events) != 0 || !reflect.DeepEqual(r.page, original) || !reflect.DeepEqual(r.sources, sources) {
@@ -228,7 +228,7 @@ func TestClearSourcesDeletesAtomically(t *testing.T) {
 func TestClearSourcesWithoutPageIdentityIsRejected(t *testing.T) {
 	r := newPageCommandRepository()
 	original, sources := r.page, r.sources
-	s, _ := NewDocumentService(r)
+	s, _ := NewService(r)
 	_, err := s.ClearSources(context.Background(), biz.Actor{ID: 88}, ClearSourcesCommand{Sources: []SourceExpectation{{ID: 31}}})
 	var failure *biz.Error
 	if !errors.As(err, &failure) || failure.Code != biz.CodeInvalid || r.commits != 0 || !reflect.DeepEqual(r.page, original) || !reflect.DeepEqual(r.sources, sources) {

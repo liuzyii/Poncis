@@ -131,7 +131,7 @@ it("creates a chapter with inherited languages and no editable language selector
   await waitFor(() => expect(fetch.mock.calls.filter(([, options]) => options?.method === "POST")).toHaveLength(1));
   const [, options] = fetch.mock.calls.find(([, options]) => options?.method === "POST")!;
   expect(JSON.parse(options!.body as string)).toEqual({
-    name: "第 02 话", team_id: "102", project_set_id: "103", source_language: "ja", description: "",
+    name: "第 02 话", project_set_id: "103", description: "",
   });
 });
 

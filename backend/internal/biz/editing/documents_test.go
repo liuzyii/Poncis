@@ -46,7 +46,7 @@ func TestCommentLengthCountsUnicodeCharacters(t *testing.T) {
 }
 
 type documentRepository struct {
-	DocumentRepository
+	Repository
 	page       Page
 	notifyErr  error
 	operations []string
@@ -58,7 +58,7 @@ type documentRepository struct {
 }
 
 type documentTransaction struct {
-	DocumentWriter
+	Writer
 	repository *documentRepository
 	page       Page
 	deleted    bool
@@ -70,7 +70,7 @@ func (r *documentRepository) PageDetails(ctx context.Context, id int64) (PageDet
 	return PageDetails{Page: r.page, Sources: sources}, err
 }
 
-func (r *documentRepository) WithinDocument(ctx context.Context, _ int64, run func(DocumentWriter) error) error {
+func (r *documentRepository) Within(ctx context.Context, _ int64, run func(Writer) error) error {
 	r.operations = append(r.operations, "begin")
 	w := &documentTransaction{repository: r, page: r.page}
 	if err := run(w); err != nil {
@@ -120,11 +120,11 @@ func TestCreatePageAcceptsOnlyTranslatableKinds(t *testing.T) {
 	for _, kind := range []string{"image", "text", "attachment", "folder"} {
 		t.Run(kind, func(t *testing.T) {
 			repository := &documentRepository{}
-			service, err := NewDocumentService(repository)
+			service, err := NewService(repository)
 			if err != nil {
 				t.Fatal(err)
 			}
-			value, err := service.CreateFile(context.Background(), biz.Actor{ID: 1}, PageDraft{ProjectID: 2, Name: "page.JPG", DisplayName: "ignored", Kind: kind})
+			value, err := service.CreatePage(context.Background(), biz.Actor{ID: 1}, PageDraft{ProjectID: 2, Name: "page.JPG", DisplayName: "ignored", Kind: kind})
 			if kind == "attachment" || kind == "folder" {
 				var failure *biz.Error
 				if !errors.As(err, &failure) || failure.Code != biz.CodeInvalid || len(repository.operations) != 0 {
@@ -154,8 +154,8 @@ func TestCreateFilePageCapacityIsCheckedInsideTheProjectLock(t *testing.T) {
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			repository := &documentRepository{pageCount: row.count, pageErr: row.err}
-			service, _ := NewDocumentService(repository)
-			_, err := service.CreateFile(context.Background(), biz.Actor{ID: 1}, PageDraft{ProjectID: 2, Name: "page.txt", Kind: row.kind})
+			service, _ := NewService(repository)
+			_, err := service.CreatePage(context.Background(), biz.Actor{ID: 1}, PageDraft{ProjectID: 2, Name: "page.txt", Kind: row.kind})
 			if row.blocked {
 				if err == nil || repository.commits != 0 || repository.page.ID != 0 || !reflect.DeepEqual(repository.operations, []string{"begin", "chapter", "page count"}) {
 					t.Fatal("rejected page was created or capacity was checked outside the lock", err, repository)
@@ -179,11 +179,11 @@ func TestPageRenamePreservesPhysicalNameAndIdentity(t *testing.T) {
 	for _, name := range []string{"new.page", "原稿/封面\\修订", ".", ".."} {
 		t.Run(name, func(t *testing.T) {
 			repository := &documentRepository{page: Page{ID: 11, ProjectID: 2, Name: "old.txt", DisplayName: "old", Kind: "text", OrderKey: 3}}
-			service, err := NewDocumentService(repository)
+			service, err := NewService(repository)
 			if err != nil {
 				t.Fatal(err)
 			}
-			value, err := service.EditFile(context.Background(), biz.Actor{ID: 1}, PageEdit{ID: 11, DisplayName: &name})
+			value, err := service.EditPage(context.Background(), biz.Actor{ID: 1}, PageEdit{ID: 11, DisplayName: &name})
 			if err != nil || value.Name != "old.txt" || value.DisplayName != name || value.ID != 11 || value.ProjectID != 2 || value.OrderKey != 3 {
 				t.Fatalf("rename altered page identity: %+v, %v", value, err)
 			}
@@ -208,18 +208,18 @@ func TestArchivedChapterRefusesCreateAndRenameButAllowsPageDeletion(t *testing.T
 	for _, action := range []string{"create", "rename", "delete"} {
 		t.Run(action, func(t *testing.T) {
 			repository := &documentRepository{archived: true, page: Page{ID: 11, ProjectID: 2, Name: "old.txt", Kind: "text"}}
-			service, err := NewDocumentService(repository)
+			service, err := NewService(repository)
 			if err != nil {
 				t.Fatal(err)
 			}
 			switch action {
 			case "create":
-				_, err = service.CreateFile(context.Background(), biz.Actor{ID: 1}, PageDraft{ProjectID: 2, Name: "new.txt", Kind: "text"})
+				_, err = service.CreatePage(context.Background(), biz.Actor{ID: 1}, PageDraft{ProjectID: 2, Name: "new.txt", Kind: "text"})
 			case "rename":
 				name := "new.txt"
-				_, err = service.EditFile(context.Background(), biz.Actor{ID: 1}, PageEdit{ID: 11, DisplayName: &name})
+				_, err = service.EditPage(context.Background(), biz.Actor{ID: 1}, PageEdit{ID: 11, DisplayName: &name})
 			case "delete":
-				err = service.DeleteFile(context.Background(), biz.Actor{ID: 1}, PageDelete{ID: 11})
+				err = service.DeletePage(context.Background(), biz.Actor{ID: 1}, PageDelete{ID: 11})
 				if err != nil || !repository.deleted || repository.commits != 1 {
 					t.Fatal("archived project lost explicit page cleanup", err, repository.operations)
 				}
@@ -244,11 +244,11 @@ func TestPageDeletionCommitsAsOneCommandAndRollsBack(t *testing.T) {
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			repository := &documentRepository{page: Page{ID: 11, ProjectID: 2, Kind: "image"}, notifyErr: row.notify}
-			service, err := NewDocumentService(repository)
+			service, err := NewService(repository)
 			if err != nil {
 				t.Fatal(err)
 			}
-			err = service.DeleteFile(context.Background(), biz.Actor{ID: 1}, PageDelete{ID: 11})
+			err = service.DeletePage(context.Background(), biz.Actor{ID: 1}, PageDelete{ID: 11})
 			if !errors.Is(err, row.notify) {
 				t.Fatalf("wanted %v, got %v", row.notify, err)
 			}

@@ -3,7 +3,6 @@ package project
 import (
 	"context"
 	"errors"
-	"strings"
 
 	"poncis/backend/internal/biz"
 )
@@ -16,14 +15,11 @@ type WorkDraft struct {
 	TargetLanguage string
 }
 type ChapterDraft struct {
-	TeamID         int64
-	ProjectSetID   int64
-	Name           string
-	Description    string
-	SourceLanguage string
+	ProjectSetID int64
+	Name         string
+	Description  string
 }
 type CreationWriter interface {
-	Work() Work
 	Create(context.Context, ChapterDraft) (Chapter, error)
 	InitializeCreator(context.Context, int64, int64) error
 	Notify(context.Context, int64) error
@@ -62,25 +58,16 @@ func (s *CreationService) CreateWork(ctx context.Context, in WorkDraft) (Work, e
 // transaction. No target is created or changed here.
 func (s *CreationService) CreateChapter(ctx context.Context, actor biz.Actor, in ChapterDraft) (Chapter, error) {
 	chapter := Chapter{
-		TeamID:         in.TeamID,
-		ProjectSetID:   in.ProjectSetID,
-		Name:           in.Name,
-		Description:    in.Description,
-		SourceLanguage: in.SourceLanguage,
-		Status:         "active",
+		ProjectSetID: in.ProjectSetID,
+		Name:         in.Name,
+		Description:  in.Description,
+		Status:       "active",
 	}
 	if err := chapter.Validate(); err != nil {
 		return Chapter{}, err
 	}
 	var created Chapter
 	err := s.repository.WithinCreation(ctx, in.ProjectSetID, actor.ID, func(w CreationWriter) error {
-		work := w.Work()
-		if work.TeamID != in.TeamID {
-			return &biz.Error{Code: biz.CodeInvalid, Message: "The work belongs to another team"}
-		}
-		if !strings.EqualFold(work.SourceLanguage, in.SourceLanguage) {
-			return &biz.Error{Code: biz.CodeInvalid, Message: "Chapter source language must match its project set"}
-		}
 		value, err := w.Create(ctx, in)
 		if err != nil {
 			return err

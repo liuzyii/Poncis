@@ -24,10 +24,6 @@ func (r *Runtime) API() (*api.API, error) {
 	if err != nil {
 		return nil, err
 	}
-	documentService, err := editing.NewDocumentService(edits)
-	if err != nil {
-		return nil, err
-	}
 	// Resource scopes and capabilities are read through the same repository.
 	access, err := iamdata.NewAccessRepository(r.db)
 	if err != nil {
@@ -111,6 +107,6 @@ func (r *Runtime) API() (*api.API, error) {
 	return api.New(api.Config{PublicURL: r.config.PublicURL, UploadLimit: r.config.UploadLimit}, api.Dependencies{
 		Automation: r.automation, TermExtraction: r.termExtraction, TermTasks: r.termTasks, Tasks: r.tasks, TextChecks: r.textChecks, DeliveryAssets: r.assets, DeliveryExports: r.exports, Events: r.events, PrefillResults: r.prefillResults, AnalysisResults: r.analysisResults,
 		Ready: r.Ready, LocalRead: localReader,
-		Editing: editingService, Documents: documentService, Access: accessService, Identity: identity, Terms: termService, Teams: teamService, Management: managementService, ManagementCommands: managementCommands, Projects: projectService, ProjectConfig: projectConfig, ProjectCreation: projectCreation, Requests: requestService, RequestCommands: requestCommands,
+		Editing: editingService, Access: accessService, Identity: identity, Terms: termService, Teams: teamService, Management: managementService, ManagementCommands: managementCommands, Projects: projectService, ProjectConfig: projectConfig, ProjectCreation: projectCreation, Requests: requestService, RequestCommands: requestCommands,
 	})
 }

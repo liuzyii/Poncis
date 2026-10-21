@@ -22,18 +22,19 @@ import (
 )
 
 type TaskRepository struct {
-	db    postgres.DBTX
-	pool  *pgxpool.Pool
-	queue *river.Client[pgx.Tx]
+	db      postgres.DBTX
+	pool    *pgxpool.Pool
+	queue   *river.Client[pgx.Tx]
+	factory tasks.Factory
 }
 
 var _ tasks.Repository = (*TaskRepository)(nil)
 
-func NewTaskRepository(pool *pgxpool.Pool, queue *river.Client[pgx.Tx]) (*TaskRepository, error) {
-	if pool == nil {
-		return nil, errors.New("task records require a database")
+func NewTaskRepository(pool *pgxpool.Pool, queue *river.Client[pgx.Tx], factory tasks.Factory) (*TaskRepository, error) {
+	if pool == nil || factory == nil {
+		return nil, errors.New("task records require a database and task factory")
 	}
-	value := &TaskRepository{db: pool, pool: pool, queue: queue}
+	value := &TaskRepository{db: pool, pool: pool, queue: queue, factory: factory}
 	return value, nil
 }
 

@@ -93,7 +93,6 @@ type projectCreationWriter struct {
 	repo *projectCommandsRepository
 }
 
-func (w *projectCreationWriter) Work() project.Work { return w.repo.work }
 func (w *projectCreationWriter) Create(_ context.Context, in project.ChapterDraft) (project.Chapter, error) {
 	w.repo.chapter.Name = in.Name
 	return w.repo.chapter, nil
@@ -129,7 +128,7 @@ func TestCompleteProjectWriteHTTP(t *testing.T) {
 		resource iam.ResourceKind
 	}{
 		{"POST", "/project-sets", `{"team_id":"` + strconv.FormatInt(teamID, 10) + `","name":"new work","source_language":"ja","target_language":"zh-CN"}`, 201, 7, iam.ResourceTeam},
-		{"POST", "/projects", `{"team_id":"` + strconv.FormatInt(teamID, 10) + `","project_set_id":"` + strconv.FormatInt(workID, 10) + `","name":"new chapter","source_language":"ja"}`, 201, 11, iam.ResourceProjectSet},
+		{"POST", "/projects", `{"project_set_id":"` + strconv.FormatInt(workID, 10) + `","name":"new chapter"}`, 201, 11, iam.ResourceProjectSet},
 		{"PATCH", "/project-sets/" + strconv.FormatInt(workID, 10), `{"name":"edited work","expected_version":1}`, 200, 7, iam.ResourceProjectSet},
 		{"PATCH", "/projects/" + strconv.FormatInt(chapterID, 10), `{"name":"edited chapter","expected_version":1}`, 200, 11, iam.ResourceProject},
 	}
@@ -166,8 +165,13 @@ func TestCompleteProjectWriteHTTP(t *testing.T) {
 	if result := request("PATCH", "/projects/"+strconv.FormatInt(chapterID, 10), `{"name":"bad"}`); result.Code != 400 {
 		t.Fatal("omitted version accepted", result.Code)
 	}
-	if result := request("POST", "/projects", `{"team_id":"`+strconv.FormatInt(teamID, 10)+`","project_set_id":"`+strconv.FormatInt(workID, 10)+`","name":"bad","source_language":"ja","actor_id":"spoof"}`); result.Code != 400 {
+	if result := request("POST", "/projects", `{"project_set_id":"`+strconv.FormatInt(workID, 10)+`","name":"bad","actor_id":"spoof"}`); result.Code != 400 {
 		t.Fatal("client identity field accepted", result.Code)
+	}
+	for _, field := range []string{`"team_id":"1"`, `"source_language":"en"`} {
+		if result := request("POST", "/projects", `{"project_set_id":"`+strconv.FormatInt(workID, 10)+`","name":"bad",`+field+`}`); result.Code != 400 {
+			t.Fatal("inherited project field accepted", field, result.Code)
+		}
 	}
 	grants.allowed = false
 	if result := request("PATCH", "/projects/"+strconv.FormatInt(chapterID, 10), `{"name":"forbidden","expected_version":2}`); result.Code != 403 {
@@ -200,7 +204,7 @@ func TestProjectDescriptionLimitAtCreationAndEdit(t *testing.T) {
 				body := map[string]any{"description": strings.Repeat("a", size), "expected_version": 1}
 				if operation == "create" {
 					method, path, wantStatus = "POST", "/api/projects", 201
-					body = map[string]any{"team_id": "1", "project_set_id": "2", "name": "chapter", "description": strings.Repeat("a", size), "source_language": "ja"}
+					body = map[string]any{"project_set_id": "2", "name": "chapter", "description": strings.Repeat("a", size)}
 				}
 				if size > 10000 {
 					wantStatus = 400

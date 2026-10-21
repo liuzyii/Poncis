@@ -9463,7 +9463,7 @@ func (m *TaskMutation) RunID() (r int64, exists bool) {
 // OldRunID returns the old "run_id" field's value of the Task entity.
 // If the Task object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *TaskMutation) OldRunID(ctx context.Context) (v *int64, err error) {
+func (m *TaskMutation) OldRunID(ctx context.Context) (v int64, err error) {
 	if !m.op.Is(OpUpdateOne) {
 		return v, errors.New("OldRunID is only allowed on UpdateOne operations")
 	}
@@ -9495,24 +9495,10 @@ func (m *TaskMutation) AddedRunID() (r int64, exists bool) {
 	return *v, true
 }
 
-// ClearRunID clears the value of the "run_id" field.
-func (m *TaskMutation) ClearRunID() {
-	m.run_id = nil
-	m.addrun_id = nil
-	m.clearedFields[task.FieldRunID] = struct{}{}
-}
-
-// RunIDCleared returns if the "run_id" field was cleared in this mutation.
-func (m *TaskMutation) RunIDCleared() bool {
-	_, ok := m.clearedFields[task.FieldRunID]
-	return ok
-}
-
 // ResetRunID resets all changes to the "run_id" field.
 func (m *TaskMutation) ResetRunID() {
 	m.run_id = nil
 	m.addrun_id = nil
-	delete(m.clearedFields, task.FieldRunID)
 }
 
 // SetOrdinal sets the "ordinal" field.
@@ -9533,7 +9519,7 @@ func (m *TaskMutation) Ordinal() (r int, exists bool) {
 // OldOrdinal returns the old "ordinal" field's value of the Task entity.
 // If the Task object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *TaskMutation) OldOrdinal(ctx context.Context) (v *int, err error) {
+func (m *TaskMutation) OldOrdinal(ctx context.Context) (v int, err error) {
 	if !m.op.Is(OpUpdateOne) {
 		return v, errors.New("OldOrdinal is only allowed on UpdateOne operations")
 	}
@@ -9565,24 +9551,10 @@ func (m *TaskMutation) AddedOrdinal() (r int, exists bool) {
 	return *v, true
 }
 
-// ClearOrdinal clears the value of the "ordinal" field.
-func (m *TaskMutation) ClearOrdinal() {
-	m.ordinal = nil
-	m.addordinal = nil
-	m.clearedFields[task.FieldOrdinal] = struct{}{}
-}
-
-// OrdinalCleared returns if the "ordinal" field was cleared in this mutation.
-func (m *TaskMutation) OrdinalCleared() bool {
-	_, ok := m.clearedFields[task.FieldOrdinal]
-	return ok
-}
-
 // ResetOrdinal resets all changes to the "ordinal" field.
 func (m *TaskMutation) ResetOrdinal() {
 	m.ordinal = nil
 	m.addordinal = nil
-	delete(m.clearedFields, task.FieldOrdinal)
 }
 
 // SetProjectID sets the "project_id" field.
@@ -9603,7 +9575,7 @@ func (m *TaskMutation) ProjectID() (r int64, exists bool) {
 // OldProjectID returns the old "project_id" field's value of the Task entity.
 // If the Task object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *TaskMutation) OldProjectID(ctx context.Context) (v *int64, err error) {
+func (m *TaskMutation) OldProjectID(ctx context.Context) (v int64, err error) {
 	if !m.op.Is(OpUpdateOne) {
 		return v, errors.New("OldProjectID is only allowed on UpdateOne operations")
 	}
@@ -9635,24 +9607,10 @@ func (m *TaskMutation) AddedProjectID() (r int64, exists bool) {
 	return *v, true
 }
 
-// ClearProjectID clears the value of the "project_id" field.
-func (m *TaskMutation) ClearProjectID() {
-	m.project_id = nil
-	m.addproject_id = nil
-	m.clearedFields[task.FieldProjectID] = struct{}{}
-}
-
-// ProjectIDCleared returns if the "project_id" field was cleared in this mutation.
-func (m *TaskMutation) ProjectIDCleared() bool {
-	_, ok := m.clearedFields[task.FieldProjectID]
-	return ok
-}
-
 // ResetProjectID resets all changes to the "project_id" field.
 func (m *TaskMutation) ResetProjectID() {
 	m.project_id = nil
 	m.addproject_id = nil
-	delete(m.clearedFields, task.FieldProjectID)
 }
 
 // SetPageID sets the "page_id" field.
@@ -10163,15 +10121,6 @@ func (m *TaskMutation) ClearedFields() []string {
 	if m.FieldCleared(task.FieldFinishedAt) {
 		fields = append(fields, task.FieldFinishedAt)
 	}
-	if m.FieldCleared(task.FieldRunID) {
-		fields = append(fields, task.FieldRunID)
-	}
-	if m.FieldCleared(task.FieldOrdinal) {
-		fields = append(fields, task.FieldOrdinal)
-	}
-	if m.FieldCleared(task.FieldProjectID) {
-		fields = append(fields, task.FieldProjectID)
-	}
 	if m.FieldCleared(task.FieldPageID) {
 		fields = append(fields, task.FieldPageID)
 	}
@@ -10200,15 +10149,6 @@ func (m *TaskMutation) ClearField(name string) error {
 		return nil
 	case task.FieldFinishedAt:
 		m.ClearFinishedAt()
-		return nil
-	case task.FieldRunID:
-		m.ClearRunID()
-		return nil
-	case task.FieldOrdinal:
-		m.ClearOrdinal()
-		return nil
-	case task.FieldProjectID:
-		m.ClearProjectID()
 		return nil
 	case task.FieldPageID:
 		m.ClearPageID()

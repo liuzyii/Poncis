@@ -10,7 +10,7 @@ import (
 )
 
 type Controller interface {
-	RetryBatch(context.Context, biz.Actor, Record, []int64) (int64, error)
+	RetryBatch(context.Context, biz.Actor, Admission, []int64) (int64, error)
 }
 
 type Service struct {
@@ -108,7 +108,7 @@ func (s *Service) Change(ctx context.Context, access Access, id int64, retry boo
 		return out, &biz.Error{Code: biz.CodeForbidden, Message: "Task action is not permitted"}
 	}
 	out.Skipped = selection.Skipped
-	out.GroupID, err = s.control.RetryBatch(ctx, access.Actor, Record{Kind: parent.Kind, Scope: parent.Scope, ProjectSetID: parent.ProjectSetID, ProjectID: parent.ProjectID, PageID: parent.PageID, ActorID: access.Actor.ID}, ids)
+	out.GroupID, err = s.control.RetryBatch(ctx, access.Actor, Admission{Kind: parent.Kind, Scope: parent.Scope, ProjectSetID: parent.ProjectSetID, ProjectID: parent.ProjectID, PageID: parent.PageID, ActorID: access.Actor.ID}, ids)
 	if err != nil {
 		return out, err
 	}

@@ -13,35 +13,12 @@ import (
 	entworkrun "poncis/backend/internal/data/postgres/ent/workrun"
 )
 
-// Store persists business runs and their frozen target bindings. Shared execution
+// Store persists groups and their complete tasks. Shared execution
 // lifecycle writes stay in the task metadata helpers. It never interprets workflow
 // fields and never writes results or assets.
 type Store struct{ db postgres.DBTX }
 
 func NewStore(db postgres.DBTX) *Store { return &Store{db: db} }
-
-func (s *Store) CreateRun(ctx context.Context, value tasks.Record) (int64, error) {
-	if value.Kind == "" || value.Scope == "" || value.ProjectSetID <= 0 || value.ActorID <= 0 {
-		return 0, postgres.ErrInvalid("Invalid work run")
-	}
-	columns := []string{entworkrun.FieldKind, entworkrun.FieldScope, entworkrun.FieldProjectSetID,
-		entworkrun.FieldInitiatedBy, entworkrun.FieldRetryCount}
-	values := []any{value.Kind, value.Scope, value.ProjectSetID, value.ActorID, value.RetryCount}
-	if value.ProjectID > 0 {
-		columns = append(columns, entworkrun.FieldProjectID)
-		values = append(values, value.ProjectID)
-	}
-	if value.PageID > 0 {
-		columns = append(columns, entworkrun.FieldPageID)
-		values = append(values, value.PageID)
-	}
-	insert := entsql.Dialect(dialect.Postgres).Insert(entworkrun.Table).
-		Columns(columns...).Values(values...).Returning(entworkrun.FieldID)
-	row, err := postgres.EntOne[struct {
-		ID int64 `db:"id"`
-	}](ctx, s.db, insert)
-	return row.ID, err
-}
 
 func (s *Store) CreateExportDetail(ctx context.Context, runID int64, mode, format, outputPath string, artifactID int64) error {
 	columns := []string{entexportrun.FieldID, entexportrun.FieldMode, entexportrun.FieldFormat, entexportrun.FieldOutputPath}
@@ -55,27 +32,50 @@ func (s *Store) CreateExportDetail(ctx context.Context, runID int64, mode, forma
 	return err
 }
 
-// BindTask freezes the group and target together on one newly admitted task.
-func (s *Store) BindTask(ctx context.Context, runID int64, ordinal int, target tasks.Target, skipReason string) error {
-	if runID <= 0 || target.TaskID <= 0 || target.ProjectID <= 0 || ordinal < 0 {
-		return postgres.ErrInvalid("Invalid task binding")
+// admit inserts complete tasks after their group. No unbound execution row can exist.
+func (s *Store) admit(ctx context.Context, value tasks.Admission, displayNames []string) (int64, []tasks.Metadata, error) {
+	columns := []string{entworkrun.FieldKind, entworkrun.FieldScope, entworkrun.FieldProjectSetID,
+		entworkrun.FieldInitiatedBy, entworkrun.FieldRetryCount}
+	values := []any{value.Kind, value.Scope, value.ProjectSetID, value.ActorID, value.RetryCount}
+	if value.ProjectID > 0 {
+		columns = append(columns, entworkrun.FieldProjectID)
+		values = append(values, value.ProjectID)
 	}
-	update := entsql.Dialect(dialect.Postgres).Update(enttask.Table).
-		Set(enttask.FieldRunID, runID).
-		Set(enttask.FieldOrdinal, ordinal).
-		Set(enttask.FieldProjectID, target.ProjectID).
-		Set(enttask.FieldPageID, nullableID(target.PageID)).
-		Set(enttask.FieldDisplayName, target.Name).
-		Set(enttask.FieldSkipReason, nullableString(skipReason)).
-		Where(entsql.And(entsql.EQ(enttask.FieldID, target.TaskID), entsql.IsNull(enttask.FieldRunID)))
-	changed, err := postgres.EntExec(ctx, s.db, update)
+	if value.PageID > 0 {
+		columns = append(columns, entworkrun.FieldPageID)
+		values = append(values, value.PageID)
+	}
+	insert := entsql.Dialect(dialect.Postgres).Insert(entworkrun.Table).
+		Columns(columns...).Values(values...).Returning(entworkrun.FieldID, entworkrun.FieldCreatedAt)
+	row, err := postgres.EntOne[struct {
+		ID        int64 `db:"id"`
+		CreatedAt int64 `db:"created_at"`
+	}](ctx, s.db, insert)
 	if err != nil {
-		return err
+		return 0, nil, err
 	}
-	if changed.RowsAffected() != 1 {
-		return postgres.ErrInvalid("Task is missing or already belongs to a group")
+	runID, queuedAt := row.ID, row.CreatedAt
+	receipts := make([]tasks.Metadata, 0, len(value.Drafts))
+	for ordinal, draft := range value.Drafts {
+		status := tasks.StatusQueued
+		var finishedAt any
+		if draft.SkipReason != "" {
+			status, finishedAt = tasks.StatusSucceeded, queuedAt
+		}
+		insert := entsql.Dialect(dialect.Postgres).Insert(enttask.Table).
+			Columns(enttask.FieldRunID, enttask.FieldOrdinal, enttask.FieldProjectID, enttask.FieldPageID,
+				enttask.FieldDisplayName, enttask.FieldStatus, enttask.FieldSkipReason, enttask.FieldQueuedAt, enttask.FieldFinishedAt).
+			Values(runID, ordinal, draft.ProjectID, nullableID(draft.PageID), displayNames[ordinal], status, nullableString(draft.SkipReason), queuedAt, finishedAt).
+			Returning(metadataColumns...)
+		row, err := postgres.EntOne[taskMetadataRow](ctx, s.db, insert)
+		if err != nil {
+			return 0, nil, err
+		}
+		metadata := taskMetadataValue(row)
+		metadata.Kind, metadata.ProjectID, metadata.InitiatedBy, metadata.RetryCount = value.Kind, draft.ProjectID, value.ActorID, value.RetryCount
+		receipts = append(receipts, metadata)
 	}
-	return nil
+	return runID, receipts, nil
 }
 
 func nullableID(value int64) any {

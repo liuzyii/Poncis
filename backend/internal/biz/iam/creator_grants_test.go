@@ -70,7 +70,7 @@ func (w *creatorGrantRequestWriter) Role(context.Context, int64) (Role, error) {
 	w.repo.roleReads++
 	return w.repo.role, nil
 }
-func (w *creatorGrantRequestWriter) Subject(_ context.Context, userID int64) (MembershipSubject, error) {
+func (w *creatorGrantRequestWriter) User(_ context.Context, userID int64) (MembershipSubject, error) {
 	return MembershipSubject{ID: userID}, nil
 }
 func (w *creatorGrantRequestWriter) Member(context.Context, int64) (*Membership, error) {

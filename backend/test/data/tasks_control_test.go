@@ -74,22 +74,24 @@ func verifyWorkRunControls(t *testing.T, ctx context.Context, pool *pgxpool.Pool
 	if err != nil {
 		t.Fatal(err)
 	}
-	repo, _ := tasksdata.NewTaskRepository(pool, queue)
-	ids := []int64{fixtureID(), fixtureID(), fixtureID()}
+	repo, _ := tasksdata.NewTaskRepository(pool, queue, taskFactory)
+	var ids []int64
 	var groupID int64
 	err = postgres.InTx(ctx, pool, func(tx postgres.Tx) error {
-		for _, id := range ids {
-			if _, err := tx.Exec(ctx, `INSERT INTO app.task(id,status)
- VALUES($1,'queued')`, id); err != nil {
-				return err
-			}
-			if _, err := queue.InsertTx(ctx, tx, queuedata.TaskArgs{TaskID: id}, nil); err != nil {
+		var receipts []tasks.Metadata
+		var err error
+		groupID, receipts, err = tasksdata.Admit(ctx, tx, tasks.Admission{Kind: "analysis", Scope: "project", ProjectID: projectID, ActorID: access.Actor.ID,
+			Drafts: []tasks.Draft{{ProjectID: projectID, PageID: fileID}, {ProjectID: projectID, PageID: fileID}, {ProjectID: projectID, PageID: fileID}}})
+		if err != nil {
+			return err
+		}
+		for _, receipt := range receipts {
+			ids = append(ids, receipt.ID)
+			if _, err := queue.InsertTx(ctx, tx, queuedata.TaskArgs{TaskID: receipt.ID}, nil); err != nil {
 				return err
 			}
 		}
-		var e error
-		groupID, e = tasksdata.Record(ctx, tx, tasks.Record{Kind: "analysis", Scope: "project", ProjectID: projectID, ActorID: access.Actor.ID, Targets: []tasks.Target{{TaskID: ids[0], ProjectID: projectID, PageID: fileID}, {TaskID: ids[1], ProjectID: projectID, PageID: fileID}, {TaskID: ids[2], ProjectID: projectID, PageID: fileID}}})
-		return e
+		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -233,30 +235,32 @@ func verifyWorkRunControls(t *testing.T, ctx context.Context, pool *pgxpool.Pool
 
 func verifyRetryCandidates(t *testing.T, ctx context.Context, pool *pgxpool.Pool, repo *tasksdata.TaskRepository, access tasks.Access, projectID, pageID int64) {
 	t.Helper()
-	ids := make([]int64, 503)
-	targets := make([]tasks.Target, len(ids))
-	for i := range ids {
-		ids[i] = fixtureID()
-		targets[i] = tasks.Target{TaskID: ids[i], ProjectID: projectID, PageID: pageID}
+	var ids []int64
+	drafts := make([]tasks.Draft, 503)
+	for i := range drafts {
+		drafts[i] = tasks.Draft{ProjectID: projectID, PageID: pageID}
 	}
 	var groupID int64
 	if err := postgres.InTx(ctx, pool, func(tx postgres.Tx) error {
-		if _, err := tx.Exec(ctx, `INSERT INTO app.task(id) SELECT unnest($1::bigint[])`, ids); err != nil {
+		var receipts []tasks.Metadata
+		var err error
+		groupID, receipts, err = tasksdata.Admit(ctx, tx, tasks.Admission{Kind: tasks.KindAnalysis, Scope: "project",
+			ProjectID: projectID, ActorID: access.Actor.ID, Drafts: drafts})
+		if err != nil {
 			return err
+		}
+		for _, receipt := range receipts {
+			ids = append(ids, receipt.ID)
 		}
 		if _, err := tx.Exec(ctx, `UPDATE app.task SET status='running',started_at=app.now_ms() WHERE id=ANY($1::bigint[])`, ids); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE app.task SET status=CASE WHEN id=$2 THEN 'succeeded' WHEN id=$3 THEN 'cancelled' ELSE 'failed' END,finished_at=app.now_ms() WHERE id=ANY($1::bigint[])`, ids, ids[1], ids[2]); err != nil {
-			return err
-		}
-		var err error
-		groupID, err = tasksdata.Record(ctx, tx, tasks.Record{Kind: tasks.KindAnalysis, Scope: "project",
-			ProjectID: projectID, ActorID: access.Actor.ID, Targets: targets})
+		_, err = tx.Exec(ctx, `UPDATE app.task SET status=CASE WHEN id=$2 THEN 'succeeded' WHEN id=$3 THEN 'cancelled' ELSE 'failed' END,finished_at=app.now_ms() WHERE id=ANY($1::bigint[])`, ids, ids[1], ids[2])
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
+
 	selection, err := repo.RetryCandidates(ctx, access, groupID)
 	if err != nil || selection.Group.Counts.Total != len(ids) || len(selection.TaskIDs) != 501 || selection.Skipped != 2 || !selection.Group.CanRetry || selection.TaskIDs[0] != ids[0] || selection.TaskIDs[1] != ids[3] || selection.TaskIDs[500] != ids[502] {
 		t.Fatal("retry candidates lost order, terminal gates or members beyond the display page", selection, err)

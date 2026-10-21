@@ -45,15 +45,15 @@ func validateResult(input Input, result ModelResult) error {
 	return nil
 }
 
-// validateAnalysisResult requires one complete original-and-position answer per saved source while
+// ValidateResult requires one complete original-and-position answer per saved source while
 // preserving their supplied positions and relative order while inserting discovered originals.
 // A source-less page may legitimately contain no text.
-func validateAnalysisResult(snapshot AnalysisSnapshot, result ModelResult) error {
+func (input PageAnalysisInput) ValidateResult(result ModelResult) error {
 	if len(result.Items) > maxItems {
 		return &biz.Error{Code: biz.CodeInvalid, Message: "Model returned too many items"}
 	}
-	known := make(map[int64]int, len(snapshot.Sources))
-	for i, source := range snapshot.Sources {
+	known := make(map[int64]int, len(input.Sources))
+	for i, source := range input.Sources {
 		known[source.ID] = i + 1
 	}
 	keys := make(map[string]bool, len(result.Items))
@@ -98,7 +98,7 @@ func validateAnalysisResult(snapshot AnalysisSnapshot, result ModelResult) error
 		}
 		if item.SourceID != nil {
 			order := known[*item.SourceID]
-			source := snapshot.Sources[order-1]
+			source := input.Sources[order-1]
 			if source.X != nil && editing.RoundSourceCoordinate(*source.X) != editing.RoundSourceCoordinate(*item.X) ||
 				source.Y != nil && editing.RoundSourceCoordinate(*source.Y) != editing.RoundSourceCoordinate(*item.Y) ||
 				source.PositionType != nil && *source.PositionType != *item.PositionType {
@@ -110,7 +110,7 @@ func validateAnalysisResult(snapshot AnalysisSnapshot, result ModelResult) error
 		return &biz.Error{Code: biz.CodeInvalid, Message: "Model omitted a saved source"}
 	}
 	var previous int64
-	for _, source := range snapshot.Sources {
+	for _, source := range input.Sources {
 		order := answered[source.ID]
 		if order <= previous {
 			return &biz.Error{Code: biz.CodeInvalid, Message: "Model reordered saved sources"}

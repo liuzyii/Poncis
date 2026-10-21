@@ -16,7 +16,6 @@ import (
 	"poncis/backend/internal/biz/tasks"
 	"poncis/backend/internal/data/postgres"
 	editingdata "poncis/backend/internal/data/postgres/editing"
-	entproject "poncis/backend/internal/data/postgres/ent/project"
 	enttask "poncis/backend/internal/data/postgres/ent/task"
 	tasksdata "poncis/backend/internal/data/postgres/tasks"
 	queuedata "poncis/backend/internal/data/queue"
@@ -218,44 +217,8 @@ func (r *TermTaskRepository) Execution(ctx context.Context, groupID int64, run f
 	return run(&TermTaskRepository{db: connection, pool: r.pool, queue: r.queue, results: r.results})
 }
 
-func (w *termTaskWriter) NextID(ctx context.Context) (int64, error) {
-	return postgres.NextID(ctx, w.tx)
-}
-
-func (w *termTaskWriter) RecordWorkRun(ctx context.Context, record tasks.Record) (int64, error) {
-	return tasksdata.Record(ctx, w.tx, record)
-}
-
-// CreateTermTask admits a task and binds its group and frozen target in the same transaction.
-// Input and context never reach the database; only a stable skip decision is retained.
-func (w *termTaskWriter) CreateTermTask(ctx context.Context, value automation.TermTask) error {
-	status := value.Status
-	if status == "" {
-		status = tasks.StatusQueued
-	}
-	metadata, err := tasksdata.CreateMetadata(ctx, w.tx, tasks.Metadata{
-		ID: value.ID, Kind: tasks.KindTerms, ProjectID: value.ProjectID,
-		InitiatedBy: value.InitiatedBy, RetryCount: value.RetryCount, Status: status, StorageBytes: value.StorageBytes,
-	})
-	if err != nil {
-		return err
-	}
-	// Admission may already know the chapter has no saved text. That is a stable
-	// success, not an execution, so it closes the shared row before any worker runs.
-	switch status {
-	case tasks.StatusSucceeded, tasks.StatusFailed, tasks.StatusCancelled:
-		if _, err = tasksdata.FinishMetadata(ctx, w.tx, metadata.ID, status, value.StorageBytes); err != nil {
-			return err
-		}
-	}
-	project, err := postgres.ORM(w.tx).Project.Query().Where(entproject.IDEQ(value.ProjectID)).
-		Select(entproject.FieldName).Only(ctx)
-	if err != nil {
-		return err
-	}
-	runStore := tasksdata.NewStore(w.tx)
-	return runStore.BindTask(ctx, value.GroupID, value.Ordinal,
-		tasks.Target{TaskID: metadata.ID, ProjectID: value.ProjectID, Name: project.Name}, value.SkippedReason)
+func (w *termTaskWriter) Admit(ctx context.Context, admission tasks.Admission) (int64, []tasks.Metadata, error) {
+	return tasksdata.Admit(ctx, w.tx, admission)
 }
 
 func (w *termTaskWriter) LockGroup(ctx context.Context, id int64) (automation.TermTaskGroup, error) {

@@ -60,7 +60,7 @@ func (w *requestCommandWriter) ClosePendingForMember(context.Context, int64) err
 func (w *requestCommandWriter) Request(context.Context, int64) (iam.MembershipRequest, error) {
 	return w.repo.value, nil
 }
-func (w *requestCommandWriter) Subject(_ context.Context, id int64) (iam.MembershipSubject, error) {
+func (w *requestCommandWriter) User(_ context.Context, id int64) (iam.MembershipSubject, error) {
 	return iam.MembershipSubject{ID: id}, nil
 }
 func (w *requestCommandWriter) Member(context.Context, int64) (*iam.Membership, error) {

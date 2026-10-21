@@ -56,15 +56,7 @@ func verifyProjectCommands(t *testing.T, ctx context.Context, pool *pgxpool.Pool
 	if count(`SELECT count(*) FROM term_base WHERE project_set_id=$1`, work.ID) != 1 {
 		t.Fatal("work requires exactly one automatic term base")
 	}
-	chapterInput := project.ChapterDraft{TeamID: teamID, ProjectSetID: work.ID, Name: "new chapter", SourceLanguage: "JA"}
-	wrong := chapterInput
-	wrong.TeamID = fixtureID()
-	_, err = create.CreateChapter(ctx, actor, wrong)
-	expect(err, biz.CodeInvalid)
-	wrong = chapterInput
-	wrong.SourceLanguage = "en"
-	_, err = create.CreateChapter(ctx, actor, wrong)
-	expect(err, biz.CodeInvalid)
+	chapterInput := project.ChapterDraft{ProjectSetID: work.ID, Name: "new chapter"}
 	chapter, err := create.CreateChapter(ctx, actor, chapterInput)
 	if err != nil || chapter.Version != 1 || chapter.Status != "active" || chapter.CreatedAt.IsZero() || chapter.SourceLanguage != "ja" {
 		t.Fatal("chapter atomic defaults", chapter, err)
@@ -91,7 +83,7 @@ func verifyProjectCommands(t *testing.T, ctx context.Context, pool *pgxpool.Pool
 	}
 	createdAt := chapter.CreatedAt
 	status := "completed"
-	chapter, err = config.EditChapter(ctx, actor, project.ChapterEdit{ID: chapter.ID, Status: &status, SourceLanguage: &caseLang, ExpectedVersion: 2})
+	chapter, err = config.EditChapter(ctx, actor, project.ChapterEdit{ID: chapter.ID, Status: &status, ExpectedVersion: 2})
 	if err != nil || chapter.Version != 3 || chapter.SourceLanguage != "ja" || chapter.ProjectSetID != work.ID || !chapter.CreatedAt.Equal(createdAt) || chapter.Status != status {
 		t.Fatal("partial config/immutable identity", chapter, err)
 	}
@@ -118,7 +110,7 @@ func verifyProjectCommands(t *testing.T, ctx context.Context, pool *pgxpool.Pool
 	exec(`CREATE FUNCTION app.test_reject_project_notification() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF EXISTS(SELECT 1 FROM project WHERE id=NEW.project_id AND name='__reject_project__') THEN RAISE EXCEPTION 'synthetic final write failure' USING ERRCODE='23514'; END IF; RETURN NEW; END $$`)
 	exec(`CREATE TRIGGER test_project_final_write BEFORE INSERT OR UPDATE ON project_user_edit FOR EACH ROW EXECUTE FUNCTION app.test_reject_project_notification()`)
 	beforeProjects, beforeRoles, beforeMembers := count(`SELECT count(*) FROM project`), count(`SELECT count(*) FROM role`), count(`SELECT count(*) FROM membership WHERE project_id IS NOT NULL`)
-	wrong = chapterInput
+	wrong := chapterInput
 	wrong.Name = "__reject_project__"
 	_, err = create.CreateChapter(ctx, actor, wrong)
 	if err == nil || count(`SELECT count(*) FROM project`) != beforeProjects || count(`SELECT count(*) FROM role`) != beforeRoles || count(`SELECT count(*) FROM membership WHERE project_id IS NOT NULL`) != beforeMembers {

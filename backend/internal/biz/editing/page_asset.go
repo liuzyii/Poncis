@@ -14,12 +14,12 @@ type PageAssetReplacement struct {
 
 // ReplaceAsset points one page at a new ready source asset without touching its entries,
 // translations, proofs or history identities. Projects only allow images and text pages.
-func (s *DocumentService) ReplaceAsset(ctx context.Context, actor biz.Actor, in PageAssetReplacement) (Page, error) {
+func (s *Service) ReplaceAsset(ctx context.Context, actor biz.Actor, in PageAssetReplacement) (Page, error) {
 	if in.PageID <= 0 || in.AssetID <= 0 {
 		return Page{}, &biz.Error{Code: biz.CodeInvalid, Message: "page_id and asset_id are required"}
 	}
 	var stored Page
-	err := s.repository.WithinDocument(ctx, actor.ID, func(w DocumentWriter) error {
+	err := s.repository.Within(ctx, actor.ID, func(w Writer) error {
 		state, err := w.LockPage(ctx, in.PageID)
 		if err != nil {
 			return err

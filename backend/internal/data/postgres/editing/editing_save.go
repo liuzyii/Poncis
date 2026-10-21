@@ -11,19 +11,17 @@ import (
 	"poncis/backend/internal/data/postgres/ent/sourcedetail"
 )
 
-var _ editing.SaveRepository = (*EditingRepository)(nil)
-var _ editing.SaveWriter = (*documentWriter)(nil)
+var _ editing.SaveWriter = (*editingWriter)(nil)
 
 // WithinSave runs one ordinary save in one transaction. Every click is a new command: it never
 // replays a frozen body and always appends only the changed records.
 func (r *EditingRepository) WithinSave(ctx context.Context, actorID int64, in editing.SaveCommand, command func(editing.SaveWriter) (editing.SaveResult, error)) (editing.SaveResult, error) {
 	var result editing.SaveResult
 	err := postgres.InTx(ctx, r.db, func(tx pgx.Tx) error {
-		writer, err := newEditingWriter(ctx, tx, actorID)
+		w, err := newEditingWriter(ctx, tx, actorID)
 		if err != nil {
 			return err
 		}
-		w := &documentWriter{writer}
 		if _, err = w.LockChapter(ctx, in.ProjectID); err != nil {
 			return err
 		}

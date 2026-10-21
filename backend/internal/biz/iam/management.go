@@ -85,18 +85,15 @@ type MemberCommand struct {
 	ExpectedVersion int64
 }
 type ManagementWriter interface {
-	Scope() Scope
 	Role(context.Context, int64) (Role, error)
 	Member(context.Context, int64) (*Membership, error)
 	User(context.Context, int64) (MembershipSubject, error)
 	RoleInUse(context.Context, int64) (bool, error)
-	PendingRoleRequests(context.Context, int64) (bool, error)
 	OwnsChapter(context.Context, int64) (bool, error)
 	CreateRole(context.Context, RoleDraft) (Role, error)
 	StoreRole(context.Context, Role) (Role, error)
 	DeleteRole(context.Context, Role) error
 	StoreMember(context.Context, int64, int64, bool, *Membership) (Membership, error)
-	Deactivate(context.Context, Membership) error
 	Notify(context.Context, int64, string) error
 }
 type ManagementCommands interface {
@@ -199,14 +196,7 @@ func (s *CommandService) EditRole(ctx context.Context, actor biz.Actor, scope Sc
 				return err
 			}
 			if used {
-				return &biz.Error{Code: biz.CodeConflict, Message: "Role still has members"}
-			}
-			pending, err := w.PendingRoleRequests(ctx, current.ID)
-			if err != nil {
-				return err
-			}
-			if pending {
-				return &biz.Error{Code: biz.CodeConflict, Message: "Role is used by a pending request"}
+				return &biz.Error{Code: biz.CodeConflict, Message: "Role is still in use"}
 			}
 			if err = w.DeleteRole(ctx, current); err != nil {
 				return err
@@ -352,7 +342,7 @@ func (s *CommandService) Leave(ctx context.Context, actor biz.Actor, scope Scope
 				return &biz.Error{Code: biz.CodeConflict, Message: "The creator of a chapter in this team cannot leave"}
 			}
 		}
-		if err = w.Deactivate(ctx, *member); err != nil {
+		if _, err = w.StoreMember(ctx, member.UserID, member.RoleID, false, member); err != nil {
 			return err
 		}
 		if scope.Kind == "project" {

@@ -53,11 +53,6 @@ type DBTX interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 }
 
-// NextID reserves an ID when a physical object key or frozen snapshot needs it before insertion.
-// Ordinary Ent inserts let the column default allocate it.
-func NextID(ctx context.Context, db DBTX) (int64, error) {
-	return Eval[int64](ctx, db, Call(NextValue, "app.object_id_seq"))
-}
 func ValidID(id int64) bool { return id > 0 }
 func One[T any](ctx context.Context, db DBTX, query string, args ...any) (T, error) {
 	rows, err := db.Query(ctx, query, args...)

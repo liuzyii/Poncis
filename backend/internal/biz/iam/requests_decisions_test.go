@@ -71,7 +71,7 @@ func (w *decisionCommandsFixture) DefaultReaderRole(context.Context) (Role, erro
 	w.readerReads++
 	return w.reader, w.readerError
 }
-func (w *decisionCommandsFixture) Subject(_ context.Context, id int64) (MembershipSubject, error) {
+func (w *decisionCommandsFixture) User(_ context.Context, id int64) (MembershipSubject, error) {
 	return MembershipSubject{ID: id}, nil
 }
 func (w *decisionCommandsFixture) Member(context.Context, int64) (*Membership, error) {

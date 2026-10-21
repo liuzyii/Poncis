@@ -72,11 +72,7 @@ func verifyPageCommands(t *testing.T, ctx context.Context, pool *pgxpool.Pool, a
 	if err != nil {
 		t.Fatal(err)
 	}
-	documents, err := editing.NewDocumentService(repo)
-	if err != nil {
-		t.Fatal(err)
-	}
-	editor, err := editing.NewService(repo)
+	documents, err := editing.NewService(repo)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,10 +85,10 @@ func verifyPageCommands(t *testing.T, ctx context.Context, pool *pgxpool.Pool, a
 		}
 		sources = append(sources, value)
 	}
-	if _, err := saveTestTranslation(t, ctx, editor, actor, projectID, pageID, sources[0].ID, "translated"); err != nil {
+	if _, err := saveTestTranslation(t, ctx, documents, actor, projectID, pageID, sources[0].ID, "translated"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := saveTestProof(t, ctx, editor, actor, projectID, pageID, sources[0].ID, "proofed"); err != nil {
+	if _, err := saveTestProof(t, ctx, documents, actor, projectID, pageID, sources[0].ID, "proofed"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := documents.AddComment(ctx, actor, editing.CommentDraft{SourceID: sources[0].ID, Content: "retained note"}); err != nil {
@@ -100,7 +96,7 @@ func verifyPageCommands(t *testing.T, ctx context.Context, pool *pgxpool.Pool, a
 	}
 	before := capturePageRecords(t, ctx, pool, pageID)
 	title := "用户标题"
-	page, err := documents.EditFile(ctx, actor, editing.PageEdit{ID: pageID, DisplayName: &title})
+	page, err := documents.EditPage(ctx, actor, editing.PageEdit{ID: pageID, DisplayName: &title})
 	if err != nil || page.DisplayName != title || page.Name != "original.png" {
 		t.Fatal("title edit changed the real filename", page, err)
 	}

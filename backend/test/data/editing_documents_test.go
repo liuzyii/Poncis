@@ -32,7 +32,7 @@ func verifyDocuments(t *testing.T, ctx context.Context, pool *pgxpool.Pool, acto
 	if err != nil {
 		t.Fatal(err)
 	}
-	service, err := editing.NewDocumentService(repo)
+	service, err := editing.NewService(repo)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,9 +50,9 @@ func verifyDocuments(t *testing.T, ctx context.Context, pool *pgxpool.Pool, acto
 			t.Fatalf("expected %s: %v", code, err)
 		}
 	}
-	_, err = service.CreateFile(ctx, actor, editing.PageDraft{ProjectID: chapterID, Name: "documents", Kind: "folder"})
+	_, err = service.CreatePage(ctx, actor, editing.PageDraft{ProjectID: chapterID, Name: "documents", Kind: "folder"})
 	reject(err, biz.CodeInvalid)
-	page, err := service.CreateFile(ctx, actor, editing.PageDraft{ProjectID: chapterID, Name: "page.txt", Kind: "text"})
+	page, err := service.CreatePage(ctx, actor, editing.PageDraft{ProjectID: chapterID, Name: "page.txt", Kind: "text"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,23 +74,19 @@ func verifyDocuments(t *testing.T, ctx context.Context, pool *pgxpool.Pool, acto
 	}
 	// A newer empty save is the current value; an older non-empty record must not revive counts,
 	// in page progress or project progress.
-	editor, err := editing.NewService(repo)
-	if err != nil {
+	if _, err = saveTestTranslation(t, ctx, service, actor, chapterID, page.ID, original.ID, "old translation"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = saveTestTranslation(t, ctx, editor, actor, chapterID, page.ID, original.ID, "old translation"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = saveTestProof(t, ctx, editor, actor, chapterID, page.ID, original.ID, "old proof"); err != nil {
+	if _, err = saveTestProof(t, ctx, service, actor, chapterID, page.ID, original.ID, "old proof"); err != nil {
 		t.Fatal(err)
 	}
 	if progress, err := service.Progress(ctx, editing.ProgressQuery{ProjectID: chapterID, PageID: &page.ID}); err != nil || progress.TranslatedCount != 1 || progress.ProofreadCount != 1 {
 		t.Fatalf("old text was not counted: %+v %v", progress, err)
 	}
-	if _, err = saveTestTranslation(t, ctx, editor, actor, chapterID, page.ID, original.ID, ""); err != nil {
+	if _, err = saveTestTranslation(t, ctx, service, actor, chapterID, page.ID, original.ID, ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = saveTestProof(t, ctx, editor, actor, chapterID, page.ID, original.ID, ""); err != nil {
+	if _, err = saveTestProof(t, ctx, service, actor, chapterID, page.ID, original.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	if progress, err := service.Progress(ctx, editing.ProgressQuery{ProjectID: chapterID, PageID: &page.ID}); err != nil || progress.TranslatedCount != 0 || progress.ProofreadCount != 0 {
@@ -127,10 +123,10 @@ func verifyDocuments(t *testing.T, ctx context.Context, pool *pgxpool.Pool, acto
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = saveTestTranslation(t, ctx, editor, actor, chapterID, page.ID, second.ID, "second translation"); err != nil {
+	if _, err = saveTestTranslation(t, ctx, service, actor, chapterID, page.ID, second.ID, "second translation"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = saveTestProof(t, ctx, editor, actor, chapterID, page.ID, second.ID, "second proof"); err != nil {
+	if _, err = saveTestProof(t, ctx, service, actor, chapterID, page.ID, second.ID, "second proof"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = service.AddComment(ctx, actor, editing.CommentDraft{SourceID: second.ID, Content: "second note"}); err != nil {
@@ -188,39 +184,38 @@ func verifyDocuments(t *testing.T, ctx context.Context, pool *pgxpool.Pool, acto
 	if err != nil {
 		t.Fatal(err)
 	}
-	verifyArchivedProjectEditing(t, ctx, pool, actor, repo, service, page.ID, live.ID, note)
+	verifyArchivedProjectEditing(t, ctx, pool, actor, service, page.ID, live.ID, note)
 	// Deleting a page cancels unfinished work and removes jobs while keeping the task history.
 	queue, err := river.NewClient(riverpgxv5.New(pool), &river.Config{Schema: "app"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	analysisID, prefillID := fixtureID(), fixtureID()
+	var analysisID, prefillID int64
 	if err := postgres.InTx(ctx, pool, func(tx postgres.Tx) error {
-		for _, task := range []struct {
-			id   int64
+		for _, item := range []struct {
 			kind string
-		}{{analysisID, tasks.KindAnalysis}, {prefillID, tasks.KindPrefill}} {
-			if _, err := tx.Exec(ctx, `INSERT INTO app.task(id,status,queued_at)
- VALUES($1,'queued',app.now_ms())`, task.id); err != nil {
-				return err
-			}
-			if _, err := tasksdata.Record(ctx, tx, tasks.Record{Kind: task.kind, Scope: "page",
+			id   *int64
+		}{{tasks.KindAnalysis, &analysisID}, {tasks.KindPrefill, &prefillID}} {
+			_, receipts, err := tasksdata.Admit(ctx, tx, tasks.Admission{Kind: item.kind, Scope: "page",
 				ProjectID: page.ProjectID, PageID: page.ID, ActorID: actor.ID,
-				Targets: []tasks.Target{{TaskID: task.id, ProjectID: page.ProjectID, PageID: page.ID}}}); err != nil {
+				Drafts: []tasks.Draft{{ProjectID: page.ProjectID, PageID: page.ID}}})
+			if err != nil {
 				return err
 			}
+			*item.id = receipts[0].ID
 		}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
+
 	if _, err = queue.Insert(ctx, queuedata.TaskArgs{TaskID: analysisID}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = queue.Insert(ctx, queuedata.TaskArgs{TaskID: prefillID}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := service.DeleteFile(ctx, actor, editing.PageDelete{ID: page.ID}); err != nil {
+	if err := service.DeletePage(ctx, actor, editing.PageDelete{ID: page.ID}); err != nil {
 		t.Fatal("explicit page cleanup failed", err)
 	}
 	var jobs, bound int
@@ -234,28 +229,24 @@ func verifyDocuments(t *testing.T, ctx context.Context, pool *pgxpool.Pool, acto
 	verifyPageDeleted(t, ctx, pool, page.ID, live.ID)
 }
 
-func verifyArchivedProjectEditing(t *testing.T, ctx context.Context, pool *pgxpool.Pool, actor biz.Actor, repo *editingdata.EditingRepository, docs *editing.DocumentService, pageID, sourceID int64, note editing.Comment) {
+func verifyArchivedProjectEditing(t *testing.T, ctx context.Context, pool *pgxpool.Pool, actor biz.Actor, docs *editing.Service, pageID, sourceID int64, note editing.Comment) {
 	t.Helper()
-	page, err := repo.Page(ctx, pageID)
+	page, err := docs.Page(ctx, pageID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	editor, err := editing.NewService(repo)
+	translated, err := saveTestTranslation(t, ctx, docs, actor, page.ProjectID, pageID, sourceID, "preserved translation")
 	if err != nil {
 		t.Fatal(err)
 	}
-	translated, err := saveTestTranslation(t, ctx, editor, actor, page.ProjectID, pageID, sourceID, "preserved translation")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = saveTestProof(t, ctx, editor, actor, page.ProjectID, pageID, sourceID, "preserved proof"); err != nil {
+	if _, err = saveTestProof(t, ctx, docs, actor, page.ProjectID, pageID, sourceID, "preserved proof"); err != nil {
 		t.Fatal(err)
 	}
 	freshNote, err := docs.AddComment(ctx, actor, editing.CommentDraft{SourceID: sourceID, Content: "fresh note"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	cleanup, err := docs.CreateFile(ctx, actor, editing.PageDraft{ProjectID: page.ProjectID, Name: "archived-cleanup.txt", Kind: "text"})
+	cleanup, err := docs.CreatePage(ctx, actor, editing.PageDraft{ProjectID: page.ProjectID, Name: "archived-cleanup.txt", Kind: "text"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -273,19 +264,19 @@ func verifyArchivedProjectEditing(t *testing.T, ctx context.Context, pool *pgxpo
 		run  func() error
 	}{
 		{"save translation", func() error {
-			_, err := saveTestTranslation(t, ctx, editor, actor, page.ProjectID, pageID, sourceID, content)
+			_, err := saveTestTranslation(t, ctx, docs, actor, page.ProjectID, pageID, sourceID, content)
 			return err
 		}},
 		{"edit translation", func() error {
-			_, err := saveTestTranslation(t, ctx, editor, actor, page.ProjectID, pageID, sourceID, content)
+			_, err := saveTestTranslation(t, ctx, docs, actor, page.ProjectID, pageID, sourceID, content)
 			return err
 		}},
 		{"save proof", func() error {
-			_, err := saveTestProof(t, ctx, editor, actor, page.ProjectID, pageID, sourceID, content)
+			_, err := saveTestProof(t, ctx, docs, actor, page.ProjectID, pageID, sourceID, content)
 			return err
 		}},
 		{"edit source", func() error {
-			_, err := saveTestSource(t, ctx, editor, actor, page.ProjectID, pageID, sourceID, editing.SourcePatch{Raw: &content})
+			_, err := saveTestSource(t, ctx, docs, actor, page.ProjectID, pageID, sourceID, editing.SourcePatch{Raw: &content})
 			return err
 		}},
 		{"add comment", func() error {
@@ -297,11 +288,11 @@ func verifyArchivedProjectEditing(t *testing.T, ctx context.Context, pool *pgxpo
 			return err
 		}},
 		{"create page", func() error {
-			_, err := docs.CreateFile(ctx, actor, editing.PageDraft{ProjectID: page.ProjectID, Name: name, Kind: "text"})
+			_, err := docs.CreatePage(ctx, actor, editing.PageDraft{ProjectID: page.ProjectID, Name: name, Kind: "text"})
 			return err
 		}},
 		{"rename page", func() error {
-			_, err := docs.EditFile(ctx, actor, editing.PageEdit{ID: pageID, DisplayName: &name})
+			_, err := docs.EditPage(ctx, actor, editing.PageEdit{ID: pageID, DisplayName: &name})
 			return err
 		}},
 		{"add source", func() error {
@@ -319,10 +310,10 @@ func verifyArchivedProjectEditing(t *testing.T, ctx context.Context, pool *pgxpo
 	if _, err = docs.PageDetails(ctx, pageID); err != nil {
 		t.Fatal("archived pages no longer readable", err)
 	}
-	if err = docs.DeleteFile(ctx, actor, editing.PageDelete{ID: cleanup.ID}); err != nil {
+	if err = docs.DeletePage(ctx, actor, editing.PageDelete{ID: cleanup.ID}); err != nil {
 		t.Fatal("explicit page cleanup rejected in an archived project", err)
 	}
-	translations, err := editor.Translations(ctx, translated.SourceID)
+	translations, err := docs.Translations(ctx, translated.SourceID)
 	stored, found := savedTranslationByID(translations, translated.ID)
 	if err != nil || !found || stored.Content != translated.Content {
 		t.Fatal("rejected archive write changed shared translation", stored, err)

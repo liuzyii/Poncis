@@ -356,7 +356,7 @@ func TestNoTeamAccountCannotActOnAnotherTeamOrProject(t *testing.T) {
 		{"GET", "/api/pages/71", ""}, {"PATCH", "/api/pages/71", `{}`}, {"DELETE", "/api/pages/71", ""},
 		{"DELETE", "/api/sources/72", ""},
 		{"POST", "/api/project-sets", `{"team_id":"91","name":"spoof","source_language":"ja","target_language":"zh-CN"}`},
-		{"POST", "/api/projects", `{"team_id":"91","project_set_id":"21","name":"spoof","source_language":"ja"}`},
+		{"POST", "/api/projects", `{"project_set_id":"21","name":"spoof"}`},
 		{"GET", "/api/projects/31/exports", ""}, {"POST", "/api/projects/31/exports", `{}`},
 		{"POST", "/api/exports/13/cancel", `{}`}, {"DELETE", "/api/exports/13", ""},
 		{"GET", "/api/assets/14/access?variant=download", ""},

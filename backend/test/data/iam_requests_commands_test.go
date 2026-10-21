@@ -340,7 +340,7 @@ func verifyRequestAccountLocks(t *testing.T, ctx context.Context, pool *pgxpool.
 					if _, err := w.Grantor(ctx, row.userID); err != nil {
 						return err
 					}
-				} else if _, err := w.Subject(ctx, row.userID); err != nil {
+				} else if _, err := w.User(ctx, row.userID); err != nil {
 					return err
 				}
 				_, err := probe.Exec(ctx, row.change, row.userID)

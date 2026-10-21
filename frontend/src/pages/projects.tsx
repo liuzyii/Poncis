@@ -132,9 +132,7 @@ function CreateProject({
           method: "POST",
           body: {
             name: name.trim(),
-            team_id: projectSet.team_id,
             project_set_id: projectSet.id,
-            source_language: projectSet.source_language,
             description,
           },
         }),

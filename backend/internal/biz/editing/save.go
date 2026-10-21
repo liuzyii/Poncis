@@ -41,12 +41,7 @@ type SavedPage struct {
 type SaveResult struct{ Pages []SavedPage }
 type SaveWriter interface {
 	SourceWriter
-	SourceCreator
 	TextWriter
-}
-type SaveRepository interface {
-	// Every affected page and entry commits in the same transaction.
-	WithinSave(context.Context, int64, SaveCommand, func(SaveWriter) (SaveResult, error)) (SaveResult, error)
 }
 
 func (s *Service) Save(ctx context.Context, actor biz.Actor, in SaveCommand) (SaveResult, error) {

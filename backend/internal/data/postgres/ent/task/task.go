@@ -70,6 +70,10 @@ var (
 	DefaultStorageBytes int64
 	// StorageBytesValidator is a validator for the "storage_bytes" field. It is called by the builders before save.
 	StorageBytesValidator func(int64) error
+	// OrdinalValidator is a validator for the "ordinal" field. It is called by the builders before save.
+	OrdinalValidator func(int) error
+	// ProjectIDValidator is a validator for the "project_id" field. It is called by the builders before save.
+	ProjectIDValidator func(int64) error
 	// DefaultDisplayName holds the default value on creation for the "display_name" field.
 	DefaultDisplayName string
 	// IDValidator is a validator for the "id" field. It is called by the builders before save.

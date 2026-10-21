@@ -46,25 +46,17 @@ func verifyTaskExecutionLockScope(t *testing.T, ctx context.Context, pool *pgxpo
 		t.Run(kind, func(t *testing.T) {
 			var runID, taskID int64
 			if err := postgres.InTx(ctx, pool, func(tx postgres.Tx) error {
-				store := tasksdata.NewStore(tx)
-				run, err := store.CreateRun(ctx, tasks.Record{Kind: kind, Scope: "page", ProjectSetID: setID,
-					ProjectID: projectID, PageID: pageID, ActorID: actorID})
+				run, receipts, err := tasksdata.Admit(ctx, tx, tasks.Admission{Kind: kind, Scope: "page", ProjectSetID: setID,
+					ProjectID: projectID, PageID: pageID, ActorID: actorID,
+					Drafts: []tasks.Draft{{ProjectID: projectID, PageID: pageID}}})
 				if err != nil {
 					return err
 				}
-				runID = run
+				runID, taskID = run, receipts[0].ID
 				if kind == tasks.KindExport {
-					err = store.CreateExportDetail(ctx, runID, "draft", "zip", "synthetic/lock-scope.zip", 0)
+					err = tasksdata.NewStore(tx).CreateExportDetail(ctx, runID, "draft", "zip", "synthetic/lock-scope.zip", 0)
 				}
-				if err != nil {
-					return err
-				}
-				id, err := createWorkTaskFixture(ctx, tx)
-				if err != nil {
-					return err
-				}
-				taskID = id
-				return store.BindTask(ctx, runID, 0, tasks.Target{TaskID: taskID, ProjectID: projectID, PageID: pageID}, "")
+				return err
 			}); err != nil {
 				t.Fatal(err)
 			}

@@ -336,19 +336,42 @@ func verifyAccessGrants(t *testing.T, ctx context.Context, pool *pgxpool.Pool, f
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, resource := range []biziam.Resource{{Kind: biziam.ResourceSource, ID: source}, {Kind: biziam.ResourceTranslation, ID: translation}} {
-		scope, err := service.Resolve(ctx, resource)
-		if err != nil || scope != (biziam.Scope{Kind: "project", ID: project}) {
-			t.Fatalf("resource ownership: %+v %v", scope, err)
+	var pageID, termBaseID int64
+	if err := pool.QueryRow(ctx, `SELECT page_id FROM app.source WHERE id=$1`, source).Scan(&pageID); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT id FROM app.term_base WHERE project_set_id=$1`, set).Scan(&termBaseID); err != nil {
+		t.Fatal(err)
+	}
+	commentID, termID := fixtureID(), fixtureID()
+	exec(`INSERT INTO app.comment(id,source_id,content) VALUES($1,$2,'ownership fixture')`, commentID, source)
+	exec(`INSERT INTO app.term(id,term_base_id,source,target) VALUES($1,$2,'名前','姓名')`, termID, termBaseID)
+	var failure *biz.Error
+	for _, owner := range []struct {
+		kind  biziam.ResourceKind
+		id    int64
+		scope biziam.Scope
+	}{
+		{biziam.ResourceSource, source, biziam.Scope{Kind: "project", ID: project}},
+		{biziam.ResourceTranslation, translation, biziam.Scope{Kind: "project", ID: project}},
+		{biziam.ResourceComment, commentID, biziam.Scope{Kind: "project", ID: project}},
+		{biziam.ResourcePage, pageID, biziam.Scope{Kind: "project", ID: project}},
+		{biziam.ResourceProject, project, biziam.Scope{Kind: "project", ID: project}},
+		{biziam.ResourceProjectSet, set, biziam.Scope{Kind: "team", ID: team}},
+		{biziam.ResourceTeam, team, biziam.Scope{Kind: "team", ID: team}},
+		{biziam.ResourceTermBase, termBaseID, biziam.Scope{Kind: "team", ID: team}},
+		{biziam.ResourceTerm, termID, biziam.Scope{Kind: "team", ID: team}},
+	} {
+		scope, err := service.Resolve(ctx, biziam.Resource{Kind: owner.kind, ID: owner.id})
+		if err != nil || scope != owner.scope {
+			t.Fatalf("%s ownership: %+v %v", owner.kind, scope, err)
+		}
+		if _, err := service.Resolve(ctx, biziam.Resource{Kind: owner.kind, ID: fixtureID()}); !errors.As(err, &failure) || failure.Code != biz.CodeNotFound {
+			t.Fatal("unknown resource did not report not found", owner.kind, err)
 		}
 	}
-	scope, err := service.Resolve(ctx, biziam.Resource{Kind: biziam.ResourceProjectSet, ID: set})
-	if err != nil || scope != (biziam.Scope{Kind: "team", ID: team}) {
-		t.Fatalf("work ownership: %+v %v", scope, err)
-	}
-	var failure *biz.Error
-	if _, err := service.Resolve(ctx, biziam.Resource{Kind: biziam.ResourceSource, ID: fixtureID()}); !errors.As(err, &failure) || failure.Code != biz.CodeNotFound {
-		t.Fatal("unknown resource did not report not found")
+	if _, err := service.Resolve(ctx, biziam.Resource{Kind: "unsupported", ID: source}); !errors.As(err, &failure) || failure.Code != biz.CodeInvalid {
+		t.Fatal("unsupported resource kind was not rejected", err)
 	}
 	teamRole, teamMember := fixtureID(), fixtureID()
 	exec(`INSERT INTO role(id,team_id,name,management_level) VALUES($1,$2,'project administrator',400)`, teamRole, team)
@@ -446,7 +469,7 @@ func verifyOriginalEditing(t *testing.T, ctx context.Context, pool *pgxpool.Pool
 	if _, err := pool.Exec(ctx, `INSERT INTO page(id,project_id,name,display_name,kind) VALUES($1,$2,'proof.txt','proof','text')`, pageID, project); err != nil {
 		t.Fatal(err)
 	}
-	documents, err := editing.NewDocumentService(mustEditingRepository(t, pool))
+	documents, err := editing.NewService(mustEditingRepository(t, pool))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -603,26 +626,28 @@ func termFixture(t *testing.T, ctx context.Context, pool *pgxpool.Pool, actorID 
 
 func termGroup(t *testing.T, ctx context.Context, pool *pgxpool.Pool, actorID, set, project int64, statuses ...string) int64 {
 	t.Helper()
-	children := make([]int64, len(statuses))
-	for i := range children {
-		children[i] = fixtureID()
-	}
 	var groupID int64
 	err := postgres.InTx(ctx, pool, func(tx postgres.Tx) error {
-		var err error
-		targets := make([]tasks.Target, len(children))
-		for i, id := range children {
-			targets[i] = tasks.Target{TaskID: id, ProjectID: project}
+		drafts := make([]tasks.Draft, len(statuses))
+		for i := range drafts {
+			drafts[i] = tasks.Draft{ProjectID: project}
 		}
-		groupID, err = tasksdata.Record(ctx, tx, tasks.Record{Kind: "terms", Scope: "project_set", ProjectSetID: set, ActorID: actorID, Targets: targets})
+		var receipts []tasks.Metadata
+		var err error
+		groupID, receipts, err = tasksdata.Admit(ctx, tx, tasks.Admission{Kind: "terms", Scope: "project_set", ProjectSetID: set, ActorID: actorID, Drafts: drafts})
 		if err != nil {
 			return err
 		}
-		for i, id := range children {
-			if _, err = tx.Exec(ctx, `INSERT INTO app.task(id,status,queued_at,started_at,finished_at,run_id,ordinal,project_id,display_name)
- VALUES($1,$2,app.now_ms(),
- CASE WHEN $2='running' THEN app.now_ms() END,
- CASE WHEN $2 IN ('succeeded','failed','cancelled') THEN app.now_ms() END,$3,$4,$5,'chapter')`, id, statuses[i], groupID, i, project); err != nil {
+		for i, receipt := range receipts {
+			if statuses[i] == tasks.StatusQueued {
+				continue
+			}
+			if statuses[i] == tasks.StatusRunning {
+				_, _, err = tasksdata.ClaimMetadata(ctx, tx, receipt.ID)
+			} else {
+				_, err = tasksdata.FinishMetadata(ctx, tx, receipt.ID, statuses[i], 0)
+			}
+			if err != nil {
 				return err
 			}
 		}
@@ -692,8 +717,8 @@ func verifyTermProjectSetExclusive(t *testing.T, ctx context.Context, pool *pgxp
 		var id int64
 		if err := postgres.InTx(ctx, pool, func(tx postgres.Tx) error {
 			var err error
-			id, err = tasksdata.Record(ctx, tx, tasks.Record{Kind: "terms", Scope: "project_set", ProjectSetID: set, ActorID: actorID,
-				Targets: []tasks.Target{{TaskID: fixtureID(), ProjectID: project}}})
+			id, _, err = tasksdata.Admit(ctx, tx, tasks.Admission{Kind: "terms", Scope: "project_set", ProjectSetID: set, ActorID: actorID,
+				Drafts: []tasks.Draft{{ProjectID: project, SkipReason: biz.ReasonNoSavedOriginalText}}})
 			return err
 		}); err != nil {
 			t.Fatal(err)
@@ -722,7 +747,7 @@ func verifyTermCancelRemaining(t *testing.T, ctx context.Context, pool *pgxpool.
 	t.Helper()
 	set, team, project, _, _ := termFixture(t, ctx, pool, actorID)
 	groupID := termGroup(t, ctx, pool, actorID, set, project, "queued", "running", "succeeded")
-	repo, err := tasksdata.NewTaskRepository(pool, nil)
+	repo, err := tasksdata.NewTaskRepository(pool, nil, taskFactory)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -759,7 +784,7 @@ func verifyTermDeleteQueuedJobs(t *testing.T, ctx context.Context, pool *pgxpool
 	}); err != nil {
 		t.Fatal(err)
 	}
-	repo, err := tasksdata.NewTaskRepository(pool, nil)
+	repo, err := tasksdata.NewTaskRepository(pool, nil, taskFactory)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -790,7 +815,7 @@ func verifyTermRetryControls(t *testing.T, ctx context.Context, pool *pgxpool.Po
 	set, team, project, _, termPool := termFixture(t, ctx, pool, actorID)
 	defer termPool.Close()
 	group := termGroup(t, ctx, pool, actorID, set, project, "failed", "running")
-	repo, _ := tasksdata.NewTaskRepository(pool, nil)
+	repo, _ := tasksdata.NewTaskRepository(pool, nil, taskFactory)
 	access := tasks.Access{Actor: biz.Actor{ID: actorID}, TeamID: team, Projects: map[int64]tasks.Permissions{project: {Read: true, Manage: true}}}
 	detail, err := repo.Detail(ctx, access, group, tasks.Filter{})
 	if err != nil || detail.Group.CanRetry {

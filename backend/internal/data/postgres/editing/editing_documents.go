@@ -21,11 +21,6 @@ import (
 	"poncis/backend/internal/data/postgres/ent/sourcedetail"
 )
 
-type documentWriter struct{ *editingWriter }
-
-var _ editing.DocumentRepository = (*EditingRepository)(nil)
-var _ editing.DocumentWriter = (*documentWriter)(nil)
-
 // PageValue projects the business fields of one page; the page owns only its image and label.
 func PageValue(row *entmodel.Page) editing.Page {
 	return editing.Page{
@@ -51,19 +46,6 @@ func commentValue(row *entmodel.CommentDetail) editing.Comment {
 		CreatedAt: postgres.Time(row.CreatedAt),
 		Version:   row.Version,
 	}
-}
-
-// WithinDocument owns one document transaction with the shared helpers: attribution binding (which
-// validates the actor id), one commit, and a rollback with timeout on error or panic. Storage and
-// business failures are classified here, once, at the outer boundary.
-func (r *EditingRepository) WithinDocument(ctx context.Context, actorID int64, command func(editing.DocumentWriter) error) error {
-	return postgres.StorageError(postgres.InTx(ctx, r.db, func(tx pgx.Tx) error {
-		writer, err := newEditingWriter(ctx, tx, actorID)
-		if err != nil {
-			return err
-		}
-		return command(&documentWriter{writer})
-	}))
 }
 
 // Pages lists a chapter's pages in their recorded order; pages are flat, not a folder tree.
@@ -186,7 +168,7 @@ func (r *EditingRepository) Progress(ctx context.Context, in editing.ProgressQue
 
 // LockChapter serializes structural document changes before page locks and returns whether
 // the project is archived. Deletion may explicitly clean up an otherwise read-only project.
-func (w *documentWriter) LockChapter(ctx context.Context, projectID int64) (bool, error) {
+func (w *editingWriter) LockChapter(ctx context.Context, projectID int64) (bool, error) {
 	row, err := postgres.ORM(w.tx).Project.Query().Where(entproject.IDEQ(projectID)).
 		ForUpdate(entsql.WithLockClause("FOR NO KEY UPDATE")).Only(ctx)
 	if err != nil {
@@ -197,7 +179,7 @@ func (w *documentWriter) LockChapter(ctx context.Context, projectID int64) (bool
 }
 
 // Asset reads one asset of the same chapter.
-func (w *documentWriter) Asset(ctx context.Context, projectID int64, assetID int64) (editing.AssetReference, error) {
+func (w *editingWriter) Asset(ctx context.Context, projectID int64, assetID int64) (editing.AssetReference, error) {
 	row, err := postgres.ORM(w.tx).Asset.Query().
 		Where(asset.IDEQ(assetID), asset.ProjectIDEQ(projectID)).
 		ForShare().
@@ -217,14 +199,14 @@ func (w *documentWriter) Asset(ctx context.Context, projectID int64, assetID int
 }
 
 // PageCount observes capacity while the caller holds the project's structural lock.
-func (w *documentWriter) PageCount(ctx context.Context, projectID int64) (int, error) {
+func (w *editingWriter) PageCount(ctx context.Context, projectID int64) (int, error) {
 	return postgres.ORM(w.tx).Page.Query().
 		Where(page.ProjectIDEQ(projectID), page.KindIn("image", "text")).
 		Count(ctx)
 }
 
 // CreatePage writes one page; the database owns identity and order.
-func (w *documentWriter) CreatePage(ctx context.Context, draft editing.PageDraft) (editing.Page, error) {
+func (w *editingWriter) CreatePage(ctx context.Context, draft editing.PageDraft) (editing.Page, error) {
 	client := postgres.ORM(w.tx)
 	row, err := client.Page.Create().
 		SetProjectID(draft.ProjectID).
@@ -244,7 +226,7 @@ func (w *documentWriter) CreatePage(ctx context.Context, draft editing.PageDraft
 }
 
 // StorePage writes the editable title and order, preserving the original filename and image.
-func (w *documentWriter) StorePage(ctx context.Context, value editing.Page) (editing.Page, error) {
+func (w *editingWriter) StorePage(ctx context.Context, value editing.Page) (editing.Page, error) {
 	row, err := postgres.ORM(w.tx).Page.UpdateOneID(value.ID).
 		SetDisplayName(value.DisplayName).
 		SetOrderKey(value.OrderKey).
@@ -257,7 +239,7 @@ func (w *documentWriter) StorePage(ctx context.Context, value editing.Page) (edi
 
 // ReplacePageAsset changes only the locked page's image. Its lines and all dependent records
 // retain their identities; the page keeps its display name.
-func (w *documentWriter) ReplacePageAsset(ctx context.Context, state editing.PageState, original editing.AssetReference) (editing.Page, error) {
+func (w *editingWriter) ReplacePageAsset(ctx context.Context, state editing.PageState, original editing.AssetReference) (editing.Page, error) {
 	row, err := postgres.ORM(w.tx).Page.UpdateOneID(state.Page.ID).
 		SetAssetID(original.ID).
 		SetName(original.Name).
@@ -297,7 +279,7 @@ func (w *editingWriter) PageSources(ctx context.Context, pageID int64) ([]editin
 
 // CreateSource inserts one line on a locked page. Its final place in the complete source layout
 // is settled by the caller within this transaction.
-func (w *documentWriter) CreateSource(ctx context.Context, state editing.PageState, value editing.Source) (editing.Source, error) {
+func (w *editingWriter) CreateSource(ctx context.Context, state editing.PageState, value editing.Source) (editing.Source, error) {
 	client := postgres.ORM(w.tx)
 	row, err := client.Source.Create().
 		SetPageID(state.Page.ID).
@@ -318,7 +300,7 @@ func (w *documentWriter) CreateSource(ctx context.Context, state editing.PageSta
 }
 
 // LockComment locks one note; the detail projection is read afterwards for derived ownership.
-func (w *documentWriter) LockComment(ctx context.Context, commentID int64) (editing.Comment, error) {
+func (w *editingWriter) LockComment(ctx context.Context, commentID int64) (editing.Comment, error) {
 	client := postgres.ORM(w.tx)
 	if _, err := client.Comment.Query().Where(comment.IDEQ(commentID)).ForUpdate().IDs(ctx); err != nil {
 		return editing.Comment{}, err
@@ -332,7 +314,7 @@ func (w *documentWriter) LockComment(ctx context.Context, commentID int64) (edit
 
 // CreateComment appends one note; the database owns its creation time and version. The project is
 // derived from the owning page and never stored on the note.
-func (w *documentWriter) CreateComment(ctx context.Context, sourceValueIn editing.Source, content string, userID int64) (editing.Comment, error) {
+func (w *editingWriter) CreateComment(ctx context.Context, sourceValueIn editing.Source, content string, userID int64) (editing.Comment, error) {
 	client := postgres.ORM(w.tx)
 	row, err := client.Comment.Create().
 		SetSourceID(sourceValueIn.ID).
@@ -350,7 +332,7 @@ func (w *documentWriter) CreateComment(ctx context.Context, sourceValueIn editin
 }
 
 // StoreComment removes one note or rewrites its content and advances its version.
-func (w *documentWriter) StoreComment(ctx context.Context, value editing.Comment, remove bool) (editing.Comment, error) {
+func (w *editingWriter) StoreComment(ctx context.Context, value editing.Comment, remove bool) (editing.Comment, error) {
 	client := postgres.ORM(w.tx)
 	if remove {
 		if err := client.Comment.DeleteOneID(value.ID).Exec(ctx); err != nil {
@@ -373,7 +355,7 @@ func (w *documentWriter) StoreComment(ctx context.Context, value editing.Comment
 
 // Notify publishes one document notification inside this transaction and credits the editing
 // account of this transaction with the edit.
-func (w *documentWriter) Notify(ctx context.Context, projectID int64, objectID int64, kind string) error {
+func (w *editingWriter) Notify(ctx context.Context, projectID int64, objectID int64, kind string) error {
 	return postgres.NotifyEdit(ctx, w.tx, w.actorID, projectID, objectID, kind)
 }
 

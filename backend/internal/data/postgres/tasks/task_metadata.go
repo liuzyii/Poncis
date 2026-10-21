@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"entgo.io/ent/dialect"
+
 	entsql "entgo.io/ent/dialect/sql"
 
 	"poncis/backend/internal/biz/tasks"
@@ -31,29 +32,6 @@ func taskMetadataValue(row taskMetadataRow) tasks.Metadata {
 		Status: row.Status, StorageBytes: row.StorageBytes,
 		QueuedAt: postgres.Time(row.QueuedAt), StartedAt: postgres.TimePointer(row.StartedAt),
 		FinishedAt: postgres.TimePointer(row.FinishedAt)}
-}
-
-// CreateMetadata admits the execution row. Its caller binds the group and target
-// in the same transaction. A zero ID uses the database default, and the database-default
-// queued_at is read back through the same RETURNING clause.
-func CreateMetadata(ctx context.Context, db postgres.DBTX, value tasks.Metadata) (tasks.Metadata, error) {
-	columns := []string{enttask.FieldStatus, enttask.FieldStorageBytes}
-	values := []any{tasks.StatusQueued, value.StorageBytes}
-	if value.ID > 0 {
-		columns = append([]string{enttask.FieldID}, columns...)
-		values = append([]any{value.ID}, values...)
-	}
-	insert := entsql.Dialect(dialect.Postgres).Insert(enttask.Table).
-		Columns(columns...).
-		Values(values...).
-		Returning(metadataColumns...)
-	row, err := postgres.EntOne[taskMetadataRow](ctx, db, insert)
-	if err != nil {
-		return tasks.Metadata{}, err
-	}
-	meta := taskMetadataValue(row)
-	meta.Kind, meta.ProjectID, meta.InitiatedBy, meta.RetryCount = value.Kind, value.ProjectID, value.InitiatedBy, value.RetryCount
-	return meta, nil
 }
 
 // claimTaskMetadata moves exactly one queued task to running. A redelivery after the first claim

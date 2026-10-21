@@ -187,6 +187,14 @@ func init() {
 	task.DefaultStorageBytes = taskDescStorageBytes.Default.(int64)
 	// task.StorageBytesValidator is a validator for the "storage_bytes" field. It is called by the builders before save.
 	task.StorageBytesValidator = taskDescStorageBytes.Validators[0].(func(int64) error)
+	// taskDescOrdinal is the schema descriptor for ordinal field.
+	taskDescOrdinal := taskFields[7].Descriptor()
+	// task.OrdinalValidator is a validator for the "ordinal" field. It is called by the builders before save.
+	task.OrdinalValidator = taskDescOrdinal.Validators[0].(func(int) error)
+	// taskDescProjectID is the schema descriptor for project_id field.
+	taskDescProjectID := taskFields[8].Descriptor()
+	// task.ProjectIDValidator is a validator for the "project_id" field. It is called by the builders before save.
+	task.ProjectIDValidator = taskDescProjectID.Validators[0].(func(int64) error)
 	// taskDescDisplayName is the schema descriptor for display_name field.
 	taskDescDisplayName := taskFields[10].Descriptor()
 	// task.DefaultDisplayName holds the default value on creation for the display_name field.

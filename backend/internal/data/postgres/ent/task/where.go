@@ -403,16 +403,6 @@ func RunIDLTE(v int64) predicate.Task {
 	return predicate.Task(sql.FieldLTE(FieldRunID, v))
 }
 
-// RunIDIsNil applies the IsNil predicate on the "run_id" field.
-func RunIDIsNil() predicate.Task {
-	return predicate.Task(sql.FieldIsNull(FieldRunID))
-}
-
-// RunIDNotNil applies the NotNil predicate on the "run_id" field.
-func RunIDNotNil() predicate.Task {
-	return predicate.Task(sql.FieldNotNull(FieldRunID))
-}
-
 // OrdinalEQ applies the EQ predicate on the "ordinal" field.
 func OrdinalEQ(v int) predicate.Task {
 	return predicate.Task(sql.FieldEQ(FieldOrdinal, v))
@@ -453,16 +443,6 @@ func OrdinalLTE(v int) predicate.Task {
 	return predicate.Task(sql.FieldLTE(FieldOrdinal, v))
 }
 
-// OrdinalIsNil applies the IsNil predicate on the "ordinal" field.
-func OrdinalIsNil() predicate.Task {
-	return predicate.Task(sql.FieldIsNull(FieldOrdinal))
-}
-
-// OrdinalNotNil applies the NotNil predicate on the "ordinal" field.
-func OrdinalNotNil() predicate.Task {
-	return predicate.Task(sql.FieldNotNull(FieldOrdinal))
-}
-
 // ProjectIDEQ applies the EQ predicate on the "project_id" field.
 func ProjectIDEQ(v int64) predicate.Task {
 	return predicate.Task(sql.FieldEQ(FieldProjectID, v))
@@ -501,16 +481,6 @@ func ProjectIDLT(v int64) predicate.Task {
 // ProjectIDLTE applies the LTE predicate on the "project_id" field.
 func ProjectIDLTE(v int64) predicate.Task {
 	return predicate.Task(sql.FieldLTE(FieldProjectID, v))
-}
-
-// ProjectIDIsNil applies the IsNil predicate on the "project_id" field.
-func ProjectIDIsNil() predicate.Task {
-	return predicate.Task(sql.FieldIsNull(FieldProjectID))
-}
-
-// ProjectIDNotNil applies the NotNil predicate on the "project_id" field.
-func ProjectIDNotNil() predicate.Task {
-	return predicate.Task(sql.FieldNotNull(FieldProjectID))
 }
 
 // PageIDEQ applies the EQ predicate on the "page_id" field.

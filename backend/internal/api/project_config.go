@@ -48,7 +48,6 @@ func (a *API) editChapterConfig(c *gin.Context) (any, error) {
 	in, err := decode[struct {
 		Name            *string `json:"name"`
 		Description     *string `json:"description"`
-		SourceLanguage  *string `json:"source_language"`
 		Status          *string `json:"status"`
 		ExpectedVersion *int64  `json:"expected_version"`
 	}](c)
@@ -63,7 +62,6 @@ func (a *API) editChapterConfig(c *gin.Context) (any, error) {
 		ID:              requestID(c.Param("id")),
 		Name:            in.Name,
 		Description:     in.Description,
-		SourceLanguage:  in.SourceLanguage,
 		Status:          in.Status,
 		ExpectedVersion: expected,
 	})

@@ -3,10 +3,10 @@ package tasks
 import "poncis/backend/internal/biz"
 
 // Validate checks an admitted group's shape without reading storage. The repository still checks
-// that the referenced projects, pages and unbound receipts actually exist in its transaction.
-func (r Record) Validate() error {
+// that the referenced projects and pages exist in its transaction.
+func (r Admission) Validate() error {
 	invalid := func(message string) error { return &biz.Error{Code: biz.CodeInvalid, Message: message} }
-	if r.ActorID <= 0 || len(r.Targets) == 0 {
+	if r.RetryCount < 0 || r.ActorID <= 0 || len(r.Drafts) == 0 {
 		return invalid("Task group requires an actor and targets")
 	}
 	switch r.Kind {
@@ -30,12 +30,10 @@ func (r Record) Validate() error {
 	default:
 		return invalid("Unknown task scope")
 	}
-	seen := make(map[int64]bool, len(r.Targets))
-	for _, target := range r.Targets {
-		if target.TaskID <= 0 || seen[target.TaskID] {
-			return invalid("Task targets must have distinct receipt IDs")
+	for _, target := range r.Drafts {
+		if target.SkipReason != "" && (r.Kind != KindTerms || target.SkipReason != biz.ReasonNoSavedOriginalText) {
+			return invalid("Only empty terminology chapters can be skipped at admission")
 		}
-		seen[target.TaskID] = true
 		if (r.Kind == KindAnalysis || r.Kind == KindPrefill) && (target.ProjectID <= 0 || target.PageID <= 0) {
 			return invalid("Page task target requires project and page")
 		}

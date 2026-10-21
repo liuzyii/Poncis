@@ -291,14 +291,14 @@ func checkAppSchema(ctx context.Context, db DBTX, schema string) error {
 	for _, rule := range []struct {
 		table, column, dataType, nullable string
 	}{
-		{"task", "run_id", "bigint", "YES"},
+		{"task", "run_id", "bigint", "NO"},
 		{"task", "status", "text", "NO"},
 		{"task", "storage_bytes", "bigint", "NO"},
 		{"task", "queued_at", "bigint", "NO"},
 		{"task", "started_at", "bigint", "YES"},
 		{"task", "finished_at", "bigint", "YES"},
-		{"task", "ordinal", "integer", "YES"},
-		{"task", "project_id", "bigint", "YES"},
+		{"task", "ordinal", "integer", "NO"},
+		{"task", "project_id", "bigint", "NO"},
 		{"task", "page_id", "bigint", "YES"},
 		{"task", "display_name", "text", "NO"},
 		{"task", "skip_reason", "text", "YES"},

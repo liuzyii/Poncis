@@ -27,23 +27,8 @@ func (f *independentAnalysisFixture) Page(context.Context, int64) (editing.Page,
 func (*independentAnalysisFixture) SourceLanguage(context.Context, int64) (string, error) {
 	return "ja", nil
 }
-func (f *independentAnalysisFixture) CreateAnalysis(_ context.Context, projectID, fileID, actorID int64, retryCount int) (AnalysisTask, error) {
-	f.analysis = AnalysisTask{Base: tasks.Base{ID: 31, ProjectID: projectID, InitiatedBy: actorID, RetryCount: retryCount, Status: "queued"},
-		PageID: fileID}
-	return f.analysis, nil
-}
 func (f *independentAnalysisFixture) Analysis(context.Context, int64) (AnalysisTask, error) {
-	value := f.analysis
-	// The repository supplies the sole extraction mode and reads group scope.
-	for i := len(f.groups) - 1; i >= 0; i-- {
-		for _, target := range f.groups[i].Targets {
-			if target.TaskID == value.ID {
-				value.Mode, value.Scope = "text", f.groups[i].Scope
-				return value, nil
-			}
-		}
-	}
-	return value, nil
+	return f.analysis, nil
 }
 
 func TestIndependentAnalysisAdmitsWithoutAnEmptyDiscoveryCache(t *testing.T) {
@@ -102,11 +87,19 @@ func (f *projectAnalysisFixture) LiveSources(_ context.Context, id int64) ([]edi
 	f.captureLocks = append(f.captureLocks, len(f.lockedVersions))
 	return f.lines[id], nil
 }
-func (f *projectAnalysisFixture) CreateAnalysis(_ context.Context, projectID, fileID, actorID int64, retryCount int) (AnalysisTask, error) {
-	call := AnalysisTask{Base: tasks.Base{ID: int64(100 + len(f.created)), ProjectID: projectID, InitiatedBy: actorID, RetryCount: retryCount, Status: "queued"},
-		PageID: fileID}
-	f.created = append(f.created, call)
-	return call, nil
+func (f *projectAnalysisFixture) Admit(_ context.Context, admission tasks.Admission) (int64, []tasks.Metadata, error) {
+	if f.groupError != nil {
+		return 0, nil, f.groupError
+	}
+	f.groups = append(f.groups, admission)
+	receipts := make([]tasks.Metadata, 0, len(admission.Drafts))
+	for _, draft := range admission.Drafts {
+		metadata := tasks.Base{ID: int64(100 + len(f.created)), Kind: admission.Kind,
+			ProjectID: draft.ProjectID, InitiatedBy: admission.ActorID, RetryCount: admission.RetryCount, Status: "queued"}
+		f.created = append(f.created, AnalysisTask{Base: metadata, PageID: draft.PageID})
+		receipts = append(receipts, metadata)
+	}
+	return 1, receipts, nil
 }
 func (f *projectAnalysisFixture) EnqueueTaskBatch(_ context.Context, ids []int64) error {
 	f.batches = append(f.batches, append([]int64{}, ids...))
@@ -159,7 +152,7 @@ func TestProjectAnalysisRejectsUnauthorizedInvalidAndOversizedBatches(t *testing
 	}{
 		{"reader", "text", false, 1, biz.CodeForbidden, ""},
 		{"bad-mode", "other", true, 1, biz.CodeInvalid, ""},
-		{"too-many-pages", "text", true, 5001, biz.CodeInvalid, biz.ReasonProjectPageLimitExceeded},
+		{"too-many-pages", "text", true, biz.MaxProjectPages + 1, biz.CodeInvalid, biz.ReasonProjectPageLimitExceeded},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			f := newProjectAnalysisFixture()

@@ -81,11 +81,6 @@ func (r *RequestRepository) WithinRequest(ctx context.Context, scope iam.Scope, 
 	}))
 }
 
-// Subject reads the public state of one account; credentials are never selected.
-func (w *requestWriter) Subject(ctx context.Context, userID int64) (iam.MembershipSubject, error) {
-	return w.User(ctx, userID)
-}
-
 // Grantor reads the original inviter's current authority in this very transaction: public state and
 // one grant snapshot, never credentials and never the pool. An administrator holds the scope's own
 // set, so no role is read for them.
@@ -127,30 +122,29 @@ func (w *requestWriter) Request(ctx context.Context, id int64) (iam.MembershipRe
 // Create stores the request prepared by IAM in the locked scope. A second pending request for the
 // same account is reported as its own reason; names remain references to current account data.
 func (w *requestWriter) Create(ctx context.Context, value iam.MembershipRequest) (iam.MembershipRequest, error) {
-	id, err := postgres.NextID(ctx, w.tx)
-	if err != nil {
-		return iam.MembershipRequest{}, err
-	}
 	role := any(nil)
 	if value.RoleID != nil {
 		role = *value.RoleID
 	}
 	insert := entsql.Dialect(dialect.Postgres).Insert(membershiprequest.Table).
 		Columns(
-			membershiprequest.FieldID, membershiprequest.FieldKind, membershiprequest.FieldTeamID,
+			membershiprequest.FieldKind, membershiprequest.FieldTeamID,
 			membershiprequest.FieldUserID, membershiprequest.FieldCreatedBy,
 			membershiprequest.FieldRoleID, membershiprequest.FieldStatus, membershiprequest.FieldCreatedAt,
 			membershiprequest.FieldExpiresAt,
 		)
-	insert.Values(id, value.Kind, w.scope.ID, value.UserID, value.CreatedBy, role, value.Status,
-		value.CreatedAt.UnixMilli(), value.ExpiresAt.UnixMilli())
-	if _, err := postgres.EntExec(ctx, w.tx, insert); err != nil {
+	insert.Values(value.Kind, w.scope.ID, value.UserID, value.CreatedBy, role, value.Status,
+		value.CreatedAt.UnixMilli(), value.ExpiresAt.UnixMilli()).Returning(membershiprequest.FieldID)
+	row, err := postgres.EntOne[struct {
+		ID int64 `db:"id"`
+	}](ctx, w.tx, insert)
+	if err != nil {
 		if postgres.UniqueViolation(err) {
 			return iam.MembershipRequest{}, &biz.Error{Code: biz.CodeConflict, Reason: "pending_request_exists", Cause: err, Message: "A pending request already exists for this account"}
 		}
 		return iam.MembershipRequest{}, err
 	}
-	return readRequest(ctx, w.tx, id)
+	return readRequest(ctx, w.tx, row.ID)
 }
 
 // Decide records the outcome. The decision time is this transaction's database-clock millisecond

@@ -24,7 +24,7 @@ type documentAccess struct {
 }
 
 type documentRepository struct {
-	editing.DocumentRepository
+	editing.Repository
 	page         editing.Page
 	asset        editing.AssetReference
 	sources      map[int64]editing.Source
@@ -34,7 +34,7 @@ type documentRepository struct {
 }
 
 type documentWriter struct {
-	editing.DocumentWriter
+	editing.Writer
 	repository *documentRepository
 	deleted    bool
 	stored     *editing.Page
@@ -48,7 +48,7 @@ func (r *documentRepository) Page(context.Context, int64) (editing.Page, error) 
 	return r.page, nil
 }
 
-func (r *documentRepository) WithinDocument(ctx context.Context, _ int64, run func(editing.DocumentWriter) error) error {
+func (r *documentRepository) Within(ctx context.Context, _ int64, run func(editing.Writer) error) error {
 	r.transactions++
 	w := &documentWriter{repository: r, sources: map[int64]editing.Source{}}
 	for id, source := range r.sources {
@@ -140,7 +140,7 @@ func documentWriteRouter(t *testing.T, allowed bool) (*gin.Engine, *documentRepo
 		asset:   editing.AssetReference{ID: 7, ProjectID: 2, Name: "replacement.png", Status: "ready", AccessState: "open", Purpose: "source_image"},
 		sources: map[int64]editing.Source{31: {ID: 31, ProjectID: 2, PageID: 11, Order: 1, Raw: "保留的原文", Requirement: "required"}},
 	}
-	documents, err := editing.NewDocumentService(repository)
+	documents, err := editing.NewService(repository)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func documentWriteRouter(t *testing.T, allowed bool) (*gin.Engine, *documentRepo
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := &API{Dependencies: Dependencies{Access: access, Documents: documents}}
+	a := &API{Dependencies: Dependencies{Access: access, Editing: documents}}
 	router := gin.New()
 	group := router.Group("/api", func(c *gin.Context) {
 		c.Set("actor", iam.Account{ID: 1})
@@ -329,7 +329,7 @@ func (r *documentAccess) Grants(context.Context, int64, iam.Scope) (iam.GrantSna
 }
 
 type documentRead struct {
-	editing.DocumentRepository
+	editing.Repository
 	comment editing.Comment
 	reads   int
 }
@@ -372,11 +372,11 @@ func TestCompleteDocumentEntryPolicies(t *testing.T) {
 				t.Fatal(err)
 			}
 			docsRepo := &documentRead{comment: editing.Comment{ID: id, SourceID: id, UserID: &own}}
-			docs, err := editing.NewDocumentService(docsRepo)
+			docs, err := editing.NewService(docsRepo)
 			if err != nil {
 				t.Fatal(err)
 			}
-			a := &API{Dependencies: Dependencies{Access: access, Documents: docs}}
+			a := &API{Dependencies: Dependencies{Access: access, Editing: docs}}
 			router := gin.New()
 			router.Handle(row.method, "/api"+row.path, func(c *gin.Context) {
 				c.Set("actor", iam.Account{ID: own})
@@ -434,7 +434,7 @@ func TestDeleteSourceAuthorizesSourceEditOnceAndReturnsEmpty204(t *testing.T) {
 			page:    editing.Page{ID: 11, ProjectID: 2, Name: "page.jpg", DisplayName: "page", Kind: "image", AssetID: new(int64(9))},
 			sources: map[int64]editing.Source{31: {ID: 31, ProjectID: 2, PageID: 11, Order: 1, Raw: "保留的原文", Requirement: "required"}},
 		}
-		documents, err := editing.NewDocumentService(repository)
+		documents, err := editing.NewService(repository)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -443,7 +443,7 @@ func TestDeleteSourceAuthorizesSourceEditOnceAndReturnsEmpty204(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		a := &API{Dependencies: Dependencies{Access: access, Documents: documents}}
+		a := &API{Dependencies: Dependencies{Access: access, Editing: documents}}
 		router := gin.New()
 		group := router.Group("/api", func(c *gin.Context) {
 			c.Set("actor", iam.Account{ID: 1})

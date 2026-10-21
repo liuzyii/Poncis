@@ -19,7 +19,7 @@ import (
 // DeletePage cancels active page tasks and removes queue jobs, then lets the foreign keys cascade
 // through sources, saved texts and comments. Shared terms and uploaded assets belong to wider
 // scopes and remain. The caller holds the chapter and page locks throughout this cleanup.
-func (w *documentWriter) DeletePage(ctx context.Context, value editing.Page) error {
+func (w *editingWriter) DeletePage(ctx context.Context, value editing.Page) error {
 	client := postgres.ORM(w.tx)
 	taskTable := postgres.Table(task.Table, "t")
 	runTable := postgres.Table("work_run", "r")
@@ -50,7 +50,7 @@ func (w *documentWriter) DeletePage(ctx context.Context, value editing.Page) err
 
 // River has no generated business entity. Its JSON arguments are selected through one fixed,
 // parameterized builder; no caller-provided statement or identifier enters this query.
-func (w *documentWriter) deleteDocumentJobs(ctx context.Context, ids []int64) error {
+func (w *editingWriter) deleteDocumentJobs(ctx context.Context, ids []int64) error {
 	if len(ids) == 0 {
 		return nil
 	}

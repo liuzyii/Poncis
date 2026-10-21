@@ -75,7 +75,7 @@ type changeController struct {
 	ids  []int64
 }
 
-func (c *changeController) RetryBatch(_ context.Context, _ biz.Actor, _ Record, ids []int64) (int64, error) {
+func (c *changeController) RetryBatch(_ context.Context, _ biz.Actor, _ Admission, ids []int64) (int64, error) {
 	c.repo.mutated = true
 	c.ids = append(c.ids, ids...)
 	return 99, nil

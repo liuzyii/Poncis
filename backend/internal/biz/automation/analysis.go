@@ -37,17 +37,13 @@ func (s *Service) Analyze(ctx context.Context, admission Admission, fileID int64
 		if err := validateAnalysisPage(state); err != nil {
 			return err
 		}
-		call, err := w.CreateAnalysis(ctx, node.ProjectID, fileID, admission.Actor.ID, 0)
-		if err != nil {
-			return err
-		}
-		taskID = call.ID
-		_, err = w.RecordWorkRun(ctx, tasks.Record{Kind: tasks.KindAnalysis, Scope: "page",
+		_, receipts, err := w.Admit(ctx, tasks.Admission{Kind: tasks.KindAnalysis, Scope: "page",
 			ProjectID: node.ProjectID, PageID: fileID, ActorID: admission.Actor.ID,
-			Targets: []tasks.Target{{TaskID: taskID, ProjectID: node.ProjectID, PageID: fileID, Name: node.DisplayName}}})
+			Drafts: []tasks.Draft{{ProjectID: node.ProjectID, PageID: fileID}}})
 		if err != nil {
 			return err
 		}
+		taskID = receipts[0].ID
 		return w.EnqueueTask(ctx, taskID)
 	})
 	if err != nil {
@@ -87,7 +83,7 @@ func validateAnalysisPage(state editing.PageState) error {
 // ChangeAnalysis records a retry or a cancellation of one analysis call.
 func (s *Service) ChangeAnalysis(ctx context.Context, actor biz.Actor, id int64, retry bool) (AnalysisTask, error) {
 	if retry {
-		ids, _, err := s.RetryAnalysisBatch(ctx, actor, []int64{id}, tasks.Record{})
+		ids, _, err := s.RetryAnalysisBatch(ctx, actor, []int64{id}, tasks.Admission{})
 		if err != nil {
 			return AnalysisTask{}, err
 		}
@@ -267,7 +263,7 @@ func checkAnalysisPage(ctx context.Context, w Writer, call AnalysisTask) error {
 // prepareAnalysisResult preserves the complete recognized page, including every saved identity and
 // newly discovered original. Saved positions and relative order stay fixed; new originals may fit between them.
 func prepareAnalysisResult(call AnalysisTask, raw ModelResult) (ModelResult, error) {
-	if err := validateAnalysisResult(call.Snapshot, raw); err != nil {
+	if err := (PageAnalysisInput{Sources: providerSources(call.Snapshot.Sources)}).ValidateResult(raw); err != nil {
 		return ModelResult{}, err
 	}
 	result := ModelResult{Items: append([]Item{}, raw.Items...)}

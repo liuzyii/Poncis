@@ -32,16 +32,21 @@ type Target struct {
 	Name      string `json:"name"`
 }
 
-// Record is written with the concrete receipts and queue admission transaction.
-type Record struct {
+// Admission creates a group and its ordered tasks in one transaction. Drafts have no persisted identity.
+type Admission struct {
 	Kind, Scope                              string
 	ProjectSetID, ProjectID, PageID, ActorID int64
 	RetryCount                               int
-	Targets                                  []Target
+	Drafts                                   []Draft
 }
 
-type Recorder interface {
-	RecordWorkRun(context.Context, Record) (int64, error)
+type Draft struct {
+	ProjectID, PageID int64
+	SkipReason        string
+}
+
+type Admitter interface {
+	Admit(context.Context, Admission) (int64, []Metadata, error)
 }
 
 type Counts struct {

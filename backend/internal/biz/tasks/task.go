@@ -78,7 +78,7 @@ func (b Base) CheckCancel(actor biz.Actor) error {
 // Factory restores the concrete business task from a persisted lifecycle record.
 // The composition root supplies the finite workflow mapping, avoiding a package
 // dependency from tasks back to automation or delivery.
-type Factory func(Metadata, string) (Task, error)
+type Factory func(Metadata) (Task, error)
 
 type GroupFacts struct {
 	ProjectIDs       []int64
@@ -103,7 +103,7 @@ func groupActions(factory Factory, access Access, group Group, facts GroupFacts,
 		CanDelete: (Base{InitiatedBy: group.InitiatedBy}).OwnedBy(access.Actor) && group.Counts.Running == 0}
 	for _, projectID := range facts.ProjectIDs {
 		task, err := factory(Metadata{Kind: group.Kind, ProjectID: projectID, InitiatedBy: group.InitiatedBy,
-			Status: group.Status}, group.Scope)
+			Status: group.Status})
 		if err != nil {
 			return Actions{}, err
 		}

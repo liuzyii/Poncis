@@ -151,14 +151,11 @@ func (*pagePrefillRouteFixture) LiveSources(context.Context, int64) ([]editing.S
 func (*pagePrefillRouteFixture) CaptureContext(context.Context, int64, int64) (automation.TranslationContext, []automation.TermReference, error) {
 	return automation.TranslationContext{}, nil, nil
 }
-func (*pagePrefillRouteFixture) CreateTask(context.Context, int64, int64, int64, int) (automation.PrefillTask, error) {
-	return automation.PrefillTask{Base: tasks.Base{ID: 30}}, nil
+func (*pagePrefillRouteFixture) Admit(context.Context, tasks.Admission) (int64, []tasks.Metadata, error) {
+	return 31, []tasks.Metadata{{ID: 30}}, nil
 }
 func (*pagePrefillRouteFixture) EnqueueTaskBatch(context.Context, []int64) error    { return nil }
 func (*pagePrefillRouteFixture) Notify(context.Context, int64, int64, string) error { return nil }
-func (*pagePrefillRouteFixture) RecordWorkRun(context.Context, tasks.Record) (int64, error) {
-	return 31, nil
-}
 func (f *pagePrefillRouteFixture) ClaimTask(context.Context, int64) (automation.PrefillTask, bool, error) {
 	f.claimed = true
 	return automation.PrefillTask{}, false, nil

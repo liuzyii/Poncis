@@ -3,6 +3,7 @@ package llm
 import (
 	"sort"
 
+	"poncis/backend/internal/biz/automation"
 	"poncis/backend/internal/biz/terminology"
 )
 
@@ -66,7 +67,7 @@ func termOutputSchema() outputSchema {
 			terminology.TypeSkill, terminology.TypeEvent, terminology.TypeOther,
 		}},
 	})
-	schema.Schema["properties"].(map[string]any)["terms"].(map[string]any)["maxItems"] = 50
+	schema.Schema["properties"].(map[string]any)["terms"].(map[string]any)["maxItems"] = automation.MaxProposedTerms
 	schema.Strict = true
 	return schema
 }

@@ -61,8 +61,6 @@ func newManagementWriter(ctx context.Context, tx pgx.Tx, scope iam.Scope) (*mana
 	return &managementWriter{tx: tx, scope: scope}, nil
 }
 
-func (w *managementWriter) Scope() iam.Scope { return w.scope }
-
 // Role locks the physical role row of this scope first, then reads the view that carries its
 // permissions. A role of another scope is not found here.
 func (w *managementWriter) Role(ctx context.Context, id int64) (iam.Role, error) {
@@ -115,16 +113,13 @@ func (w *managementWriter) User(ctx context.Context, id int64) (iam.MembershipSu
 	return iam.MembershipSubject{ID: row.ID, Disabled: row.Disabled, IsPlaceholder: row.IsPlaceholder, NeedsReset: row.NeedsReset}, nil
 }
 
-// RoleInUse reports any relation that still names the role, revoked ones included.
+// RoleInUse reports a membership or pending request that still depends on this role.
 func (w *managementWriter) RoleInUse(ctx context.Context, id int64) (bool, error) {
-	return postgres.ORM(w.tx).Membership.Query().Where(membership.RoleIDEQ(id)).Exist(ctx)
-}
-
-// PendingRoleRequests reports an open application or invitation that still promises the role.
-func (w *managementWriter) PendingRoleRequests(ctx context.Context, id int64) (bool, error) {
-	return postgres.ORM(w.tx).MembershipRequest.Query().
-		Where(membershiprequest.RoleIDEQ(id), membershiprequest.StatusEQ("pending")).
-		Exist(ctx)
+	members := postgres.EntSelect(membership.Table, membership.FieldID).
+		Where(entsql.EQ(membership.FieldRoleID, id))
+	requests := postgres.EntSelect(membershiprequest.Table, membershiprequest.FieldID).
+		Where(entsql.And(entsql.EQ(membershiprequest.FieldRoleID, id), entsql.EQ(membershiprequest.FieldStatus, "pending")))
+	return postgres.Eval[bool](ctx, w.tx, entsql.Or(entsql.Exists(members), entsql.Exists(requests)))
 }
 
 // OwnsChapter reports whether the account is the active creator of any project of this team. The
@@ -253,22 +248,6 @@ func (w *managementWriter) StoreMember(ctx context.Context, userID int64, roleID
 		}
 	}
 	return membershipValue(row), nil
-}
-
-// Deactivate revokes the caller's own relation. Leaving a team also releases their explicit roles in
-// that team's projects in one statement; other teams and all content stay untouched.
-func (w *managementWriter) Deactivate(ctx context.Context, value iam.Membership) error {
-	client := postgres.ORM(w.tx)
-	if err := client.Membership.UpdateOneID(value.ID).
-		SetActive(false).
-		AddVersion(1).
-		Exec(ctx); err != nil {
-		return err
-	}
-	if w.scope.Kind != "team" {
-		return nil
-	}
-	return w.deactivateProjectMembers(ctx, value.UserID)
 }
 
 // deactivateProjectMembers revokes only active project overrides in this writer's team.

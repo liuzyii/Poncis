@@ -86,7 +86,7 @@ func (a *API) editingProgress(c *gin.Context) (any, error) {
 	if scope := requestID(c.Query("scope_page_id")); scope != 0 {
 		query.PageID = &scope
 	}
-	progress, err := a.Documents.Progress(c.Request.Context(), query)
+	progress, err := a.Editing.Progress(c.Request.Context(), query)
 	if err != nil {
 		return nil, err
 	}
@@ -99,7 +99,7 @@ func (a *API) editingProgress(c *gin.Context) (any, error) {
 
 // listDocumentPages publishes the chapter's pages.
 func (a *API) listDocumentPages(c *gin.Context) (any, error) {
-	values, err := a.Documents.Files(c.Request.Context(), requestID(c.Param("id")))
+	values, err := a.Editing.Pages(c.Request.Context(), requestID(c.Param("id")))
 	if err != nil {
 		return nil, err
 	}
@@ -120,7 +120,7 @@ func (a *API) createDocumentPage(c *gin.Context) (any, error) {
 	if in.OrderKey != nil {
 		draft.OrderKey = *in.OrderKey
 	}
-	page, err := a.Documents.CreateFile(c.Request.Context(), serverActor(c), draft)
+	page, err := a.Editing.CreatePage(c.Request.Context(), serverActor(c), draft)
 	if err != nil {
 		return nil, err
 	}
@@ -129,7 +129,7 @@ func (a *API) createDocumentPage(c *gin.Context) (any, error) {
 
 // documentPageDetails publishes the page with the live lines of its current source set.
 func (a *API) documentPageDetails(c *gin.Context) (any, error) {
-	details, err := a.Documents.PageDetails(c.Request.Context(), requestID(c.Param("id")))
+	details, err := a.Editing.PageDetails(c.Request.Context(), requestID(c.Param("id")))
 	if err != nil {
 		return nil, err
 	}
@@ -146,7 +146,7 @@ func (a *API) editDocumentPage(c *gin.Context) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	page, err := a.Documents.EditFile(c.Request.Context(), serverActor(c), editing.PageEdit{
+	page, err := a.Editing.EditPage(c.Request.Context(), serverActor(c), editing.PageEdit{
 		ID:          requestID(c.Param("id")),
 		DisplayName: in.DisplayName,
 		OrderKey:    in.OrderKey,
@@ -159,7 +159,7 @@ func (a *API) editDocumentPage(c *gin.Context) (any, error) {
 
 // deleteDocumentPage removes one page.
 func (a *API) deleteDocumentPage(c *gin.Context) (any, error) {
-	return nil, a.Documents.DeleteFile(c.Request.Context(), serverActor(c), editing.PageDelete{
+	return nil, a.Editing.DeletePage(c.Request.Context(), serverActor(c), editing.PageDelete{
 		ID: requestID(c.Param("id")),
 	})
 }
@@ -174,7 +174,7 @@ func (a *API) replaceDocumentAsset(c *gin.Context) (any, error) {
 	if err = requireID(in.AssetID); err != nil {
 		return nil, err
 	}
-	page, err := a.Documents.ReplaceAsset(c.Request.Context(), serverActor(c), editing.PageAssetReplacement{
+	page, err := a.Editing.ReplaceAsset(c.Request.Context(), serverActor(c), editing.PageAssetReplacement{
 		PageID: requestID(c.Param("id")), AssetID: in.AssetID,
 	})
 	if err != nil {
@@ -208,7 +208,7 @@ func (a *API) addDocumentSource(c *gin.Context) (any, error) {
 	if in.Order != nil {
 		value.Order = *in.Order
 	}
-	source, err := a.Documents.AddSource(c.Request.Context(), serverActor(c), editing.SourceDraft{
+	source, err := a.Editing.AddSource(c.Request.Context(), serverActor(c), editing.SourceDraft{
 		PageID: requestID(c.Param("id")),
 		Source: value,
 	})
@@ -237,7 +237,7 @@ func (a *API) clearDocumentSources(c *gin.Context) (any, error) {
 		}
 		command.Sources = append(command.Sources, editing.SourceExpectation{ID: source.ID})
 	}
-	value, err := a.Documents.ClearSources(c.Request.Context(), serverActor(c), command)
+	value, err := a.Editing.ClearSources(c.Request.Context(), serverActor(c), command)
 	if err != nil {
 		return nil, err
 	}
@@ -246,7 +246,7 @@ func (a *API) clearDocumentSources(c *gin.Context) (any, error) {
 
 // listSourceComments publishes the notes of one original line.
 func (a *API) listSourceComments(c *gin.Context) (any, error) {
-	values, err := a.Documents.Comments(c.Request.Context(), requestID(c.Param("id")))
+	values, err := a.Editing.Comments(c.Request.Context(), requestID(c.Param("id")))
 	if err != nil {
 		return nil, err
 	}
@@ -261,7 +261,7 @@ func (a *API) addSourceComment(c *gin.Context) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	comment, err := a.Documents.AddComment(c.Request.Context(), serverActor(c), editing.CommentDraft{
+	comment, err := a.Editing.AddComment(c.Request.Context(), serverActor(c), editing.CommentDraft{
 		SourceID: requestID(c.Param("id")),
 		Content:  in.Content,
 	})
@@ -287,7 +287,7 @@ func (a *API) editSourceComment(c *gin.Context) (any, error) {
 	}
 	known := c.MustGet("documentComment").(editing.Comment)
 	remove := c.Request.Method == "DELETE"
-	comment, err := a.Documents.EditComment(c.Request.Context(), serverActor(c), known, editing.CommentEdit{
+	comment, err := a.Editing.EditComment(c.Request.Context(), serverActor(c), known, editing.CommentEdit{
 		ID:              requestID(c.Param("id")),
 		Content:         in.Content,
 		ExpectedVersion: expected,
@@ -306,7 +306,7 @@ func (a *API) editSourceComment(c *gin.Context) (any, error) {
 func (a *API) authorizeComment(c *gin.Context) error {
 	ctx := c.Request.Context()
 	actor := serverActor(c)
-	known, err := a.Documents.Comment(ctx, requestID(c.Param("id")))
+	known, err := a.Editing.Comment(ctx, requestID(c.Param("id")))
 	if err != nil {
 		return err
 	}

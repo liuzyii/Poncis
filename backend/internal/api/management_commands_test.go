@@ -49,7 +49,6 @@ type managementCommandWriter struct {
 	repo *managementCommandRepository
 }
 
-func (w *managementCommandWriter) Scope() iam.Scope { return w.repo.scope }
 func (w *managementCommandWriter) CreateRole(_ context.Context, draft iam.RoleDraft) (iam.Role, error) {
 	return iam.Role{ID: 268382745, Scope: w.repo.scope, Name: draft.Name, Permissions: draft.Permissions, ManagementLevel: draft.ManagementLevel, Version: 1}, nil
 }
@@ -65,9 +64,6 @@ func (w *managementCommandWriter) Member(_ context.Context, userID int64) (*iam.
 	return &iam.Membership{ID: 719708611, UserID: userID, RoleID: 611419262, Scope: w.repo.scope, Active: true, Version: 1}, nil
 }
 func (w *managementCommandWriter) RoleInUse(context.Context, int64) (bool, error) { return false, nil }
-func (w *managementCommandWriter) PendingRoleRequests(context.Context, int64) (bool, error) {
-	return false, nil
-}
 func (w *managementCommandWriter) DeleteRole(context.Context, iam.Role) error {
 	w.repo.deleted++
 	return nil
@@ -75,9 +71,12 @@ func (w *managementCommandWriter) DeleteRole(context.Context, iam.Role) error {
 func (w *managementCommandWriter) OwnsChapter(context.Context, int64) (bool, error) {
 	return false, nil
 }
-func (w *managementCommandWriter) Deactivate(context.Context, iam.Membership) error {
+func (w *managementCommandWriter) StoreMember(_ context.Context, userID, roleID int64, active bool, current *iam.Membership) (iam.Membership, error) {
+	if current == nil || current.UserID != userID || current.RoleID != roleID || active {
+		panic("leave must revoke its current membership")
+	}
 	w.repo.deactivated++
-	return nil
+	return iam.Membership{ID: current.ID, UserID: userID, RoleID: roleID, Scope: current.Scope, Active: active, Version: current.Version + 1}, nil
 }
 
 func TestManagementCommandsHTTPBindsScopeAndKeepsLeaveAvailable(t *testing.T) {

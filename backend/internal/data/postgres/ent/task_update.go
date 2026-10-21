@@ -165,12 +165,6 @@ func (_u *TaskUpdate) AddRunID(v int64) *TaskUpdate {
 	return _u
 }
 
-// ClearRunID clears the value of the "run_id" field.
-func (_u *TaskUpdate) ClearRunID() *TaskUpdate {
-	_u.mutation.ClearRunID()
-	return _u
-}
-
 // SetOrdinal sets the "ordinal" field.
 func (_u *TaskUpdate) SetOrdinal(v int) *TaskUpdate {
 	_u.mutation.ResetOrdinal()
@@ -192,12 +186,6 @@ func (_u *TaskUpdate) AddOrdinal(v int) *TaskUpdate {
 	return _u
 }
 
-// ClearOrdinal clears the value of the "ordinal" field.
-func (_u *TaskUpdate) ClearOrdinal() *TaskUpdate {
-	_u.mutation.ClearOrdinal()
-	return _u
-}
-
 // SetProjectID sets the "project_id" field.
 func (_u *TaskUpdate) SetProjectID(v int64) *TaskUpdate {
 	_u.mutation.ResetProjectID()
@@ -216,12 +204,6 @@ func (_u *TaskUpdate) SetNillableProjectID(v *int64) *TaskUpdate {
 // AddProjectID adds value to the "project_id" field.
 func (_u *TaskUpdate) AddProjectID(v int64) *TaskUpdate {
 	_u.mutation.AddProjectID(v)
-	return _u
-}
-
-// ClearProjectID clears the value of the "project_id" field.
-func (_u *TaskUpdate) ClearProjectID() *TaskUpdate {
-	_u.mutation.ClearProjectID()
 	return _u
 }
 
@@ -325,6 +307,16 @@ func (_u *TaskUpdate) check() error {
 			return &ValidationError{Name: "storage_bytes", err: fmt.Errorf(`ent: validator failed for field "Task.storage_bytes": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.Ordinal(); ok {
+		if err := task.OrdinalValidator(v); err != nil {
+			return &ValidationError{Name: "ordinal", err: fmt.Errorf(`ent: validator failed for field "Task.ordinal": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ProjectID(); ok {
+		if err := task.ProjectIDValidator(v); err != nil {
+			return &ValidationError{Name: "project_id", err: fmt.Errorf(`ent: validator failed for field "Task.project_id": %w`, err)}
+		}
+	}
 	return nil
 }
 
@@ -388,26 +380,17 @@ func (_u *TaskUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if value, ok := _u.mutation.AddedRunID(); ok {
 		_spec.AddField(task.FieldRunID, field.TypeInt64, value)
 	}
-	if _u.mutation.RunIDCleared() {
-		_spec.ClearField(task.FieldRunID, field.TypeInt64)
-	}
 	if value, ok := _u.mutation.Ordinal(); ok {
 		_spec.SetField(task.FieldOrdinal, field.TypeInt, value)
 	}
 	if value, ok := _u.mutation.AddedOrdinal(); ok {
 		_spec.AddField(task.FieldOrdinal, field.TypeInt, value)
 	}
-	if _u.mutation.OrdinalCleared() {
-		_spec.ClearField(task.FieldOrdinal, field.TypeInt)
-	}
 	if value, ok := _u.mutation.ProjectID(); ok {
 		_spec.SetField(task.FieldProjectID, field.TypeInt64, value)
 	}
 	if value, ok := _u.mutation.AddedProjectID(); ok {
 		_spec.AddField(task.FieldProjectID, field.TypeInt64, value)
-	}
-	if _u.mutation.ProjectIDCleared() {
-		_spec.ClearField(task.FieldProjectID, field.TypeInt64)
 	}
 	if value, ok := _u.mutation.PageID(); ok {
 		_spec.SetField(task.FieldPageID, field.TypeInt64, value)
@@ -586,12 +569,6 @@ func (_u *TaskUpdateOne) AddRunID(v int64) *TaskUpdateOne {
 	return _u
 }
 
-// ClearRunID clears the value of the "run_id" field.
-func (_u *TaskUpdateOne) ClearRunID() *TaskUpdateOne {
-	_u.mutation.ClearRunID()
-	return _u
-}
-
 // SetOrdinal sets the "ordinal" field.
 func (_u *TaskUpdateOne) SetOrdinal(v int) *TaskUpdateOne {
 	_u.mutation.ResetOrdinal()
@@ -613,12 +590,6 @@ func (_u *TaskUpdateOne) AddOrdinal(v int) *TaskUpdateOne {
 	return _u
 }
 
-// ClearOrdinal clears the value of the "ordinal" field.
-func (_u *TaskUpdateOne) ClearOrdinal() *TaskUpdateOne {
-	_u.mutation.ClearOrdinal()
-	return _u
-}
-
 // SetProjectID sets the "project_id" field.
 func (_u *TaskUpdateOne) SetProjectID(v int64) *TaskUpdateOne {
 	_u.mutation.ResetProjectID()
@@ -637,12 +608,6 @@ func (_u *TaskUpdateOne) SetNillableProjectID(v *int64) *TaskUpdateOne {
 // AddProjectID adds value to the "project_id" field.
 func (_u *TaskUpdateOne) AddProjectID(v int64) *TaskUpdateOne {
 	_u.mutation.AddProjectID(v)
-	return _u
-}
-
-// ClearProjectID clears the value of the "project_id" field.
-func (_u *TaskUpdateOne) ClearProjectID() *TaskUpdateOne {
-	_u.mutation.ClearProjectID()
 	return _u
 }
 
@@ -759,6 +724,16 @@ func (_u *TaskUpdateOne) check() error {
 			return &ValidationError{Name: "storage_bytes", err: fmt.Errorf(`ent: validator failed for field "Task.storage_bytes": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.Ordinal(); ok {
+		if err := task.OrdinalValidator(v); err != nil {
+			return &ValidationError{Name: "ordinal", err: fmt.Errorf(`ent: validator failed for field "Task.ordinal": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ProjectID(); ok {
+		if err := task.ProjectIDValidator(v); err != nil {
+			return &ValidationError{Name: "project_id", err: fmt.Errorf(`ent: validator failed for field "Task.project_id": %w`, err)}
+		}
+	}
 	return nil
 }
 
@@ -839,26 +814,17 @@ func (_u *TaskUpdateOne) sqlSave(ctx context.Context) (_node *Task, err error) {
 	if value, ok := _u.mutation.AddedRunID(); ok {
 		_spec.AddField(task.FieldRunID, field.TypeInt64, value)
 	}
-	if _u.mutation.RunIDCleared() {
-		_spec.ClearField(task.FieldRunID, field.TypeInt64)
-	}
 	if value, ok := _u.mutation.Ordinal(); ok {
 		_spec.SetField(task.FieldOrdinal, field.TypeInt, value)
 	}
 	if value, ok := _u.mutation.AddedOrdinal(); ok {
 		_spec.AddField(task.FieldOrdinal, field.TypeInt, value)
 	}
-	if _u.mutation.OrdinalCleared() {
-		_spec.ClearField(task.FieldOrdinal, field.TypeInt)
-	}
 	if value, ok := _u.mutation.ProjectID(); ok {
 		_spec.SetField(task.FieldProjectID, field.TypeInt64, value)
 	}
 	if value, ok := _u.mutation.AddedProjectID(); ok {
 		_spec.AddField(task.FieldProjectID, field.TypeInt64, value)
-	}
-	if _u.mutation.ProjectIDCleared() {
-		_spec.ClearField(task.FieldProjectID, field.TypeInt64)
 	}
 	if value, ok := _u.mutation.PageID(); ok {
 		_spec.SetField(task.FieldPageID, field.TypeInt64, value)

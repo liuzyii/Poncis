@@ -66,13 +66,3 @@ func (w *automationWriter) CompleteAnalysis(ctx context.Context, value automatio
 	}
 	return readAnalysisTask(ctx, w.tx, value.ID, false)
 }
-
-// CreateAnalysis admits the shared receipt and its page detail in this transaction with one identity.
-func (w *automationWriter) CreateAnalysis(ctx context.Context, projectID, fileID, actorID int64, retryCount int) (automation.AnalysisTask, error) {
-	meta, err := tasksdata.CreateMetadata(ctx, w.tx, tasks.Metadata{Kind: tasks.KindAnalysis,
-		ProjectID: projectID, InitiatedBy: actorID, RetryCount: retryCount})
-	if err != nil {
-		return automation.AnalysisTask{}, err
-	}
-	return automation.AnalysisTask{Base: meta, PageID: fileID}, nil
-}

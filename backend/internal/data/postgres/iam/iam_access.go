@@ -29,6 +29,26 @@ import (
 
 type AccessRepository struct{ db postgres.DBTX }
 
+type ownershipStep struct{ table, parent string }
+type ownershipPath struct {
+	scope string
+	steps []ownershipStep
+}
+
+// Resource ownership follows stored relations to a real project or team. The closed map contains
+// only Ent identifiers; neither a resource kind nor any request value can become a SQL identifier.
+var resourceOwnership = map[iam.ResourceKind]ownershipPath{
+	iam.ResourceSource:      {"project", []ownershipStep{{sourcedetail.Table, sourcedetail.FieldProjectID}, {projectdetail.Table, projectdetail.FieldID}}},
+	iam.ResourceComment:     {"project", []ownershipStep{{commentdetail.Table, commentdetail.FieldProjectID}, {projectdetail.Table, projectdetail.FieldID}}},
+	iam.ResourceTranslation: {"project", []ownershipStep{{translation.Table, translation.FieldSourceID}, {sourcedetail.Table, sourcedetail.FieldProjectID}, {projectdetail.Table, projectdetail.FieldID}}},
+	iam.ResourcePage:        {"project", []ownershipStep{{page.Table, page.FieldProjectID}, {projectdetail.Table, projectdetail.FieldID}}},
+	iam.ResourceProject:     {"project", []ownershipStep{{projectdetail.Table, projectdetail.FieldID}}},
+	iam.ResourceProjectSet:  {"team", []ownershipStep{{projectset.Table, projectset.FieldTeamID}, {team.Table, team.FieldID}}},
+	iam.ResourceTeam:        {"team", []ownershipStep{{team.Table, team.FieldID}}},
+	iam.ResourceTermBase:    {"team", []ownershipStep{{termbase.Table, termbase.FieldProjectSetID}, {projectset.Table, projectset.FieldTeamID}, {team.Table, team.FieldID}}},
+	iam.ResourceTerm:        {"team", []ownershipStep{{term.Table, term.FieldTermBaseID}, {termbase.Table, termbase.FieldProjectSetID}, {projectset.Table, projectset.FieldTeamID}, {team.Table, team.FieldID}}},
+}
+
 func NewAccessRepository(db *pgxpool.Pool) (*AccessRepository, error) {
 	if db == nil {
 		return nil, errors.New("access repository requires a database pool")
@@ -36,8 +56,8 @@ func NewAccessRepository(db *pgxpool.Pool) (*AccessRepository, error) {
 	return &AccessRepository{db: db}, nil
 }
 
-// Resolve reports the scope that really owns a resource; a missing row is not found, and a purely
-// personal asset is refused rather than attached to an invented project.
+// Resolve reports the stored owner of one resource. Related records are resolved in the same query,
+// so a missing object or parent is not found rather than attached to an invented scope.
 func (r *AccessRepository) Resolve(ctx context.Context, resource iam.Resource) (iam.Scope, error) {
 	scope, err := r.resolve(ctx, resource)
 	if err != nil {
@@ -46,61 +66,10 @@ func (r *AccessRepository) Resolve(ctx context.Context, resource iam.Resource) (
 	return scope, nil
 }
 
-// resolve reads the ownership of one resource. Every branch names the resource it reads; no table
-// name ever comes from the request.
 func (r *AccessRepository) resolve(ctx context.Context, resource iam.Resource) (iam.Scope, error) {
-	client := postgres.ORM(r.db)
-	switch resource.Kind {
-	case iam.ResourceSource:
-		// A line has no stored project column; its project is the page's project, which the
-		// detail view derives.
-		row, err := client.SourceDetail.Query().Where(sourcedetail.IDEQ(resource.ID)).Select(sourcedetail.FieldProjectID).Only(ctx)
-		if err != nil {
-			return iam.Scope{}, err
-		}
-		return iam.Scope{Kind: "project", ID: row.ProjectID}, nil
-	case iam.ResourceComment:
-		// A note belongs to the project of the page its source belongs to; the detail view
-		// derives that ownership through the source and its page.
-		row, err := client.CommentDetail.Query().Where(commentdetail.IDEQ(resource.ID)).Select(commentdetail.FieldProjectID).Only(ctx)
-		if err != nil {
-			return iam.Scope{}, err
-		}
-		return iam.Scope{Kind: "project", ID: row.ProjectID}, nil
-	case iam.ResourceTranslation:
-		// A saved translation is one append-only record; its project comes from the source it
-		// belongs to, never from a copied project column.
-		row, err := client.Translation.Query().Where(translation.IDEQ(resource.ID)).Select(translation.FieldSourceID).Only(ctx)
-		if err != nil {
-			return iam.Scope{}, err
-		}
-		original, err := client.SourceDetail.Query().Where(sourcedetail.IDEQ(row.SourceID)).Select(sourcedetail.FieldProjectID).Only(ctx)
-		if err != nil {
-			return iam.Scope{}, err
-		}
-		return iam.Scope{Kind: "project", ID: original.ProjectID}, nil
-	case iam.ResourcePage:
-		row, err := client.Page.Query().Where(page.IDEQ(resource.ID)).Select(page.FieldProjectID).Only(ctx)
-		if err != nil {
-			return iam.Scope{}, err
-		}
-		return iam.Scope{Kind: "project", ID: row.ProjectID}, nil
-	case iam.ResourceProjectSet:
-		row, err := client.ProjectSet.Query().Where(projectset.IDEQ(resource.ID)).Select(projectset.FieldTeamID).Only(ctx)
-		if err != nil {
-			return iam.Scope{}, err
-		}
-		return iam.Scope{Kind: "team", ID: row.TeamID}, nil
-	case iam.ResourceTeam:
-		// A team names itself; the row must really exist.
-		row, err := client.Team.Query().Where(team.IDEQ(resource.ID)).Select(team.FieldID).Only(ctx)
-		if err != nil {
-			return iam.Scope{}, err
-		}
-		return iam.Scope{Kind: "team", ID: row.ID}, nil
-	case iam.ResourceRole:
-		// A role carries exactly one parent column, and that parent is the scope that owns it.
-		row, err := client.Role.Query().
+	if resource.Kind == iam.ResourceRole {
+		// Roles alone can belong directly to either authorization scope.
+		row, err := postgres.ORM(r.db).Role.Query().
 			Where(role.IDEQ(resource.ID)).
 			Select(role.FieldTeamID, role.FieldProjectID).
 			Only(ctx)
@@ -114,44 +83,27 @@ func (r *AccessRepository) resolve(ctx context.Context, resource iam.Resource) (
 			return iam.Scope{Kind: "project", ID: *row.ProjectID}, nil
 		}
 		return iam.Scope{}, &biz.Error{Code: biz.CodeInvalid, Message: "Role has no scope"}
-	case iam.ResourceProject:
-		// A project names itself; the row must really exist.
-		row, err := client.ProjectDetail.Query().Where(projectdetail.IDEQ(resource.ID)).Select(projectdetail.FieldID).Only(ctx)
-		if err != nil {
-			return iam.Scope{}, err
-		}
-		return iam.Scope{Kind: "project", ID: row.ID}, nil
-	case iam.ResourceTermBase:
-		row, err := client.TermBase.Query().Where(termbase.IDEQ(resource.ID)).Select(termbase.FieldProjectSetID).Only(ctx)
-		if err != nil {
-			return iam.Scope{}, err
-		}
-		return r.workScope(ctx, row.ProjectSetID)
-	case iam.ResourceTerm:
-		row, err := client.Term.Query().Where(term.IDEQ(resource.ID)).Select(term.FieldTermBaseID).Only(ctx)
-		if err != nil {
-			return iam.Scope{}, err
-		}
-		base, err := client.TermBase.Query().Where(termbase.IDEQ(row.TermBaseID)).Select(termbase.FieldProjectSetID).Only(ctx)
-		if err != nil {
-			return iam.Scope{}, err
-		}
-		return r.workScope(ctx, base.ProjectSetID)
-	default:
+	}
+	path, ok := resourceOwnership[resource.Kind]
+	if !ok {
 		return iam.Scope{}, &biz.Error{Code: biz.CodeInvalid, Message: "Unsupported resource kind"}
 	}
-}
-
-// workScope turns a work into the team that owns it.
-func (r *AccessRepository) workScope(ctx context.Context, projectSetID int64) (iam.Scope, error) {
-	row, err := postgres.ORM(r.db).ProjectSet.Query().
-		Where(projectset.IDEQ(projectSetID)).
-		Select(projectset.FieldTeamID).
-		Only(ctx)
+	current := postgres.Table(path.steps[0].table, "resource")
+	query := entsql.Dialect(dialect.Postgres).Select().From(current).
+		Where(entsql.EQ(current.C("id"), resource.ID))
+	for i, next := range path.steps[1:] {
+		parent := postgres.Table(next.table, next.table)
+		query.Join(parent).On(current.C(path.steps[i].parent), parent.C("id"))
+		current = parent
+	}
+	query.AppendSelectAs(current.C(path.steps[len(path.steps)-1].parent), "scope_id")
+	row, err := postgres.EntOne[struct {
+		ID int64 `db:"scope_id"`
+	}](ctx, r.db, query)
 	if err != nil {
 		return iam.Scope{}, err
 	}
-	return iam.Scope{Kind: "team", ID: row.TeamID}, nil
+	return iam.Scope{Kind: path.scope, ID: row.ID}, nil
 }
 
 // Grants reads all facts for one authorization decision in one statement. A project snapshot

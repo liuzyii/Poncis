@@ -10,7 +10,7 @@ import (
 // Retry admits one failed task again. Only its initiator, or an administrator, may ask for it, and
 // only a failed task is retryable: the locked row decides both.
 func (s *Service) Retry(ctx context.Context, actor biz.Actor, id int64) (PrefillTask, error) {
-	ids, _, err := s.RetryPrefillBatch(ctx, actor, []int64{id}, tasks.Record{})
+	ids, _, err := s.RetryPrefillBatch(ctx, actor, []int64{id}, tasks.Admission{})
 	if err != nil {
 		return PrefillTask{}, err
 	}

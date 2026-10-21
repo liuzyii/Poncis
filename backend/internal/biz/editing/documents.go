@@ -2,7 +2,6 @@ package editing
 
 import (
 	"context"
-	"errors"
 	"sort"
 	"strings"
 	"time"
@@ -95,31 +94,6 @@ type CommentEdit struct {
 	Remove          bool
 }
 
-type DocumentReader interface {
-	PageDetails(context.Context, int64) (PageDetails, error)
-	Source(context.Context, int64) (Source, error)
-	Pages(context.Context, int64) ([]Page, error)
-	Page(context.Context, int64) (Page, error)
-	PageSources(context.Context, int64) ([]Source, error)
-	Comments(context.Context, int64) ([]Comment, error)
-	Comment(context.Context, int64) (Comment, error)
-	Progress(context.Context, ProgressQuery) (Progress, error)
-}
-type DocumentWriter interface {
-	SourceWriter
-	SourceCreator
-	LockChapter(context.Context, int64) (bool, error)
-	Asset(context.Context, int64, int64) (AssetReference, error)
-	PageCount(context.Context, int64) (int, error)
-	CreatePage(context.Context, PageDraft) (Page, error)
-	StorePage(context.Context, Page) (Page, error)
-	DeletePage(context.Context, Page) error
-	ReplacePageAsset(context.Context, PageState, AssetReference) (Page, error)
-	LockComment(context.Context, int64) (Comment, error)
-	CreateComment(context.Context, Source, string, int64) (Comment, error)
-	StoreComment(context.Context, Comment, bool) (Comment, error)
-}
-
 // SourceCreator is the page-structure port used by human and automated additions.
 type SourceCreator interface {
 	PageSources(context.Context, int64) ([]Source, error)
@@ -128,11 +102,6 @@ type SourceCreator interface {
 	CreateSource(context.Context, PageState, Source) (Source, error)
 	Notify(context.Context, int64, int64, string) error
 }
-type DocumentRepository interface {
-	DocumentReader
-	WithinDocument(context.Context, int64, func(DocumentWriter) error) error
-}
-type DocumentService struct{ repository DocumentRepository }
 
 // AddSource is the shared command for human and admitted model submissions in one actual transaction.
 // The line's identity and page come from the locked state, never from the caller.
@@ -192,13 +161,6 @@ func AddSource(ctx context.Context, w SourceCreator, in SourceDraft) (Source, er
 	return value, nil
 }
 
-func NewDocumentService(repository DocumentRepository) (*DocumentService, error) {
-	if repository == nil {
-		return nil, errors.New("editing documents require a repository")
-	}
-	return &DocumentService{repository: repository}, nil
-}
-
 // Validate keeps the physical filename and editable display label separate.
 func (f Page) Validate() error {
 	if !biz.ValidPageName(f.Name) {
@@ -229,8 +191,8 @@ func validateComment(content string) error {
 	return nil
 }
 
-// Files lists the chapter's nodes; the ordering belongs to persistence.
-func (s *DocumentService) Files(ctx context.Context, projectID int64) ([]Page, error) {
+// Pages lists the chapter's pages in their stored order.
+func (s *Service) Pages(ctx context.Context, projectID int64) ([]Page, error) {
 	values, err := s.repository.Pages(ctx, projectID)
 	if err != nil {
 		return nil, err
@@ -241,17 +203,17 @@ func (s *DocumentService) Files(ctx context.Context, projectID int64) ([]Page, e
 	return values, nil
 }
 
-func (s *DocumentService) Page(ctx context.Context, id int64) (Page, error) {
+func (s *Service) Page(ctx context.Context, id int64) (Page, error) {
 	return s.repository.Page(ctx, id)
 }
 
 // PageDetails publishes one page and its live lines.
-func (s *DocumentService) PageDetails(ctx context.Context, id int64) (PageDetails, error) {
+func (s *Service) PageDetails(ctx context.Context, id int64) (PageDetails, error) {
 	return s.repository.PageDetails(ctx, id)
 }
 
 // Comments lists the notes of one original line; the line itself must exist.
-func (s *DocumentService) Comments(ctx context.Context, sourceID int64) ([]Comment, error) {
+func (s *Service) Comments(ctx context.Context, sourceID int64) ([]Comment, error) {
 	if _, err := s.repository.Source(ctx, sourceID); err != nil {
 		return nil, err
 	}
@@ -265,13 +227,13 @@ func (s *DocumentService) Comments(ctx context.Context, sourceID int64) ([]Comme
 	return values, nil
 }
 
-func (s *DocumentService) Comment(ctx context.Context, id int64) (Comment, error) {
+func (s *Service) Comment(ctx context.Context, id int64) (Comment, error) {
 	return s.repository.Comment(ctx, id)
 }
 
 // Progress counts the chapter's required lines once the optional page is confirmed to belong to
 // that chapter.
-func (s *DocumentService) Progress(ctx context.Context, in ProgressQuery) (Progress, error) {
+func (s *Service) Progress(ctx context.Context, in ProgressQuery) (Progress, error) {
 	if in.PageID != nil {
 		file, err := s.repository.Page(ctx, *in.PageID)
 		if err != nil {
@@ -284,8 +246,8 @@ func (s *DocumentService) Progress(ctx context.Context, in ProgressQuery) (Progr
 	return s.repository.Progress(ctx, in)
 }
 
-// CreateFile adds one flat document to the chapter; projects do not expose folders.
-func (s *DocumentService) CreateFile(ctx context.Context, actor biz.Actor, in PageDraft) (Page, error) {
+// CreatePage adds one page to the chapter.
+func (s *Service) CreatePage(ctx context.Context, actor biz.Actor, in PageDraft) (Page, error) {
 	if in.Kind != "image" && in.Kind != "text" {
 		return Page{}, &biz.Error{Code: biz.CodeInvalid, Message: "Page kind must be image or text"}
 	}
@@ -295,7 +257,7 @@ func (s *DocumentService) CreateFile(ctx context.Context, actor biz.Actor, in Pa
 		return Page{}, err
 	}
 	var created Page
-	err := s.repository.WithinDocument(ctx, actor.ID, func(w DocumentWriter) error {
+	err := s.repository.Within(ctx, actor.ID, func(w Writer) error {
 		archived, err := w.LockChapter(ctx, in.ProjectID)
 		if err != nil {
 			return err
@@ -326,16 +288,14 @@ func (s *DocumentService) CreateFile(ctx context.Context, actor biz.Actor, in Pa
 	return created, nil
 }
 
-// EditFile changes a document's display name and order, preserving its physical filename.
-// The chapter is locked before the file;
-// directory moves and per-file archival are not document commands.
-func (s *DocumentService) EditFile(ctx context.Context, actor biz.Actor, in PageEdit) (Page, error) {
+// EditPage changes a page's display name and order, preserving its physical filename.
+func (s *Service) EditPage(ctx context.Context, actor biz.Actor, in PageEdit) (Page, error) {
 	known, err := s.repository.Page(ctx, in.ID)
 	if err != nil {
 		return Page{}, err
 	}
 	var stored Page
-	err = s.repository.WithinDocument(ctx, actor.ID, func(w DocumentWriter) error {
+	err = s.repository.Within(ctx, actor.ID, func(w Writer) error {
 		if _, err := w.LockChapter(ctx, known.ProjectID); err != nil {
 			return err
 		}
@@ -373,14 +333,13 @@ func (s *DocumentService) EditFile(ctx context.Context, actor biz.Actor, in Page
 	return stored, nil
 }
 
-// DeleteFile removes a page and its dependent records in one transaction. It never turns a
-// single-page action into recursive directory deletion.
-func (s *DocumentService) DeleteFile(ctx context.Context, actor biz.Actor, in PageDelete) error {
+// DeletePage removes a page and its dependent records in one transaction.
+func (s *Service) DeletePage(ctx context.Context, actor biz.Actor, in PageDelete) error {
 	known, err := s.repository.Page(ctx, in.ID)
 	if err != nil {
 		return err
 	}
-	return s.repository.WithinDocument(ctx, actor.ID, func(w DocumentWriter) error {
+	return s.repository.Within(ctx, actor.ID, func(w Writer) error {
 		if _, err := w.LockChapter(ctx, known.ProjectID); err != nil {
 			return err
 		}
@@ -398,7 +357,7 @@ func (s *DocumentService) DeleteFile(ctx context.Context, actor biz.Actor, in Pa
 
 // ClearSources verifies the complete captured page before removing its source set.
 // The page and its remaining entries stay; even an empty page succeeds.
-func (s *DocumentService) ClearSources(ctx context.Context, actor biz.Actor, in ClearSourcesCommand) (ClearedSources, error) {
+func (s *Service) ClearSources(ctx context.Context, actor biz.Actor, in ClearSourcesCommand) (ClearedSources, error) {
 	if in.PageID <= 0 {
 		return ClearedSources{}, &biz.Error{Code: biz.CodeInvalid, Message: "page_id required"}
 	}
@@ -410,7 +369,7 @@ func (s *DocumentService) ClearSources(ctx context.Context, actor biz.Actor, in 
 		expected[source.ID] = true
 	}
 	cleared := ClearedSources{RemovedIDs: []int64{}}
-	err := s.repository.WithinDocument(ctx, actor.ID, func(w DocumentWriter) error {
+	err := s.repository.Within(ctx, actor.ID, func(w Writer) error {
 		page, err := w.LockPage(ctx, in.PageID)
 		if err != nil {
 			return err
@@ -458,9 +417,9 @@ func (s *DocumentService) ClearSources(ctx context.Context, actor biz.Actor, in 
 }
 
 // AddSource adds one original line to a writable page through the shared command.
-func (s *DocumentService) AddSource(ctx context.Context, actor biz.Actor, in SourceDraft) (Source, error) {
+func (s *Service) AddSource(ctx context.Context, actor biz.Actor, in SourceDraft) (Source, error) {
 	var created Source
-	err := s.repository.WithinDocument(ctx, actor.ID, func(w DocumentWriter) error {
+	err := s.repository.Within(ctx, actor.ID, func(w Writer) error {
 		value, err := AddSource(ctx, w, in)
 		if err != nil {
 			return err
@@ -476,12 +435,12 @@ func (s *DocumentService) AddSource(ctx context.Context, actor biz.Actor, in Sou
 
 // AddComment writes a note on a live original line; an optional target must belong to the same
 // chapter. The author is the session account.
-func (s *DocumentService) AddComment(ctx context.Context, actor biz.Actor, in CommentDraft) (Comment, error) {
+func (s *Service) AddComment(ctx context.Context, actor biz.Actor, in CommentDraft) (Comment, error) {
 	if err := validateComment(in.Content); err != nil {
 		return Comment{}, err
 	}
 	var created Comment
-	err := s.repository.WithinDocument(ctx, actor.ID, func(w DocumentWriter) error {
+	err := s.repository.Within(ctx, actor.ID, func(w Writer) error {
 		page, err := w.LoadSource(ctx, in.SourceID)
 		if err != nil {
 			return err
@@ -507,7 +466,7 @@ func (s *DocumentService) AddComment(ctx context.Context, actor biz.Actor, in Co
 
 // Ownership and its corresponding capability are decided at entry; the command checks versions/state.
 // The comment to change is the one the entry already resolved, so ownership never follows content.
-func (s *DocumentService) EditComment(ctx context.Context, actor biz.Actor, known Comment, in CommentEdit) (Comment, error) {
+func (s *Service) EditComment(ctx context.Context, actor biz.Actor, known Comment, in CommentEdit) (Comment, error) {
 	if in.ExpectedVersion < 1 {
 		return Comment{}, &biz.Error{Code: biz.CodeInvalid, Message: "page_id required"}
 	}
@@ -517,7 +476,7 @@ func (s *DocumentService) EditComment(ctx context.Context, actor biz.Actor, know
 		}
 	}
 	var stored Comment
-	err := s.repository.WithinDocument(ctx, actor.ID, func(w DocumentWriter) error {
+	err := s.repository.Within(ctx, actor.ID, func(w Writer) error {
 		// The page of the note is checked exactly like a new note: an archived line, an archived file
 		// or a page that is no longer current refuses the change. The source is locked first and the
 		// comment second, in the same transaction, with no second identity or ownership query.
@@ -559,11 +518,11 @@ func (s *DocumentService) EditComment(ctx context.Context, actor biz.Actor, know
 // entry has already authorized source editing once; this command only checks the page's live state.
 // Persistence deletes the owned records; this command settles the surviving order and publishes
 // its edit notification in the same transaction.
-func (s *DocumentService) DeleteSource(ctx context.Context, actor biz.Actor, id int64) error {
+func (s *Service) DeleteSource(ctx context.Context, actor biz.Actor, id int64) error {
 	if id <= 0 {
 		return &biz.Error{Code: biz.CodeInvalid, Message: "source_id is required"}
 	}
-	return s.repository.WithinDocument(ctx, actor.ID, func(w DocumentWriter) error {
+	return s.repository.Within(ctx, actor.ID, func(w Writer) error {
 		page, err := w.LoadSource(ctx, id)
 		if err != nil {
 			return err

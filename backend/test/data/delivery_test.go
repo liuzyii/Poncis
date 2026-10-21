@@ -77,14 +77,14 @@ func (s *transactionProbeStore) Put(ctx context.Context, ref delivery.ObjectRef,
 	return result, err
 }
 
-func verifyFileNames(t *testing.T, ctx context.Context, actor biz.Actor, repo *editingdata.EditingRepository, docs *editing.DocumentService, assets *delivery.AssetService, upload delivery.UploadInput, original delivery.Asset, page editing.Page, _ editing.Page) {
+func verifyFileNames(t *testing.T, ctx context.Context, actor biz.Actor, repo *editingdata.EditingRepository, docs *editing.Service, assets *delivery.AssetService, upload delivery.UploadInput, original delivery.Asset, page editing.Page, _ editing.Page) {
 	t.Helper()
 	current, err := repo.Page(ctx, page.ID)
 	if err != nil || current.Name != original.Name || current.DisplayName != "page" {
 		t.Fatal("initial page name projection", current, err)
 	}
 	title := "用户命名的页面"
-	current, err = docs.EditFile(ctx, actor, editing.PageEdit{ID: page.ID, DisplayName: &title})
+	current, err = docs.EditPage(ctx, actor, editing.PageEdit{ID: page.ID, DisplayName: &title})
 	if err != nil || current.Name != "page.png" || current.DisplayName != title {
 		t.Fatal("display rename changed the actual filename", current, err)
 	}
@@ -215,15 +215,11 @@ func verifyDelivery(t *testing.T, ctx context.Context, pool *pgxpool.Pool, actor
 	if err != nil {
 		t.Fatal(err)
 	}
-	docs, err := editing.NewDocumentService(edits)
+	docs, err := editing.NewService(edits)
 	if err != nil {
 		t.Fatal(err)
 	}
-	text, err := editing.NewService(edits)
-	if err != nil {
-		t.Fatal(err)
-	}
-	file, err := docs.CreateFile(ctx, actor, editing.PageDraft{ProjectID: projectID, Name: "page.png", Kind: "image"})
+	file, err := docs.CreatePage(ctx, actor, editing.PageDraft{ProjectID: projectID, Name: "page.png", Kind: "image"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,11 +235,11 @@ func verifyDelivery(t *testing.T, ctx context.Context, pool *pgxpool.Pool, actor
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = saveTestTranslation(t, ctx, text, actor, projectID, file.ID, source.ID, "frozen translation")
+	_, err = saveTestTranslation(t, ctx, docs, actor, projectID, file.ID, source.ID, "frozen translation")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = saveTestProof(t, ctx, text, actor, projectID, file.ID, source.ID, "frozen proof"); err != nil {
+	if _, err = saveTestProof(t, ctx, docs, actor, projectID, file.ID, source.ID, "frozen proof"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -269,11 +265,11 @@ func verifyDelivery(t *testing.T, ctx context.Context, pool *pgxpool.Pool, actor
 	if err != nil || queued.Task.Status != "queued" || queued.Output.Path == "" || len(queued.Snapshot.Pages) != 0 || queued.Snapshot.Project.ID != 0 || !queued.Snapshot.CreatedAt.IsZero() {
 		t.Fatal("queued export persisted a business-content snapshot", queued, err)
 	}
-	_, err = saveTestTranslation(t, ctx, text, biz.Actor{ID: otherActor}, projectID, file.ID, source.ID, "later manual text")
+	_, err = saveTestTranslation(t, ctx, docs, biz.Actor{ID: otherActor}, projectID, file.ID, source.ID, "later manual text")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = saveTestProof(t, ctx, text, biz.Actor{ID: otherActor}, projectID, file.ID, source.ID, "execution proof"); err != nil {
+	if _, err = saveTestProof(t, ctx, docs, biz.Actor{ID: otherActor}, projectID, file.ID, source.ID, "execution proof"); err != nil {
 		t.Fatal(err)
 	}
 	// Accepted jobs do not look up changing account roles while running.

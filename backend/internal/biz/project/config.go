@@ -21,7 +21,6 @@ type ChapterEdit struct {
 	ID              int64
 	Name            *string
 	Description     *string
-	SourceLanguage  *string
 	Status          *string
 	ExpectedVersion int64
 }
@@ -72,11 +71,10 @@ func (w Work) Validate() error {
 	return nil
 }
 
-// Validate applies the chapter's own rules: the name matches the work's rule, the inherited language
-// must stay valid, and the status is one of the three stored states.
+// Validate checks the chapter's own metadata. Team and languages belong to its work.
 func (c Chapter) Validate() error {
-	if strings.TrimSpace(c.Name) == "" || utf8.RuneCountInString(c.Name) > 200 || utf8.RuneCountInString(c.Description) > 10000 || !ValidLanguage(c.SourceLanguage) {
-		return &biz.Error{Code: biz.CodeInvalid, Message: "Invalid project name or language"}
+	if strings.TrimSpace(c.Name) == "" || utf8.RuneCountInString(c.Name) > 200 || utf8.RuneCountInString(c.Description) > 10000 {
+		return &biz.Error{Code: biz.CodeInvalid, Message: "Invalid project metadata"}
 	}
 	if c.Status != "active" && c.Status != "completed" && c.Status != "archived" {
 		return &biz.Error{Code: biz.CodeInvalid, Message: "Invalid project status"}
@@ -127,8 +125,7 @@ func (s *ConfigService) EditWork(ctx context.Context, in WorkEdit) (Work, error)
 	return stored, nil
 }
 
-// EditChapter merges the offered metadata. The inherited source language can only be restated, the
-// and both the update and its notification commit together.
+// EditChapter merges the chapter's own metadata and commits its notification with the update.
 func (s *ConfigService) EditChapter(ctx context.Context, actor biz.Actor, in ChapterEdit) (Chapter, error) {
 	if in.ExpectedVersion < 1 {
 		return Chapter{}, &biz.Error{Code: biz.CodeInvalid, Message: "expected_version required"}
@@ -148,14 +145,6 @@ func (s *ConfigService) EditChapter(ctx context.Context, actor biz.Actor, in Cha
 		}
 		if in.Status != nil {
 			next.Status = *in.Status
-		}
-		if in.SourceLanguage != nil {
-			// The chapter only inherits its work's source language; restating another one is refused
-			// and the inherited column is never written by this command.
-			if !strings.EqualFold(current.SourceLanguage, *in.SourceLanguage) {
-				return &biz.Error{Code: biz.CodeInvalid, Message: "Chapter source language must match its project set"}
-			}
-			next.SourceLanguage = *in.SourceLanguage
 		}
 		if err := next.Validate(); err != nil {
 			return err

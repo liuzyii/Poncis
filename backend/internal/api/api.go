@@ -46,7 +46,6 @@ type Dependencies struct {
 	Tasks              *tasks.Service
 	TextChecks         *automation.CheckService
 	Editing            *editing.Service
-	Documents          *editing.DocumentService
 	DeliveryAssets     *bizdelivery.AssetService
 	DeliveryExports    *bizdelivery.ExportService
 	Access             *biziam.AccessService
@@ -68,7 +67,7 @@ type Dependencies struct {
 }
 
 func New(cfg Config, d Dependencies) (*API, error) {
-	if d.Automation == nil || d.TermExtraction == nil || d.TermTasks == nil || d.Tasks == nil || d.TextChecks == nil || d.Editing == nil || d.Documents == nil || d.DeliveryAssets == nil || d.DeliveryExports == nil || d.Access == nil || d.Identity == nil || d.Terms == nil || d.Teams == nil || d.Management == nil || d.ManagementCommands == nil || d.Projects == nil || d.ProjectConfig == nil || d.ProjectCreation == nil || d.Requests == nil || d.RequestCommands == nil || d.Events == nil || d.Ready == nil || d.LocalRead == nil {
+	if d.Automation == nil || d.TermExtraction == nil || d.TermTasks == nil || d.Tasks == nil || d.TextChecks == nil || d.Editing == nil || d.DeliveryAssets == nil || d.DeliveryExports == nil || d.Access == nil || d.Identity == nil || d.Terms == nil || d.Teams == nil || d.Management == nil || d.ManagementCommands == nil || d.Projects == nil || d.ProjectConfig == nil || d.ProjectCreation == nil || d.Requests == nil || d.RequestCommands == nil || d.Events == nil || d.Ready == nil || d.LocalRead == nil {
 		return nil, errors.New("HTTP service dependencies are required")
 	}
 	gin.SetMode(gin.ReleaseMode)
