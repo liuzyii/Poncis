@@ -88,7 +88,7 @@ func verifyWorkRunControls(t *testing.T, ctx context.Context, pool *pgxpool.Pool
 			}
 		}
 		var e error
-		groupID, e = tasksdata.Record(ctx, tx, tasks.Record{Kind: "analysis", Scope: "project", Mode: "both", ProjectID: projectID, ActorID: access.Actor.ID, Targets: []tasks.Target{{TaskID: ids[0], ProjectID: projectID, PageID: fileID}, {TaskID: ids[1], ProjectID: projectID, PageID: fileID}, {TaskID: ids[2], ProjectID: projectID, PageID: fileID}}})
+		groupID, e = tasksdata.Record(ctx, tx, tasks.Record{Kind: "analysis", Scope: "project", ProjectID: projectID, ActorID: access.Actor.ID, Targets: []tasks.Target{{TaskID: ids[0], ProjectID: projectID, PageID: fileID}, {TaskID: ids[1], ProjectID: projectID, PageID: fileID}, {TaskID: ids[2], ProjectID: projectID, PageID: fileID}}})
 		return e
 	})
 	if err != nil {
@@ -151,15 +151,14 @@ func verifyWorkRunControls(t *testing.T, ctx context.Context, pool *pgxpool.Pool
  SELECT 'export','project',p.project_set_id,p.id,$2 FROM app.project p WHERE p.id=$1 RETURNING id`, projectID, access.Actor.ID).Scan(&groupID); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO app.task(id,status,storage_bytes,finished_at,run_id)
- VALUES($1,'succeeded',1234,app.now_ms(),$2)`, taskID, groupID); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO app.task(id,status,storage_bytes,finished_at,run_id,ordinal,project_id,display_name)
+ VALUES($1,'succeeded',1234,app.now_ms(),$2,0,$3,'task-delete')`, taskID, groupID, projectID); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO app.export_run(run_id,mode,format,output_path,artifact_asset_id) VALUES($1,'draft','zip',$2,$3)`, groupID, path, assetID); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO app.task_item(run_id,task_id,ordinal,project_id,display_name) VALUES($1,$2,0,$3,'task-delete')`, groupID, taskID, projectID)
-		return err
+		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +199,7 @@ func verifyWorkRunControls(t *testing.T, ctx context.Context, pool *pgxpool.Pool
 	if err = repo.DeleteGroup(ctx, access, groupID); err != nil {
 		t.Fatal(err)
 	}
-	if count(`SELECT count(*) FROM app.export_run WHERE run_id=$1`, groupID) != 0 || count(`SELECT count(*) FROM app.task_item WHERE run_id=$1`, groupID) != 0 || count(`SELECT count(*) FROM app.asset WHERE id=$1 AND status='archived'`, assetID) != 1 || count(`SELECT count(*) FROM app.river_job WHERE kind='export_cleanup' AND args->>'task_id'=$1 AND args->'location'->>'path'=$2`, strconv.FormatInt(taskID, 10), path) != 1 {
+	if count(`SELECT count(*) FROM app.export_run WHERE run_id=$1`, groupID) != 0 || count(`SELECT count(*) FROM app.task WHERE run_id=$1`, groupID) != 0 || count(`SELECT count(*) FROM app.asset WHERE id=$1 AND status='archived'`, assetID) != 1 || count(`SELECT count(*) FROM app.river_job WHERE kind='export_cleanup' AND args->>'task_id'=$1 AND args->'location'->>'path'=$2`, strconv.FormatInt(taskID, 10), path) != 1 {
 		t.Fatal("export deletion lost durable object cleanup")
 	}
 	exports, err := deliverydata.NewDeliveryRepository(pool, queue)
@@ -248,21 +247,18 @@ func verifyRetryCandidates(t *testing.T, ctx context.Context, pool *pgxpool.Pool
 		if _, err := tx.Exec(ctx, `UPDATE app.task SET status='running',started_at=app.now_ms() WHERE id=ANY($1::bigint[])`, ids); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE app.task SET status=CASE WHEN id=$2 THEN 'succeeded' ELSE 'failed' END,finished_at=app.now_ms() WHERE id=ANY($1::bigint[])`, ids, ids[1]); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE app.task SET status=CASE WHEN id=$2 THEN 'succeeded' WHEN id=$3 THEN 'cancelled' ELSE 'failed' END,finished_at=app.now_ms() WHERE id=ANY($1::bigint[])`, ids, ids[1], ids[2]); err != nil {
 			return err
 		}
 		var err error
 		groupID, err = tasksdata.Record(ctx, tx, tasks.Record{Kind: tasks.KindAnalysis, Scope: "project",
-			Mode: "text", ProjectID: projectID, ActorID: access.Actor.ID, Targets: targets})
+			ProjectID: projectID, ActorID: access.Actor.ID, Targets: targets})
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, `DELETE FROM app.task WHERE id=$1`, ids[2]); err != nil {
-		t.Fatal(err)
-	}
 	selection, err := repo.RetryCandidates(ctx, access, groupID)
-	if err != nil || len(selection.TaskIDs) != 501 || selection.Skipped != 2 || !selection.Group.CanRetry || selection.TaskIDs[0] != ids[0] || selection.TaskIDs[1] != ids[3] || selection.TaskIDs[500] != ids[502] {
+	if err != nil || selection.Group.Counts.Total != len(ids) || len(selection.TaskIDs) != 501 || selection.Skipped != 2 || !selection.Group.CanRetry || selection.TaskIDs[0] != ids[0] || selection.TaskIDs[1] != ids[3] || selection.TaskIDs[500] != ids[502] {
 		t.Fatal("retry candidates lost order, terminal gates or members beyond the display page", selection, err)
 	}
 	denied := access

@@ -619,13 +619,10 @@ func termGroup(t *testing.T, ctx context.Context, pool *pgxpool.Pool, actorID, s
 			return err
 		}
 		for i, id := range children {
-			if _, err = tx.Exec(ctx, `INSERT INTO app.task(id,status,queued_at,started_at,finished_at,run_id)
+			if _, err = tx.Exec(ctx, `INSERT INTO app.task(id,status,queued_at,started_at,finished_at,run_id,ordinal,project_id,display_name)
  VALUES($1,$2,app.now_ms(),
  CASE WHEN $2='running' THEN app.now_ms() END,
- CASE WHEN $2 IN ('succeeded','failed','cancelled') THEN app.now_ms() END,$3)`, id, statuses[i], groupID); err != nil {
-				return err
-			}
-			if _, err = tx.Exec(ctx, `INSERT INTO app.task_item(run_id,task_id,ordinal,project_id,display_name) VALUES($1,$2,$3,$4,'chapter')`, groupID, id, i, project); err != nil {
+ CASE WHEN $2 IN ('succeeded','failed','cancelled') THEN app.now_ms() END,$3,$4,$5,'chapter')`, id, statuses[i], groupID, i, project); err != nil {
 				return err
 			}
 		}

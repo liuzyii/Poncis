@@ -14,16 +14,16 @@ type Repository interface {
 // Store appends a saved record and writes the project notification together with it; an earlier
 // record is never rewritten. No driver, query, or transaction handle escapes this interface.
 type Writer interface {
-	ProofWriter
 	SourceWriter
-	CurrentWriter
+	TextWriter
 	TranslationRecord(context.Context, int64, int64) (Translation, error)
+	ProofRecord(context.Context, int64, int64) (Proof, error)
 }
 
-// CurrentWriter is the saved-translation command port: Store appends one record.
-type CurrentWriter interface {
-	LoadForSource(context.Context, int64) (Pair, error)
+// TextWriter appends independent saved translation and proofreading records.
+type TextWriter interface {
 	Store(context.Context, Translation) (Translation, error)
+	StoreProof(context.Context, Proof) (Proof, error)
 }
 
 // SourceWriter reads and stores original attributes inside one transaction. The business command

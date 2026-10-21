@@ -9,17 +9,6 @@ import (
 )
 
 var (
-	// AnalysisRunColumns holds the columns for the "analysis_run" table.
-	AnalysisRunColumns = []*schema.Column{
-		{Name: "run_id", Type: field.TypeInt64, Increment: true},
-		{Name: "mode", Type: field.TypeString, Default: ""},
-	}
-	// AnalysisRunTable holds the schema information for the "analysis_run" table.
-	AnalysisRunTable = &schema.Table{
-		Name:       "analysis_run",
-		Columns:    AnalysisRunColumns,
-		PrimaryKey: []*schema.Column{AnalysisRunColumns[0]},
-	}
 	// AssetColumns holds the columns for the "asset" table.
 	AssetColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt64, Increment: true},
@@ -209,29 +198,17 @@ var (
 		{Name: "started_at", Type: field.TypeInt64, Nullable: true},
 		{Name: "finished_at", Type: field.TypeInt64, Nullable: true},
 		{Name: "run_id", Type: field.TypeInt64, Nullable: true},
+		{Name: "ordinal", Type: field.TypeInt, Nullable: true},
+		{Name: "project_id", Type: field.TypeInt64, Nullable: true},
+		{Name: "page_id", Type: field.TypeInt64, Nullable: true},
+		{Name: "display_name", Type: field.TypeString, Default: ""},
+		{Name: "skip_reason", Type: field.TypeString, Nullable: true},
 	}
 	// TaskTable holds the schema information for the "task" table.
 	TaskTable = &schema.Table{
 		Name:       "task",
 		Columns:    TaskColumns,
 		PrimaryKey: []*schema.Column{TaskColumns[0]},
-	}
-	// TaskItemColumns holds the columns for the "task_item" table.
-	TaskItemColumns = []*schema.Column{
-		{Name: "id", Type: field.TypeInt64, Increment: true},
-		{Name: "run_id", Type: field.TypeInt64},
-		{Name: "task_id", Type: field.TypeInt64},
-		{Name: "ordinal", Type: field.TypeInt},
-		{Name: "project_id", Type: field.TypeInt64},
-		{Name: "page_id", Type: field.TypeInt64, Nullable: true},
-		{Name: "display_name", Type: field.TypeString, Default: ""},
-		{Name: "skip_reason", Type: field.TypeString, Nullable: true},
-	}
-	// TaskItemTable holds the schema information for the "task_item" table.
-	TaskItemTable = &schema.Table{
-		Name:       "task_item",
-		Columns:    TaskItemColumns,
-		PrimaryKey: []*schema.Column{TaskItemColumns[0]},
 	}
 	// TeamColumns holds the columns for the "team" table.
 	TeamColumns = []*schema.Column{
@@ -332,7 +309,6 @@ var (
 	}
 	// Tables holds all the tables in the schema.
 	Tables = []*schema.Table{
-		AnalysisRunTable,
 		AssetTable,
 		CommentTable,
 		ExportRunTable,
@@ -345,7 +321,6 @@ var (
 		RoleTable,
 		SourceTable,
 		TaskTable,
-		TaskItemTable,
 		TeamTable,
 		TermTable,
 		TermBaseTable,
@@ -356,9 +331,6 @@ var (
 )
 
 func init() {
-	AnalysisRunTable.Annotation = &entsql.Annotation{
-		Table: "analysis_run",
-	}
 	AssetTable.Annotation = &entsql.Annotation{
 		Table: "asset",
 	}
@@ -394,9 +366,6 @@ func init() {
 	}
 	TaskTable.Annotation = &entsql.Annotation{
 		Table: "task",
-	}
-	TaskItemTable.Annotation = &entsql.Annotation{
-		Table: "task_item",
 	}
 	TeamTable.Annotation = &entsql.Annotation{
 		Table: "team",

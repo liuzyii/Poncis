@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"poncis/backend/internal/data/postgres/ent/analysisrun"
 	"poncis/backend/internal/data/postgres/ent/asset"
 	"poncis/backend/internal/data/postgres/ent/comment"
 	"poncis/backend/internal/data/postgres/ent/exportrun"
@@ -20,7 +19,6 @@ import (
 	"poncis/backend/internal/data/postgres/ent/role"
 	"poncis/backend/internal/data/postgres/ent/source"
 	"poncis/backend/internal/data/postgres/ent/task"
-	"poncis/backend/internal/data/postgres/ent/taskitem"
 	"poncis/backend/internal/data/postgres/ent/team"
 	"poncis/backend/internal/data/postgres/ent/term"
 	"poncis/backend/internal/data/postgres/ent/termbase"
@@ -42,7 +40,6 @@ const (
 	OpUpdateOne = ent.OpUpdateOne
 
 	// Node types.
-	TypeAnalysisRun             = "AnalysisRun"
 	TypeAsset                   = "Asset"
 	TypeComment                 = "Comment"
 	TypeCommentDetail           = "CommentDetail"
@@ -65,7 +62,6 @@ const (
 	TypeSource                  = "Source"
 	TypeSourceDetail            = "SourceDetail"
 	TypeTask                    = "Task"
-	TypeTaskItem                = "TaskItem"
 	TypeTeam                    = "Team"
 	TypeTerm                    = "Term"
 	TypeTermBase                = "TermBase"
@@ -74,338 +70,6 @@ const (
 	TypeUser                    = "User"
 	TypeWorkRun                 = "WorkRun"
 )
-
-// AnalysisRunMutation represents an operation that mutates the AnalysisRun nodes in the graph.
-type AnalysisRunMutation struct {
-	config
-	op            Op
-	typ           string
-	id            *int64
-	mode          *string
-	clearedFields map[string]struct{}
-	done          bool
-	oldValue      func(context.Context) (*AnalysisRun, error)
-	predicates    []predicate.AnalysisRun
-}
-
-var _ ent.Mutation = (*AnalysisRunMutation)(nil)
-
-// analysisrunOption allows management of the mutation configuration using functional options.
-type analysisrunOption func(*AnalysisRunMutation)
-
-// newAnalysisRunMutation creates new mutation for the AnalysisRun entity.
-func newAnalysisRunMutation(c config, op Op, opts ...analysisrunOption) *AnalysisRunMutation {
-	m := &AnalysisRunMutation{
-		config:        c,
-		op:            op,
-		typ:           TypeAnalysisRun,
-		clearedFields: make(map[string]struct{}),
-	}
-	for _, opt := range opts {
-		opt(m)
-	}
-	return m
-}
-
-// withAnalysisRunID sets the ID field of the mutation.
-func withAnalysisRunID(id int64) analysisrunOption {
-	return func(m *AnalysisRunMutation) {
-		var (
-			err   error
-			once  sync.Once
-			value *AnalysisRun
-		)
-		m.oldValue = func(ctx context.Context) (*AnalysisRun, error) {
-			once.Do(func() {
-				if m.done {
-					err = errors.New("querying old values post mutation is not allowed")
-				} else {
-					value, err = m.Client().AnalysisRun.Get(ctx, id)
-				}
-			})
-			return value, err
-		}
-		m.id = &id
-	}
-}
-
-// withAnalysisRun sets the old AnalysisRun of the mutation.
-func withAnalysisRun(node *AnalysisRun) analysisrunOption {
-	return func(m *AnalysisRunMutation) {
-		m.oldValue = func(context.Context) (*AnalysisRun, error) {
-			return node, nil
-		}
-		m.id = &node.ID
-	}
-}
-
-// Client returns a new `ent.Client` from the mutation. If the mutation was
-// executed in a transaction (ent.Tx), a transactional client is returned.
-func (m AnalysisRunMutation) Client() *Client {
-	client := &Client{config: m.config}
-	client.init()
-	return client
-}
-
-// Tx returns an `ent.Tx` for mutations that were executed in transactions;
-// it returns an error otherwise.
-func (m AnalysisRunMutation) Tx() (*Tx, error) {
-	if _, ok := m.driver.(*txDriver); !ok {
-		return nil, errors.New("ent: mutation is not running in a transaction")
-	}
-	tx := &Tx{config: m.config}
-	tx.init()
-	return tx, nil
-}
-
-// SetID sets the value of the id field. Note that this
-// operation is only accepted on creation of AnalysisRun entities.
-func (m *AnalysisRunMutation) SetID(id int64) {
-	m.id = &id
-}
-
-// ID returns the ID value in the mutation. Note that the ID is only available
-// if it was provided to the builder or after it was returned from the database.
-func (m *AnalysisRunMutation) ID() (id int64, exists bool) {
-	if m.id == nil {
-		return
-	}
-	return *m.id, true
-}
-
-// IDs queries the database and returns the entity ids that match the mutation's predicate.
-// That means, if the mutation is applied within a transaction with an isolation level such
-// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
-// or updated by the mutation.
-func (m *AnalysisRunMutation) IDs(ctx context.Context) ([]int64, error) {
-	switch {
-	case m.op.Is(OpUpdateOne | OpDeleteOne):
-		id, exists := m.ID()
-		if exists {
-			return []int64{id}, nil
-		}
-		fallthrough
-	case m.op.Is(OpUpdate | OpDelete):
-		return m.Client().AnalysisRun.Query().Where(m.predicates...).IDs(ctx)
-	default:
-		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
-	}
-}
-
-// SetMode sets the "mode" field.
-func (m *AnalysisRunMutation) SetMode(s string) {
-	m.mode = &s
-}
-
-// Mode returns the value of the "mode" field in the mutation.
-func (m *AnalysisRunMutation) Mode() (r string, exists bool) {
-	v := m.mode
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldMode returns the old "mode" field's value of the AnalysisRun entity.
-// If the AnalysisRun object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *AnalysisRunMutation) OldMode(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldMode is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldMode requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldMode: %w", err)
-	}
-	return oldValue.Mode, nil
-}
-
-// ResetMode resets all changes to the "mode" field.
-func (m *AnalysisRunMutation) ResetMode() {
-	m.mode = nil
-}
-
-// Where appends a list predicates to the AnalysisRunMutation builder.
-func (m *AnalysisRunMutation) Where(ps ...predicate.AnalysisRun) {
-	m.predicates = append(m.predicates, ps...)
-}
-
-// WhereP appends storage-level predicates to the AnalysisRunMutation builder. Using this method,
-// users can use type-assertion to append predicates that do not depend on any generated package.
-func (m *AnalysisRunMutation) WhereP(ps ...func(*sql.Selector)) {
-	p := make([]predicate.AnalysisRun, len(ps))
-	for i := range ps {
-		p[i] = ps[i]
-	}
-	m.Where(p...)
-}
-
-// Op returns the operation name.
-func (m *AnalysisRunMutation) Op() Op {
-	return m.op
-}
-
-// SetOp allows setting the mutation operation.
-func (m *AnalysisRunMutation) SetOp(op Op) {
-	m.op = op
-}
-
-// Type returns the node type of this mutation (AnalysisRun).
-func (m *AnalysisRunMutation) Type() string {
-	return m.typ
-}
-
-// Fields returns all fields that were changed during this mutation. Note that in
-// order to get all numeric fields that were incremented/decremented, call
-// AddedFields().
-func (m *AnalysisRunMutation) Fields() []string {
-	fields := make([]string, 0, 1)
-	if m.mode != nil {
-		fields = append(fields, analysisrun.FieldMode)
-	}
-	return fields
-}
-
-// Field returns the value of a field with the given name. The second boolean
-// return value indicates that this field was not set, or was not defined in the
-// schema.
-func (m *AnalysisRunMutation) Field(name string) (ent.Value, bool) {
-	switch name {
-	case analysisrun.FieldMode:
-		return m.Mode()
-	}
-	return nil, false
-}
-
-// OldField returns the old value of the field from the database. An error is
-// returned if the mutation operation is not UpdateOne, or the query to the
-// database failed.
-func (m *AnalysisRunMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
-	switch name {
-	case analysisrun.FieldMode:
-		return m.OldMode(ctx)
-	}
-	return nil, fmt.Errorf("unknown AnalysisRun field %s", name)
-}
-
-// SetField sets the value of a field with the given name. It returns an error if
-// the field is not defined in the schema, or if the type mismatched the field
-// type.
-func (m *AnalysisRunMutation) SetField(name string, value ent.Value) error {
-	switch name {
-	case analysisrun.FieldMode:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetMode(v)
-		return nil
-	}
-	return fmt.Errorf("unknown AnalysisRun field %s", name)
-}
-
-// AddedFields returns all numeric fields that were incremented/decremented during
-// this mutation.
-func (m *AnalysisRunMutation) AddedFields() []string {
-	return nil
-}
-
-// AddedField returns the numeric value that was incremented/decremented on a field
-// with the given name. The second boolean return value indicates that this field
-// was not set, or was not defined in the schema.
-func (m *AnalysisRunMutation) AddedField(name string) (ent.Value, bool) {
-	return nil, false
-}
-
-// AddField adds the value to the field with the given name. It returns an error if
-// the field is not defined in the schema, or if the type mismatched the field
-// type.
-func (m *AnalysisRunMutation) AddField(name string, value ent.Value) error {
-	switch name {
-	}
-	return fmt.Errorf("unknown AnalysisRun numeric field %s", name)
-}
-
-// ClearedFields returns all nullable fields that were cleared during this
-// mutation.
-func (m *AnalysisRunMutation) ClearedFields() []string {
-	return nil
-}
-
-// FieldCleared returns a boolean indicating if a field with the given name was
-// cleared in this mutation.
-func (m *AnalysisRunMutation) FieldCleared(name string) bool {
-	_, ok := m.clearedFields[name]
-	return ok
-}
-
-// ClearField clears the value of the field with the given name. It returns an
-// error if the field is not defined in the schema.
-func (m *AnalysisRunMutation) ClearField(name string) error {
-	return fmt.Errorf("unknown AnalysisRun nullable field %s", name)
-}
-
-// ResetField resets all changes in the mutation for the field with the given name.
-// It returns an error if the field is not defined in the schema.
-func (m *AnalysisRunMutation) ResetField(name string) error {
-	switch name {
-	case analysisrun.FieldMode:
-		m.ResetMode()
-		return nil
-	}
-	return fmt.Errorf("unknown AnalysisRun field %s", name)
-}
-
-// AddedEdges returns all edge names that were set/added in this mutation.
-func (m *AnalysisRunMutation) AddedEdges() []string {
-	edges := make([]string, 0, 0)
-	return edges
-}
-
-// AddedIDs returns all IDs (to other nodes) that were added for the given edge
-// name in this mutation.
-func (m *AnalysisRunMutation) AddedIDs(name string) []ent.Value {
-	return nil
-}
-
-// RemovedEdges returns all edge names that were removed in this mutation.
-func (m *AnalysisRunMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 0)
-	return edges
-}
-
-// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
-// the given name in this mutation.
-func (m *AnalysisRunMutation) RemovedIDs(name string) []ent.Value {
-	return nil
-}
-
-// ClearedEdges returns all edge names that were cleared in this mutation.
-func (m *AnalysisRunMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 0)
-	return edges
-}
-
-// EdgeCleared returns a boolean which indicates if the edge with the given name
-// was cleared in this mutation.
-func (m *AnalysisRunMutation) EdgeCleared(name string) bool {
-	return false
-}
-
-// ClearEdge clears the value of the edge with the given name. It returns an error
-// if that edge is not defined in the schema.
-func (m *AnalysisRunMutation) ClearEdge(name string) error {
-	return fmt.Errorf("unknown AnalysisRun unique edge %s", name)
-}
-
-// ResetEdge resets all changes to the edge with the given name in this mutation.
-// It returns an error if the edge is not defined in the schema.
-func (m *AnalysisRunMutation) ResetEdge(name string) error {
-	return fmt.Errorf("unknown AnalysisRun edge %s", name)
-}
 
 // AssetMutation represents an operation that mutates the Asset nodes in the graph.
 type AssetMutation struct {
@@ -9361,6 +9025,14 @@ type TaskMutation struct {
 	addfinished_at   *int64
 	run_id           *int64
 	addrun_id        *int64
+	ordinal          *int
+	addordinal       *int
+	project_id       *int64
+	addproject_id    *int64
+	page_id          *int64
+	addpage_id       *int64
+	display_name     *string
+	skip_reason      *string
 	clearedFields    map[string]struct{}
 	done             bool
 	oldValue         func(context.Context) (*Task, error)
@@ -9843,6 +9515,301 @@ func (m *TaskMutation) ResetRunID() {
 	delete(m.clearedFields, task.FieldRunID)
 }
 
+// SetOrdinal sets the "ordinal" field.
+func (m *TaskMutation) SetOrdinal(i int) {
+	m.ordinal = &i
+	m.addordinal = nil
+}
+
+// Ordinal returns the value of the "ordinal" field in the mutation.
+func (m *TaskMutation) Ordinal() (r int, exists bool) {
+	v := m.ordinal
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldOrdinal returns the old "ordinal" field's value of the Task entity.
+// If the Task object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *TaskMutation) OldOrdinal(ctx context.Context) (v *int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldOrdinal is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldOrdinal requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldOrdinal: %w", err)
+	}
+	return oldValue.Ordinal, nil
+}
+
+// AddOrdinal adds i to the "ordinal" field.
+func (m *TaskMutation) AddOrdinal(i int) {
+	if m.addordinal != nil {
+		*m.addordinal += i
+	} else {
+		m.addordinal = &i
+	}
+}
+
+// AddedOrdinal returns the value that was added to the "ordinal" field in this mutation.
+func (m *TaskMutation) AddedOrdinal() (r int, exists bool) {
+	v := m.addordinal
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearOrdinal clears the value of the "ordinal" field.
+func (m *TaskMutation) ClearOrdinal() {
+	m.ordinal = nil
+	m.addordinal = nil
+	m.clearedFields[task.FieldOrdinal] = struct{}{}
+}
+
+// OrdinalCleared returns if the "ordinal" field was cleared in this mutation.
+func (m *TaskMutation) OrdinalCleared() bool {
+	_, ok := m.clearedFields[task.FieldOrdinal]
+	return ok
+}
+
+// ResetOrdinal resets all changes to the "ordinal" field.
+func (m *TaskMutation) ResetOrdinal() {
+	m.ordinal = nil
+	m.addordinal = nil
+	delete(m.clearedFields, task.FieldOrdinal)
+}
+
+// SetProjectID sets the "project_id" field.
+func (m *TaskMutation) SetProjectID(i int64) {
+	m.project_id = &i
+	m.addproject_id = nil
+}
+
+// ProjectID returns the value of the "project_id" field in the mutation.
+func (m *TaskMutation) ProjectID() (r int64, exists bool) {
+	v := m.project_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldProjectID returns the old "project_id" field's value of the Task entity.
+// If the Task object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *TaskMutation) OldProjectID(ctx context.Context) (v *int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldProjectID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldProjectID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldProjectID: %w", err)
+	}
+	return oldValue.ProjectID, nil
+}
+
+// AddProjectID adds i to the "project_id" field.
+func (m *TaskMutation) AddProjectID(i int64) {
+	if m.addproject_id != nil {
+		*m.addproject_id += i
+	} else {
+		m.addproject_id = &i
+	}
+}
+
+// AddedProjectID returns the value that was added to the "project_id" field in this mutation.
+func (m *TaskMutation) AddedProjectID() (r int64, exists bool) {
+	v := m.addproject_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearProjectID clears the value of the "project_id" field.
+func (m *TaskMutation) ClearProjectID() {
+	m.project_id = nil
+	m.addproject_id = nil
+	m.clearedFields[task.FieldProjectID] = struct{}{}
+}
+
+// ProjectIDCleared returns if the "project_id" field was cleared in this mutation.
+func (m *TaskMutation) ProjectIDCleared() bool {
+	_, ok := m.clearedFields[task.FieldProjectID]
+	return ok
+}
+
+// ResetProjectID resets all changes to the "project_id" field.
+func (m *TaskMutation) ResetProjectID() {
+	m.project_id = nil
+	m.addproject_id = nil
+	delete(m.clearedFields, task.FieldProjectID)
+}
+
+// SetPageID sets the "page_id" field.
+func (m *TaskMutation) SetPageID(i int64) {
+	m.page_id = &i
+	m.addpage_id = nil
+}
+
+// PageID returns the value of the "page_id" field in the mutation.
+func (m *TaskMutation) PageID() (r int64, exists bool) {
+	v := m.page_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPageID returns the old "page_id" field's value of the Task entity.
+// If the Task object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *TaskMutation) OldPageID(ctx context.Context) (v *int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPageID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPageID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPageID: %w", err)
+	}
+	return oldValue.PageID, nil
+}
+
+// AddPageID adds i to the "page_id" field.
+func (m *TaskMutation) AddPageID(i int64) {
+	if m.addpage_id != nil {
+		*m.addpage_id += i
+	} else {
+		m.addpage_id = &i
+	}
+}
+
+// AddedPageID returns the value that was added to the "page_id" field in this mutation.
+func (m *TaskMutation) AddedPageID() (r int64, exists bool) {
+	v := m.addpage_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearPageID clears the value of the "page_id" field.
+func (m *TaskMutation) ClearPageID() {
+	m.page_id = nil
+	m.addpage_id = nil
+	m.clearedFields[task.FieldPageID] = struct{}{}
+}
+
+// PageIDCleared returns if the "page_id" field was cleared in this mutation.
+func (m *TaskMutation) PageIDCleared() bool {
+	_, ok := m.clearedFields[task.FieldPageID]
+	return ok
+}
+
+// ResetPageID resets all changes to the "page_id" field.
+func (m *TaskMutation) ResetPageID() {
+	m.page_id = nil
+	m.addpage_id = nil
+	delete(m.clearedFields, task.FieldPageID)
+}
+
+// SetDisplayName sets the "display_name" field.
+func (m *TaskMutation) SetDisplayName(s string) {
+	m.display_name = &s
+}
+
+// DisplayName returns the value of the "display_name" field in the mutation.
+func (m *TaskMutation) DisplayName() (r string, exists bool) {
+	v := m.display_name
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDisplayName returns the old "display_name" field's value of the Task entity.
+// If the Task object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *TaskMutation) OldDisplayName(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDisplayName is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDisplayName requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDisplayName: %w", err)
+	}
+	return oldValue.DisplayName, nil
+}
+
+// ResetDisplayName resets all changes to the "display_name" field.
+func (m *TaskMutation) ResetDisplayName() {
+	m.display_name = nil
+}
+
+// SetSkipReason sets the "skip_reason" field.
+func (m *TaskMutation) SetSkipReason(s string) {
+	m.skip_reason = &s
+}
+
+// SkipReason returns the value of the "skip_reason" field in the mutation.
+func (m *TaskMutation) SkipReason() (r string, exists bool) {
+	v := m.skip_reason
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSkipReason returns the old "skip_reason" field's value of the Task entity.
+// If the Task object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *TaskMutation) OldSkipReason(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSkipReason is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSkipReason requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSkipReason: %w", err)
+	}
+	return oldValue.SkipReason, nil
+}
+
+// ClearSkipReason clears the value of the "skip_reason" field.
+func (m *TaskMutation) ClearSkipReason() {
+	m.skip_reason = nil
+	m.clearedFields[task.FieldSkipReason] = struct{}{}
+}
+
+// SkipReasonCleared returns if the "skip_reason" field was cleared in this mutation.
+func (m *TaskMutation) SkipReasonCleared() bool {
+	_, ok := m.clearedFields[task.FieldSkipReason]
+	return ok
+}
+
+// ResetSkipReason resets all changes to the "skip_reason" field.
+func (m *TaskMutation) ResetSkipReason() {
+	m.skip_reason = nil
+	delete(m.clearedFields, task.FieldSkipReason)
+}
+
 // Where appends a list predicates to the TaskMutation builder.
 func (m *TaskMutation) Where(ps ...predicate.Task) {
 	m.predicates = append(m.predicates, ps...)
@@ -9877,7 +9844,7 @@ func (m *TaskMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *TaskMutation) Fields() []string {
-	fields := make([]string, 0, 6)
+	fields := make([]string, 0, 11)
 	if m.status != nil {
 		fields = append(fields, task.FieldStatus)
 	}
@@ -9895,6 +9862,21 @@ func (m *TaskMutation) Fields() []string {
 	}
 	if m.run_id != nil {
 		fields = append(fields, task.FieldRunID)
+	}
+	if m.ordinal != nil {
+		fields = append(fields, task.FieldOrdinal)
+	}
+	if m.project_id != nil {
+		fields = append(fields, task.FieldProjectID)
+	}
+	if m.page_id != nil {
+		fields = append(fields, task.FieldPageID)
+	}
+	if m.display_name != nil {
+		fields = append(fields, task.FieldDisplayName)
+	}
+	if m.skip_reason != nil {
+		fields = append(fields, task.FieldSkipReason)
 	}
 	return fields
 }
@@ -9916,6 +9898,16 @@ func (m *TaskMutation) Field(name string) (ent.Value, bool) {
 		return m.FinishedAt()
 	case task.FieldRunID:
 		return m.RunID()
+	case task.FieldOrdinal:
+		return m.Ordinal()
+	case task.FieldProjectID:
+		return m.ProjectID()
+	case task.FieldPageID:
+		return m.PageID()
+	case task.FieldDisplayName:
+		return m.DisplayName()
+	case task.FieldSkipReason:
+		return m.SkipReason()
 	}
 	return nil, false
 }
@@ -9937,6 +9929,16 @@ func (m *TaskMutation) OldField(ctx context.Context, name string) (ent.Value, er
 		return m.OldFinishedAt(ctx)
 	case task.FieldRunID:
 		return m.OldRunID(ctx)
+	case task.FieldOrdinal:
+		return m.OldOrdinal(ctx)
+	case task.FieldProjectID:
+		return m.OldProjectID(ctx)
+	case task.FieldPageID:
+		return m.OldPageID(ctx)
+	case task.FieldDisplayName:
+		return m.OldDisplayName(ctx)
+	case task.FieldSkipReason:
+		return m.OldSkipReason(ctx)
 	}
 	return nil, fmt.Errorf("unknown Task field %s", name)
 }
@@ -9988,6 +9990,41 @@ func (m *TaskMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetRunID(v)
 		return nil
+	case task.FieldOrdinal:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetOrdinal(v)
+		return nil
+	case task.FieldProjectID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetProjectID(v)
+		return nil
+	case task.FieldPageID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPageID(v)
+		return nil
+	case task.FieldDisplayName:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDisplayName(v)
+		return nil
+	case task.FieldSkipReason:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSkipReason(v)
+		return nil
 	}
 	return fmt.Errorf("unknown Task field %s", name)
 }
@@ -10011,6 +10048,15 @@ func (m *TaskMutation) AddedFields() []string {
 	if m.addrun_id != nil {
 		fields = append(fields, task.FieldRunID)
 	}
+	if m.addordinal != nil {
+		fields = append(fields, task.FieldOrdinal)
+	}
+	if m.addproject_id != nil {
+		fields = append(fields, task.FieldProjectID)
+	}
+	if m.addpage_id != nil {
+		fields = append(fields, task.FieldPageID)
+	}
 	return fields
 }
 
@@ -10029,6 +10075,12 @@ func (m *TaskMutation) AddedField(name string) (ent.Value, bool) {
 		return m.AddedFinishedAt()
 	case task.FieldRunID:
 		return m.AddedRunID()
+	case task.FieldOrdinal:
+		return m.AddedOrdinal()
+	case task.FieldProjectID:
+		return m.AddedProjectID()
+	case task.FieldPageID:
+		return m.AddedPageID()
 	}
 	return nil, false
 }
@@ -10073,6 +10125,27 @@ func (m *TaskMutation) AddField(name string, value ent.Value) error {
 		}
 		m.AddRunID(v)
 		return nil
+	case task.FieldOrdinal:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddOrdinal(v)
+		return nil
+	case task.FieldProjectID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddProjectID(v)
+		return nil
+	case task.FieldPageID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddPageID(v)
+		return nil
 	}
 	return fmt.Errorf("unknown Task numeric field %s", name)
 }
@@ -10092,6 +10165,18 @@ func (m *TaskMutation) ClearedFields() []string {
 	}
 	if m.FieldCleared(task.FieldRunID) {
 		fields = append(fields, task.FieldRunID)
+	}
+	if m.FieldCleared(task.FieldOrdinal) {
+		fields = append(fields, task.FieldOrdinal)
+	}
+	if m.FieldCleared(task.FieldProjectID) {
+		fields = append(fields, task.FieldProjectID)
+	}
+	if m.FieldCleared(task.FieldPageID) {
+		fields = append(fields, task.FieldPageID)
+	}
+	if m.FieldCleared(task.FieldSkipReason) {
+		fields = append(fields, task.FieldSkipReason)
 	}
 	return fields
 }
@@ -10119,6 +10204,18 @@ func (m *TaskMutation) ClearField(name string) error {
 	case task.FieldRunID:
 		m.ClearRunID()
 		return nil
+	case task.FieldOrdinal:
+		m.ClearOrdinal()
+		return nil
+	case task.FieldProjectID:
+		m.ClearProjectID()
+		return nil
+	case task.FieldPageID:
+		m.ClearPageID()
+		return nil
+	case task.FieldSkipReason:
+		m.ClearSkipReason()
+		return nil
 	}
 	return fmt.Errorf("unknown Task nullable field %s", name)
 }
@@ -10144,6 +10241,21 @@ func (m *TaskMutation) ResetField(name string) error {
 		return nil
 	case task.FieldRunID:
 		m.ResetRunID()
+		return nil
+	case task.FieldOrdinal:
+		m.ResetOrdinal()
+		return nil
+	case task.FieldProjectID:
+		m.ResetProjectID()
+		return nil
+	case task.FieldPageID:
+		m.ResetPageID()
+		return nil
+	case task.FieldDisplayName:
+		m.ResetDisplayName()
+		return nil
+	case task.FieldSkipReason:
+		m.ResetSkipReason()
 		return nil
 	}
 	return fmt.Errorf("unknown Task field %s", name)
@@ -10195,872 +10307,6 @@ func (m *TaskMutation) ClearEdge(name string) error {
 // It returns an error if the edge is not defined in the schema.
 func (m *TaskMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown Task edge %s", name)
-}
-
-// TaskItemMutation represents an operation that mutates the TaskItem nodes in the graph.
-type TaskItemMutation struct {
-	config
-	op            Op
-	typ           string
-	id            *int64
-	run_id        *int64
-	addrun_id     *int64
-	task_id       *int64
-	addtask_id    *int64
-	ordinal       *int
-	addordinal    *int
-	project_id    *int64
-	addproject_id *int64
-	page_id       *int64
-	addpage_id    *int64
-	display_name  *string
-	skip_reason   *string
-	clearedFields map[string]struct{}
-	done          bool
-	oldValue      func(context.Context) (*TaskItem, error)
-	predicates    []predicate.TaskItem
-}
-
-var _ ent.Mutation = (*TaskItemMutation)(nil)
-
-// taskitemOption allows management of the mutation configuration using functional options.
-type taskitemOption func(*TaskItemMutation)
-
-// newTaskItemMutation creates new mutation for the TaskItem entity.
-func newTaskItemMutation(c config, op Op, opts ...taskitemOption) *TaskItemMutation {
-	m := &TaskItemMutation{
-		config:        c,
-		op:            op,
-		typ:           TypeTaskItem,
-		clearedFields: make(map[string]struct{}),
-	}
-	for _, opt := range opts {
-		opt(m)
-	}
-	return m
-}
-
-// withTaskItemID sets the ID field of the mutation.
-func withTaskItemID(id int64) taskitemOption {
-	return func(m *TaskItemMutation) {
-		var (
-			err   error
-			once  sync.Once
-			value *TaskItem
-		)
-		m.oldValue = func(ctx context.Context) (*TaskItem, error) {
-			once.Do(func() {
-				if m.done {
-					err = errors.New("querying old values post mutation is not allowed")
-				} else {
-					value, err = m.Client().TaskItem.Get(ctx, id)
-				}
-			})
-			return value, err
-		}
-		m.id = &id
-	}
-}
-
-// withTaskItem sets the old TaskItem of the mutation.
-func withTaskItem(node *TaskItem) taskitemOption {
-	return func(m *TaskItemMutation) {
-		m.oldValue = func(context.Context) (*TaskItem, error) {
-			return node, nil
-		}
-		m.id = &node.ID
-	}
-}
-
-// Client returns a new `ent.Client` from the mutation. If the mutation was
-// executed in a transaction (ent.Tx), a transactional client is returned.
-func (m TaskItemMutation) Client() *Client {
-	client := &Client{config: m.config}
-	client.init()
-	return client
-}
-
-// Tx returns an `ent.Tx` for mutations that were executed in transactions;
-// it returns an error otherwise.
-func (m TaskItemMutation) Tx() (*Tx, error) {
-	if _, ok := m.driver.(*txDriver); !ok {
-		return nil, errors.New("ent: mutation is not running in a transaction")
-	}
-	tx := &Tx{config: m.config}
-	tx.init()
-	return tx, nil
-}
-
-// SetID sets the value of the id field. Note that this
-// operation is only accepted on creation of TaskItem entities.
-func (m *TaskItemMutation) SetID(id int64) {
-	m.id = &id
-}
-
-// ID returns the ID value in the mutation. Note that the ID is only available
-// if it was provided to the builder or after it was returned from the database.
-func (m *TaskItemMutation) ID() (id int64, exists bool) {
-	if m.id == nil {
-		return
-	}
-	return *m.id, true
-}
-
-// IDs queries the database and returns the entity ids that match the mutation's predicate.
-// That means, if the mutation is applied within a transaction with an isolation level such
-// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
-// or updated by the mutation.
-func (m *TaskItemMutation) IDs(ctx context.Context) ([]int64, error) {
-	switch {
-	case m.op.Is(OpUpdateOne | OpDeleteOne):
-		id, exists := m.ID()
-		if exists {
-			return []int64{id}, nil
-		}
-		fallthrough
-	case m.op.Is(OpUpdate | OpDelete):
-		return m.Client().TaskItem.Query().Where(m.predicates...).IDs(ctx)
-	default:
-		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
-	}
-}
-
-// SetRunID sets the "run_id" field.
-func (m *TaskItemMutation) SetRunID(i int64) {
-	m.run_id = &i
-	m.addrun_id = nil
-}
-
-// RunID returns the value of the "run_id" field in the mutation.
-func (m *TaskItemMutation) RunID() (r int64, exists bool) {
-	v := m.run_id
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldRunID returns the old "run_id" field's value of the TaskItem entity.
-// If the TaskItem object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *TaskItemMutation) OldRunID(ctx context.Context) (v int64, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldRunID is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldRunID requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldRunID: %w", err)
-	}
-	return oldValue.RunID, nil
-}
-
-// AddRunID adds i to the "run_id" field.
-func (m *TaskItemMutation) AddRunID(i int64) {
-	if m.addrun_id != nil {
-		*m.addrun_id += i
-	} else {
-		m.addrun_id = &i
-	}
-}
-
-// AddedRunID returns the value that was added to the "run_id" field in this mutation.
-func (m *TaskItemMutation) AddedRunID() (r int64, exists bool) {
-	v := m.addrun_id
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// ResetRunID resets all changes to the "run_id" field.
-func (m *TaskItemMutation) ResetRunID() {
-	m.run_id = nil
-	m.addrun_id = nil
-}
-
-// SetTaskID sets the "task_id" field.
-func (m *TaskItemMutation) SetTaskID(i int64) {
-	m.task_id = &i
-	m.addtask_id = nil
-}
-
-// TaskID returns the value of the "task_id" field in the mutation.
-func (m *TaskItemMutation) TaskID() (r int64, exists bool) {
-	v := m.task_id
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldTaskID returns the old "task_id" field's value of the TaskItem entity.
-// If the TaskItem object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *TaskItemMutation) OldTaskID(ctx context.Context) (v int64, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldTaskID is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldTaskID requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldTaskID: %w", err)
-	}
-	return oldValue.TaskID, nil
-}
-
-// AddTaskID adds i to the "task_id" field.
-func (m *TaskItemMutation) AddTaskID(i int64) {
-	if m.addtask_id != nil {
-		*m.addtask_id += i
-	} else {
-		m.addtask_id = &i
-	}
-}
-
-// AddedTaskID returns the value that was added to the "task_id" field in this mutation.
-func (m *TaskItemMutation) AddedTaskID() (r int64, exists bool) {
-	v := m.addtask_id
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// ResetTaskID resets all changes to the "task_id" field.
-func (m *TaskItemMutation) ResetTaskID() {
-	m.task_id = nil
-	m.addtask_id = nil
-}
-
-// SetOrdinal sets the "ordinal" field.
-func (m *TaskItemMutation) SetOrdinal(i int) {
-	m.ordinal = &i
-	m.addordinal = nil
-}
-
-// Ordinal returns the value of the "ordinal" field in the mutation.
-func (m *TaskItemMutation) Ordinal() (r int, exists bool) {
-	v := m.ordinal
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldOrdinal returns the old "ordinal" field's value of the TaskItem entity.
-// If the TaskItem object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *TaskItemMutation) OldOrdinal(ctx context.Context) (v int, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldOrdinal is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldOrdinal requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldOrdinal: %w", err)
-	}
-	return oldValue.Ordinal, nil
-}
-
-// AddOrdinal adds i to the "ordinal" field.
-func (m *TaskItemMutation) AddOrdinal(i int) {
-	if m.addordinal != nil {
-		*m.addordinal += i
-	} else {
-		m.addordinal = &i
-	}
-}
-
-// AddedOrdinal returns the value that was added to the "ordinal" field in this mutation.
-func (m *TaskItemMutation) AddedOrdinal() (r int, exists bool) {
-	v := m.addordinal
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// ResetOrdinal resets all changes to the "ordinal" field.
-func (m *TaskItemMutation) ResetOrdinal() {
-	m.ordinal = nil
-	m.addordinal = nil
-}
-
-// SetProjectID sets the "project_id" field.
-func (m *TaskItemMutation) SetProjectID(i int64) {
-	m.project_id = &i
-	m.addproject_id = nil
-}
-
-// ProjectID returns the value of the "project_id" field in the mutation.
-func (m *TaskItemMutation) ProjectID() (r int64, exists bool) {
-	v := m.project_id
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldProjectID returns the old "project_id" field's value of the TaskItem entity.
-// If the TaskItem object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *TaskItemMutation) OldProjectID(ctx context.Context) (v int64, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldProjectID is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldProjectID requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldProjectID: %w", err)
-	}
-	return oldValue.ProjectID, nil
-}
-
-// AddProjectID adds i to the "project_id" field.
-func (m *TaskItemMutation) AddProjectID(i int64) {
-	if m.addproject_id != nil {
-		*m.addproject_id += i
-	} else {
-		m.addproject_id = &i
-	}
-}
-
-// AddedProjectID returns the value that was added to the "project_id" field in this mutation.
-func (m *TaskItemMutation) AddedProjectID() (r int64, exists bool) {
-	v := m.addproject_id
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// ResetProjectID resets all changes to the "project_id" field.
-func (m *TaskItemMutation) ResetProjectID() {
-	m.project_id = nil
-	m.addproject_id = nil
-}
-
-// SetPageID sets the "page_id" field.
-func (m *TaskItemMutation) SetPageID(i int64) {
-	m.page_id = &i
-	m.addpage_id = nil
-}
-
-// PageID returns the value of the "page_id" field in the mutation.
-func (m *TaskItemMutation) PageID() (r int64, exists bool) {
-	v := m.page_id
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldPageID returns the old "page_id" field's value of the TaskItem entity.
-// If the TaskItem object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *TaskItemMutation) OldPageID(ctx context.Context) (v *int64, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldPageID is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldPageID requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldPageID: %w", err)
-	}
-	return oldValue.PageID, nil
-}
-
-// AddPageID adds i to the "page_id" field.
-func (m *TaskItemMutation) AddPageID(i int64) {
-	if m.addpage_id != nil {
-		*m.addpage_id += i
-	} else {
-		m.addpage_id = &i
-	}
-}
-
-// AddedPageID returns the value that was added to the "page_id" field in this mutation.
-func (m *TaskItemMutation) AddedPageID() (r int64, exists bool) {
-	v := m.addpage_id
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// ClearPageID clears the value of the "page_id" field.
-func (m *TaskItemMutation) ClearPageID() {
-	m.page_id = nil
-	m.addpage_id = nil
-	m.clearedFields[taskitem.FieldPageID] = struct{}{}
-}
-
-// PageIDCleared returns if the "page_id" field was cleared in this mutation.
-func (m *TaskItemMutation) PageIDCleared() bool {
-	_, ok := m.clearedFields[taskitem.FieldPageID]
-	return ok
-}
-
-// ResetPageID resets all changes to the "page_id" field.
-func (m *TaskItemMutation) ResetPageID() {
-	m.page_id = nil
-	m.addpage_id = nil
-	delete(m.clearedFields, taskitem.FieldPageID)
-}
-
-// SetDisplayName sets the "display_name" field.
-func (m *TaskItemMutation) SetDisplayName(s string) {
-	m.display_name = &s
-}
-
-// DisplayName returns the value of the "display_name" field in the mutation.
-func (m *TaskItemMutation) DisplayName() (r string, exists bool) {
-	v := m.display_name
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldDisplayName returns the old "display_name" field's value of the TaskItem entity.
-// If the TaskItem object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *TaskItemMutation) OldDisplayName(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldDisplayName is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldDisplayName requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldDisplayName: %w", err)
-	}
-	return oldValue.DisplayName, nil
-}
-
-// ResetDisplayName resets all changes to the "display_name" field.
-func (m *TaskItemMutation) ResetDisplayName() {
-	m.display_name = nil
-}
-
-// SetSkipReason sets the "skip_reason" field.
-func (m *TaskItemMutation) SetSkipReason(s string) {
-	m.skip_reason = &s
-}
-
-// SkipReason returns the value of the "skip_reason" field in the mutation.
-func (m *TaskItemMutation) SkipReason() (r string, exists bool) {
-	v := m.skip_reason
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldSkipReason returns the old "skip_reason" field's value of the TaskItem entity.
-// If the TaskItem object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *TaskItemMutation) OldSkipReason(ctx context.Context) (v *string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldSkipReason is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldSkipReason requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldSkipReason: %w", err)
-	}
-	return oldValue.SkipReason, nil
-}
-
-// ClearSkipReason clears the value of the "skip_reason" field.
-func (m *TaskItemMutation) ClearSkipReason() {
-	m.skip_reason = nil
-	m.clearedFields[taskitem.FieldSkipReason] = struct{}{}
-}
-
-// SkipReasonCleared returns if the "skip_reason" field was cleared in this mutation.
-func (m *TaskItemMutation) SkipReasonCleared() bool {
-	_, ok := m.clearedFields[taskitem.FieldSkipReason]
-	return ok
-}
-
-// ResetSkipReason resets all changes to the "skip_reason" field.
-func (m *TaskItemMutation) ResetSkipReason() {
-	m.skip_reason = nil
-	delete(m.clearedFields, taskitem.FieldSkipReason)
-}
-
-// Where appends a list predicates to the TaskItemMutation builder.
-func (m *TaskItemMutation) Where(ps ...predicate.TaskItem) {
-	m.predicates = append(m.predicates, ps...)
-}
-
-// WhereP appends storage-level predicates to the TaskItemMutation builder. Using this method,
-// users can use type-assertion to append predicates that do not depend on any generated package.
-func (m *TaskItemMutation) WhereP(ps ...func(*sql.Selector)) {
-	p := make([]predicate.TaskItem, len(ps))
-	for i := range ps {
-		p[i] = ps[i]
-	}
-	m.Where(p...)
-}
-
-// Op returns the operation name.
-func (m *TaskItemMutation) Op() Op {
-	return m.op
-}
-
-// SetOp allows setting the mutation operation.
-func (m *TaskItemMutation) SetOp(op Op) {
-	m.op = op
-}
-
-// Type returns the node type of this mutation (TaskItem).
-func (m *TaskItemMutation) Type() string {
-	return m.typ
-}
-
-// Fields returns all fields that were changed during this mutation. Note that in
-// order to get all numeric fields that were incremented/decremented, call
-// AddedFields().
-func (m *TaskItemMutation) Fields() []string {
-	fields := make([]string, 0, 7)
-	if m.run_id != nil {
-		fields = append(fields, taskitem.FieldRunID)
-	}
-	if m.task_id != nil {
-		fields = append(fields, taskitem.FieldTaskID)
-	}
-	if m.ordinal != nil {
-		fields = append(fields, taskitem.FieldOrdinal)
-	}
-	if m.project_id != nil {
-		fields = append(fields, taskitem.FieldProjectID)
-	}
-	if m.page_id != nil {
-		fields = append(fields, taskitem.FieldPageID)
-	}
-	if m.display_name != nil {
-		fields = append(fields, taskitem.FieldDisplayName)
-	}
-	if m.skip_reason != nil {
-		fields = append(fields, taskitem.FieldSkipReason)
-	}
-	return fields
-}
-
-// Field returns the value of a field with the given name. The second boolean
-// return value indicates that this field was not set, or was not defined in the
-// schema.
-func (m *TaskItemMutation) Field(name string) (ent.Value, bool) {
-	switch name {
-	case taskitem.FieldRunID:
-		return m.RunID()
-	case taskitem.FieldTaskID:
-		return m.TaskID()
-	case taskitem.FieldOrdinal:
-		return m.Ordinal()
-	case taskitem.FieldProjectID:
-		return m.ProjectID()
-	case taskitem.FieldPageID:
-		return m.PageID()
-	case taskitem.FieldDisplayName:
-		return m.DisplayName()
-	case taskitem.FieldSkipReason:
-		return m.SkipReason()
-	}
-	return nil, false
-}
-
-// OldField returns the old value of the field from the database. An error is
-// returned if the mutation operation is not UpdateOne, or the query to the
-// database failed.
-func (m *TaskItemMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
-	switch name {
-	case taskitem.FieldRunID:
-		return m.OldRunID(ctx)
-	case taskitem.FieldTaskID:
-		return m.OldTaskID(ctx)
-	case taskitem.FieldOrdinal:
-		return m.OldOrdinal(ctx)
-	case taskitem.FieldProjectID:
-		return m.OldProjectID(ctx)
-	case taskitem.FieldPageID:
-		return m.OldPageID(ctx)
-	case taskitem.FieldDisplayName:
-		return m.OldDisplayName(ctx)
-	case taskitem.FieldSkipReason:
-		return m.OldSkipReason(ctx)
-	}
-	return nil, fmt.Errorf("unknown TaskItem field %s", name)
-}
-
-// SetField sets the value of a field with the given name. It returns an error if
-// the field is not defined in the schema, or if the type mismatched the field
-// type.
-func (m *TaskItemMutation) SetField(name string, value ent.Value) error {
-	switch name {
-	case taskitem.FieldRunID:
-		v, ok := value.(int64)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetRunID(v)
-		return nil
-	case taskitem.FieldTaskID:
-		v, ok := value.(int64)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetTaskID(v)
-		return nil
-	case taskitem.FieldOrdinal:
-		v, ok := value.(int)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetOrdinal(v)
-		return nil
-	case taskitem.FieldProjectID:
-		v, ok := value.(int64)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetProjectID(v)
-		return nil
-	case taskitem.FieldPageID:
-		v, ok := value.(int64)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetPageID(v)
-		return nil
-	case taskitem.FieldDisplayName:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetDisplayName(v)
-		return nil
-	case taskitem.FieldSkipReason:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetSkipReason(v)
-		return nil
-	}
-	return fmt.Errorf("unknown TaskItem field %s", name)
-}
-
-// AddedFields returns all numeric fields that were incremented/decremented during
-// this mutation.
-func (m *TaskItemMutation) AddedFields() []string {
-	var fields []string
-	if m.addrun_id != nil {
-		fields = append(fields, taskitem.FieldRunID)
-	}
-	if m.addtask_id != nil {
-		fields = append(fields, taskitem.FieldTaskID)
-	}
-	if m.addordinal != nil {
-		fields = append(fields, taskitem.FieldOrdinal)
-	}
-	if m.addproject_id != nil {
-		fields = append(fields, taskitem.FieldProjectID)
-	}
-	if m.addpage_id != nil {
-		fields = append(fields, taskitem.FieldPageID)
-	}
-	return fields
-}
-
-// AddedField returns the numeric value that was incremented/decremented on a field
-// with the given name. The second boolean return value indicates that this field
-// was not set, or was not defined in the schema.
-func (m *TaskItemMutation) AddedField(name string) (ent.Value, bool) {
-	switch name {
-	case taskitem.FieldRunID:
-		return m.AddedRunID()
-	case taskitem.FieldTaskID:
-		return m.AddedTaskID()
-	case taskitem.FieldOrdinal:
-		return m.AddedOrdinal()
-	case taskitem.FieldProjectID:
-		return m.AddedProjectID()
-	case taskitem.FieldPageID:
-		return m.AddedPageID()
-	}
-	return nil, false
-}
-
-// AddField adds the value to the field with the given name. It returns an error if
-// the field is not defined in the schema, or if the type mismatched the field
-// type.
-func (m *TaskItemMutation) AddField(name string, value ent.Value) error {
-	switch name {
-	case taskitem.FieldRunID:
-		v, ok := value.(int64)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.AddRunID(v)
-		return nil
-	case taskitem.FieldTaskID:
-		v, ok := value.(int64)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.AddTaskID(v)
-		return nil
-	case taskitem.FieldOrdinal:
-		v, ok := value.(int)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.AddOrdinal(v)
-		return nil
-	case taskitem.FieldProjectID:
-		v, ok := value.(int64)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.AddProjectID(v)
-		return nil
-	case taskitem.FieldPageID:
-		v, ok := value.(int64)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.AddPageID(v)
-		return nil
-	}
-	return fmt.Errorf("unknown TaskItem numeric field %s", name)
-}
-
-// ClearedFields returns all nullable fields that were cleared during this
-// mutation.
-func (m *TaskItemMutation) ClearedFields() []string {
-	var fields []string
-	if m.FieldCleared(taskitem.FieldPageID) {
-		fields = append(fields, taskitem.FieldPageID)
-	}
-	if m.FieldCleared(taskitem.FieldSkipReason) {
-		fields = append(fields, taskitem.FieldSkipReason)
-	}
-	return fields
-}
-
-// FieldCleared returns a boolean indicating if a field with the given name was
-// cleared in this mutation.
-func (m *TaskItemMutation) FieldCleared(name string) bool {
-	_, ok := m.clearedFields[name]
-	return ok
-}
-
-// ClearField clears the value of the field with the given name. It returns an
-// error if the field is not defined in the schema.
-func (m *TaskItemMutation) ClearField(name string) error {
-	switch name {
-	case taskitem.FieldPageID:
-		m.ClearPageID()
-		return nil
-	case taskitem.FieldSkipReason:
-		m.ClearSkipReason()
-		return nil
-	}
-	return fmt.Errorf("unknown TaskItem nullable field %s", name)
-}
-
-// ResetField resets all changes in the mutation for the field with the given name.
-// It returns an error if the field is not defined in the schema.
-func (m *TaskItemMutation) ResetField(name string) error {
-	switch name {
-	case taskitem.FieldRunID:
-		m.ResetRunID()
-		return nil
-	case taskitem.FieldTaskID:
-		m.ResetTaskID()
-		return nil
-	case taskitem.FieldOrdinal:
-		m.ResetOrdinal()
-		return nil
-	case taskitem.FieldProjectID:
-		m.ResetProjectID()
-		return nil
-	case taskitem.FieldPageID:
-		m.ResetPageID()
-		return nil
-	case taskitem.FieldDisplayName:
-		m.ResetDisplayName()
-		return nil
-	case taskitem.FieldSkipReason:
-		m.ResetSkipReason()
-		return nil
-	}
-	return fmt.Errorf("unknown TaskItem field %s", name)
-}
-
-// AddedEdges returns all edge names that were set/added in this mutation.
-func (m *TaskItemMutation) AddedEdges() []string {
-	edges := make([]string, 0, 0)
-	return edges
-}
-
-// AddedIDs returns all IDs (to other nodes) that were added for the given edge
-// name in this mutation.
-func (m *TaskItemMutation) AddedIDs(name string) []ent.Value {
-	return nil
-}
-
-// RemovedEdges returns all edge names that were removed in this mutation.
-func (m *TaskItemMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 0)
-	return edges
-}
-
-// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
-// the given name in this mutation.
-func (m *TaskItemMutation) RemovedIDs(name string) []ent.Value {
-	return nil
-}
-
-// ClearedEdges returns all edge names that were cleared in this mutation.
-func (m *TaskItemMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 0)
-	return edges
-}
-
-// EdgeCleared returns a boolean which indicates if the edge with the given name
-// was cleared in this mutation.
-func (m *TaskItemMutation) EdgeCleared(name string) bool {
-	return false
-}
-
-// ClearEdge clears the value of the edge with the given name. It returns an error
-// if that edge is not defined in the schema.
-func (m *TaskItemMutation) ClearEdge(name string) error {
-	return fmt.Errorf("unknown TaskItem unique edge %s", name)
-}
-
-// ResetEdge resets all changes to the edge with the given name in this mutation.
-// It returns an error if the edge is not defined in the schema.
-func (m *TaskItemMutation) ResetEdge(name string) error {
-	return fmt.Errorf("unknown TaskItem edge %s", name)
 }
 
 // TeamMutation represents an operation that mutates the Team nodes in the graph.

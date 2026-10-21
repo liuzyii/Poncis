@@ -48,20 +48,17 @@ func NewAutomationRepository(db *pgxpool.Pool, queue *river.Client[pgx.Tx]) (*Au
 	return &AutomationRepository{db: db, queue: queue}, nil
 }
 
-// readPrefillTask assembles one page prefill task from the generic task, its
-// frozen item and the owning work run. The workflow never copies these fields.
+// readPrefillTask reads the execution and its owning group.
 func readPrefillTask(ctx context.Context, db postgres.DBTX, id int64, lock bool) (automation.PrefillTask, error) {
 	taskTable := entsql.Table(task.Table).As("t")
-	item := entsql.Table("task_item").As("i")
 	run := entsql.Table("work_run").As("r")
 	query := entsql.Dialect(dialect.Postgres).Select().
 		From(taskTable).
-		Join(item).OnP(entsql.ColumnsEQ(item.C("task_id"), taskTable.C(task.FieldID))).
 		Join(run).OnP(entsql.ColumnsEQ(run.C("id"), taskTable.C(task.FieldRunID)))
 	query.AppendSelect(taskTable.C(task.FieldID),
 		taskTable.C(task.FieldStatus), taskTable.C(task.FieldStorageBytes),
 		taskTable.C(task.FieldQueuedAt), taskTable.C(task.FieldStartedAt), taskTable.C(task.FieldFinishedAt))
-	query.AppendSelect(item.C("page_id"))
+	query.AppendSelect(taskTable.C(task.FieldPageID))
 	query.AppendSelectAs(run.C("project_id"), "project_id")
 	query.AppendSelectAs(run.C("retry_count"), "retry_count")
 	query.AppendSelectAs(run.C("initiated_by"), "initiated_by")
@@ -96,27 +93,21 @@ func readPrefillTask(ctx context.Context, db postgres.DBTX, id int64, lock bool)
 		FinishedAt: postgres.TimePointer(row.FinishedAt)}, PageID: row.PageID, Scope: row.Scope}, nil
 }
 
-// readAnalysisTask assembles one page analysis task from the generic task, its
-// frozen item, the owning run and the analysis mode detail.
+// readAnalysisTask reads source extraction; its only mode is text.
 func readAnalysisTask(ctx context.Context, db postgres.DBTX, id int64, lock bool) (automation.AnalysisTask, error) {
 	taskTable := entsql.Table(task.Table).As("t")
-	item := entsql.Table("task_item").As("i")
 	run := entsql.Table("work_run").As("r")
-	detail := entsql.Table("analysis_run").As("a")
 	query := entsql.Dialect(dialect.Postgres).Select().
 		From(taskTable).
-		Join(item).OnP(entsql.ColumnsEQ(item.C("task_id"), taskTable.C(task.FieldID))).
-		Join(run).OnP(entsql.ColumnsEQ(run.C("id"), taskTable.C(task.FieldRunID))).
-		LeftJoin(detail).OnP(entsql.ColumnsEQ(detail.C("run_id"), run.C("id")))
+		Join(run).OnP(entsql.ColumnsEQ(run.C("id"), taskTable.C(task.FieldRunID)))
 	query.AppendSelect(taskTable.C(task.FieldID),
 		taskTable.C(task.FieldStatus), taskTable.C(task.FieldStorageBytes),
 		taskTable.C(task.FieldQueuedAt), taskTable.C(task.FieldStartedAt), taskTable.C(task.FieldFinishedAt))
-	query.AppendSelect(item.C("page_id"))
+	query.AppendSelect(taskTable.C(task.FieldPageID))
 	query.AppendSelectAs(run.C("project_id"), "project_id")
 	query.AppendSelectAs(run.C("retry_count"), "retry_count")
 	query.AppendSelectAs(run.C("initiated_by"), "initiated_by")
 	query.AppendSelectAs(run.C("scope"), "scope")
-	query.AppendSelectExprAs(postgres.Call(postgres.Coalesce, postgres.Column(detail.C("mode")), ""), "mode")
 	query.Where(entsql.EQ(taskTable.C(task.FieldID), id))
 	query.Where(entsql.EQ(run.C("kind"), tasks.KindAnalysis))
 	if lock {
@@ -134,7 +125,6 @@ func readAnalysisTask(ctx context.Context, db postgres.DBTX, id int64, lock bool
 		StartedAt    *int64 `db:"started_at"`
 		FinishedAt   *int64 `db:"finished_at"`
 		Scope        string `db:"scope"`
-		Mode         string `db:"mode"`
 	}](ctx, db, query)
 	if err != nil {
 		return automation.AnalysisTask{}, err
@@ -143,7 +133,7 @@ func readAnalysisTask(ctx context.Context, db postgres.DBTX, id int64, lock bool
 		Kind: tasks.KindAnalysis, ID: row.ID, ProjectID: row.ProjectID, InitiatedBy: row.InitiatedBy,
 		Status: row.Status, RetryCount: row.RetryCount, StorageBytes: row.StorageBytes,
 		QueuedAt: postgres.Time(row.QueuedAt), StartedAt: postgres.TimePointer(row.StartedAt),
-		FinishedAt: postgres.TimePointer(row.FinishedAt)}, PageID: row.PageID, Scope: row.Scope, Mode: row.Mode}, nil
+		FinishedAt: postgres.TimePointer(row.FinishedAt)}, PageID: row.PageID, Scope: row.Scope, Mode: "text"}, nil
 }
 
 // Asset reads one asset for a task's own state check.

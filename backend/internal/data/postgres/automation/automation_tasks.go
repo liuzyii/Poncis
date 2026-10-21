@@ -8,7 +8,7 @@ import (
 	"poncis/backend/internal/biz/automation"
 	"poncis/backend/internal/biz/tasks"
 	"poncis/backend/internal/data/postgres"
-	enttaskitem "poncis/backend/internal/data/postgres/ent/taskitem"
+	enttask "poncis/backend/internal/data/postgres/ent/task"
 	tasksdata "poncis/backend/internal/data/postgres/tasks"
 	queuedata "poncis/backend/internal/data/queue"
 )
@@ -53,13 +53,13 @@ func (w *automationWriter) EnqueueTaskBatch(ctx context.Context, ids []int64) er
 
 // LockTask locks the page before the shared receipt, matching page deletion's lock order.
 func (w *automationWriter) LockTask(ctx context.Context, id int64) (automation.PrefillTask, error) {
-	row, err := postgres.ORM(w.tx).TaskItem.Query().
-		Where(enttaskitem.TaskIDEQ(id)).Select(enttaskitem.FieldPageID).Only(ctx)
+	row, err := postgres.ORM(w.tx).Task.Query().
+		Where(enttask.IDEQ(id)).Select(enttask.FieldPageID).Only(ctx)
 	if err != nil {
 		return automation.PrefillTask{}, err
 	}
 	if row.PageID == nil {
-		return automation.PrefillTask{}, postgres.ErrInvalid("Task item has no page")
+		return automation.PrefillTask{}, postgres.ErrInvalid("Task has no page")
 	}
 	if _, err := w.LockPage(ctx, *row.PageID); err != nil {
 		return automation.PrefillTask{}, err
@@ -88,19 +88,11 @@ func (w *automationWriter) CompleteTask(ctx context.Context, value automation.Pr
 }
 
 // CreateTask admits the shared receipt and its page detail with one identity.
-func (w *automationWriter) CreateTask(ctx context.Context, projectID, actorID int64, in automation.Input) (automation.PrefillTask, error) {
-	meta, err := tasksdata.CreateMetadata(ctx, w.tx, tasks.Metadata{Kind: tasks.KindPrefill, ProjectID: projectID, InitiatedBy: actorID})
+func (w *automationWriter) CreateTask(ctx context.Context, projectID, pageID, actorID int64, retryCount int) (automation.PrefillTask, error) {
+	meta, err := tasksdata.CreateMetadata(ctx, w.tx, tasks.Metadata{Kind: tasks.KindPrefill, ProjectID: projectID,
+		InitiatedBy: actorID, RetryCount: retryCount})
 	if err != nil {
 		return automation.PrefillTask{}, err
 	}
-	return automation.PrefillTask{Base: meta, PageID: in.PageID}, nil
-}
-
-// RetryTask records a new execution; business input is read when that execution starts.
-func (w *automationWriter) RetryTask(ctx context.Context, value automation.PrefillTask) (automation.PrefillTask, error) {
-	meta, err := tasksdata.CreateMetadata(ctx, w.tx, tasks.Metadata{Kind: tasks.KindPrefill, ProjectID: value.ProjectID, InitiatedBy: value.InitiatedBy, RetryCount: value.RetryCount + 1})
-	if err != nil {
-		return automation.PrefillTask{}, err
-	}
-	return automation.PrefillTask{Base: meta, PageID: value.PageID}, nil
+	return automation.PrefillTask{Base: meta, PageID: pageID}, nil
 }

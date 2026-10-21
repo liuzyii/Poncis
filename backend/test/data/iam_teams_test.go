@@ -96,8 +96,8 @@ func verifyTeams(t *testing.T, ctx context.Context, pool *pgxpool.Pool, creator 
 		t.Fatal("foreign selected team accessible", err)
 	}
 	changed := "updated team"
-	fresh, err := service.Edit(ctx, iam.TeamEdit{ID: one.ID, Name: &changed, ExpectedVersion: one.Version})
-	if err != nil || fresh.Name != changed || fresh.Description != one.Description || fresh.Version != one.Version+1 {
+	fresh, err := service.Edit(ctx, iam.TeamEdit{ID: one.ID, Name: &changed, JoinPolicy: new("open"), ExpectedVersion: one.Version})
+	if err != nil || fresh.Name != changed || fresh.Description != one.Description || fresh.JoinPolicy != "open" || fresh.Version != one.Version+1 {
 		t.Fatal("partial team edit lost metadata", err)
 	}
 	if _, err := service.Edit(ctx, iam.TeamEdit{ID: one.ID, ExpectedVersion: one.Version}); !errors.As(err, &failure) || failure.Code != biz.CodeConflict {

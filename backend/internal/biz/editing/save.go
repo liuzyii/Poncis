@@ -2,6 +2,7 @@ package editing
 
 import (
 	"context"
+	"slices"
 	"sort"
 
 	"poncis/backend/internal/biz"
@@ -39,10 +40,9 @@ type SavedPage struct {
 }
 type SaveResult struct{ Pages []SavedPage }
 type SaveWriter interface {
-	ProofWriter
 	SourceWriter
 	SourceCreator
-	CurrentWriter
+	TextWriter
 }
 type SaveRepository interface {
 	// Every affected page and entry commits in the same transaction.
@@ -59,7 +59,7 @@ func (s *Service) Save(ctx context.Context, actor biz.Actor, in SaveCommand) (Sa
 	return s.repository.WithinSave(ctx, actor.ID, in, func(w SaveWriter) (SaveResult, error) {
 		seenPages, seenKeys := map[int64]bool{}, map[string]bool{}
 		states := make(map[int64]PageState, len(in.Pages))
-		// Each locked original is edited at most once in this command.
+		pages := make(map[int64][]Source, len(in.Pages))
 		sources := make(map[int64]SourcePage)
 		// Validate identities and writability for the complete click before writing.
 		for _, page := range in.Pages {
@@ -78,6 +78,11 @@ func (s *Service) Save(ctx context.Context, actor biz.Actor, in SaveCommand) (Sa
 				return SaveResult{}, err
 			}
 			states[page.PageID] = state
+			current, err := w.PageSources(ctx, page.PageID)
+			if err != nil {
+				return SaveResult{}, err
+			}
+			pages[page.PageID] = current
 			for _, entry := range page.Entries {
 				if entry.Source == nil && entry.Translation == nil && entry.Proof == nil {
 					return SaveResult{}, invalidSave()
@@ -92,26 +97,18 @@ func (s *Service) Save(ctx context.Context, actor biz.Actor, in SaveCommand) (Sa
 				if _, seen := sources[entry.SourceID]; entry.SourceID < 0 || seen {
 					return SaveResult{}, invalidSave()
 				}
-				current, err := w.LoadSource(ctx, entry.SourceID)
-				if err != nil {
-					return SaveResult{}, err
-				}
-				if current.Source.ProjectID != in.ProjectID || current.Source.PageID != page.PageID {
+				index := slices.IndexFunc(current, func(source Source) bool { return source.ID == entry.SourceID })
+				if index < 0 || current[index].ProjectID != in.ProjectID || current[index].PageID != page.PageID {
 					return SaveResult{}, invalidSave()
 				}
-				if err = current.Writable(); err != nil {
-					return SaveResult{}, err
-				}
-				sources[entry.SourceID] = current
+				sources[entry.SourceID] = SourcePage{Source: current[index], Kind: state.Page.Kind, ProjectArchived: state.ProjectArchived}
 			}
 		}
 		out := SaveResult{Pages: []SavedPage{}}
 		for _, page := range in.Pages {
+			var err error
 			stored := SavedPage{PageID: page.PageID, SourceIDs: map[string]int64{}, Translations: []Translation{}, Proofs: []Proof{}}
-			current, err := w.PageSources(ctx, page.PageID)
-			if err != nil {
-				return SaveResult{}, err
-			}
+			current := pages[page.PageID]
 			positions := make(map[int64]int64)
 			for _, entry := range page.Entries {
 				id := entry.SourceID
@@ -136,8 +133,9 @@ func (s *Service) Save(ctx context.Context, actor biz.Actor, in SaveCommand) (Sa
 					}
 					id = created.ID
 					current = append(current, created)
+					sources[id] = SourcePage{Source: created, Kind: state.Page.Kind, ProjectArchived: state.ProjectArchived}
 					stored.SourceIDs[entry.ClientKey] = id
-					if err = w.Notify(ctx, in.ProjectID, id, "source"); err != nil {
+					if err = w.Notify(ctx, in.ProjectID, page.PageID, "page"); err != nil {
 						return SaveResult{}, err
 					}
 				} else if entry.Source != nil {
@@ -159,16 +157,16 @@ func (s *Service) Save(ctx context.Context, actor biz.Actor, in SaveCommand) (Sa
 					positions[id] = *entry.Source.Order
 				}
 				if edit := entry.Translation; edit != nil {
-					pair, err := w.LoadForSource(ctx, id)
-					if err != nil {
-						return SaveResult{}, err
-					}
-					if err = pair.Source.Writable(); err != nil {
-						return SaveResult{}, err
-					}
-					value := pair.Current
-					if !pair.Exists || pair.Current.Content != edit.Content {
-						value, err = SaveCurrent(ctx, w, actor, pair, edit.Content)
+					source := sources[id]
+					var value Translation
+					if current := source.Source.Translation; current != nil && current.Content == edit.Content {
+						value = *current
+					} else {
+						next, err := source.SaveTranslation(actor, edit.Content)
+						if err != nil {
+							return SaveResult{}, err
+						}
+						value, err = w.Store(ctx, next)
 						if err != nil {
 							return SaveResult{}, err
 						}
@@ -176,18 +174,12 @@ func (s *Service) Save(ctx context.Context, actor biz.Actor, in SaveCommand) (Sa
 					stored.Translations = append(stored.Translations, value)
 				}
 				if edit := entry.Proof; edit != nil {
-					pair, err := w.LoadProofForSource(ctx, id)
-					if err != nil {
-						return SaveResult{}, err
-					}
-					if err = pair.Source.Writable(); err != nil {
-						return SaveResult{}, err
-					}
-					value := pair.Current
-					// An unchanged proofreading text keeps its existing record; a real change
-					// appends a new record rather than reusing the current identity.
-					if !pair.Exists || pair.Current.Content != edit.Content {
-						next, err := pair.Save(actor, edit.Content)
+					source := sources[id]
+					var value Proof
+					if current := source.Source.Proof; current != nil && current.Content == edit.Content {
+						value = *current
+					} else {
+						next, err := source.SaveProof(actor, edit.Content)
 						if err != nil {
 							return SaveResult{}, err
 						}

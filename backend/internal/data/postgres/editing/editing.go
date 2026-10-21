@@ -11,7 +11,6 @@ import (
 
 	"poncis/backend/internal/biz/editing"
 	"poncis/backend/internal/data/postgres"
-	entmodel "poncis/backend/internal/data/postgres/ent"
 	"poncis/backend/internal/data/postgres/ent/translation"
 	"poncis/backend/internal/data/postgres/ent/user"
 )
@@ -57,46 +56,6 @@ func newEditingWriter(ctx context.Context, tx pgx.Tx, actorID int64) (*editingWr
 		return nil, err
 	}
 	return &editingWriter{PageLocks: NewPageLocks(tx), actorID: actorID, editorName: actor.Name}, nil
-}
-
-func (w *editingWriter) LoadForSource(ctx context.Context, sourceID int64) (editing.Pair, error) {
-	state, err := w.lockSource(ctx, sourceID)
-	if err != nil {
-		return editing.Pair{}, err
-	}
-	return w.loadCurrent(ctx, state)
-}
-
-// lockSource serializes project, page and original text in one fixed order, then projects only
-// what a translation save needs. The project is the owning page's project.
-func (w *editingWriter) lockSource(ctx context.Context, sourceID int64) (editing.SourceState, error) {
-	var state editing.SourceState
-	row, page, err := w.lockSourcePage(ctx, sourceID)
-	if err != nil {
-		return state, err
-	}
-	state.ID = row.ID
-	state.ProjectID = page.Page.ProjectID
-	state.PageID = row.PageID
-	state.ProjectArchived = page.ProjectArchived
-	return state, nil
-}
-
-// loadCurrent resolves the target and the optional current translation. The newest saved record is
-// selected first and its content is inspected afterwards, so an empty saved text is still a
-// current value. The held source lock serializes appends, so no row lock is needed here.
-func (w *editingWriter) loadCurrent(ctx context.Context, state editing.SourceState) (editing.Pair, error) {
-	pair := editing.Pair{Source: state}
-	current, err := currentTranslation(ctx, w.tx, state.ID)
-	if err != nil {
-		if entmodel.IsNotFound(err) {
-			return pair, nil
-		}
-		return pair, err
-	}
-	pair.Current = current
-	pair.Exists = true
-	return pair, nil
 }
 
 // Store appends one saved translation record, keeps the five most recent records of that source and

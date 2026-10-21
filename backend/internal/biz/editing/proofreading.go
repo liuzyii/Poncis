@@ -32,11 +32,11 @@ func (s *Service) RestoreProof(ctx context.Context, actor biz.Actor, in RestoreP
 		if err != nil {
 			return err
 		}
-		pair, err := w.LoadProofForSource(ctx, in.SourceID)
+		source, err := w.LoadSource(ctx, in.SourceID)
 		if err != nil {
 			return err
 		}
-		next, err := pair.Save(actor, record.Content)
+		next, err := source.SaveProof(actor, record.Content)
 		if err != nil {
 			return err
 		}

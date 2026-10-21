@@ -20,10 +20,6 @@ type RequestGrantor struct {
 	Admin   bool
 	Grants  GrantSnapshot
 }
-type SettingsCommand struct {
-	Policy          string
-	ExpectedVersion int64
-}
 type InvitationCommand struct {
 	UserID int64
 	RoleID int64
@@ -36,8 +32,7 @@ type RequestDecision struct {
 }
 type RequestWriter interface {
 	Now() time.Time
-	Settings(context.Context) (JoinSettings, error)
-	StoreSettings(context.Context, JoinSettings) (JoinSettings, error)
+	JoinPolicy(context.Context) (string, error)
 	Role(context.Context, int64) (Role, error)
 	DefaultReaderRole(context.Context) (Role, error)
 	Member(context.Context, int64) (*Membership, error)
@@ -46,7 +41,7 @@ type RequestWriter interface {
 	Subject(context.Context, int64) (MembershipSubject, error)
 	Grantor(context.Context, int64) (RequestGrantor, error)
 	Request(context.Context, int64) (MembershipRequest, error)
-	Create(context.Context, string, int64, int64, *int64) (MembershipRequest, error)
+	Create(context.Context, MembershipRequest) (MembershipRequest, error)
 	Decide(context.Context, MembershipRequest, string, *int64) (MembershipRequest, error)
 }
 type RequestCommands interface {
@@ -59,6 +54,12 @@ func NewRequestCommandService(repository RequestCommands) (*RequestCommandServic
 		return nil, errors.New("membership request commands require a repository")
 	}
 	return &RequestCommandService{repository: repository}, nil
+}
+
+// pendingAt starts the request's fourteen-day decision window from the transaction clock.
+func (r MembershipRequest) pendingAt(now time.Time) MembershipRequest {
+	r.Status, r.CreatedAt, r.ExpiresAt = "pending", now, now.Add(14*24*time.Hour)
+	return r
 }
 
 // Eligible reports whether an account can hold a membership at all.
@@ -137,39 +138,6 @@ func requestRecipient(ctx context.Context, w RequestWriter, userID int64) (*Memb
 	return current, nil
 }
 
-// Settings writes the join policy of one scope. A missing row is the documented first write, which
-// starts at version zero; afterwards the stored version decides.
-func (s *RequestCommandService) Settings(ctx context.Context, scope Scope, in SettingsCommand) (JoinSettings, error) {
-	if err := ValidateJoinScope(scope); err != nil {
-		return JoinSettings{}, err
-	}
-	if in.Policy != "closed" && in.Policy != "approval" && in.Policy != "open" {
-		return JoinSettings{}, &biz.Error{Code: biz.CodeInvalid, Message: "Invalid join policy"}
-	}
-	if in.ExpectedVersion < 0 {
-		return JoinSettings{}, &biz.Error{Code: biz.CodeInvalid, Message: "expected_version is required"}
-	}
-	var stored JoinSettings
-	err := s.repository.WithinRequest(ctx, scope, func(w RequestWriter) error {
-		current, err := w.Settings(ctx)
-		if err != nil {
-			return err
-		}
-		if current.Version != in.ExpectedVersion {
-			return &biz.Error{Code: biz.CodeConflict, Message: "Join settings version changed"}
-		}
-		next := current
-		next.Scope = scope
-		next.Policy = in.Policy
-		stored, err = w.StoreSettings(ctx, next)
-		return err
-	})
-	if err != nil {
-		return JoinSettings{}, err
-	}
-	return stored, nil
-}
-
 // Invite stores an invitation for another account. The entry already decided the caller's
 // capabilities, so the role is only checked against that trusted snapshot.
 func (s *RequestCommandService) Invite(ctx context.Context, actor biz.Actor, scope Scope, capabilities Capabilities, in InvitationCommand) (MembershipRequest, error) {
@@ -191,7 +159,9 @@ func (s *RequestCommandService) Invite(ctx context.Context, actor biz.Actor, sco
 		if _, err = requestRecipient(ctx, w, in.UserID); err != nil {
 			return err
 		}
-		created, err = w.Create(ctx, "invitation", in.UserID, actor.ID, &in.RoleID)
+		created, err = w.Create(ctx, MembershipRequest{
+			Kind: "invitation", Scope: scope, UserID: in.UserID, CreatedBy: actor.ID, RoleID: &in.RoleID,
+		}.pendingAt(w.Now()))
 		return err
 	})
 	if err != nil {
@@ -209,43 +179,39 @@ func (s *RequestCommandService) Apply(ctx context.Context, actor biz.Actor, scop
 	}
 	var result JoinResult
 	err := s.repository.WithinRequest(ctx, scope, func(w RequestWriter) error {
-		settings, err := w.Settings(ctx)
+		policy, err := w.JoinPolicy(ctx)
 		if err != nil {
 			return err
 		}
-		switch settings.Policy {
-		case "closed":
+		if policy != "approval" && policy != "open" {
 			return &biz.Error{Code: biz.CodeConflict, Reason: "join_closed", Message: "This scope is not accepting members"}
-		case "approval":
-			if _, err = requestRecipient(ctx, w, actor.ID); err != nil {
-				return err
-			}
-			created, err := w.Create(ctx, "application", actor.ID, actor.ID, nil)
+		}
+		current, err := requestRecipient(ctx, w, actor.ID)
+		if err != nil {
+			return err
+		}
+		if policy == "approval" {
+			created, err := w.Create(ctx, MembershipRequest{
+				Kind: "application", Scope: scope, UserID: actor.ID, CreatedBy: actor.ID,
+			}.pendingAt(w.Now()))
 			if err != nil {
 				return err
 			}
 			result = JoinResult{Request: &created}
 			return nil
-		case "open":
-			current, err := requestRecipient(ctx, w, actor.ID)
-			if err != nil {
-				return err
-			}
-			role, err := w.DefaultReaderRole(ctx)
-			if err != nil {
-				return err
-			}
-			if _, err = w.StoreMember(ctx, actor.ID, role.ID, true, current); err != nil {
-				return err
-			}
-			if err = w.ClosePendingForMember(ctx, actor.ID); err != nil {
-				return err
-			}
-			result = JoinResult{Joined: true}
-			return nil
-		default:
-			return &biz.Error{Code: biz.CodeConflict, Reason: "join_closed", Message: "This scope is not accepting members"}
 		}
+		role, err := w.DefaultReaderRole(ctx)
+		if err != nil {
+			return err
+		}
+		if _, err = w.StoreMember(ctx, actor.ID, role.ID, true, current); err != nil {
+			return err
+		}
+		if err = w.ClosePendingForMember(ctx, actor.ID); err != nil {
+			return err
+		}
+		result = JoinResult{Joined: true}
+		return nil
 	})
 	if err != nil {
 		return JoinResult{}, err

@@ -25,17 +25,17 @@ func verifyWorkRunVisibility(t *testing.T, ctx context.Context, pool *pgxpool.Po
 	var groupID int64
 	if err := postgres.InTx(ctx, pool, func(tx postgres.Tx) error {
 		store := tasksdata.NewStore(tx)
-		run, err := store.CreateRun(ctx, tasks.WorkRun{Kind: tasks.KindTerms, Scope: "project_set", ProjectSetID: setID, InitiatedBy: actorID})
+		run, err := store.CreateRun(ctx, tasks.Record{Kind: tasks.KindTerms, Scope: "project_set", ProjectSetID: setID, ActorID: actorID})
 		if err != nil {
 			return err
 		}
-		groupID = run.ID
+		groupID = run
 		for ordinal, projectID := range []int64{firstProject, secondProject} {
-			taskID, err := createWorkTaskFixture(ctx, tx, groupID)
+			taskID, err := createWorkTaskFixture(ctx, tx)
 			if err != nil {
 				return err
 			}
-			if _, err := store.CreateItem(ctx, tasks.TaskItem{RunID: groupID, TaskID: taskID, ProjectID: projectID, Ordinal: ordinal}); err != nil {
+			if err := store.BindTask(ctx, groupID, ordinal, tasks.Target{TaskID: taskID, ProjectID: projectID}, ""); err != nil {
 				return err
 			}
 		}
@@ -100,26 +100,23 @@ func verifyWorkTargetExistence(t *testing.T, ctx context.Context, pool *pgxpool.
 		scenario := &cases[i]
 		if err := postgres.InTx(ctx, pool, func(tx postgres.Tx) error {
 			store := tasksdata.NewStore(tx)
-			run, err := store.CreateRun(ctx, tasks.WorkRun{Kind: scenario.kind, Scope: scenario.scope, ProjectSetID: setID,
-				ProjectID: projectID, PageID: scenario.pageID, InitiatedBy: actorID})
+			run, err := store.CreateRun(ctx, tasks.Record{Kind: scenario.kind, Scope: scenario.scope, ProjectSetID: setID,
+				ProjectID: projectID, PageID: scenario.pageID, ActorID: actorID})
 			if err != nil {
 				return err
 			}
-			scenario.runID = run.ID
-			switch scenario.kind {
-			case tasks.KindAnalysis:
-				err = store.CreateAnalysisDetail(ctx, run.ID, "text")
-			case tasks.KindExport:
-				err = store.CreateExportDetail(ctx, run.ID, "draft", "zip", "synthetic/deleted-page.zip", 0)
+			scenario.runID = run
+			if scenario.kind == tasks.KindExport {
+				err = store.CreateExportDetail(ctx, run, "draft", "zip", "synthetic/deleted-page.zip", 0)
 			}
 			if err != nil {
 				return err
 			}
-			taskID, err := createWorkTaskFixture(ctx, tx, run.ID)
+			taskID, err := createWorkTaskFixture(ctx, tx)
 			if err != nil {
 				return err
 			}
-			if _, err = store.CreateItem(ctx, tasks.TaskItem{RunID: run.ID, TaskID: taskID, ProjectID: projectID, PageID: scenario.pageID}); err != nil {
+			if err = store.BindTask(ctx, run, 0, tasks.Target{TaskID: taskID, ProjectID: projectID, PageID: scenario.pageID}, ""); err != nil {
 				return err
 			}
 			if _, _, err = tasksdata.ClaimMetadata(ctx, tx, taskID); err != nil {

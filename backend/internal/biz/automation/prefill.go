@@ -19,8 +19,12 @@ func (s *Service) Start(ctx context.Context, admission Admission, projectID int6
 	ids := []int64{}
 	targets := []tasks.Target{}
 	err := s.repository.Within(ctx, func(w Writer) error {
-		if _, err := w.LanguagePair(ctx, projectID); err != nil {
+		archived, err := w.LockProject(ctx, projectID)
+		if err != nil {
 			return err
+		}
+		if archived {
+			return &biz.Error{Code: biz.CodeConflict, Message: "Project is archived"}
 		}
 		pages, err := w.Pages(ctx, projectID, in.ScopePageID)
 		if err != nil {
@@ -66,8 +70,7 @@ func (s *Service) Start(ctx context.Context, admission Admission, projectID int6
 			if !eligible {
 				continue
 			}
-			input := Input{PageID: page.ID}
-			task, err := w.CreateTask(ctx, projectID, admission.Actor.ID, input)
+			task, err := w.CreateTask(ctx, projectID, page.ID, admission.Actor.ID, 0)
 			if err != nil {
 				return err
 			}

@@ -62,7 +62,7 @@ func (s *Service) AnalyzeProject(ctx context.Context, admission Admission, proje
 		if err = w.Notify(ctx, projectID, ids[0], tasks.KindAnalysis); err != nil {
 			return err
 		}
-		_, err = w.RecordWorkRun(ctx, tasks.Record{Kind: tasks.KindAnalysis, Scope: "project", Mode: in.Mode,
+		_, err = w.RecordWorkRun(ctx, tasks.Record{Kind: tasks.KindAnalysis, Scope: "project",
 			ProjectID: projectID, ActorID: admission.Actor.ID, Targets: targets})
 		return err
 	})

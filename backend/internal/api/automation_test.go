@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -131,6 +132,9 @@ type pagePrefillRouteFixture struct {
 func (f *pagePrefillRouteFixture) Within(ctx context.Context, apply func(automation.Writer) error) error {
 	return apply(f)
 }
+func (*pagePrefillRouteFixture) LockProject(context.Context, int64) (bool, error) {
+	return false, nil
+}
 func (f *pagePrefillRouteFixture) LanguagePair(context.Context, int64) (automation.LanguagePair, error) {
 	return automation.LanguagePair{Source: "ja", Target: "zh-TW"}, nil
 }
@@ -144,13 +148,10 @@ func (f *pagePrefillRouteFixture) LockPage(context.Context, int64) (editing.Page
 func (*pagePrefillRouteFixture) LiveSources(context.Context, int64) ([]editing.Source, error) {
 	return []editing.Source{{ID: 6, Raw: "原文", Requirement: "required"}}, nil
 }
-func (*pagePrefillRouteFixture) LoadForSource(context.Context, int64) (editing.Pair, error) {
-	return editing.Pair{}, nil
-}
 func (*pagePrefillRouteFixture) CaptureContext(context.Context, int64, int64) (automation.TranslationContext, []automation.TermReference, error) {
 	return automation.TranslationContext{}, nil, nil
 }
-func (*pagePrefillRouteFixture) CreateTask(context.Context, int64, int64, automation.Input) (automation.PrefillTask, error) {
+func (*pagePrefillRouteFixture) CreateTask(context.Context, int64, int64, int64, int) (automation.PrefillTask, error) {
 	return automation.PrefillTask{Base: tasks.Base{ID: 30}}, nil
 }
 func (*pagePrefillRouteFixture) EnqueueTaskBatch(context.Context, []int64) error    { return nil }
@@ -238,6 +239,45 @@ func TestReadAnalysisRequiresARetainedOwnerResult(t *testing.T) {
 		// cannot be invented from stale in-memory task state. The durable page identity remains.
 		if out.Result != nil || out.PageID != 11 || len(out.CapturedSources) != 0 {
 			t.Fatal("analysis read republished a result without its retained body", out)
+		}
+	}
+}
+
+func TestTermTaskResponseKeepsFlatLifecycleAndPrivateResult(t *testing.T) {
+	stamp := time.Date(2026, 10, 21, 0, 0, 0, 0, time.UTC)
+	for _, actorID := range []int64{7, 8} {
+		task := automation.TermTask{Base: tasks.Base{ID: 9007199254740993, ProjectID: 2, InitiatedBy: 7,
+			Status: tasks.StatusSucceeded, QueuedAt: stamp}, GroupID: 3, Result: &automation.TermExtractionResult{}}
+		want := map[string]string{"id": `"9007199254740993"`, "project_id": `"2"`, "group_id": `"3"`,
+			"queued_at": `"2026-10-21T00:00:00Z"`, "retry_count": "0", "storage_bytes": "0", "started_at": "null", "finished_at": "null"}
+		if actorID == 8 {
+			task.RetryCount, task.StorageBytes, task.StartedAt, task.FinishedAt, task.SkippedReason = 2, 64, &stamp, &stamp, "empty"
+			want["retry_count"], want["storage_bytes"] = "2", "64"
+			want["started_at"], want["finished_at"] = want["queued_at"], want["queued_at"]
+		}
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Set("actor", iam.Account{ID: actorID})
+		c.Set("termTask", task)
+		out, err := (&API{}).readTermTask(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := json.Marshal(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var body map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &body); err != nil {
+			t.Fatal(err)
+		}
+		for field, value := range want {
+			if string(body[field]) != value {
+				t.Fatalf("flat task field %s changed: %s", field, raw)
+			}
+		}
+		_, hasReason := body["skipped_reason"]
+		if hasReason != (actorID == 8) || (string(body["result"]) != "null") != (actorID == 7) {
+			t.Fatal("optional reason or private result changed", string(raw))
 		}
 	}
 }

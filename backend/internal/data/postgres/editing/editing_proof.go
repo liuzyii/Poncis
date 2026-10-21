@@ -7,7 +7,6 @@ import (
 
 	"poncis/backend/internal/biz/editing"
 	"poncis/backend/internal/data/postgres"
-	entmodel "poncis/backend/internal/data/postgres/ent"
 	"poncis/backend/internal/data/postgres/ent/proof"
 )
 
@@ -18,26 +17,6 @@ func (r *EditingRepository) Proofs(ctx context.Context, sourceID int64) ([]editi
 		return nil, postgres.StorageError(err)
 	}
 	return values, nil
-}
-
-// LoadProofForSource locks the source and reads its newest saved proofreading record of one
-// source. A missing record is answered here rather than passed to the error boundary.
-func (w *editingWriter) LoadProofForSource(ctx context.Context, sourceID int64) (editing.ProofPair, error) {
-	state, err := w.lockSource(ctx, sourceID)
-	if err != nil {
-		return editing.ProofPair{}, err
-	}
-	pair := editing.ProofPair{Source: state}
-	current, err := currentProof(ctx, w.tx, sourceID)
-	if err != nil {
-		if entmodel.IsNotFound(err) {
-			return pair, nil
-		}
-		return pair, err
-	}
-	pair.Current = current
-	pair.Exists = true
-	return pair, nil
 }
 
 // StoreProof appends one saved proofreading record, keeps the five most recent records of that

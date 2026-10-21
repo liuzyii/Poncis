@@ -53,31 +53,10 @@ func Record(ctx context.Context, tx postgres.Tx, record tasks.Record) (int64, er
 	if err := record.Validate(); err != nil {
 		return 0, err
 	}
-	ids := make([]int64, len(record.Targets))
-	for i, target := range record.Targets {
-		ids[i] = target.TaskID
-	}
-	// One concrete task belongs to exactly one user action. Reject an execution already
-	// frozen by another work run before binding the new targets.
-	reused, err := postgres.Eval[bool](ctx, tx, entsql.Exists(frozenReceiptQuery(ids)))
-	if err != nil {
-		return 0, err
-	}
-	if reused {
-		return 0, postgres.ErrInvalid("Task receipt already belongs to a group")
-	}
-	ordered := make([]tasks.Target, len(ids))
+	ordered := make([]tasks.Target, len(record.Targets))
 	switch record.Kind {
 	case tasks.KindAnalysis, tasks.KindPrefill:
 		for i, target := range record.Targets {
-			taskTable := postgres.Table(enttask.Table, "t")
-			query := entsql.Dialect(dialect.Postgres).Select(taskTable.C(enttask.FieldID)).From(taskTable).
-				Where(entsql.EQ(taskTable.C(enttask.FieldID), target.TaskID))
-			if _, err = postgres.EntOne[struct {
-				ID int64 `db:"id"`
-			}](ctx, tx, query); err != nil {
-				return 0, fmt.Errorf("read page task: %w", err)
-			}
 			pageTable := postgres.Table(entpage.Table, "f")
 			pageQuery := entsql.Dialect(dialect.Postgres).Select(pageTable.C(entpage.FieldProjectID),
 				pageTable.C(entpage.FieldDisplayName), pageTable.C(entpage.FieldName)).From(pageTable).
@@ -114,17 +93,13 @@ func Record(ctx context.Context, tx postgres.Tx, record tasks.Record) (int64, er
 		}
 	}
 	type projectScope struct {
-		ID           int64
 		ProjectSetID int64 `db:"project_set_id"`
 		TeamID       int64 `db:"team_id"`
-		Name         string
 	}
 	project := postgres.Table(entprojectdetail.Table, "p")
 	query := entsql.Dialect(dialect.Postgres).Select(
-		project.C(entprojectdetail.FieldID),
 		project.C(entprojectdetail.FieldProjectSetID),
 		project.C(entprojectdetail.FieldTeamID),
-		project.C(entprojectdetail.FieldName),
 	).From(project)
 	projectArgs := make([]any, len(projectIDs))
 	for i, id := range projectIDs {
@@ -138,7 +113,6 @@ func Record(ctx context.Context, tx postgres.Tx, record tasks.Record) (int64, er
 	if len(projects) != len(projectIDs) {
 		return 0, postgres.ErrInvalid("Task project is missing")
 	}
-	projectByID := make(map[int64]projectScope, len(projects))
 	teamID := projects[0].TeamID
 	if record.ProjectSetID == 0 {
 		record.ProjectSetID = projects[0].ProjectSetID
@@ -147,50 +121,23 @@ func Record(ctx context.Context, tx postgres.Tx, record tasks.Record) (int64, er
 		if project.ProjectSetID != record.ProjectSetID || project.TeamID != teamID {
 			return 0, postgres.ErrInvalid("Task group cannot cross project sets")
 		}
-		projectByID[project.ID] = project
 	}
 	if record.Kind == tasks.KindTerms {
-		for i := range ordered {
-			ordered[i].Name = projectByID[ordered[i].ProjectID].Name
-		}
 		if err = admitTermGroup(ctx, tx, record.ProjectSetID); err != nil {
 			return 0, err
 		}
 	}
 	runStore := NewStore(tx)
-	run, err := runStore.CreateRun(ctx, tasks.WorkRun{Kind: record.Kind, Scope: record.Scope,
-		ProjectSetID: record.ProjectSetID, ProjectID: record.ProjectID, PageID: record.PageID,
-		InitiatedBy: record.ActorID, RetryCount: record.RetryCount})
+	runID, err := runStore.CreateRun(ctx, record)
 	if err != nil {
 		return 0, fmt.Errorf("create work run: %w", err)
 	}
-	if record.Kind == tasks.KindAnalysis {
-		if err = runStore.CreateAnalysisDetail(ctx, run.ID, record.Mode); err != nil {
-			return 0, fmt.Errorf("create analysis detail: %w", err)
-		}
-	}
 	if record.Kind != tasks.KindTerms {
 		for ordinal, target := range ordered {
-			if _, err = runStore.CreateItem(ctx, tasks.TaskItem{RunID: run.ID, TaskID: target.TaskID, Ordinal: ordinal,
-				ProjectID: target.ProjectID, PageID: target.PageID, DisplayName: target.Name}); err != nil {
-				return 0, fmt.Errorf("create task item: %w", err)
-			}
-			if err = runStore.AttachTask(ctx, target.TaskID, run.ID); err != nil {
-				return 0, fmt.Errorf("attach task: %w", err)
+			if err = runStore.BindTask(ctx, runID, ordinal, target, ""); err != nil {
+				return 0, fmt.Errorf("bind task: %w", err)
 			}
 		}
 	}
-	return run.ID, nil
-}
-
-// frozenReceiptQuery expands every stored group's frozen targets, so one target
-// identity can be rejected before it is admitted to a second group.
-func frozenReceiptQuery(ids []int64) *entsql.Selector {
-	item := postgres.Table("task_item", "i")
-	receipts := make([]any, len(ids))
-	for i, id := range ids {
-		receipts[i] = id
-	}
-	return entsql.Dialect(dialect.Postgres).Select(item.C("id")).From(item).
-		Where(entsql.In(item.C("task_id"), receipts...))
+	return runID, nil
 }

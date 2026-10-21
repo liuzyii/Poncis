@@ -12,8 +12,6 @@ import (
 // Tx is a transactional client that is created by calling Client.Tx().
 type Tx struct {
 	config
-	// AnalysisRun is the client for interacting with the AnalysisRun builders.
-	AnalysisRun *AnalysisRunClient
 	// Asset is the client for interacting with the Asset builders.
 	Asset *AssetClient
 	// Comment is the client for interacting with the Comment builders.
@@ -58,8 +56,6 @@ type Tx struct {
 	SourceDetail *SourceDetailClient
 	// Task is the client for interacting with the Task builders.
 	Task *TaskClient
-	// TaskItem is the client for interacting with the TaskItem builders.
-	TaskItem *TaskItemClient
 	// Team is the client for interacting with the Team builders.
 	Team *TeamClient
 	// Term is the client for interacting with the Term builders.
@@ -205,7 +201,6 @@ func (tx *Tx) Client() *Client {
 }
 
 func (tx *Tx) init() {
-	tx.AnalysisRun = NewAnalysisRunClient(tx.config)
 	tx.Asset = NewAssetClient(tx.config)
 	tx.Comment = NewCommentClient(tx.config)
 	tx.CommentDetail = NewCommentDetailClient(tx.config)
@@ -228,7 +223,6 @@ func (tx *Tx) init() {
 	tx.Source = NewSourceClient(tx.config)
 	tx.SourceDetail = NewSourceDetailClient(tx.config)
 	tx.Task = NewTaskClient(tx.config)
-	tx.TaskItem = NewTaskItemClient(tx.config)
 	tx.Team = NewTeamClient(tx.config)
 	tx.Term = NewTermClient(tx.config)
 	tx.TermBase = NewTermBaseClient(tx.config)
@@ -245,7 +239,7 @@ func (tx *Tx) init() {
 // of them in order to commit or rollback the transaction.
 //
 // If a closed transaction is embedded in one of the generated entities, and the entity
-// applies a query, for example: AnalysisRun.QueryXXX(), the query will be executed
+// applies a query, for example: Asset.QueryXXX(), the query will be executed
 // through the driver which created this transaction.
 //
 // Note that txDriver is not goroutine safe.

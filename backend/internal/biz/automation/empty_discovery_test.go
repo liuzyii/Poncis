@@ -34,11 +34,11 @@ func (f *independentAnalysisFixture) CreateAnalysis(_ context.Context, projectID
 }
 func (f *independentAnalysisFixture) Analysis(context.Context, int64) (AnalysisTask, error) {
 	value := f.analysis
-	// The real repository derives mode and scope from the admitting group.
+	// The repository supplies the sole extraction mode and reads group scope.
 	for i := len(f.groups) - 1; i >= 0; i-- {
 		for _, target := range f.groups[i].Targets {
 			if target.TaskID == value.ID {
-				value.Mode, value.Scope = f.groups[i].Mode, f.groups[i].Scope
+				value.Mode, value.Scope = "text", f.groups[i].Scope
 				return value, nil
 			}
 		}
@@ -57,7 +57,7 @@ func TestIndependentAnalysisAdmitsWithoutAnEmptyDiscoveryCache(t *testing.T) {
 	call, err := service.Analyze(context.Background(), Admission{Actor: biz.Actor{ID: 9}, CanEditSource: true}, 1, AnalyzeArguments{
 		PageID: 1,
 	})
-	if err != nil || call.Status != "queued" || fixture.groups[0].Mode != "text" || fixture.taskJobs != 1 {
+	if err != nil || call.Status != "queued" || call.Mode != "text" || fixture.taskJobs != 1 {
 		t.Fatal("independent recognition was suppressed or captured at admission", call, err)
 	}
 }
@@ -139,8 +139,8 @@ func TestProjectAnalysisAdmitsOrderedEligiblePagesOnceWithoutCapturingContent(t 
 		t.Fatalf("admission must lock pages for validation without capturing content: locks=%v capture=%v", f.lockedVersions, f.captureLocks)
 	}
 	first, second := f.created[0], f.created[1]
-	if first.PageID != 3 || f.groups[0].Mode != "text" || second.PageID != 1 || second.Status != "queued" {
-		t.Fatalf("wrong page identity or mode: %+v %+v", first, second)
+	if first.PageID != 3 || second.PageID != 1 || second.Status != "queued" {
+		t.Fatalf("wrong page identity: %+v %+v", first, second)
 	}
 	// A new submission looks at current pages rather than replaying old work.
 	f.pages, f.states = nil, nil

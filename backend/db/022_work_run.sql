@@ -30,13 +30,7 @@ CREATE INDEX work_run_project_recent ON app.work_run(project_id,id DESC) WHERE p
 CREATE INDEX work_run_page_recent ON app.work_run(page_id,id DESC) WHERE page_id IS NOT NULL;
 CREATE INDEX work_run_actor_recent ON app.work_run(initiated_by,id DESC);
 
--- Kind-specific business facts. prefill and terms intentionally have no detail
--- table; their kind and work_run are the complete business identity.
-CREATE TABLE app.analysis_run (
- run_id bigint PRIMARY KEY REFERENCES app.work_run(id) ON DELETE CASCADE,
- mode text NOT NULL DEFAULT '' CHECK (mode IN ('','text','markers','both'))
-);
-
+-- Only exports have durable options and an artifact binding.
 CREATE TABLE app.export_run (
  run_id bigint PRIMARY KEY REFERENCES app.work_run(id) ON DELETE CASCADE,
  mode text NOT NULL CHECK (mode IN ('draft','proofread_only')),
@@ -44,19 +38,3 @@ CREATE TABLE app.export_run (
  output_path text NOT NULL CHECK (length(output_path) > 0),
  artifact_asset_id bigint
 );
-
--- A task item is an immutable execution target snapshot owned by the run, not
--- by an execution task. It keeps its identity and display name after the live
--- resource or the task is removed; task_id is only the current execution link.
-CREATE TABLE app.task_item (
- id bigint DEFAULT nextval('app.object_id_seq') PRIMARY KEY CHECK (id > 0),
- run_id bigint NOT NULL,
- task_id bigint NOT NULL,
- ordinal integer NOT NULL CHECK (ordinal >= 0),
- project_id bigint NOT NULL CHECK (project_id > 0),
- page_id bigint CHECK (page_id IS NULL OR page_id > 0),
- display_name text NOT NULL DEFAULT '',
- skip_reason text,
- UNIQUE(run_id, ordinal)
-);
-CREATE UNIQUE INDEX task_item_task_unique ON app.task_item(task_id);

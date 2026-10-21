@@ -8,6 +8,12 @@ CREATE TABLE app.task (
  started_at bigint,
  finished_at bigint,
  run_id bigint,
+ ordinal integer CHECK (ordinal >= 0),
+ project_id bigint CHECK (project_id > 0),
+ page_id bigint CHECK (page_id > 0),
+ display_name text NOT NULL DEFAULT '',
+ skip_reason text,
+ UNIQUE(run_id, ordinal),
  CHECK (started_at IS NULL OR started_at >= queued_at),
  CHECK (finished_at IS NULL OR finished_at >= COALESCE(started_at,queued_at)),
  CHECK ((status IN ('queued','running') AND finished_at IS NULL) OR (status IN ('succeeded','failed','cancelled') AND finished_at IS NOT NULL))

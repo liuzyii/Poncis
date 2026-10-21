@@ -34,12 +34,11 @@ type workflowFixture struct {
 	stages        int
 	lockTaskCalls int
 	finishOnCheck bool
-	controls      int
 	taskJobs      int
 	taskBatchJobs int
 	groups        []tasks.Record
 	groupError    error
-	creates       int
+	createdTasks  []PrefillTask
 }
 
 func (f *workflowFixture) RecordWorkRun(_ context.Context, record tasks.Record) (int64, error) {
@@ -53,6 +52,9 @@ func (f *workflowFixture) RecordWorkRun(_ context.Context, record tasks.Record) 
 func (f *workflowFixture) Within(ctx context.Context, run func(Writer) error) error {
 	return run(f)
 }
+func (f *workflowFixture) LockProject(context.Context, int64) (bool, error) {
+	return f.page.ProjectArchived, nil
+}
 func (f *workflowFixture) LanguagePair(context.Context, int64) (LanguagePair, error) {
 	return LanguagePair{ProjectID: 2, Source: "ja", Target: "zh-CN"}, nil
 }
@@ -61,7 +63,7 @@ func (f *workflowFixture) SourceLanguage(context.Context, int64) (string, error)
 }
 
 func (f *workflowFixture) Pages(_ context.Context, _ int64, scope *int64) ([]editing.Page, error) {
-	if scope != nil && *scope != f.page.Page.ID {
+	if f.page.Page.ID == 0 || scope != nil && *scope != f.page.Page.ID {
 		return nil, nil
 	}
 	return []editing.Page{f.page.Page}, nil
@@ -81,11 +83,12 @@ func (f *workflowFixture) LiveSources(context.Context, int64) ([]editing.Source,
 func (f *workflowFixture) CaptureContext(context.Context, int64, int64) (TranslationContext, []TermReference, error) {
 	return TranslationContext{}, nil, nil
 }
-func (f *workflowFixture) CreateTask(_ context.Context, projectID, actorID int64, input Input) (PrefillTask, error) {
-	f.input = input
-	f.creates++
-	return PrefillTask{Base: tasks.Base{ID: int64(29 + f.creates), ProjectID: projectID, InitiatedBy: actorID, Status: "queued"},
-		PageID: input.PageID}, nil
+func (f *workflowFixture) CreateTask(_ context.Context, projectID, pageID, actorID int64, retryCount int) (PrefillTask, error) {
+	f.input = Input{PageID: pageID}
+	task := PrefillTask{Base: tasks.Base{ID: max(int64(29), f.task.ID) + int64(len(f.createdTasks)+1),
+		ProjectID: projectID, InitiatedBy: actorID, RetryCount: retryCount, Status: "queued"}, PageID: pageID}
+	f.createdTasks = append(f.createdTasks, task)
+	return task, nil
 }
 func (f *workflowFixture) EnqueueTask(context.Context, int64) error {
 	f.taskJobs++
@@ -132,25 +135,12 @@ func (f *workflowFixture) Task(context.Context, int64) (PrefillTask, error) { re
 func (f *workflowFixture) Analysis(context.Context, int64) (AnalysisTask, error) {
 	return f.analysis, nil
 }
-func (f *workflowFixture) RetryTask(_ context.Context, task PrefillTask) (PrefillTask, error) {
-	f.controls++
-	task.ID++
-	task.RetryCount++
-	task.Status = "queued"
-	task.Input, task.Result = Input{}, nil
-	return task, nil
-}
 func (f *workflowFixture) CancelTask(_ context.Context, task PrefillTask) (PrefillTask, error) {
-	f.controls++
 	task.Status = "cancelled"
 	return task, nil
 }
-func (f *workflowFixture) ChangeAnalysis(_ context.Context, task AnalysisTask, retry bool) (AnalysisTask, error) {
-	f.controls++
+func (f *workflowFixture) CancelAnalysis(_ context.Context, task AnalysisTask) (AnalysisTask, error) {
 	task.Status = "cancelled"
-	if retry {
-		task.Status = "queued"
-	}
 	return task, nil
 }
 func admittedPage() editing.PageState {
@@ -164,6 +154,7 @@ func TestPrefillAdmissionChecksSourcesOnlyAfterWritablePageLock(t *testing.T) {
 	}{
 		{"current", func(*editing.PageState) {}},
 		{"archived project", func(p *editing.PageState) { p.ProjectArchived = true }},
+		{"archived empty project", func(p *editing.PageState) { p.ProjectArchived, p.Page.ID = true, 0 }},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			fixture := &workflowFixture{page: admittedPage(), sources: []editing.Source{{ID: 6, Raw: "locked original", Requirement: "required"}}}
@@ -178,7 +169,7 @@ func TestPrefillAdmissionChecksSourcesOnlyAfterWritablePageLock(t *testing.T) {
 			ids, err := service.Start(context.Background(), Admission{Actor: biz.Actor{ID: 9}, CanEditTranslation: true}, 2, StartInput{})
 			if row.name != "current" {
 				var failure *biz.Error
-				if !errors.As(err, &failure) || failure.Code != biz.CodeConflict || !reflect.DeepEqual(fixture.events, []string{"lock"}) {
+				if !errors.As(err, &failure) || failure.Code != biz.CodeConflict || len(fixture.events) != 0 {
 					t.Fatalf("unwritable page was admitted: %v, %v", err, fixture.events)
 				}
 				return
@@ -251,6 +242,11 @@ func TestPrefillRetryCreatesIndependentTaskAndPreservesGroupScope(t *testing.T) 
 		ids, groupID, err := s.RetryPrefillBatch(context.Background(), biz.Actor{ID: 9}, []int64{30}, tasks.Record{})
 		if err != nil || !reflect.DeepEqual(ids, []int64{31}) || groupID != 1 || !reflect.DeepEqual(f.task, original) || len(f.groups) != 1 || f.groups[0].Scope != scope {
 			t.Fatal("retry did not preserve the prior task or create a fresh group", ids, groupID, f.task, f.groups, err)
+		}
+		created := f.createdTasks[0]
+		if created.RetryCount != 3 || created.InitiatedBy != 9 || created.Status != tasks.StatusQueued ||
+			created.Input.PageID != 0 || created.Result != nil || created.StartedAt != nil || created.FinishedAt != nil || f.groups[0].RetryCount != created.RetryCount {
+			t.Fatal("business retry admission inherited execution data or lost its retry count", created, f.groups[0])
 		}
 		wantJobs := 1
 		if f.taskJobs != wantJobs {

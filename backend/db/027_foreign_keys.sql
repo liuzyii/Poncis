@@ -80,5 +80,4 @@ ALTER TABLE app.work_run ADD CONSTRAINT work_run_set_fk FOREIGN KEY(project_set_
 ALTER TABLE app.work_run ADD CONSTRAINT work_run_project_fk FOREIGN KEY(project_id) REFERENCES app.project(id) ON DELETE CASCADE;
 ALTER TABLE app.work_run ADD CONSTRAINT work_run_actor_fk FOREIGN KEY(initiated_by) REFERENCES app.usr(id);
 ALTER TABLE app.task ADD CONSTRAINT task_run_fk FOREIGN KEY(run_id) REFERENCES app.work_run(id) ON DELETE CASCADE;
-ALTER TABLE app.task_item ADD CONSTRAINT task_item_run_fk FOREIGN KEY(run_id) REFERENCES app.work_run(id) ON DELETE CASCADE;
 ALTER TABLE app.export_run ADD CONSTRAINT export_run_artifact_fk FOREIGN KEY(artifact_asset_id) REFERENCES app.asset(id);

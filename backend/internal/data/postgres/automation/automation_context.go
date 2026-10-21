@@ -21,7 +21,7 @@ import (
 
 // LanguagePair locks the real chapter and reports the language pair its project set defines.
 func (w *automationWriter) LanguagePair(ctx context.Context, projectID int64) (automation.LanguagePair, error) {
-	if err := w.RequireWritableProject(ctx, projectID); err != nil {
+	if _, err := w.LockProject(ctx, projectID); err != nil {
 		return automation.LanguagePair{}, err
 	}
 	chapter, err := postgres.ORM(w.tx).ProjectDetail.Query().
@@ -260,7 +260,7 @@ func (w *automationWriter) CaptureContext(ctx context.Context, projectID int64, 
 
 // SourceLanguage captures the work's own configured original language for page analysis.
 func (w *automationWriter) SourceLanguage(ctx context.Context, projectID int64) (string, error) {
-	if err := w.RequireWritableProject(ctx, projectID); err != nil {
+	if _, err := w.LockProject(ctx, projectID); err != nil {
 		return "", err
 	}
 	row, err := postgres.ORM(w.tx).ProjectDetail.Query().

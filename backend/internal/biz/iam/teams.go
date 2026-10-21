@@ -24,6 +24,7 @@ type TeamEdit struct {
 	ID              int64
 	Name            *string
 	Description     *string
+	JoinPolicy      *string
 	ExpectedVersion int64
 }
 type TeamQuery struct {
@@ -115,6 +116,12 @@ func (s *TeamService) Edit(ctx context.Context, in TeamEdit) (Team, error) {
 		}
 		if in.Description != nil {
 			next.Description = *in.Description
+		}
+		if in.JoinPolicy != nil {
+			if *in.JoinPolicy != "closed" && *in.JoinPolicy != "approval" && *in.JoinPolicy != "open" {
+				return &biz.Error{Code: biz.CodeInvalid, Message: "Invalid join policy"}
+			}
+			next.JoinPolicy = *in.JoinPolicy
 		}
 		if err := (TeamDraft{Name: next.Name, Description: next.Description}).Validate(); err != nil {
 			return err

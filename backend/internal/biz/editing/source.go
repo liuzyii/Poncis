@@ -36,7 +36,8 @@ func DerivedRequirement(kind, raw string) string {
 	return "required"
 }
 
-// SourcePage is the locked write projection of one live original line.
+// SourcePage is one locked source with its independent current translation and proof.
+// A nil saved-text pointer means no record; an empty saved text remains a record.
 type SourcePage struct {
 	Source          Source
 	Kind            string

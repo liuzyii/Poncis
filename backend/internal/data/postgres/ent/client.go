@@ -11,7 +11,6 @@ import (
 
 	"poncis/backend/internal/data/postgres/ent/migrate"
 
-	"poncis/backend/internal/data/postgres/ent/analysisrun"
 	"poncis/backend/internal/data/postgres/ent/asset"
 	"poncis/backend/internal/data/postgres/ent/comment"
 	"poncis/backend/internal/data/postgres/ent/exportrun"
@@ -24,7 +23,6 @@ import (
 	"poncis/backend/internal/data/postgres/ent/role"
 	"poncis/backend/internal/data/postgres/ent/source"
 	"poncis/backend/internal/data/postgres/ent/task"
-	"poncis/backend/internal/data/postgres/ent/taskitem"
 	"poncis/backend/internal/data/postgres/ent/team"
 	"poncis/backend/internal/data/postgres/ent/term"
 	"poncis/backend/internal/data/postgres/ent/termbase"
@@ -42,8 +40,6 @@ type Client struct {
 	config
 	// Schema is the client for creating, migrating and dropping schema.
 	Schema *migrate.Schema
-	// AnalysisRun is the client for interacting with the AnalysisRun builders.
-	AnalysisRun *AnalysisRunClient
 	// Asset is the client for interacting with the Asset builders.
 	Asset *AssetClient
 	// Comment is the client for interacting with the Comment builders.
@@ -88,8 +84,6 @@ type Client struct {
 	SourceDetail *SourceDetailClient
 	// Task is the client for interacting with the Task builders.
 	Task *TaskClient
-	// TaskItem is the client for interacting with the TaskItem builders.
-	TaskItem *TaskItemClient
 	// Team is the client for interacting with the Team builders.
 	Team *TeamClient
 	// Term is the client for interacting with the Term builders.
@@ -115,7 +109,6 @@ func NewClient(opts ...Option) *Client {
 
 func (c *Client) init() {
 	c.Schema = migrate.NewSchema(c.driver)
-	c.AnalysisRun = NewAnalysisRunClient(c.config)
 	c.Asset = NewAssetClient(c.config)
 	c.Comment = NewCommentClient(c.config)
 	c.CommentDetail = NewCommentDetailClient(c.config)
@@ -138,7 +131,6 @@ func (c *Client) init() {
 	c.Source = NewSourceClient(c.config)
 	c.SourceDetail = NewSourceDetailClient(c.config)
 	c.Task = NewTaskClient(c.config)
-	c.TaskItem = NewTaskItemClient(c.config)
 	c.Team = NewTeamClient(c.config)
 	c.Term = NewTermClient(c.config)
 	c.TermBase = NewTermBaseClient(c.config)
@@ -238,7 +230,6 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 	return &Tx{
 		ctx:                     ctx,
 		config:                  cfg,
-		AnalysisRun:             NewAnalysisRunClient(cfg),
 		Asset:                   NewAssetClient(cfg),
 		Comment:                 NewCommentClient(cfg),
 		CommentDetail:           NewCommentDetailClient(cfg),
@@ -261,7 +252,6 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		Source:                  NewSourceClient(cfg),
 		SourceDetail:            NewSourceDetailClient(cfg),
 		Task:                    NewTaskClient(cfg),
-		TaskItem:                NewTaskItemClient(cfg),
 		Team:                    NewTeamClient(cfg),
 		Term:                    NewTermClient(cfg),
 		TermBase:                NewTermBaseClient(cfg),
@@ -288,7 +278,6 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 	return &Tx{
 		ctx:                     ctx,
 		config:                  cfg,
-		AnalysisRun:             NewAnalysisRunClient(cfg),
 		Asset:                   NewAssetClient(cfg),
 		Comment:                 NewCommentClient(cfg),
 		CommentDetail:           NewCommentDetailClient(cfg),
@@ -311,7 +300,6 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		Source:                  NewSourceClient(cfg),
 		SourceDetail:            NewSourceDetailClient(cfg),
 		Task:                    NewTaskClient(cfg),
-		TaskItem:                NewTaskItemClient(cfg),
 		Team:                    NewTeamClient(cfg),
 		Term:                    NewTermClient(cfg),
 		TermBase:                NewTermBaseClient(cfg),
@@ -325,7 +313,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 // Debug returns a new debug-client. It's used to get verbose logging on specific operations.
 //
 //	client.Debug().
-//		AnalysisRun.
+//		Asset.
 //		Query().
 //		Count(ctx)
 func (c *Client) Debug() *Client {
@@ -348,10 +336,9 @@ func (c *Client) Close() error {
 // In order to add hooks to a specific client, call: `client.Node.Use(...)`.
 func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
-		c.AnalysisRun, c.Asset, c.Comment, c.ExportRun, c.Membership,
-		c.MembershipRequest, c.Page, c.Project, c.ProjectSet, c.Proof, c.Role,
-		c.Source, c.Task, c.TaskItem, c.Team, c.Term, c.TermBase, c.Translation,
-		c.User, c.WorkRun,
+		c.Asset, c.Comment, c.ExportRun, c.Membership, c.MembershipRequest, c.Page,
+		c.Project, c.ProjectSet, c.Proof, c.Role, c.Source, c.Task, c.Team, c.Term,
+		c.TermBase, c.Translation, c.User, c.WorkRun,
 	} {
 		n.Use(hooks...)
 	}
@@ -361,12 +348,12 @@ func (c *Client) Use(hooks ...Hook) {
 // In order to add interceptors to a specific client, call: `client.Node.Intercept(...)`.
 func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
-		c.AnalysisRun, c.Asset, c.Comment, c.CommentDetail, c.CurrentProof,
-		c.CurrentTerm, c.CurrentTranslation, c.ExportRun, c.Membership,
-		c.MembershipRequest, c.MembershipRequestDetail, c.Page, c.Project,
-		c.ProjectDetail, c.ProjectSet, c.ProjectUserEdit, c.Proof, c.Role,
-		c.RoleDetail, c.RolePermission, c.Source, c.SourceDetail, c.Task, c.TaskItem,
-		c.Team, c.Term, c.TermBase, c.TermBaseDetail, c.Translation, c.User, c.WorkRun,
+		c.Asset, c.Comment, c.CommentDetail, c.CurrentProof, c.CurrentTerm,
+		c.CurrentTranslation, c.ExportRun, c.Membership, c.MembershipRequest,
+		c.MembershipRequestDetail, c.Page, c.Project, c.ProjectDetail, c.ProjectSet,
+		c.ProjectUserEdit, c.Proof, c.Role, c.RoleDetail, c.RolePermission, c.Source,
+		c.SourceDetail, c.Task, c.Team, c.Term, c.TermBase, c.TermBaseDetail,
+		c.Translation, c.User, c.WorkRun,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -375,8 +362,6 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 // Mutate implements the ent.Mutator interface.
 func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 	switch m := m.(type) {
-	case *AnalysisRunMutation:
-		return c.AnalysisRun.mutate(ctx, m)
 	case *AssetMutation:
 		return c.Asset.mutate(ctx, m)
 	case *CommentMutation:
@@ -401,8 +386,6 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.Source.mutate(ctx, m)
 	case *TaskMutation:
 		return c.Task.mutate(ctx, m)
-	case *TaskItemMutation:
-		return c.TaskItem.mutate(ctx, m)
 	case *TeamMutation:
 		return c.Team.mutate(ctx, m)
 	case *TermMutation:
@@ -417,139 +400,6 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.WorkRun.mutate(ctx, m)
 	default:
 		return nil, fmt.Errorf("ent: unknown mutation type %T", m)
-	}
-}
-
-// AnalysisRunClient is a client for the AnalysisRun schema.
-type AnalysisRunClient struct {
-	config
-}
-
-// NewAnalysisRunClient returns a client for the AnalysisRun from the given config.
-func NewAnalysisRunClient(c config) *AnalysisRunClient {
-	return &AnalysisRunClient{config: c}
-}
-
-// Use adds a list of mutation hooks to the hooks stack.
-// A call to `Use(f, g, h)` equals to `analysisrun.Hooks(f(g(h())))`.
-func (c *AnalysisRunClient) Use(hooks ...Hook) {
-	c.hooks.AnalysisRun = append(c.hooks.AnalysisRun, hooks...)
-}
-
-// Intercept adds a list of query interceptors to the interceptors stack.
-// A call to `Intercept(f, g, h)` equals to `analysisrun.Intercept(f(g(h())))`.
-func (c *AnalysisRunClient) Intercept(interceptors ...Interceptor) {
-	c.inters.AnalysisRun = append(c.inters.AnalysisRun, interceptors...)
-}
-
-// Create returns a builder for creating a AnalysisRun entity.
-func (c *AnalysisRunClient) Create() *AnalysisRunCreate {
-	mutation := newAnalysisRunMutation(c.config, OpCreate)
-	return &AnalysisRunCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// CreateBulk returns a builder for creating a bulk of AnalysisRun entities.
-func (c *AnalysisRunClient) CreateBulk(builders ...*AnalysisRunCreate) *AnalysisRunCreateBulk {
-	return &AnalysisRunCreateBulk{config: c.config, builders: builders}
-}
-
-// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
-// a builder and applies setFunc on it.
-func (c *AnalysisRunClient) MapCreateBulk(slice any, setFunc func(*AnalysisRunCreate, int)) *AnalysisRunCreateBulk {
-	rv := reflect.ValueOf(slice)
-	if rv.Kind() != reflect.Slice {
-		return &AnalysisRunCreateBulk{err: fmt.Errorf("calling to AnalysisRunClient.MapCreateBulk with wrong type %T, need slice", slice)}
-	}
-	builders := make([]*AnalysisRunCreate, rv.Len())
-	for i := 0; i < rv.Len(); i++ {
-		builders[i] = c.Create()
-		setFunc(builders[i], i)
-	}
-	return &AnalysisRunCreateBulk{config: c.config, builders: builders}
-}
-
-// Update returns an update builder for AnalysisRun.
-func (c *AnalysisRunClient) Update() *AnalysisRunUpdate {
-	mutation := newAnalysisRunMutation(c.config, OpUpdate)
-	return &AnalysisRunUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOne returns an update builder for the given entity.
-func (c *AnalysisRunClient) UpdateOne(_m *AnalysisRun) *AnalysisRunUpdateOne {
-	mutation := newAnalysisRunMutation(c.config, OpUpdateOne, withAnalysisRun(_m))
-	return &AnalysisRunUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOneID returns an update builder for the given id.
-func (c *AnalysisRunClient) UpdateOneID(id int64) *AnalysisRunUpdateOne {
-	mutation := newAnalysisRunMutation(c.config, OpUpdateOne, withAnalysisRunID(id))
-	return &AnalysisRunUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// Delete returns a delete builder for AnalysisRun.
-func (c *AnalysisRunClient) Delete() *AnalysisRunDelete {
-	mutation := newAnalysisRunMutation(c.config, OpDelete)
-	return &AnalysisRunDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// DeleteOne returns a builder for deleting the given entity.
-func (c *AnalysisRunClient) DeleteOne(_m *AnalysisRun) *AnalysisRunDeleteOne {
-	return c.DeleteOneID(_m.ID)
-}
-
-// DeleteOneID returns a builder for deleting the given entity by its id.
-func (c *AnalysisRunClient) DeleteOneID(id int64) *AnalysisRunDeleteOne {
-	builder := c.Delete().Where(analysisrun.ID(id))
-	builder.mutation.id = &id
-	builder.mutation.op = OpDeleteOne
-	return &AnalysisRunDeleteOne{builder}
-}
-
-// Query returns a query builder for AnalysisRun.
-func (c *AnalysisRunClient) Query() *AnalysisRunQuery {
-	return &AnalysisRunQuery{
-		config: c.config,
-		ctx:    &QueryContext{Type: TypeAnalysisRun},
-		inters: c.Interceptors(),
-	}
-}
-
-// Get returns a AnalysisRun entity by its id.
-func (c *AnalysisRunClient) Get(ctx context.Context, id int64) (*AnalysisRun, error) {
-	return c.Query().Where(analysisrun.ID(id)).Only(ctx)
-}
-
-// GetX is like Get, but panics if an error occurs.
-func (c *AnalysisRunClient) GetX(ctx context.Context, id int64) *AnalysisRun {
-	obj, err := c.Get(ctx, id)
-	if err != nil {
-		panic(err)
-	}
-	return obj
-}
-
-// Hooks returns the client hooks.
-func (c *AnalysisRunClient) Hooks() []Hook {
-	return c.hooks.AnalysisRun
-}
-
-// Interceptors returns the client interceptors.
-func (c *AnalysisRunClient) Interceptors() []Interceptor {
-	return c.inters.AnalysisRun
-}
-
-func (c *AnalysisRunClient) mutate(ctx context.Context, m *AnalysisRunMutation) (Value, error) {
-	switch m.Op() {
-	case OpCreate:
-		return (&AnalysisRunCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpUpdate:
-		return (&AnalysisRunUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpUpdateOne:
-		return (&AnalysisRunUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpDelete, OpDeleteOne:
-		return (&AnalysisRunDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
-	default:
-		return nil, fmt.Errorf("ent: unknown AnalysisRun mutation op: %q", m.Op())
 	}
 }
 
@@ -2449,139 +2299,6 @@ func (c *TaskClient) mutate(ctx context.Context, m *TaskMutation) (Value, error)
 	}
 }
 
-// TaskItemClient is a client for the TaskItem schema.
-type TaskItemClient struct {
-	config
-}
-
-// NewTaskItemClient returns a client for the TaskItem from the given config.
-func NewTaskItemClient(c config) *TaskItemClient {
-	return &TaskItemClient{config: c}
-}
-
-// Use adds a list of mutation hooks to the hooks stack.
-// A call to `Use(f, g, h)` equals to `taskitem.Hooks(f(g(h())))`.
-func (c *TaskItemClient) Use(hooks ...Hook) {
-	c.hooks.TaskItem = append(c.hooks.TaskItem, hooks...)
-}
-
-// Intercept adds a list of query interceptors to the interceptors stack.
-// A call to `Intercept(f, g, h)` equals to `taskitem.Intercept(f(g(h())))`.
-func (c *TaskItemClient) Intercept(interceptors ...Interceptor) {
-	c.inters.TaskItem = append(c.inters.TaskItem, interceptors...)
-}
-
-// Create returns a builder for creating a TaskItem entity.
-func (c *TaskItemClient) Create() *TaskItemCreate {
-	mutation := newTaskItemMutation(c.config, OpCreate)
-	return &TaskItemCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// CreateBulk returns a builder for creating a bulk of TaskItem entities.
-func (c *TaskItemClient) CreateBulk(builders ...*TaskItemCreate) *TaskItemCreateBulk {
-	return &TaskItemCreateBulk{config: c.config, builders: builders}
-}
-
-// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
-// a builder and applies setFunc on it.
-func (c *TaskItemClient) MapCreateBulk(slice any, setFunc func(*TaskItemCreate, int)) *TaskItemCreateBulk {
-	rv := reflect.ValueOf(slice)
-	if rv.Kind() != reflect.Slice {
-		return &TaskItemCreateBulk{err: fmt.Errorf("calling to TaskItemClient.MapCreateBulk with wrong type %T, need slice", slice)}
-	}
-	builders := make([]*TaskItemCreate, rv.Len())
-	for i := 0; i < rv.Len(); i++ {
-		builders[i] = c.Create()
-		setFunc(builders[i], i)
-	}
-	return &TaskItemCreateBulk{config: c.config, builders: builders}
-}
-
-// Update returns an update builder for TaskItem.
-func (c *TaskItemClient) Update() *TaskItemUpdate {
-	mutation := newTaskItemMutation(c.config, OpUpdate)
-	return &TaskItemUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOne returns an update builder for the given entity.
-func (c *TaskItemClient) UpdateOne(_m *TaskItem) *TaskItemUpdateOne {
-	mutation := newTaskItemMutation(c.config, OpUpdateOne, withTaskItem(_m))
-	return &TaskItemUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOneID returns an update builder for the given id.
-func (c *TaskItemClient) UpdateOneID(id int64) *TaskItemUpdateOne {
-	mutation := newTaskItemMutation(c.config, OpUpdateOne, withTaskItemID(id))
-	return &TaskItemUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// Delete returns a delete builder for TaskItem.
-func (c *TaskItemClient) Delete() *TaskItemDelete {
-	mutation := newTaskItemMutation(c.config, OpDelete)
-	return &TaskItemDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// DeleteOne returns a builder for deleting the given entity.
-func (c *TaskItemClient) DeleteOne(_m *TaskItem) *TaskItemDeleteOne {
-	return c.DeleteOneID(_m.ID)
-}
-
-// DeleteOneID returns a builder for deleting the given entity by its id.
-func (c *TaskItemClient) DeleteOneID(id int64) *TaskItemDeleteOne {
-	builder := c.Delete().Where(taskitem.ID(id))
-	builder.mutation.id = &id
-	builder.mutation.op = OpDeleteOne
-	return &TaskItemDeleteOne{builder}
-}
-
-// Query returns a query builder for TaskItem.
-func (c *TaskItemClient) Query() *TaskItemQuery {
-	return &TaskItemQuery{
-		config: c.config,
-		ctx:    &QueryContext{Type: TypeTaskItem},
-		inters: c.Interceptors(),
-	}
-}
-
-// Get returns a TaskItem entity by its id.
-func (c *TaskItemClient) Get(ctx context.Context, id int64) (*TaskItem, error) {
-	return c.Query().Where(taskitem.ID(id)).Only(ctx)
-}
-
-// GetX is like Get, but panics if an error occurs.
-func (c *TaskItemClient) GetX(ctx context.Context, id int64) *TaskItem {
-	obj, err := c.Get(ctx, id)
-	if err != nil {
-		panic(err)
-	}
-	return obj
-}
-
-// Hooks returns the client hooks.
-func (c *TaskItemClient) Hooks() []Hook {
-	return c.hooks.TaskItem
-}
-
-// Interceptors returns the client interceptors.
-func (c *TaskItemClient) Interceptors() []Interceptor {
-	return c.inters.TaskItem
-}
-
-func (c *TaskItemClient) mutate(ctx context.Context, m *TaskItemMutation) (Value, error) {
-	switch m.Op() {
-	case OpCreate:
-		return (&TaskItemCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpUpdate:
-		return (&TaskItemUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpUpdateOne:
-		return (&TaskItemUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpDelete, OpDeleteOne:
-		return (&TaskItemDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
-	default:
-		return nil, fmt.Errorf("ent: unknown TaskItem mutation op: %q", m.Op())
-	}
-}
-
 // TeamClient is a client for the Team schema.
 type TeamClient struct {
 	config
@@ -3413,16 +3130,15 @@ func (c *WorkRunClient) mutate(ctx context.Context, m *WorkRunMutation) (Value, 
 // hooks and interceptors per client, for fast access.
 type (
 	hooks struct {
-		AnalysisRun, Asset, Comment, ExportRun, Membership, MembershipRequest, Page,
-		Project, ProjectSet, Proof, Role, Source, Task, TaskItem, Team, Term, TermBase,
-		Translation, User, WorkRun []ent.Hook
+		Asset, Comment, ExportRun, Membership, MembershipRequest, Page, Project,
+		ProjectSet, Proof, Role, Source, Task, Team, Term, TermBase, Translation, User,
+		WorkRun []ent.Hook
 	}
 	inters struct {
-		AnalysisRun, Asset, Comment, CommentDetail, CurrentProof, CurrentTerm,
-		CurrentTranslation, ExportRun, Membership, MembershipRequest,
-		MembershipRequestDetail, Page, Project, ProjectDetail, ProjectSet,
-		ProjectUserEdit, Proof, Role, RoleDetail, RolePermission, Source, SourceDetail,
-		Task, TaskItem, Team, Term, TermBase, TermBaseDetail, Translation, User,
-		WorkRun []ent.Interceptor
+		Asset, Comment, CommentDetail, CurrentProof, CurrentTerm, CurrentTranslation,
+		ExportRun, Membership, MembershipRequest, MembershipRequestDetail, Page,
+		Project, ProjectDetail, ProjectSet, ProjectUserEdit, Proof, Role, RoleDetail,
+		RolePermission, Source, SourceDetail, Task, Team, Term, TermBase,
+		TermBaseDetail, Translation, User, WorkRun []ent.Interceptor
 	}
 )

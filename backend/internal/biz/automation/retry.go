@@ -16,25 +16,11 @@ func (s *Service) RetryAnalysisBatch(ctx context.Context, actor biz.Actor, ids [
 		return nil, 0, &biz.Error{Code: biz.CodeInvalid, Message: "Invalid retry request"}
 	}
 	err := s.repository.Within(ctx, func(w Writer) error {
-		first, err := w.LockAnalysis(ctx, ids[0])
-		if err != nil {
-			return err
-		}
-		if record.Scope == "" {
-			record.Scope = first.Scope
-			if record.Scope == "" {
-				record.Scope = "page"
-			}
-			record.ProjectID = first.ProjectID
-			if record.Scope == "page" {
-				record.PageID = first.PageID
-			}
-		}
-		record.Kind, record.ActorID, record.Mode = tasks.KindAnalysis, actor.ID, "text"
-		record.RetryCount = first.RetryCount + 1
+		record.Kind, record.ActorID = tasks.KindAnalysis, actor.ID
+		var projectID int64
 		out = make([]int64, 0, len(ids))
 		targets := make([]tasks.Target, 0, len(ids))
-		for _, id := range ids {
+		for i, id := range ids {
 			current, err := w.LockAnalysis(ctx, id)
 			if err != nil {
 				return err
@@ -42,7 +28,20 @@ func (s *Service) RetryAnalysisBatch(ctx context.Context, actor biz.Actor, ids [
 			if err = current.Base.CheckRetry(actor); err != nil {
 				return err
 			}
-			if current.ProjectID != first.ProjectID {
+			if i == 0 {
+				projectID = current.ProjectID
+				if record.Scope == "" {
+					record.Scope = current.Scope
+					if record.Scope == "" {
+						record.Scope = "page"
+					}
+					record.ProjectID = current.ProjectID
+					if record.Scope == "page" {
+						record.PageID = current.PageID
+					}
+				}
+				record.RetryCount = current.RetryCount + 1
+			} else if current.ProjectID != projectID {
 				return &biz.Error{Code: biz.CodeInvalid, Message: "Retry batch cannot mix inputs"}
 			}
 			// The locked page is authoritative; no separate page-list read is needed.
@@ -56,8 +55,7 @@ func (s *Service) RetryAnalysisBatch(ctx context.Context, actor biz.Actor, ids [
 			if err = validateAnalysisPage(state); err != nil {
 				return err
 			}
-			current.InitiatedBy, current.Mode = actor.ID, "text"
-			value, err := w.ChangeAnalysis(ctx, current, true)
+			value, err := w.CreateAnalysis(ctx, current.ProjectID, current.PageID, actor.ID, current.RetryCount+1)
 			if err != nil {
 				return err
 			}
@@ -68,6 +66,7 @@ func (s *Service) RetryAnalysisBatch(ctx context.Context, actor biz.Actor, ids [
 			}
 		}
 		record.Targets = targets
+		var err error
 		groupID, err = w.RecordWorkRun(ctx, record)
 		return err
 	})
@@ -81,29 +80,11 @@ func (s *Service) RetryPrefillBatch(ctx context.Context, actor biz.Actor, ids []
 		return nil, 0, &biz.Error{Code: biz.CodeInvalid, Message: "Invalid retry request"}
 	}
 	err := s.repository.Within(ctx, func(w Writer) error {
-		first, err := w.LockTask(ctx, ids[0])
-		if err != nil {
-			return err
-		}
-		if record.Scope == "" {
-			record.Scope = first.Scope
-			if record.Scope == "" {
-				record.Scope = "page"
-			}
-			record.ProjectID = first.ProjectID
-			if record.Scope == "page" {
-				page, err := w.LockPage(ctx, first.PageID)
-				if err != nil {
-					return err
-				}
-				record.PageID = page.Page.ID
-			}
-		}
 		record.Kind, record.ActorID = tasks.KindPrefill, actor.ID
-		record.RetryCount = first.RetryCount + 1
+		var projectID int64
 		out = []int64{}
 		targets := make([]tasks.Target, 0, len(ids))
-		for _, id := range ids {
+		for i, id := range ids {
 			current, err := w.LockTask(ctx, id)
 			if err != nil {
 				return err
@@ -111,7 +92,20 @@ func (s *Service) RetryPrefillBatch(ctx context.Context, actor biz.Actor, ids []
 			if err = current.Base.CheckRetry(actor); err != nil {
 				return err
 			}
-			if current.ProjectID != first.ProjectID {
+			if i == 0 {
+				projectID = current.ProjectID
+				if record.Scope == "" {
+					record.Scope = current.Scope
+					if record.Scope == "" {
+						record.Scope = "page"
+					}
+					record.ProjectID = current.ProjectID
+					if record.Scope == "page" {
+						record.PageID = current.PageID
+					}
+				}
+				record.RetryCount = current.RetryCount + 1
+			} else if current.ProjectID != projectID {
 				return &biz.Error{Code: biz.CodeInvalid, Message: "Retry batch cannot cross projects"}
 			}
 			page, err := w.LockPage(ctx, current.PageID)
@@ -121,8 +115,7 @@ func (s *Service) RetryPrefillBatch(ctx context.Context, actor biz.Actor, ids []
 			if err = page.Writable(); err != nil {
 				return err
 			}
-			current.InitiatedBy = actor.ID
-			value, err := w.RetryTask(ctx, current)
+			value, err := w.CreateTask(ctx, current.ProjectID, current.PageID, actor.ID, current.RetryCount+1)
 			if err != nil {
 				return err
 			}
@@ -133,6 +126,7 @@ func (s *Service) RetryPrefillBatch(ctx context.Context, actor biz.Actor, ids []
 			}
 		}
 		record.Targets = targets
+		var err error
 		groupID, err = w.RecordWorkRun(ctx, record)
 		return err
 	})

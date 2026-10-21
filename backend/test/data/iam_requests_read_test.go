@@ -45,10 +45,6 @@ func verifyRequestRead(t *testing.T, ctx context.Context, pool *pgxpool.Pool, fi
 	if err != nil || info.ID != team || info.Kind != "team" || info.Name != "request host" || info.Policy != "approval" {
 		t.Fatal("join preview lost the actual team's name or default policy", info, err)
 	}
-	settings, err := service.Settings(ctx, teamScope)
-	if err != nil || settings.Version < 1 || settings.Policy != "approval" || settings.Scope != teamScope {
-		t.Fatal("team join policy not read from the team row", err)
-	}
 	exec(`UPDATE team SET join_policy='closed', version=version+1 WHERE id=$1`, team)
 	info, err = service.JoinInfo(ctx, teamScope)
 	if err != nil || info.Policy != "closed" || info.Name != "request host" {

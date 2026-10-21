@@ -175,7 +175,7 @@ func TestOriginalExtractionAdmissionRejectsRemovedModesAndNormalizesDefault(t *t
 		s, _ := NewService(f, f, f, nil)
 		call, err := s.Analyze(context.Background(), Admission{Actor: biz.Actor{ID: 9}, CanEditSource: true}, 1, AnalyzeArguments{PageID: 1, Mode: mode})
 		if mode == "" || mode == "text" {
-			if err != nil || call.Mode != "text" || len(f.groups) != 1 || f.groups[0].Mode != "text" {
+			if err != nil || call.Mode != "text" || len(f.groups) != 1 {
 				t.Fatal("default was not normalized", call, f.groups, err)
 			}
 		} else if err == nil || len(f.groups) != 0 || f.taskJobs != 0 {

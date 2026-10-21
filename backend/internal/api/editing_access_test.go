@@ -53,7 +53,7 @@ func TestEditingEntryAuthorizesRealScopeOnceAndStopsForeignWrites(t *testing.T) 
 		t.Fatal(err)
 	}
 	repository := &commandRepository{
-		pair:    editing.Pair{Source: editing.SourceState{ID: owned, ProjectID: int64(3815190654)}},
+		page:    editing.SourcePage{Source: editing.Source{ID: owned, ProjectID: int64(3815190654)}},
 		records: []editing.Translation{{ID: 41, SourceID: owned, Content: "accepted"}},
 	}
 	service, err := editing.NewService(repository)
@@ -75,7 +75,7 @@ func TestEditingEntryAuthorizesRealScopeOnceAndStopsForeignWrites(t *testing.T) 
 		return recorder
 	}
 	response := request(owned)
-	if response.Code != 200 || fixture.reads != 1 || len(repository.records) != 2 || repository.pair.Current.Content != "accepted" {
+	if response.Code != 200 || fixture.reads != 1 || len(repository.records) != 2 || repository.page.Source.Translation.Content != "accepted" {
 		t.Fatalf("entry authorization did not execute once: %d reads=%d %s", response.Code, fixture.reads, response.Body.String())
 	}
 	response = request(foreign)

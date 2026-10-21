@@ -29,6 +29,15 @@ var _ iam.RequestCommands = (*RequestRepository)(nil)
 
 func (w *requestWriter) Now() time.Time { return w.now }
 
+// JoinPolicy reads the team's current policy under the same lock as joining.
+func (w *requestWriter) JoinPolicy(ctx context.Context) (string, error) {
+	row, err := postgres.ORM(w.tx).Team.Query().Where(team.IDEQ(w.scope.ID)).Select(team.FieldJoinPolicy).ForUpdate().Only(ctx)
+	if err != nil {
+		return "", err
+	}
+	return row.JoinPolicy, nil
+}
+
 // DefaultReaderRole binds application acceptance to this team's ordinary reader preset.
 func (w *requestWriter) DefaultReaderRole(ctx context.Context) (iam.Role, error) {
 	row, err := postgres.ORM(w.tx).RoleDetail.Query().
@@ -37,22 +46,6 @@ func (w *requestWriter) DefaultReaderRole(ctx context.Context) (iam.Role, error)
 		return iam.Role{}, err
 	}
 	return roleValue(row), nil
-}
-
-// requestSettings reads the team's policy on any handle. The team row is the single source of
-// truth, so its ordinary version is the join settings version.
-func requestSettings(ctx context.Context, db postgres.DBTX, scope iam.Scope) (iam.JoinSettings, error) {
-	if err := iam.ValidateJoinScope(scope); err != nil {
-		return iam.JoinSettings{}, err
-	}
-	row, err := postgres.ORM(db).Team.Query().
-		Where(team.IDEQ(scope.ID)).
-		Select(team.FieldJoinPolicy, team.FieldVersion).
-		Only(ctx)
-	if err != nil {
-		return iam.JoinSettings{}, err
-	}
-	return iam.JoinSettings{Scope: scope, Policy: row.JoinPolicy, Version: row.Version}, nil
 }
 
 // readRequest reads the public detail of one team request on any handle.
@@ -86,28 +79,6 @@ func (r *RequestRepository) WithinRequest(ctx context.Context, scope iam.Scope, 
 			now:              postgres.Time(nowMillis),
 		})
 	}))
-}
-
-// Settings reads the current policy inside the transaction.
-func (w *requestWriter) Settings(ctx context.Context) (iam.JoinSettings, error) {
-	row, err := postgres.ORM(w.tx).Team.Query().Where(team.IDEQ(w.scope.ID)).ForUpdate().Only(ctx)
-	if err != nil {
-		return iam.JoinSettings{}, err
-	}
-	return iam.JoinSettings{Scope: w.scope, Policy: row.JoinPolicy, Version: row.Version}, nil
-}
-
-// StoreSettings advances the team's own policy and version. One row is the only source of truth;
-// there is no separate settings identity to create.
-func (w *requestWriter) StoreSettings(ctx context.Context, value iam.JoinSettings) (iam.JoinSettings, error) {
-	row, err := postgres.ORM(w.tx).Team.UpdateOneID(w.scope.ID).
-		SetJoinPolicy(value.Policy).
-		AddVersion(1).
-		Save(ctx)
-	if err != nil {
-		return iam.JoinSettings{}, err
-	}
-	return iam.JoinSettings{Scope: w.scope, Policy: row.JoinPolicy, Version: row.Version}, nil
 }
 
 // Subject reads the public state of one account; credentials are never selected.
@@ -153,18 +124,16 @@ func (w *requestWriter) Request(ctx context.Context, id int64) (iam.MembershipRe
 	return readRequest(ctx, w.tx, id)
 }
 
-// Create stores one pending request. The transaction's database-clock millisecond reading stamps
-// the request and its fourteen-day window, and a second pending request for the same account is
-// reported as its own reason. No creator name is copied: the detail view reads the creator's
-// current account name.
-func (w *requestWriter) Create(ctx context.Context, kind string, userID int64, createdBy int64, roleID *int64) (iam.MembershipRequest, error) {
+// Create stores the request prepared by IAM in the locked scope. A second pending request for the
+// same account is reported as its own reason; names remain references to current account data.
+func (w *requestWriter) Create(ctx context.Context, value iam.MembershipRequest) (iam.MembershipRequest, error) {
 	id, err := postgres.NextID(ctx, w.tx)
 	if err != nil {
 		return iam.MembershipRequest{}, err
 	}
 	role := any(nil)
-	if roleID != nil {
-		role = *roleID
+	if value.RoleID != nil {
+		role = *value.RoleID
 	}
 	insert := entsql.Dialect(dialect.Postgres).Insert(membershiprequest.Table).
 		Columns(
@@ -173,9 +142,8 @@ func (w *requestWriter) Create(ctx context.Context, kind string, userID int64, c
 			membershiprequest.FieldRoleID, membershiprequest.FieldStatus, membershiprequest.FieldCreatedAt,
 			membershiprequest.FieldExpiresAt,
 		)
-	// Both boundaries come from the same stored millisecond so the window is exactly fourteen days.
-	insert.Values(id, kind, w.scope.ID, userID, createdBy, role, "pending",
-		w.now.UnixMilli(), w.now.Add(14*24*time.Hour).UnixMilli())
+	insert.Values(id, value.Kind, w.scope.ID, value.UserID, value.CreatedBy, role, value.Status,
+		value.CreatedAt.UnixMilli(), value.ExpiresAt.UnixMilli())
 	if _, err := postgres.EntExec(ctx, w.tx, insert); err != nil {
 		if postgres.UniqueViolation(err) {
 			return iam.MembershipRequest{}, &biz.Error{Code: biz.CodeConflict, Reason: "pending_request_exists", Cause: err, Message: "A pending request already exists for this account"}

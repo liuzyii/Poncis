@@ -5,7 +5,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"poncis/backend/internal/biz"
 	"poncis/backend/internal/biz/editing"
 	"poncis/backend/internal/data/postgres"
 	entmodel "poncis/backend/internal/data/postgres/ent"
@@ -77,15 +76,4 @@ func (w *PageLocks) LockPage(ctx context.Context, pageID int64) (editing.PageSta
 		return editing.PageState{}, err
 	}
 	return editing.PageState{Page: PageValue(row), ProjectArchived: archived}, nil
-}
-
-func (w *PageLocks) RequireWritableProject(ctx context.Context, projectID int64) error {
-	archived, err := w.LockProject(ctx, projectID)
-	if err != nil {
-		return err
-	}
-	if archived {
-		return &biz.Error{Code: biz.CodeConflict, Message: "Project is archived"}
-	}
-	return nil
 }

@@ -15,7 +15,6 @@ import (
 
 type requestEntryReader struct {
 	previewReads int
-	settingReads int
 	listReads    int
 	viewer       int64
 	scope        iam.Scope
@@ -24,10 +23,6 @@ type requestEntryReader struct {
 func (r *requestEntryReader) JoinInfo(_ context.Context, scope iam.Scope) (iam.JoinInfo, error) {
 	r.previewReads++
 	return iam.JoinInfo{ID: scope.ID, Kind: scope.Kind, Name: "host", Policy: "closed"}, nil
-}
-func (r *requestEntryReader) Settings(_ context.Context, scope iam.Scope) (iam.JoinSettings, error) {
-	r.settingReads++
-	return iam.JoinSettings{Scope: scope, Policy: "closed"}, nil
 }
 func (r *requestEntryReader) Inbox(_ context.Context, viewer int64, page biz.Page) ([]iam.MembershipRequest, error) {
 	r.listReads++
@@ -97,20 +92,10 @@ func TestRequestReadsHTTPKeepsTeamPreviewAndOwnInbox(t *testing.T) {
 	}
 	preview := request("/api/teams/" + strconv.FormatInt(host, 10) + "/join-info")
 	var info map[string]any
-	if preview.Code != 200 || json.Unmarshal(preview.Body.Bytes(), &info) != nil || len(info) != 4 || grants.grants != 0 || r.previewReads != 1 || r.settingReads != 0 {
+	if preview.Code != 200 || json.Unmarshal(preview.Body.Bytes(), &info) != nil || len(info) != 4 || grants.grants != 0 || r.previewReads != 1 {
 		t.Fatal("ordinary preview acquired membership requirements or lost its policy", preview.Code, preview.Body.String())
 	}
-	grants.active = true
-	before := r.settingReads
-	if settings := request("/api/teams/" + strconv.FormatInt(host, 10) + "/join-settings"); settings.Code != 403 || r.settingReads != before {
-		t.Fatal("join settings lost ReadProject gate")
-	}
-	grants.read = true
-	settings := request("/api/teams/" + strconv.FormatInt(host, 10) + "/join-settings")
-	var setting map[string]any
-	if settings.Code != 200 || json.Unmarshal(settings.Body.Bytes(), &setting) != nil || len(setting) != 3 || setting["version"] != float64(0) || setting["team_id"] != strconv.FormatInt(host, 10) || setting["policy"] != "closed" {
-		t.Fatal("default settings protocol changed", settings.Code, settings.Body.String())
-	}
+	grants.active, grants.read = true, true
 	if list := request("/api/teams/" + strconv.FormatInt(host, 10) + "/membership-requests"); list.Code != 403 || r.listReads != 0 {
 		t.Fatal("ordinary reader saw management inbox")
 	}

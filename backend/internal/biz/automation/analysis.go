@@ -42,7 +42,7 @@ func (s *Service) Analyze(ctx context.Context, admission Admission, fileID int64
 			return err
 		}
 		taskID = call.ID
-		_, err = w.RecordWorkRun(ctx, tasks.Record{Kind: tasks.KindAnalysis, Scope: "page", Mode: in.Mode,
+		_, err = w.RecordWorkRun(ctx, tasks.Record{Kind: tasks.KindAnalysis, Scope: "page",
 			ProjectID: node.ProjectID, PageID: fileID, ActorID: admission.Actor.ID,
 			Targets: []tasks.Target{{TaskID: taskID, ProjectID: node.ProjectID, PageID: fileID, Name: node.DisplayName}}})
 		if err != nil {
@@ -102,7 +102,7 @@ func (s *Service) ChangeAnalysis(ctx context.Context, actor biz.Actor, id int64,
 		if err = current.Base.CheckCancel(actor); err != nil {
 			return err
 		}
-		value, err = w.ChangeAnalysis(ctx, current, false)
+		value, err = w.CancelAnalysis(ctx, current)
 		return err
 	})
 	if err != nil {

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -68,13 +67,13 @@ func (a *API) registerAutomation(g *gin.RouterGroup) {
 	g.POST("/pages/:id/analysis", a.respond(200, a.authorizeAutomationEntry(iam.ResourcePage, iam.Prefill, iam.EditSource), a.startAnalysis))
 	g.POST("/projects/:id/analysis", a.respond(202, a.authorizeAutomationEntry(iam.ResourceProject, iam.Prefill, iam.EditSource), a.startProjectAnalysis))
 	g.GET("/analysis-tasks/:id", a.respond(200, a.authorizeAnalysisTask(iam.ReadPage), a.readAnalysis))
-	g.POST("/analysis-tasks/:id/cancel", a.respond(200, a.authorizeAnalysisTask(iam.Prefill, iam.ReadPage), a.changeAnalysis))
-	g.POST("/analysis-tasks/:id/retry", a.respond(202, a.authorizeAnalysisTask(iam.Prefill, iam.ReadPage, iam.EditSource), a.changeAnalysis))
+	g.POST("/analysis-tasks/:id/cancel", a.respond(200, a.authorizeAnalysisTask(iam.Prefill, iam.ReadPage), a.changeAnalysis(false)))
+	g.POST("/analysis-tasks/:id/retry", a.respond(202, a.authorizeAnalysisTask(iam.Prefill, iam.ReadPage, iam.EditSource), a.changeAnalysis(true)))
 	g.POST("/pages/:id/prefill", a.respond(200, a.authorizeAutomationEntry(iam.ResourcePage, iam.Prefill, iam.EditTranslation), a.startPrefill))
 	g.POST("/projects/:id/prefill", a.respond(202, a.authorizeAutomationEntry(iam.ResourceProject, iam.Prefill, iam.EditTranslation), a.startPrefill))
 	g.GET("/prefill-tasks/:id", a.respond(200, a.authorizePrefillTask(iam.ReadPage), a.readPrefill))
-	g.POST("/prefill-tasks/:id/cancel", a.respond(200, a.authorizePrefillTask(iam.Prefill, iam.ReadPage), a.changePrefill))
-	g.POST("/prefill-tasks/:id/retry", a.respond(202, a.authorizePrefillTask(iam.Prefill, iam.ReadPage, iam.EditTranslation), a.changePrefill))
+	g.POST("/prefill-tasks/:id/cancel", a.respond(200, a.authorizePrefillTask(iam.Prefill, iam.ReadPage), a.changePrefill(false)))
+	g.POST("/prefill-tasks/:id/retry", a.respond(202, a.authorizePrefillTask(iam.Prefill, iam.ReadPage, iam.EditTranslation), a.changePrefill(true)))
 	g.POST("/projects/:id/extract-terms", a.respond(202, a.authorizeAutomationEntry(iam.ResourceProject, iam.ManageProject, ""), a.extractProjectTerms))
 	g.POST("/projects/:id/extracted-terms/apply", a.respond(200, a.authorizeAutomationEntry(iam.ResourceProject, iam.ManageProject, ""), a.applyProjectTerms))
 }
@@ -267,28 +266,24 @@ func (a *API) readAnalysis(c *gin.Context) (any, error) {
 	return analysisDTO(value), nil
 }
 
-// changeAnalysis retries or cancels one recognition call; the path decides which. The original
+// changeAnalysis binds one recognition action at registration. The original
 // receipt's scope decides whether HTTP waits for the result; every retry is queued like its original
 // admission. Reading the old scope avoids trusting a retry row before its group is recorded.
-func (a *API) changeAnalysis(c *gin.Context) (any, error) {
-	retry := strings.HasSuffix(c.FullPath(), "/retry")
-	value, err := a.Automation.ChangeAnalysis(c.Request.Context(), serverActor(c), requestID(c.Param("id")), retry)
-	if err != nil {
-		return nil, err
-	}
-	scope := value.Scope
-	if original, ok := c.Get("automationAnalysis"); ok {
-		if task, ok := original.(automation.AnalysisTask); ok {
-			scope = task.Scope
-		}
-	}
-	if retry && scope == "page" {
-		value, err = a.waitAnalysis(c.Request.Context(), value.ID)
+func (a *API) changeAnalysis(retry bool) endpoint {
+	return func(c *gin.Context) (any, error) {
+		value, err := a.Automation.ChangeAnalysis(c.Request.Context(), serverActor(c), requestID(c.Param("id")), retry)
 		if err != nil {
 			return nil, err
 		}
+		scope := c.MustGet("automationAnalysis").(automation.AnalysisTask).Scope
+		if retry && scope == "page" {
+			value, err = a.waitAnalysis(c.Request.Context(), value.ID)
+			if err != nil {
+				return nil, err
+			}
+		}
+		return analysisDTO(value), nil
 	}
-	return analysisDTO(value), nil
 }
 
 // startPrefill admits one prefill for the resolved chapter, narrowed to the resolved file when the
@@ -341,26 +336,28 @@ func (a *API) readPrefill(c *gin.Context) (any, error) {
 }
 
 // changePrefill retries a failed task or cancels one that is still admitted.
-func (a *API) changePrefill(c *gin.Context) (any, error) {
-	actor := serverActor(c)
-	if strings.HasSuffix(c.FullPath(), "/retry") {
-		value, err := a.Automation.Retry(c.Request.Context(), actor, requestID(c.Param("id")))
-		if err != nil {
-			return nil, err
-		}
-		if value.Scope == "page" {
-			value, err = a.waitPrefill(c.Request.Context(), value.ID)
+func (a *API) changePrefill(retry bool) endpoint {
+	return func(c *gin.Context) (any, error) {
+		actor := serverActor(c)
+		if retry {
+			value, err := a.Automation.Retry(c.Request.Context(), actor, requestID(c.Param("id")))
 			if err != nil {
 				return nil, err
 			}
+			if value.Scope == "page" {
+				value, err = a.waitPrefill(c.Request.Context(), value.ID)
+				if err != nil {
+					return nil, err
+				}
+			}
+			return prefillDTO(value), nil
+		}
+		value, err := a.Automation.Cancel(c.Request.Context(), actor, requestID(c.Param("id")))
+		if err != nil {
+			return nil, err
 		}
 		return prefillDTO(value), nil
 	}
-	value, err := a.Automation.Cancel(c.Request.Context(), actor, requestID(c.Param("id")))
-	if err != nil {
-		return nil, err
-	}
-	return prefillDTO(value), nil
 }
 
 // extractProjectTerms runs the public extraction command for the resolved chapter.

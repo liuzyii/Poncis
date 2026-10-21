@@ -77,9 +77,10 @@ func (w *creatorGrantRequestWriter) Member(context.Context, int64) (*Membership,
 	w.repo.memberReads++
 	return nil, nil
 }
-func (w *creatorGrantRequestWriter) Create(_ context.Context, kind string, userID, actorID int64, roleID *int64) (MembershipRequest, error) {
+func (w *creatorGrantRequestWriter) Create(_ context.Context, value MembershipRequest) (MembershipRequest, error) {
 	w.repo.creates++
-	return MembershipRequest{ID: 40, Kind: kind, UserID: userID, CreatedBy: actorID, RoleID: roleID}, nil
+	value.ID = 40
+	return value, nil
 }
 
 func TestCreatorRoleInvitationAndMemberCommandsNeverWrite(t *testing.T) {

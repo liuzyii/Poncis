@@ -118,8 +118,6 @@ func (r *DeliveryRepository) ListExports(ctx context.Context, q delivery.ExportL
 	taskRow.SetDialect(dialect.Postgres)
 	run := entsql.Table("work_run").As("r")
 	run.SetDialect(dialect.Postgres)
-	item := entsql.Table("task_item").As("i")
-	item.SetDialect(dialect.Postgres)
 	detail := entsql.Table("export_run").As("e")
 	detail.SetDialect(dialect.Postgres)
 	chapter := entsql.Table(projectdetail.Table).As("p")
@@ -132,7 +130,7 @@ func (r *DeliveryRepository) ListExports(ctx context.Context, q delivery.ExportL
 	query.From(taskRow)
 	query.AppendSelect(taskRow.C(task.FieldID), taskRow.C(task.FieldStorageBytes))
 	query.AppendSelectAs(run.C("project_id"), "project_id")
-	query.AppendSelectAs(item.C("page_id"), "scope_page_id")
+	query.AppendSelectAs(taskRow.C(task.FieldPageID), "scope_page_id")
 	query.AppendSelect(detail.C("mode"), detail.C("format"), detail.C("artifact_asset_id"))
 	query.AppendSelect(taskRow.C(task.FieldStatus), run.C("retry_count"))
 	query.AppendSelectAs(run.C("initiated_by"), "created_by")
@@ -145,7 +143,6 @@ func (r *DeliveryRepository) ListExports(ctx context.Context, q delivery.ExportL
 	query.AppendSelectAs(artifact.C(asset.FieldStatus), "asset_status")
 	query.AppendSelect(artifact.C(asset.FieldAccessState))
 	query.Join(run).On(taskRow.C(task.FieldRunID), run.C("id"))
-	query.Join(item).On(item.C("task_id"), taskRow.C(task.FieldID))
 	query.Join(detail).On(detail.C("run_id"), run.C("id"))
 	query.Join(chapter).On(run.C("project_id"), chapter.C(projectdetail.FieldID))
 	query.Join(account).On(run.C("initiated_by"), account.C(user.FieldID))
@@ -218,8 +215,8 @@ func (w *exportWriter) RemoveExportArtifact(ctx context.Context, task delivery.E
 	return w.EnqueueExportCleanup(ctx, task.ID, assetValue(row).Location)
 }
 
-// The caller holds the project lock, so concurrent successful tasks cannot both retain a sixth file.
-func (w *exportWriter) pruneExportArtifacts(ctx context.Context, projectID int64) error {
+// The caller chooses the retention count while holding the project lock.
+func (w *exportWriter) RetainExportArtifacts(ctx context.Context, projectID int64, keep int) error {
 	taskRow := entsql.Table(task.Table).As("t")
 	taskRow.SetDialect(dialect.Postgres)
 	run := entsql.Table("work_run").As("r")
@@ -244,7 +241,7 @@ func (w *exportWriter) pruneExportArtifacts(ctx context.Context, projectID int64
 		entsql.EQ(artifact.C(asset.FieldStatus), "ready"),
 	))
 	query.OrderBy(entsql.Desc(taskRow.C(task.FieldQueuedAt)), entsql.Desc(taskRow.C(task.FieldID)))
-	query.Offset(delivery.ExportArtifactLimit)
+	query.Offset(keep)
 	rows, err := postgres.EntMany[struct {
 		ID int64 `db:"id"`
 	}](ctx, w.tx, query)

@@ -2,6 +2,7 @@ package editing
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"sort"
 	"testing"
@@ -75,9 +76,6 @@ func (w *saveOrderWriter) PageSources(context.Context, int64) ([]Source, error) 
 	sort.Slice(values, func(i, j int) bool { return values[i].Order < values[j].Order })
 	return values, nil
 }
-func (w *saveOrderWriter) LoadSource(_ context.Context, id int64) (SourcePage, error) {
-	return SourcePage{Source: w.sources[id], Kind: "image"}, nil
-}
 func (w *saveOrderWriter) StoreSource(_ context.Context, value Source) (Source, error) {
 	w.sources[value.ID] = value
 	return value, nil
@@ -96,7 +94,12 @@ func (w *saveOrderWriter) SetSourceOrder(_ context.Context, _ int64, ids []int64
 	}
 	return nil
 }
-func (*saveOrderWriter) Notify(context.Context, int64, int64, string) error { return nil }
+func (*saveOrderWriter) Notify(_ context.Context, _, objectID int64, kind string) error {
+	if kind != "page" || objectID != 11 {
+		return errors.New("document command must emit a page invalidation")
+	}
+	return nil
+}
 
 func TestPageSaveSettlesSourceOrdersTogetherAndRejectsUnavailablePositions(t *testing.T) {
 	base := func() *saveOrderRepository {

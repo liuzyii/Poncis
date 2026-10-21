@@ -26,15 +26,14 @@ func (r *decisionEntryReader) Request(context.Context, int64) (iam.MembershipReq
 }
 
 type requestCommandRepository struct {
-	value           iam.MembershipRequest
-	scope           iam.Scope
-	policy          string
-	settingsVersion int64
-	calls           int
-	members         int
-	recipient       int64
-	role            int64
-	closedPending   int
+	value         iam.MembershipRequest
+	scope         iam.Scope
+	policy        string
+	calls         int
+	members       int
+	recipient     int64
+	role          int64
+	closedPending int
 }
 
 func (r *requestCommandRepository) WithinRequest(ctx context.Context, scope iam.Scope, run func(iam.RequestWriter) error) error {
@@ -48,21 +47,11 @@ type requestCommandWriter struct {
 	repo *requestCommandRepository
 }
 
-func (w *requestCommandWriter) Now() time.Time { return time.Date(2026, 10, 10, 0, 0, 0, 0, time.UTC) }
-func (w *requestCommandWriter) Settings(context.Context) (iam.JoinSettings, error) {
-	policy := w.repo.policy
-	if policy == "" {
-		policy = "closed"
-	}
-	return iam.JoinSettings{Scope: w.repo.scope, Policy: policy, Version: w.repo.settingsVersion}, nil
-}
-func (w *requestCommandWriter) StoreSettings(_ context.Context, value iam.JoinSettings) (iam.JoinSettings, error) {
-	value.Version++
-	w.repo.policy, w.repo.settingsVersion = value.Policy, value.Version
+func (w *requestCommandWriter) JoinPolicy(context.Context) (string, error) { return w.repo.policy, nil }
+func (w *requestCommandWriter) Now() time.Time                             { return time.Date(2026, 10, 10, 0, 0, 0, 0, time.UTC) }
+func (w *requestCommandWriter) Create(_ context.Context, value iam.MembershipRequest) (iam.MembershipRequest, error) {
+	value.ID, value.Version = 88, 1
 	return value, nil
-}
-func (w *requestCommandWriter) Create(_ context.Context, kind string, userID, createdBy int64, roleID *int64) (iam.MembershipRequest, error) {
-	return iam.MembershipRequest{ID: 88, Kind: kind, Scope: w.repo.scope, UserID: userID, CreatedBy: createdBy, RoleID: roleID, Status: "pending", Version: 1, ExpiresAt: time.Date(2026, 10, 24, 0, 0, 0, 0, time.UTC)}, nil
 }
 func (w *requestCommandWriter) ClosePendingForMember(context.Context, int64) error {
 	w.repo.closedPending++
@@ -295,18 +284,5 @@ func TestJoinResultAndOpenPolicyHTTP(t *testing.T) {
 	}
 	if repo.members != 1 || repo.role != 33 || repo.closedPending != 1 {
 		t.Fatalf("open join did not grant the reader role and close pending requests: %+v", repo)
-	}
-
-	router, repo = setup("approval")
-	out = request(router, "PUT", "/api/teams/"+strconv.FormatInt(host, 10)+"/join-settings", `{"policy":"open","expected_version":0}`)
-	var settings map[string]any
-	if out.Code != 200 || json.Unmarshal(out.Body.Bytes(), &settings) != nil || settings["policy"] != "open" || settings["version"] != float64(1) || settings["team_id"] != strconv.FormatInt(host, 10) {
-		t.Fatalf("open policy write failed: %d %s", out.Code, out.Body.String())
-	}
-	if _, exists := settings["id"]; exists {
-		t.Fatalf("join settings retained an independent id: %s", out.Body.String())
-	}
-	if repo.policy != "open" || repo.settingsVersion != 1 {
-		t.Fatalf("open policy was not stored on the team: %+v", repo)
 	}
 }

@@ -21,9 +21,8 @@ func TestSavedTranslationListKeepsThePublicContract(t *testing.T) {
 	const account int64 = 2524724415
 	author := int64(1216469057)
 	repo := &commandRepository{
-		page: editing.SourcePage{Source: editing.Source{ID: source, ProjectID: 3815190654, PageID: 2170419830, Raw: "original", Requirement: "required"}, Kind: "image"},
-		pair: editing.Pair{Source: editing.SourceState{ID: source, ProjectID: 3815190654, PageID: 2170419830}, Exists: true,
-			Current: editing.Translation{ID: translation, SourceID: source, Content: "translation", CreatedBy: &author, CreatorName: "编辑署名"}},
+		page: editing.SourcePage{Source: editing.Source{ID: source, ProjectID: 3815190654, PageID: 2170419830, Raw: "original", Requirement: "required",
+			Translation: &editing.Translation{ID: translation, SourceID: source, Content: "translation", CreatedBy: &author, CreatorName: "编辑署名"}}, Kind: "image"},
 		records: []editing.Translation{
 			{ID: translation, SourceID: source, Content: "translation", CreatedBy: &author, CreatorName: "编辑署名"},
 			{ID: translation - 1, SourceID: source, Content: "older translation", CreatedBy: &author},
@@ -52,7 +51,7 @@ func TestSavedTranslationListKeepsThePublicContract(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &records); err != nil || len(records) != 2 || records[0]["content"] != "translation" || records[0]["id"] != strconv.FormatInt(translation, 10) || records[0]["source_id"] != strconv.FormatInt(source, 10) || records[0]["creator_name"] != "编辑署名" {
 		t.Fatalf("saved records lost their order or content: %s", response.Body.String())
 	}
-	repo.pair.Exists = false
+	repo.page.Source.Translation = nil
 	repo.records = nil
 	if response := request(http.MethodGet, "/api/sources/"+strconv.FormatInt(source, 10)+"/translations"); response.Code != 200 || strings.TrimSpace(response.Body.String()) != "[]" {
 		t.Fatal("missing saved texts became null or a fake translation")
@@ -67,8 +66,8 @@ func TestProofRoutesAppendRetainedRecords(t *testing.T) {
 	const account int64 = 2524724415
 	author := int64(77)
 	repo := &commandRepository{
-		page:  editing.SourcePage{Source: editing.Source{ID: source, ProjectID: project, PageID: 1, Raw: "original", Requirement: "required"}, Kind: "image"},
-		proof: editing.ProofPair{Source: editing.SourceState{ID: source, ProjectID: project}, Exists: true, Current: editing.Proof{ID: proofID, ProjectID: project, SourceID: source, Content: "old proof", CreatedBy: &author, CreatorName: "编辑署名"}},
+		page: editing.SourcePage{Source: editing.Source{ID: source, ProjectID: project, PageID: 1, Raw: "original", Requirement: "required",
+			Proof: &editing.Proof{ID: proofID, ProjectID: project, SourceID: source, Content: "old proof", CreatedBy: &author, CreatorName: "编辑署名"}}, Kind: "image"},
 		proofs: []editing.Proof{
 			{ID: proofID, ProjectID: project, SourceID: source, Content: "old proof", CreatedBy: &author, CreatorName: "编辑署名"},
 			{ID: 98, ProjectID: project, SourceID: source, Content: "earlier proof", CreatedBy: &author},

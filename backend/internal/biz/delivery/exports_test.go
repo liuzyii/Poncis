@@ -112,6 +112,9 @@ func (r *exportReceiptFixture) CompleteExport(_ context.Context, _ ExportTask, _
 	r.record.Task.ArtifactAssetID = new(int64(13))
 	return r.record.Task, nil
 }
+func (r *exportReceiptFixture) RetainExportArtifacts(context.Context, int64, int) error {
+	return nil
+}
 func (r *exportReceiptFixture) FailExport(ctx context.Context, _ int64, code string, location ObjectRef) error {
 	r.failureContexts = append(r.failureContexts, ctx)
 	if r.closed {

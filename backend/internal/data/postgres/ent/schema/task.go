@@ -19,5 +19,10 @@ func (Task) Fields() []ent.Field {
 		field.String("status").Default("queued"), field.Int64("storage_bytes").NonNegative().Default(0),
 		field.Int64("queued_at").Optional(), field.Int64("started_at").Optional().Nillable(), field.Int64("finished_at").Optional().Nillable(),
 		field.Int64("run_id").Optional().Nillable(),
+		field.Int("ordinal").Optional().Nillable(),
+		field.Int64("project_id").Optional().Nillable(),
+		field.Int64("page_id").Optional().Nillable(),
+		field.String("display_name").Default(""),
+		field.String("skip_reason").Optional().Nillable(),
 	}
 }

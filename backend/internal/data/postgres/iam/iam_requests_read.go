@@ -78,15 +78,6 @@ func (r *RequestRepository) JoinInfo(ctx context.Context, scope iam.Scope) (iam.
 	return iam.JoinInfo{ID: scope.ID, Kind: scope.Kind, Name: row.Name, Policy: row.JoinPolicy}, nil
 }
 
-// Settings reads the team's current join policy and version.
-func (r *RequestRepository) Settings(ctx context.Context, scope iam.Scope) (iam.JoinSettings, error) {
-	settings, err := requestSettings(ctx, r.db, scope)
-	if err != nil {
-		return iam.JoinSettings{}, postgres.StorageError(err)
-	}
-	return settings, nil
-}
-
 // Inbox lists requests whose subject is the caller: received invitations and their applications.
 // Outgoing team invitations belong exclusively in that team's management list.
 func (r *RequestRepository) Inbox(ctx context.Context, actorID int64, page biz.Page) ([]iam.MembershipRequest, error) {

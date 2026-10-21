@@ -63,9 +63,10 @@ func TestTeamHTTPUsesTrustedCreatorAndKeepsEmptyCurrentTeam(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := &API{Dependencies: Dependencies{Teams: service, Access: access}}
+	actor := iam.Account{ID: actorID}
 	router := gin.New()
 	router.Use(a.security())
-	group := router.Group("/api", func(c *gin.Context) { c.Set("actor", iam.Account{ID: actorID}); c.Next() })
+	group := router.Group("/api", func(c *gin.Context) { c.Set("actor", actor); c.Next() })
 	a.registerTeams(group)
 	request := func(method string, path string, body string) *httptest.ResponseRecorder {
 		t.Helper()
@@ -94,5 +95,12 @@ func TestTeamHTTPUsesTrustedCreatorAndKeepsEmptyCurrentTeam(t *testing.T) {
 	}
 	if out := request("PATCH", "/api/teams/"+strconv.FormatInt(own, 10), `{"name":"forbidden","expected_version":1}`); out.Code != 403 || repo.value.Name != "new" {
 		t.Fatal("read capability granted management")
+	}
+	actor.Admin = true
+	if out := request("PATCH", "/api/teams/"+strconv.FormatInt(own, 10), `{"name":"renamed","join_policy":"open","expected_version":1}`); out.Code != 200 || repo.value.Name != "renamed" || repo.value.JoinPolicy != "open" || repo.value.Version != 2 {
+		t.Fatal("team metadata and joining policy did not share one save", out.Code, out.Body.String(), repo.value)
+	}
+	if out := request("PATCH", "/api/teams/"+strconv.FormatInt(own, 10), `{"join_policy":"invalid","expected_version":2}`); out.Code != 400 || repo.value.Version != 2 {
+		t.Fatal("invalid joining policy changed the team", out.Code, repo.value)
 	}
 }

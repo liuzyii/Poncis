@@ -44,8 +44,8 @@ type exportAPIRepository struct {
 	projectID    int64
 	queued       int
 	removed      int
-	retries      int
-	retryOutput  delivery.ObjectRef
+	created      delivery.ExportRecord
+	nextID       int64
 }
 
 func (r *exportAPIRepository) Export(context.Context, int64) (delivery.ExportRecord, error) {
@@ -94,14 +94,15 @@ func (w *exportAPIWriter) RecordWorkRun(context.Context, tasks.Record) (int64, e
 	return 1, nil
 }
 
-func (w *exportAPIWriter) CreateExport(_ context.Context, projectID, actorID int64, input delivery.ExportInput, output delivery.ObjectRef) (delivery.ExportTask, error) {
+func (w *exportAPIWriter) CreateExport(_ context.Context, projectID, actorID int64, input delivery.ExportInput, output delivery.ObjectRef, retryCount int) (delivery.ExportTask, error) {
 	w.repo.projectID = projectID
 	w.repo.input = input
-	w.repo.record = delivery.ExportRecord{Task: delivery.ExportTask{Base: tasks.Base{ID: exportAPITaskID, ProjectID: projectID, InitiatedBy: actorID, Status: "queued"},
+	w.repo.created = delivery.ExportRecord{Task: delivery.ExportTask{Base: tasks.Base{ID: w.repo.nextID, ProjectID: projectID, InitiatedBy: actorID, Status: "queued", RetryCount: retryCount},
 		ScopePageID: input.ScopePageID,
 		Mode:        input.Mode,
 		Format:      input.Format}, Output: output}
-	return w.repo.record.Task, nil
+	w.repo.nextID++
+	return w.repo.created.Task, nil
 }
 func (w *exportAPIWriter) EnqueueExport(context.Context, int64) error {
 	w.repo.queued++
@@ -148,6 +149,7 @@ func newExportAPI(t *testing.T, actor iam.Account, permission string) (*gin.Engi
 	t.Helper()
 	gin.SetMode(gin.ReleaseMode)
 	repo := &exportAPIRepository{
+		nextID: exportAPITaskID,
 		record: delivery.ExportRecord{Task: delivery.ExportTask{Base: tasks.Base{ID: exportAPITaskID, ProjectID: exportAPIProjectID, InitiatedBy: exportAPIActorID, Status: "succeeded"},
 			ArtifactAssetID: new(exportAPIAssetID)}, Snapshot: delivery.Snapshot{Pages: []delivery.ExportPage{}, Warnings: []delivery.Warning{}}},
 		asset: delivery.Asset{ID: exportAPIAssetID, ProjectID: exportAPIProjectID, Purpose: "export", Name: "作品.zip", Status: "ready", AccessState: "open", Location: delivery.ObjectRef{Path: "private-artifact-path"}},
@@ -365,19 +367,9 @@ func TestExportReaderDownloadsAnotherMembersArtifact(t *testing.T) {
 	}
 }
 
-func (w *exportAPIWriter) RetryExport(_ context.Context, original delivery.ExportRecord, actor int64, output delivery.ObjectRef) (delivery.ExportTask, error) {
-	w.repo.retries++
-	w.repo.retryOutput = output
-	task := original.Task
-	task.ID++
-	task.RetryCount = original.Task.RetryCount + 1
-	task.Status = "queued"
-	task.InitiatedBy = actor
-	task.ArtifactAssetID = nil
-	return task, nil
-}
 func TestExportRetryHTTPAdmitsIndependentOperationWithoutReadingContent(t *testing.T) {
 	router, repo, access, store := newExportAPI(t, iam.Account{ID: exportAPIActorID}, iam.Export)
+	repo.nextID = exportAPITaskID + 1
 	repo.record.Task.Status = "failed"
 	repo.record.Task.Format = "zip"
 	repo.record.Task.Mode = "proofread_only"
@@ -386,7 +378,7 @@ func TestExportRetryHTTPAdmitsIndependentOperationWithoutReadingContent(t *testi
 	repo.record.Snapshot = delivery.Snapshot{Project: delivery.SnapshotProject{ID: 31, Name: "frozen chapter"}, Pages: []delivery.ExportPage{{Path: "frozen.png"}}}
 	repo.record.Output = delivery.ObjectRef{Path: "private-output-of-A"}
 	out := exportAPICall(router, "POST", "/api/exports/"+strconv.FormatInt(exportAPITaskID, 10)+"/retry", "")
-	if out.Code != 202 || repo.retries != 1 || repo.transactions != 1 || repo.record.Task.Status != "failed" || store.signed != 0 {
+	if out.Code != 202 || repo.queued != 1 || repo.transactions != 1 || repo.record.Task.Status != "failed" || store.signed != 0 {
 		t.Fatal("retry did not admit an independent operation or touched storage", out.Code, out.Body.String(), repo)
 	}
 	if access.resolves != 1 || access.grants != 1 || access.resource.ID != exportAPIProjectID {
@@ -399,8 +391,8 @@ func TestExportRetryHTTPAdmitsIndependentOperationWithoutReadingContent(t *testi
 	if task["id"] != strconv.FormatInt(exportAPITaskID+1, 10) || task["retry_count"] != float64(1) || task["status"] != "queued" || task["scope_page_id"] != "71" || task["format"] != "zip" || task["mode"] != "proofread_only" {
 		t.Fatal("retry lost lineage or saved scope", task)
 	}
-	if repo.retryOutput.Path == "" || repo.retryOutput.Path == "private-output-of-A" || !strings.HasPrefix(repo.retryOutput.Path, "private-outputs/") {
-		t.Fatal("retry reused the old output path", repo.retryOutput)
+	if repo.created.Output.Path == "" || repo.created.Output.Path == "private-output-of-A" || !strings.HasPrefix(repo.created.Output.Path, "private-outputs/") {
+		t.Fatal("retry reused the old output path", repo.created.Output)
 	}
 	if repo.record.Snapshot.Project.Name != "frozen chapter" || repo.record.Snapshot.Pages[0].Path != "frozen.png" {
 		t.Fatal("retry mutated the original frozen receipt")
@@ -416,7 +408,7 @@ func TestExportRetryHTTPAdmitsIndependentOperationWithoutReadingContent(t *testi
 		router, repo, _, _ := newExportAPI(t, iam.Account{ID: tc.actor}, tc.permission)
 		repo.record.Task.Status = tc.status
 		out := exportAPICall(router, "POST", "/api/exports/"+strconv.FormatInt(exportAPITaskID, 10)+"/retry", "")
-		if out.Code != tc.want || repo.retries != 0 {
+		if out.Code != tc.want || repo.created.Task.ID != 0 || repo.queued != 0 {
 			t.Fatal("rejected retry reached new attempt", tc, out.Code, out.Body.String())
 		}
 	}

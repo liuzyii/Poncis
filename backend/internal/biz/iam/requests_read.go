@@ -10,11 +10,6 @@ import (
 	"time"
 )
 
-type JoinSettings struct {
-	Scope   Scope
-	Policy  string
-	Version int64
-}
 type JoinInfo struct {
 	ID     int64
 	Kind   string
@@ -41,7 +36,6 @@ type MembershipRequest struct {
 type RequestReader interface {
 	AccountIDByEmail(context.Context, string) (int64, error)
 	JoinInfo(context.Context, Scope) (JoinInfo, error)
-	Settings(context.Context, Scope) (JoinSettings, error)
 	Inbox(context.Context, int64, biz.Page) ([]MembershipRequest, error)
 	ScopeRequests(context.Context, Scope, biz.Page) ([]MembershipRequest, error)
 	Request(context.Context, int64) (MembershipRequest, error)
@@ -90,14 +84,6 @@ func (s *RequestService) ResolveInvitee(ctx context.Context, account string) (in
 		return 0, &biz.Error{Code: biz.CodeInvalid, Message: "Account ID or a valid email required"}
 	}
 	return s.reader.AccountIDByEmail(ctx, account)
-}
-
-// Settings publishes the team row's current join policy and version.
-func (s *RequestService) Settings(ctx context.Context, scope Scope) (JoinSettings, error) {
-	if err := ValidateJoinScope(scope); err != nil {
-		return JoinSettings{}, err
-	}
-	return s.reader.Settings(ctx, scope)
 }
 
 // JoinInfo reads the team's name and join policy as one preview. No membership is required.

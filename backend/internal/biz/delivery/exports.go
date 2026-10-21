@@ -100,15 +100,14 @@ type Artifact struct {
 }
 type ExportWriter interface {
 	AssetReader
-	CreateExport(context.Context, int64, int64, ExportInput, ObjectRef) (ExportTask, error)
-	// RetryExport admits an independent attempt and queues it in this transaction.
-	RetryExport(context.Context, ExportRecord, int64, ObjectRef) (ExportTask, error)
+	CreateExport(context.Context, int64, int64, ExportInput, ObjectRef, int) (ExportTask, error)
 	EnqueueExport(context.Context, int64) error
 	EnqueueExportCleanup(context.Context, int64, ObjectRef) error
 	LockExport(context.Context, int64) (ExportRecord, error)
 	LockProject(context.Context, int64) error
 	CancelExport(context.Context, ExportTask) (ExportTask, error)
 	CompleteExport(context.Context, ExportTask, Artifact) (ExportTask, error)
+	RetainExportArtifacts(context.Context, int64, int) error
 	RemoveExportArtifact(context.Context, ExportTask) error
 }
 type ExportRepository interface {
@@ -170,7 +169,7 @@ func (s *ExportService) Create(ctx context.Context, actor biz.Actor, projectID i
 	}
 	var taskID int64
 	err = s.repository.WithinExport(ctx, actor.ID, func(w ExportWriter) error {
-		task, err := w.CreateExport(ctx, projectID, actor.ID, normalized, s.newOutput(normalized.Format))
+		task, err := w.CreateExport(ctx, projectID, actor.ID, normalized, s.newOutput(normalized.Format), 0)
 		if err != nil {
 			return err
 		}
@@ -203,8 +202,12 @@ func (s *ExportService) Retry(ctx context.Context, actor biz.Actor, id int64) (E
 		if err := original.Task.CheckRetry(actor); err != nil {
 			return err
 		}
-		value, err = w.RetryExport(ctx, original, actor.ID, s.newOutput(original.Task.Format))
-		return err
+		in := ExportInput{ScopePageID: original.Task.ScopePageID, Mode: original.Task.Mode, Format: original.Task.Format}
+		value, err = w.CreateExport(ctx, original.Task.ProjectID, actor.ID, in, s.newOutput(in.Format), original.Task.RetryCount+1)
+		if err != nil {
+			return err
+		}
+		return w.EnqueueExport(ctx, value.ID)
 	})
 	return value, err
 }
@@ -372,8 +375,10 @@ func (s *ExportService) run(ctx context.Context, id int64) error {
 		if err = checkOriginalAccess(ctx, w, snapshot, task.Format); err != nil {
 			return err
 		}
-		_, err = w.CompleteExport(ctx, current.Task, artifact)
-		return err
+		if _, err = w.CompleteExport(ctx, current.Task, artifact); err != nil {
+			return err
+		}
+		return w.RetainExportArtifacts(ctx, task.ProjectID, ExportArtifactLimit)
 	})
 	if err != nil {
 		return fail("commit_failed", err)

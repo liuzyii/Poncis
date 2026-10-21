@@ -5,7 +5,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"poncis/backend/internal/biz"
 	"poncis/backend/internal/biz/editing"
 	"poncis/backend/internal/data/postgres"
 	"poncis/backend/internal/data/postgres/ent/page"
@@ -25,12 +24,8 @@ func (r *EditingRepository) WithinSave(ctx context.Context, actorID int64, in ed
 			return err
 		}
 		w := &documentWriter{writer}
-		archived, err := w.LockChapter(ctx, in.ProjectID)
-		if err != nil {
+		if _, err = w.LockChapter(ctx, in.ProjectID); err != nil {
 			return err
-		}
-		if archived {
-			return &biz.Error{Code: biz.CodeConflict, Message: "Project is archived"}
 		}
 		if err := validateSaveIdentities(ctx, tx, in); err != nil {
 			return err
@@ -43,7 +38,6 @@ func (r *EditingRepository) WithinSave(ctx context.Context, actorID int64, in ed
 
 // Verify identities before taking any client-selected page/source locks. A bad
 // cross-project payload must never acquire the other project's write locks.
-// Identities are checked before any lock is taken, so a bad payload cannot block another project.
 func validateSaveIdentities(ctx context.Context, tx pgx.Tx, in editing.SaveCommand) error {
 	client := postgres.ORM(tx)
 	pages, ids := make([]int64, 0, len(in.Pages)), []int64{}

@@ -4,8 +4,6 @@ import (
 	"slices"
 	"sort"
 	"strconv"
-	"strings"
-	"time"
 
 	"poncis/backend/internal/biz"
 	"poncis/backend/internal/biz/automation"
@@ -20,12 +18,12 @@ func (a *API) registerTasks(g *gin.RouterGroup) {
 	g.GET("/tasks", a.respond(200, a.authorizeTaskList, a.listTasks))
 	g.GET("/tasks/:id", a.respond(200, a.authorizeTaskDetail(false), a.readTask))
 	g.DELETE("/tasks/:id", a.respond(204, a.authorizeTaskDetail(true), a.deleteTask))
-	g.POST("/tasks/:id/cancel", a.respond(200, a.authorizeTaskDetail(true), a.changeTask))
-	g.POST("/tasks/:id/retry-failed", a.respond(202, a.authorizeTaskDetail(true), a.changeTask))
+	g.POST("/tasks/:id/cancel", a.respond(200, a.authorizeTaskDetail(true), a.changeTask(false)))
+	g.POST("/tasks/:id/retry-failed", a.respond(202, a.authorizeTaskDetail(true), a.changeTask(true)))
 	g.POST("/project-sets/:id/extract-terms", a.respond(202, a.authorizeWorkTerms, a.extractWorkTerms))
 	g.GET("/term-tasks/:id", a.respond(200, a.authorizeTermTask(false), a.readTermTask))
-	g.POST("/term-tasks/:id/cancel", a.respond(200, a.authorizeTermTask(true), a.changeTermTask))
-	g.POST("/term-tasks/:id/retry", a.respond(202, a.authorizeTermTask(true), a.changeTermTask))
+	g.POST("/term-tasks/:id/cancel", a.respond(200, a.authorizeTermTask(true), a.changeTermTask(false)))
+	g.POST("/term-tasks/:id/retry", a.respond(202, a.authorizeTermTask(true), a.changeTermTask(true)))
 }
 
 func taskFilter(c *gin.Context) (tasks.Filter, error) {
@@ -204,8 +202,10 @@ func (a *API) readTask(c *gin.Context) (any, error) {
 	access := c.MustGet("taskAccess").(tasks.Access)
 	return a.Tasks.Detail(c.Request.Context(), access, requestID(c.Param("id")), c.MustGet("taskFilter").(tasks.Filter))
 }
-func (a *API) changeTask(c *gin.Context) (any, error) {
-	return a.Tasks.Change(c.Request.Context(), c.MustGet("taskAccess").(tasks.Access), requestID(c.Param("id")), strings.HasSuffix(c.FullPath(), "/retry-failed"))
+func (a *API) changeTask(retry bool) endpoint {
+	return func(c *gin.Context) (any, error) {
+		return a.Tasks.Change(c.Request.Context(), c.MustGet("taskAccess").(tasks.Access), requestID(c.Param("id")), retry)
+	}
 }
 
 func (a *API) deleteTask(c *gin.Context) (any, error) {
@@ -213,22 +213,15 @@ func (a *API) deleteTask(c *gin.Context) (any, error) {
 }
 
 type termTaskResponse struct {
-	ID            int64               `json:"id,string"`
+	taskResponseMeta
 	GroupID       int64               `json:"group_id,string"`
-	ProjectID     int64               `json:"project_id,string"`
 	InitiatedBy   int64               `json:"initiated_by,string"`
-	Status        string              `json:"status"`
 	Result        *extractionResponse `json:"result"`
-	RetryCount    int                 `json:"retry_count"`
-	StorageBytes  int64               `json:"storage_bytes"`
 	SkippedReason string              `json:"skipped_reason,omitempty"`
-	QueuedAt      time.Time           `json:"queued_at"`
-	StartedAt     *time.Time          `json:"started_at"`
-	FinishedAt    *time.Time          `json:"finished_at"`
 }
 
 func termTaskDTO(value automation.TermTask) termTaskResponse {
-	out := termTaskResponse{ID: value.ID, GroupID: value.GroupID, ProjectID: value.ProjectID, InitiatedBy: value.InitiatedBy, Status: value.Status, RetryCount: value.RetryCount, StorageBytes: value.StorageBytes, SkippedReason: value.SkippedReason, QueuedAt: value.QueuedAt, StartedAt: value.StartedAt, FinishedAt: value.FinishedAt}
+	out := termTaskResponse{taskResponseMeta: publicTaskMeta(value.Metadata()), GroupID: value.GroupID, InitiatedBy: value.InitiatedBy, SkippedReason: value.SkippedReason}
 	if value.Result != nil {
 		result := extractionDTO(*value.Result)
 		out.Result = &result
@@ -242,12 +235,14 @@ func (a *API) readTermTask(c *gin.Context) (any, error) {
 	}
 	return termTaskDTO(value), nil
 }
-func (a *API) changeTermTask(c *gin.Context) (any, error) {
-	value, err := a.TermTasks.Change(c.Request.Context(), serverActor(c), requestID(c.Param("id")), strings.HasSuffix(c.FullPath(), "/retry"))
-	if err != nil {
-		return nil, err
+func (a *API) changeTermTask(retry bool) endpoint {
+	return func(c *gin.Context) (any, error) {
+		value, err := a.TermTasks.Change(c.Request.Context(), serverActor(c), requestID(c.Param("id")), retry)
+		if err != nil {
+			return nil, err
+		}
+		return termTaskDTO(value), nil
 	}
-	return termTaskDTO(value), nil
 }
 func (a *API) extractWorkTerms(c *gin.Context) (any, error) {
 	in, err := decode[struct {

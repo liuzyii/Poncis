@@ -13,12 +13,11 @@ func proofRepository() *memoryRepository {
 	first := int64(51)
 	translationAuthor := int64(1211052853)
 	return &memoryRepository{
-		pair: Pair{Source: SourceState{ID: 11, ProjectID: 4106060478},
-			Exists: true, Current: Translation{ID: 41, Content: "正文", CreatedBy: &translationAuthor}},
+		source: SourcePage{Source: Source{ID: 11, ProjectID: 4106060478,
+			Translation: &Translation{ID: 41, Content: "正文", CreatedBy: &translationAuthor},
+			Proof:       &Proof{ID: 71, ProjectID: 4106060478, SourceID: 11, CreatedBy: &first, Content: "旧校对正文"}}},
 		records: []Translation{{ID: 41, SourceID: 11, Content: "正文", CreatedBy: &translationAuthor}},
-		proof: ProofPair{Source: SourceState{ID: 11, ProjectID: 4106060478},
-			Exists: true, Current: Proof{ID: 71, ProjectID: 4106060478, SourceID: 11, CreatedBy: &first, Content: "旧校对正文"}},
-		proofs: []Proof{{ID: 71, ProjectID: 4106060478, SourceID: 11, CreatedBy: &first, Content: "旧校对正文"}},
+		proofs:  []Proof{{ID: 71, ProjectID: 4106060478, SourceID: 11, CreatedBy: &first, Content: "旧校对正文"}},
 	}
 }
 
@@ -62,14 +61,14 @@ func TestSaveProofAppendsIndependentTextWithoutReplacingTranslation(t *testing.T
 
 func TestSaveProofCreatesOneIndependentRowAndKeepsEmptyText(t *testing.T) {
 	repo := proofRepository()
-	repo.proof = ProofPair{Source: SourceState{ID: 11, ProjectID: proofTestProject}}
+	repo.source.Source.Proof = nil
 	repo.proofs = nil
 	service, _ := NewService(repo)
 	created, err := saveProofThroughSave(t, service, biz.Actor{ID: 829999642}, 11, "")
 	if err != nil || created.ID != 2718281828 || created.Content != "" || created.CreatedBy == nil || *created.CreatedBy != 829999642 || created.ProjectID != proofTestProject {
 		t.Fatalf("empty proof did not create its own record: %+v, %v", created, err)
 	}
-	if repo.pair.Current.ID != 41 || repo.pair.Current.Content != "正文" {
+	if repo.source.Source.Translation.ID != 41 || repo.source.Source.Translation.Content != "正文" {
 		t.Fatal("proof creation touched the translation")
 	}
 }
@@ -93,8 +92,11 @@ func TestSaveProofRejectsUnavailableAndOversizedInput(t *testing.T) {
 		command SaveCommand
 		code    biz.Code
 	}{
+		{"empty pages", nil, SaveCommand{ProjectID: proofTestProject}, biz.CodeInvalid},
+		{"empty entries", nil, SaveCommand{ProjectID: proofTestProject, Pages: []PageEdits{{PageID: proofTestPage}}}, biz.CodeInvalid},
 		{"missing entry identity", nil, SaveCommand{ProjectID: proofTestProject, Pages: []PageEdits{{PageID: proofTestPage, Entries: []EntryEdits{{Proof: &ProofEdit{Content: "校对"}}}}}}, biz.CodeInvalid},
-		{"archived project", func(r *memoryRepository) { r.pair.Source.ProjectArchived = true }, proofSaveCommand(11, "校对"), biz.CodeConflict},
+		{"archived project", func(r *memoryRepository) { r.source.ProjectArchived = true }, proofSaveCommand(11, "校对"), biz.CodeConflict},
+		{"archived new source", func(r *memoryRepository) { r.source.ProjectArchived = true }, SaveCommand{ProjectID: proofTestProject, Pages: []PageEdits{{PageID: proofTestPage, Entries: []EntryEdits{{ClientKey: "new", Source: &SourcePatch{Raw: new("new original")}}}}}}, biz.CodeConflict},
 		{"oversized", nil, proofSaveCommand(11, strings.Repeat("校", MaxBodyCharacters+1)), biz.CodeInvalid},
 	} {
 		t.Run(row.name, func(t *testing.T) {
@@ -105,7 +107,7 @@ func TestSaveProofRejectsUnavailableAndOversizedInput(t *testing.T) {
 			service, _ := NewService(repo)
 			_, err := service.Save(context.Background(), biz.Actor{ID: 829999642}, row.command)
 			var failure *biz.Error
-			if !errors.As(err, &failure) || failure.Code != row.code || repo.proof.Current.Content != "旧校对正文" {
+			if !errors.As(err, &failure) || failure.Code != row.code || repo.source.Source.Proof.Content != "旧校对正文" {
 				t.Fatalf("want %s, got %v", row.code, err)
 			}
 			if len(repo.proofs) != 1 {
@@ -130,7 +132,7 @@ func TestSaveProofRejectsOversizedTextForNewEntries(t *testing.T) {
 	if !errors.As(err, &failure) || failure.Code != biz.CodeInvalid {
 		t.Fatalf("new entry accepted oversized proofreading text: %v", err)
 	}
-	if len(repo.proofs) != 1 || repo.proof.Current.Content != "旧校对正文" || repo.pair.Current.Content != "正文" {
+	if len(repo.proofs) != 1 || repo.source.Source.Proof.Content != "旧校对正文" || repo.source.Source.Translation.Content != "正文" {
 		t.Fatal("rejected new entry changed saved proofreading or translation")
 	}
 }
@@ -147,7 +149,7 @@ func TestRestoreProofAppendsRecordWithoutChangingTranslation(t *testing.T) {
 	if err != nil || restored.ID == 71 || restored.ID == 1248952799 || restored.Content != "historical proof" || restored.CreatedBy == nil || *restored.CreatedBy != 1144055193 {
 		t.Fatalf("proof restore did not append a newly attributed record: %+v, %v", restored, err)
 	}
-	if repo.pair.Current.ID != 41 || repo.pair.Current.Content != "正文" {
+	if repo.source.Source.Translation.ID != 41 || repo.source.Source.Translation.Content != "正文" {
 		t.Fatal("restoring proof changed the translation")
 	}
 	if len(repo.proofs) != 3 || repo.proofs[1].Content != "historical proof" {
@@ -174,7 +176,7 @@ func TestRestoreProofRejectsMissingIdentityUnknownRecordAndUnavailableSource(t *
 		{"missing record id", RestoreProofCommand{SourceID: 11, RecordID: 0}, nil, biz.CodeInvalid},
 		{"unknown record", RestoreProofCommand{SourceID: 11, RecordID: 999}, nil, biz.CodeNotFound},
 		{"another source", RestoreProofCommand{SourceID: 12, RecordID: 1248952799}, nil, biz.CodeNotFound},
-		{"archived project", RestoreProofCommand{SourceID: 11, RecordID: 1248952799}, func(r *memoryRepository) { r.proof.Source.ProjectArchived = true }, biz.CodeConflict},
+		{"archived project", RestoreProofCommand{SourceID: 11, RecordID: 1248952799}, func(r *memoryRepository) { r.source.ProjectArchived = true }, biz.CodeConflict},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			repo := proofRepository()
@@ -188,7 +190,7 @@ func TestRestoreProofRejectsMissingIdentityUnknownRecordAndUnavailableSource(t *
 			if !errors.As(err, &failure) || failure.Code != row.code {
 				t.Fatalf("want %s, got %v", row.code, err)
 			}
-			if repo.pair.Current.Content != "正文" {
+			if repo.source.Source.Translation.Content != "正文" {
 				t.Fatal("rejected proof restore changed the translation")
 			}
 		})

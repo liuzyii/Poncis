@@ -20,6 +20,7 @@ type pageCommandRepository struct {
 	assetWrites  int
 	sourceWrites int
 	actorID      int64
+	events       []biz.Event
 }
 
 type pageCommandWriter struct {
@@ -27,6 +28,7 @@ type pageCommandWriter struct {
 	repository *pageCommandRepository
 	page       PageState
 	sources    map[int64]Source
+	events     []biz.Event
 }
 
 func (r *pageCommandRepository) WithinDocument(ctx context.Context, actorID int64, run func(DocumentWriter) error) error {
@@ -39,6 +41,7 @@ func (r *pageCommandRepository) WithinDocument(ctx context.Context, actorID int6
 		return err
 	}
 	r.page, r.sources = w.page, w.sources
+	r.events = w.events
 	r.commits++
 	return nil
 }
@@ -97,7 +100,8 @@ func (w *pageCommandWriter) SetSourceOrder(_ context.Context, _ int64, ids []int
 	}
 	return nil
 }
-func (w *pageCommandWriter) Notify(context.Context, int64, int64, string) error {
+func (w *pageCommandWriter) Notify(_ context.Context, projectID, objectID int64, kind string) error {
+	w.events = append(w.events, biz.Event{ProjectID: projectID, ObjectID: objectID, Kind: kind})
 	return w.repository.notifyErr
 }
 
@@ -191,27 +195,31 @@ func TestClearSourcesValidatesEveryCapturedRowBeforeDeleting(t *testing.T) {
 }
 
 func TestClearSourcesDeletesAtomically(t *testing.T) {
-	for _, fail := range []bool{false, true} {
-		name := "clear"
-		if fail {
-			name += " rollback"
-		}
-		t.Run(name, func(t *testing.T) {
+	for _, failure := range []string{"success", "delete", "notification"} {
+		t.Run(failure, func(t *testing.T) {
 			r := newPageCommandRepository()
-			if fail {
+			if failure == "delete" {
 				r.failSourceID = 31
+			} else if failure == "notification" {
+				r.notifyErr = errors.New("notification failed")
 			}
 			original, sources := r.page, r.sources
 			s, _ := NewDocumentService(r)
 			value, err := s.ClearSources(context.Background(), biz.Actor{ID: 88}, ClearSourcesCommand{PageID: 11, Sources: []SourceExpectation{{ID: 31}, {ID: 32}}})
-			if fail {
-				if err == nil || r.sourceWrites != 2 || r.commits != 0 || !reflect.DeepEqual(r.page, original) || !reflect.DeepEqual(r.sources, sources) {
-					t.Fatal("later delete failure partly cleared the page", value, err)
+			if failure != "success" {
+				if err == nil || r.sourceWrites != 2 || r.commits != 0 || len(r.events) != 0 || !reflect.DeepEqual(r.page, original) || !reflect.DeepEqual(r.sources, sources) {
+					t.Fatal("failed clear partly committed the page or its notification", value, err)
 				}
 				return
 			}
 			if err != nil || r.commits != 1 || r.actorID != 88 || !reflect.DeepEqual(value.RemovedIDs, []int64{32, 31}) || !reflect.DeepEqual(r.page, original) || len(r.sources) != 0 {
 				t.Fatal("clear did not delete every live row in one transaction", value, r.page, r.sources, err)
+			}
+			if !reflect.DeepEqual(r.events, []biz.Event{{ProjectID: 2, ObjectID: 11, Kind: "page"}}) {
+				t.Fatal("clear did not publish one page invalidation", r.events)
+			}
+			if _, err := s.ClearSources(context.Background(), biz.Actor{ID: 88}, ClearSourcesCommand{PageID: 11}); err != nil || len(r.events) != 0 {
+				t.Fatal("clearing an empty page published a redundant notification", err, r.events)
 			}
 		})
 	}

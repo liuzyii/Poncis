@@ -34,7 +34,7 @@ type Target struct {
 
 // Record is written with the concrete receipts and queue admission transaction.
 type Record struct {
-	Kind, Scope, Mode                        string
+	Kind, Scope                              string
 	ProjectSetID, ProjectID, PageID, ActorID int64
 	RetryCount                               int
 	Targets                                  []Target

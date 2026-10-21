@@ -109,11 +109,11 @@ func verifyRequestCommands(t *testing.T, ctx context.Context, pool *pgxpool.Pool
 	exec(`UPDATE team SET join_policy='closed' WHERE id=$1`, scope.ID)
 	_, err = commands.Apply(ctx, recipient, scope)
 	expect(err, biz.CodeConflict, "join_closed")
-	settings, err := commands.Settings(ctx, scope, iam.SettingsCommand{Policy: "approval", ExpectedVersion: teamVersion})
+	settings, err := teams.Edit(ctx, iam.TeamEdit{ID: scope.ID, JoinPolicy: new("approval"), ExpectedVersion: teamVersion})
 	if err != nil || settings.Version != teamVersion+1 {
 		t.Fatal("team join policy write/version", err)
 	}
-	_, err = commands.Settings(ctx, scope, iam.SettingsCommand{Policy: "closed", ExpectedVersion: teamVersion})
+	_, err = teams.Edit(ctx, iam.TeamEdit{ID: scope.ID, JoinPolicy: new("closed"), ExpectedVersion: teamVersion})
 	expect(err, biz.CodeConflict, "")
 	_, err = commands.Invite(ctx, actor, scope, caps, iam.InvitationCommand{UserID: manager, RoleID: role})
 	expect(err, biz.CodeConflict, "self_request")
@@ -236,8 +236,6 @@ func verifyRequestCommands(t *testing.T, ctx context.Context, pool *pgxpool.Pool
 	projectScope := iam.Scope{Kind: "project", ID: fixtureID()}
 	_, err = commands.Invite(ctx, actor, projectScope, caps, iam.InvitationCommand{UserID: outsider, RoleID: role})
 	expect(err, biz.CodeInvalid, "")
-	_, err = commands.Settings(ctx, projectScope, iam.SettingsCommand{Policy: "approval", ExpectedVersion: 0})
-	expect(err, biz.CodeInvalid, "")
 	_, err = commands.Apply(ctx, recipient, projectScope)
 	expect(err, biz.CodeInvalid, "")
 	_, err = commands.Decide(ctx, actor, projectScope, caps, iam.RequestDecision{ID: application.ID, Decision: "accept", ExpectedVersion: 1, RoleID: &role})
@@ -252,7 +250,10 @@ func verifyRequestCommands(t *testing.T, ctx context.Context, pool *pgxpool.Pool
 		if _, err := w.StoreMember(ctx, outsider, role, true, nil); err != nil {
 			return err
 		}
-		request, err := w.Create(ctx, "application", outsider, outsider, nil)
+		request, err := w.Create(ctx, iam.MembershipRequest{
+			Kind: "application", UserID: outsider, CreatedBy: outsider, Status: "pending",
+			CreatedAt: w.Now(), ExpiresAt: w.Now().Add(14 * 24 * time.Hour),
+		})
 		if err != nil {
 			return err
 		}
@@ -265,6 +266,35 @@ func verifyRequestCommands(t *testing.T, ctx context.Context, pool *pgxpool.Pool
 	}
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM membership_request WHERE id=$1`, rolled).Scan(&count); err != nil || count != 0 {
 		t.Fatal("failed request committed receipt", err)
+	}
+	// Switching to open joining admits the applicant as a reader and retires only their pending request.
+	otherApplicant := fixtureID()
+	exec(`INSERT INTO usr(id,name,email,password_hash) VALUES($1,'other applicant','request-command-other@example.invalid','synthetic')`, otherApplicant)
+	pending, err := commands.Apply(ctx, biz.Actor{ID: outsider}, scope)
+	if err != nil || pending.Request == nil {
+		t.Fatal("prepare open-join applicant", pending, err)
+	}
+	otherPending, err := commands.Apply(ctx, biz.Actor{ID: otherApplicant}, scope)
+	if err != nil || otherPending.Request == nil {
+		t.Fatal("prepare unrelated applicant", otherPending, err)
+	}
+	if _, err := teams.Edit(ctx, iam.TeamEdit{ID: scope.ID, JoinPolicy: new("open"), ExpectedVersion: settings.Version}); err != nil {
+		t.Fatal(err)
+	}
+	joined, err = commands.Apply(ctx, biz.Actor{ID: outsider}, scope)
+	if err != nil || !joined.Joined || joined.Request != nil {
+		t.Fatal("open policy did not join immediately", joined, err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT role_id,active FROM membership WHERE team_id=$1 AND user_id=$2`, team.ID, outsider).Scan(&assigned, &active); err != nil || assigned != role || !active {
+		t.Fatal("open joining did not assign the reader role", assigned, active, err)
+	}
+	closed, err := requests.Request(ctx, pending.Request.ID)
+	if err != nil || closed.Status != "withdrawn" || closed.DecidedAt == nil {
+		t.Fatal("open joining left the applicant's pending request", closed, err)
+	}
+	untouched, err := requests.Request(ctx, otherPending.Request.ID)
+	if err != nil || untouched.Status != "pending" || untouched.DecidedAt != nil || untouched.Version != otherPending.Request.Version {
+		t.Fatal("open joining changed another applicant's request", untouched, err)
 	}
 }
 
@@ -282,7 +312,7 @@ func verifyRequestAccountLocks(t *testing.T, ctx context.Context, pool *pgxpool.
 	}
 	// Join-policy reads participate in the same team row lock as metadata edits.
 	if err := repo.WithinRequest(ctx, scope, func(w iam.RequestWriter) error {
-		if _, err := w.Settings(ctx); err != nil {
+		if _, err := w.JoinPolicy(ctx); err != nil {
 			return err
 		}
 		_, err := probe.Exec(ctx, `UPDATE app.team SET name=name,version=version+1 WHERE id=$1`, scope.ID)

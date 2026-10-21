@@ -29,7 +29,7 @@ func TestDeliveryRoutesRejectMissingPermissionBeforeBusinessCalls(t *testing.T) 
 			if access.resource != (iam.Resource{Kind: iam.ResourceProject, ID: exportAPIProjectID}) {
 				t.Fatal("authorization did not resolve the actual owning project", access.resource)
 			}
-			if repo.transactions != 0 || repo.queued != 0 || repo.retries != 0 || repo.removed != 0 || repo.listCalls != 0 || store.signed != 0 {
+			if repo.transactions != 0 || repo.queued != 0 || repo.created.Task.ID != 0 || repo.removed != 0 || repo.listCalls != 0 || store.signed != 0 {
 				t.Fatal("denied request reached delivery business operations")
 			}
 		})

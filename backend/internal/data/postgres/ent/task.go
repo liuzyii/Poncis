@@ -27,7 +27,17 @@ type Task struct {
 	// FinishedAt holds the value of the "finished_at" field.
 	FinishedAt *int64 `json:"finished_at,omitempty"`
 	// RunID holds the value of the "run_id" field.
-	RunID        *int64 `json:"run_id,omitempty"`
+	RunID *int64 `json:"run_id,omitempty"`
+	// Ordinal holds the value of the "ordinal" field.
+	Ordinal *int `json:"ordinal,omitempty"`
+	// ProjectID holds the value of the "project_id" field.
+	ProjectID *int64 `json:"project_id,omitempty"`
+	// PageID holds the value of the "page_id" field.
+	PageID *int64 `json:"page_id,omitempty"`
+	// DisplayName holds the value of the "display_name" field.
+	DisplayName string `json:"display_name,omitempty"`
+	// SkipReason holds the value of the "skip_reason" field.
+	SkipReason   *string `json:"skip_reason,omitempty"`
 	selectValues sql.SelectValues
 }
 
@@ -36,9 +46,9 @@ func (*Task) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case task.FieldID, task.FieldStorageBytes, task.FieldQueuedAt, task.FieldStartedAt, task.FieldFinishedAt, task.FieldRunID:
+		case task.FieldID, task.FieldStorageBytes, task.FieldQueuedAt, task.FieldStartedAt, task.FieldFinishedAt, task.FieldRunID, task.FieldOrdinal, task.FieldProjectID, task.FieldPageID:
 			values[i] = new(sql.NullInt64)
-		case task.FieldStatus:
+		case task.FieldStatus, task.FieldDisplayName, task.FieldSkipReason:
 			values[i] = new(sql.NullString)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -100,6 +110,40 @@ func (_m *Task) assignValues(columns []string, values []any) error {
 				_m.RunID = new(int64)
 				*_m.RunID = value.Int64
 			}
+		case task.FieldOrdinal:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field ordinal", values[i])
+			} else if value.Valid {
+				_m.Ordinal = new(int)
+				*_m.Ordinal = int(value.Int64)
+			}
+		case task.FieldProjectID:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field project_id", values[i])
+			} else if value.Valid {
+				_m.ProjectID = new(int64)
+				*_m.ProjectID = value.Int64
+			}
+		case task.FieldPageID:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field page_id", values[i])
+			} else if value.Valid {
+				_m.PageID = new(int64)
+				*_m.PageID = value.Int64
+			}
+		case task.FieldDisplayName:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field display_name", values[i])
+			} else if value.Valid {
+				_m.DisplayName = value.String
+			}
+		case task.FieldSkipReason:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field skip_reason", values[i])
+			} else if value.Valid {
+				_m.SkipReason = new(string)
+				*_m.SkipReason = value.String
+			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -158,6 +202,29 @@ func (_m *Task) String() string {
 	if v := _m.RunID; v != nil {
 		builder.WriteString("run_id=")
 		builder.WriteString(fmt.Sprintf("%v", *v))
+	}
+	builder.WriteString(", ")
+	if v := _m.Ordinal; v != nil {
+		builder.WriteString("ordinal=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
+	}
+	builder.WriteString(", ")
+	if v := _m.ProjectID; v != nil {
+		builder.WriteString("project_id=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
+	}
+	builder.WriteString(", ")
+	if v := _m.PageID; v != nil {
+		builder.WriteString("page_id=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
+	}
+	builder.WriteString(", ")
+	builder.WriteString("display_name=")
+	builder.WriteString(_m.DisplayName)
+	builder.WriteString(", ")
+	if v := _m.SkipReason; v != nil {
+		builder.WriteString("skip_reason=")
+		builder.WriteString(*v)
 	}
 	builder.WriteByte(')')
 	return builder.String()

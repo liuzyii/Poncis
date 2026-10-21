@@ -16,7 +16,6 @@ import (
 	"poncis/backend/internal/data/postgres"
 	entasset "poncis/backend/internal/data/postgres/ent/asset"
 	enttask "poncis/backend/internal/data/postgres/ent/task"
-	enttaskitem "poncis/backend/internal/data/postgres/ent/taskitem"
 	entworkrun "poncis/backend/internal/data/postgres/ent/workrun"
 	queuedata "poncis/backend/internal/data/queue"
 )
@@ -45,8 +44,7 @@ func lockedGroupQuery(id int64) *entsql.Selector {
 		Where(entsql.EQ(run.C(entworkrun.FieldID), id)).ForUpdate()
 }
 
-// lockWorkRun locks the run followed by its execution tasks. Task items stay
-// the authority for membership; a missing task keeps its frozen cancelled slot.
+// lockWorkRun locks the run followed by the tasks that own its frozen targets.
 func lockWorkRun(ctx context.Context, tx postgres.Tx, access tasks.Access, id int64) (lockedRun, error) {
 	type row struct {
 		ID          int64  `db:"id"`
@@ -63,21 +61,22 @@ func lockWorkRun(ctx context.Context, tx postgres.Tx, access tasks.Access, id in
 	if !(tasks.Base{InitiatedBy: value.actor}).OwnedBy(access.Actor) {
 		return value, &biz.Error{Code: biz.CodeForbidden, Message: "Permission denied"}
 	}
-	item := postgres.Table(enttaskitem.Table, "i")
-	items, err := postgres.EntMany[struct {
-		TaskID      int64  `db:"task_id"`
+	task := postgres.Table(enttask.Table, "t")
+	rows, err := postgres.EntMany[struct {
+		ID          int64  `db:"id"`
 		ProjectID   int64  `db:"project_id"`
 		PageID      *int64 `db:"page_id"`
 		DisplayName string `db:"display_name"`
-		Ordinal     int    `db:"ordinal"`
-	}](ctx, tx, entsql.Dialect(dialect.Postgres).Select(item.C(enttaskitem.FieldTaskID), item.C(enttaskitem.FieldProjectID),
-		item.C(enttaskitem.FieldPageID), item.C(enttaskitem.FieldDisplayName), item.C(enttaskitem.FieldOrdinal)).
-		From(item).Where(entsql.EQ(item.C(enttaskitem.FieldRunID), id)).OrderBy(item.C(enttaskitem.FieldOrdinal)))
+		Status      string `db:"status"`
+	}](ctx, tx, entsql.Dialect(dialect.Postgres).Select(task.C(enttask.FieldID), task.C(enttask.FieldProjectID),
+		task.C(enttask.FieldPageID), task.C(enttask.FieldDisplayName), task.C(enttask.FieldStatus)).
+		From(task).Where(entsql.EQ(task.C(enttask.FieldRunID), id)).OrderBy(task.C(enttask.FieldID)).ForUpdate())
 	if err != nil {
 		return value, err
 	}
-	for _, entry := range items {
-		target := tasks.Target{TaskID: entry.TaskID, ProjectID: entry.ProjectID, Name: entry.DisplayName}
+	value.counts.Total = len(rows)
+	for _, entry := range rows {
+		target := tasks.Target{TaskID: entry.ID, ProjectID: entry.ProjectID, Name: entry.DisplayName}
 		if entry.PageID != nil {
 			target.PageID = *entry.PageID
 		}
@@ -85,19 +84,8 @@ func lockWorkRun(ctx context.Context, tx postgres.Tx, access tasks.Access, id in
 			return value, &biz.Error{Code: biz.CodeForbidden, Message: "Permission denied"}
 		}
 		value.targets = append(value.targets, target)
-		value.ids = append(value.ids, entry.TaskID)
-	}
-	rows, err := postgres.ORM(tx).Task.Query().Where(enttask.RunIDEQ(id)).Order(enttask.ByID()).ForUpdate().All(ctx)
-	if err != nil {
-		return value, err
-	}
-	status := make(map[int64]string, len(rows))
-	for _, task := range rows {
-		status[task.ID] = task.Status
-	}
-	value.counts.Total = len(value.targets)
-	for _, target := range value.targets {
-		switch status[target.TaskID] {
+		value.ids = append(value.ids, entry.ID)
+		switch entry.Status {
 		case tasks.StatusQueued:
 			value.counts.Queued++
 		case tasks.StatusRunning:

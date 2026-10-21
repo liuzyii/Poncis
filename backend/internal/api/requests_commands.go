@@ -6,10 +6,6 @@ import (
 	"poncis/backend/internal/biz/iam"
 )
 
-type joinSettingsRequest struct {
-	Policy          string `json:"policy"`
-	ExpectedVersion *int64 `json:"expected_version"`
-}
 type invitationRequest struct {
 	Account string `json:"account"`
 	RoleID  int64  `json:"role_id,string"`
@@ -19,33 +15,11 @@ type requestDecisionRequest struct {
 	ExpectedVersion *int64 `json:"expected_version"`
 }
 
-// registerRequestWrites owns the join policy, the invitations, the applications and the decisions.
+// registerRequestWrites owns invitations, applications and decisions.
 func (a *API) registerRequestWrites(g *gin.RouterGroup) {
-	g.PUT("/teams/:id/join-settings", a.respond(200, a.authorizeRequestScope(iam.ManageProject, false), a.updateJoinSettings))
 	g.POST("/teams/:id/invitations", a.respond(201, a.authorizeRequestScope(iam.ManageMembers, true), a.createInvitation))
 	g.POST("/teams/:id/applications", a.respond(201, a.authorizeRequestScope("", false), a.createApplication))
 	g.POST("/membership-requests/:id/decision", a.respond(200, a.authorizeRequestDecision, a.decideMembershipRequest))
-}
-
-// updateJoinSettings writes the policy of the scope the entry authorized; zero is only valid for
-// the first write, so an omitted version must not read as zero.
-func (a *API) updateJoinSettings(c *gin.Context) (any, error) {
-	in, err := decode[joinSettingsRequest](c)
-	if err != nil {
-		return nil, err
-	}
-	expected, err := requiredVersion(in.ExpectedVersion, true)
-	if err != nil {
-		return nil, err
-	}
-	settings, err := a.RequestCommands.Settings(c.Request.Context(), c.MustGet("requestScope").(iam.Scope), iam.SettingsCommand{
-		Policy:          in.Policy,
-		ExpectedVersion: expected,
-	})
-	if err != nil {
-		return nil, err
-	}
-	return joinSettingsView(settings), nil
 }
 
 // createInvitation stores one invitation with the capabilities the entry decided.

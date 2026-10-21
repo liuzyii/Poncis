@@ -82,6 +82,7 @@ func (a *API) editTeam(c *gin.Context) (any, error) {
 	in, err := decode[struct {
 		Name            *string `json:"name"`
 		Description     *string `json:"description"`
+		JoinPolicy      *string `json:"join_policy"`
 		ExpectedVersion *int64  `json:"expected_version"`
 	}](c)
 	if err != nil {
@@ -95,6 +96,7 @@ func (a *API) editTeam(c *gin.Context) (any, error) {
 		ID:              requestID(c.Param("id")),
 		Name:            in.Name,
 		Description:     in.Description,
+		JoinPolicy:      in.JoinPolicy,
 		ExpectedVersion: expected,
 	})
 	if err != nil {

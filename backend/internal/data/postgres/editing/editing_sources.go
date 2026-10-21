@@ -22,8 +22,12 @@ func (w *editingWriter) LoadSource(ctx context.Context, id int64) (editing.Sourc
 	if err != nil {
 		return editing.SourcePage{}, err
 	}
+	values := []editing.Source{sourceValue(detail)}
+	if err := attachCurrentTexts(ctx, w.tx, values); err != nil {
+		return editing.SourcePage{}, err
+	}
 	return editing.SourcePage{
-		Source:          sourceValue(detail),
+		Source:          values[0],
 		Kind:            state.Page.Kind,
 		ProjectArchived: state.ProjectArchived,
 	}, nil

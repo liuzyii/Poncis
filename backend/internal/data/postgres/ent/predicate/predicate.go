@@ -6,9 +6,6 @@ import (
 	"entgo.io/ent/dialect/sql"
 )
 
-// AnalysisRun is the predicate function for analysisrun builders.
-type AnalysisRun func(*sql.Selector)
-
 // Asset is the predicate function for asset builders.
 type Asset func(*sql.Selector)
 
@@ -74,9 +71,6 @@ type SourceDetail func(*sql.Selector)
 
 // Task is the predicate function for task builders.
 type Task func(*sql.Selector)
-
-// TaskItem is the predicate function for taskitem builders.
-type TaskItem func(*sql.Selector)
 
 // Team is the predicate function for team builders.
 type Team func(*sql.Selector)

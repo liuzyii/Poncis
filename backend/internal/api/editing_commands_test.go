@@ -19,16 +19,12 @@ import (
 // commandRepository models the append-only save contract: every write appends a record and the
 // newest record is the current value.
 type commandRepository struct {
-	pair    editing.Pair
 	page    editing.SourcePage
-	proof   editing.ProofPair
 	records []editing.Translation
 	proofs  []editing.Proof
 }
 type commandWriter struct {
-	pair    editing.Pair
 	page    editing.SourcePage
-	proof   editing.ProofPair
 	records []editing.Translation
 	proofs  []editing.Proof
 }
@@ -41,35 +37,27 @@ func (r *commandRepository) WithinSave(context.Context, int64, editing.SaveComma
 
 func (r *commandRepository) Within(ctx context.Context, _ int64, command func(editing.Writer) error) error {
 	w := &commandWriter{
-		pair: r.pair, page: r.page, proof: r.proof,
+		page:    r.page,
 		records: append([]editing.Translation{}, r.records...), proofs: append([]editing.Proof{}, r.proofs...),
 	}
 	if err := command(w); err != nil {
 		return err
 	}
-	r.pair = w.pair
 	r.page = w.page
-	r.proof = w.proof
 	r.records = w.records
 	r.proofs = w.proofs
 	return nil
 }
-func (w *commandWriter) LoadForSource(context.Context, int64) (editing.Pair, error) {
-	return w.pair, nil
-}
 func (w *commandWriter) Store(_ context.Context, value editing.Translation) (editing.Translation, error) {
 	value.ID = 2474391558 + int64(len(w.records))
 	w.records = append([]editing.Translation{value}, w.records...)
-	w.pair.Current, w.pair.Exists = value, true
+	w.page.Source.Translation = &value
 	return value, nil
-}
-func (w *commandWriter) LoadProofForSource(context.Context, int64) (editing.ProofPair, error) {
-	return w.proof, nil
 }
 func (w *commandWriter) StoreProof(_ context.Context, value editing.Proof) (editing.Proof, error) {
 	value.ID = 500 + int64(len(w.proofs))
 	w.proofs = append([]editing.Proof{value}, w.proofs...)
-	w.proof.Current, w.proof.Exists = value, true
+	w.page.Source.Proof = &value
 	return value, nil
 }
 func (w *commandWriter) TranslationRecord(_ context.Context, sourceID, id int64) (editing.Translation, error) {
@@ -130,9 +118,8 @@ func TestTranslationRestoreAppendsServerAttributedRecord(t *testing.T) {
 	const current int64 = 2440836301
 	const earlier int64 = 2440836300
 	repo := &commandRepository{
-		page: editing.SourcePage{Source: editing.Source{ID: source, ProjectID: 3815190654, PageID: 1, Requirement: "required"}},
-		pair: editing.Pair{Source: editing.SourceState{ID: source, ProjectID: int64(3815190654), PageID: 1}, Exists: true,
-			Current: editing.Translation{ID: current, SourceID: source, Content: "当前译文"}},
+		page: editing.SourcePage{Source: editing.Source{ID: source, ProjectID: 3815190654, PageID: 1, Requirement: "required",
+			Translation: &editing.Translation{ID: current, SourceID: source, Content: "当前译文"}}},
 		records: []editing.Translation{
 			{ID: current, SourceID: source, Content: "当前译文"},
 			{ID: earlier, SourceID: source, Content: "原译文"},
@@ -169,7 +156,7 @@ func TestTranslationRestoreAppendsServerAttributedRecord(t *testing.T) {
 	if created["content"] != "原译文" || created["created_by"] != strconv.FormatInt(account, 10) || created["created_at"] != nil {
 		t.Fatal("attribution/null metadata changed")
 	}
-	if len(repo.records) != 3 || repo.records[0].Content != "原译文" || repo.records[0].CreatedBy == nil || *repo.records[0].CreatedBy != account || repo.pair.Current.Content != "原译文" {
+	if len(repo.records) != 3 || repo.records[0].Content != "原译文" || repo.records[0].CreatedBy == nil || *repo.records[0].CreatedBy != account || repo.page.Source.Translation.Content != "原译文" {
 		t.Fatalf("restore must append a newly attributed record: %+v", repo.records)
 	}
 	if response := request("/api/sources/" + strconv.FormatInt(source, 10) + "/translations/0/restore"); response.Code != 400 {

@@ -10,39 +10,35 @@ import (
 	"poncis/backend/internal/biz"
 	"poncis/backend/internal/biz/tasks"
 	"poncis/backend/internal/data/postgres"
-	entanalysisrun "poncis/backend/internal/data/postgres/ent/analysisrun"
 	entasset "poncis/backend/internal/data/postgres/ent/asset"
 	entexportrun "poncis/backend/internal/data/postgres/ent/exportrun"
 	entpage "poncis/backend/internal/data/postgres/ent/page"
 	entproject "poncis/backend/internal/data/postgres/ent/project"
 	entprojectset "poncis/backend/internal/data/postgres/ent/projectset"
 	enttask "poncis/backend/internal/data/postgres/ent/task"
-	enttaskitem "poncis/backend/internal/data/postgres/ent/taskitem"
 	entuser "poncis/backend/internal/data/postgres/ent/user"
 	entworkrun "poncis/backend/internal/data/postgres/ent/workrun"
 )
 
 // workScopedSelector is the canonical task-center scope: one row per work_run,
-// with visibility and narrowing expressed over its frozen task_items.
+// with visibility and narrowing expressed over its tasks' frozen targets.
 func workScopedSelector(teamID int64, filter tasks.Filter, id int64, visible []int64) *entsql.Selector {
 	run := postgres.Table(entworkrun.Table, "r")
 	work := postgres.Table(entprojectset.Table, "ps")
 	project := postgres.Table(entproject.Table, "p")
 	account := postgres.Table(entuser.Table, "u")
-	analysis := postgres.Table(entanalysisrun.Table, "a")
 	export := postgres.Table(entexportrun.Table, "e")
 	query := entsql.Dialect(dialect.Postgres).Select().From(run)
 	query.Join(work).On(run.C(entworkrun.FieldProjectSetID), work.C(entprojectset.FieldID))
 	query.LeftJoin(project).On(run.C(entworkrun.FieldProjectID), project.C(entproject.FieldID))
 	query.Join(account).On(run.C(entworkrun.FieldInitiatedBy), account.C(entuser.FieldID))
-	query.LeftJoin(analysis).On(analysis.C(entanalysisrun.FieldID), run.C(entworkrun.FieldID))
 	query.LeftJoin(export).On(export.C(entexportrun.FieldID), run.C(entworkrun.FieldID))
 	query.AppendSelect(run.C(entworkrun.FieldID), run.C(entworkrun.FieldKind), run.C(entworkrun.FieldScope),
 		run.C(entworkrun.FieldProjectSetID), run.C(entworkrun.FieldProjectID), run.C(entworkrun.FieldPageID),
 		run.C(entworkrun.FieldInitiatedBy), run.C(entworkrun.FieldRetryCount))
 	query.AppendSelectExprAs(postgres.Column(run.C(entworkrun.FieldCreatedAt)), "queued_at")
-	query.AppendSelectExprAs(postgres.Call(postgres.Coalesce, postgres.Column(analysis.C(entanalysisrun.FieldMode)),
-		postgres.Column(export.C(entexportrun.FieldMode)), ""), "mode")
+	query.AppendSelectExprAs(postgres.Case(entsql.EQ(run.C(entworkrun.FieldKind), tasks.KindAnalysis), "text",
+		postgres.Call(postgres.Coalesce, postgres.Column(export.C(entexportrun.FieldMode)), "")), "mode")
 	query.AppendSelectAs(work.C(entprojectset.FieldTeamID), "team_id")
 	query.AppendSelectAs(work.C(entprojectset.FieldName), "project_set_name")
 	query.AppendSelectExprAs(postgres.Call(postgres.Coalesce, postgres.Column(project.C(entproject.FieldName)), ""), "project_name")
@@ -59,21 +55,21 @@ func workScopedSelector(teamID int64, filter tasks.Filter, id int64, visible []i
 		query.Where(entsql.EQ(run.C(entworkrun.FieldID), id))
 	}
 	itemScope := func(predicate *entsql.Predicate) *entsql.Selector {
-		item := postgres.Table(enttaskitem.Table, "fi")
-		where := []*entsql.Predicate{postgres.Compare(postgres.Column(item.C(enttaskitem.FieldRunID)), entsql.OpEQ, postgres.Column(run.C(entworkrun.FieldID)))}
+		item := postgres.Table(enttask.Table, "fi")
+		where := []*entsql.Predicate{postgres.Compare(postgres.Column(item.C(enttask.FieldRunID)), entsql.OpEQ, postgres.Column(run.C(entworkrun.FieldID)))}
 		if predicate != nil {
 			where = append(where, predicate)
 		}
-		return entsql.Dialect(dialect.Postgres).Select(item.C(enttaskitem.FieldID)).From(item).
+		return entsql.Dialect(dialect.Postgres).Select(item.C(enttask.FieldID)).From(item).
 			Where(entsql.And(where...))
 	}
 	if filter.ProjectID != 0 {
 		query.Where(entsql.Or(entsql.EQ(run.C(entworkrun.FieldProjectID), filter.ProjectID),
-			entsql.Exists(itemScope(entsql.EQ(postgres.Table(enttaskitem.Table, "fi").C(enttaskitem.FieldProjectID), filter.ProjectID)))))
+			entsql.Exists(itemScope(entsql.EQ(postgres.Table(enttask.Table, "fi").C(enttask.FieldProjectID), filter.ProjectID)))))
 	}
 	if filter.PageID != 0 {
 		query.Where(entsql.Or(entsql.EQ(run.C(entworkrun.FieldPageID), filter.PageID),
-			entsql.Exists(itemScope(entsql.EQ(postgres.Table(enttaskitem.Table, "fi").C(enttaskitem.FieldPageID), filter.PageID)))))
+			entsql.Exists(itemScope(entsql.EQ(postgres.Table(enttask.Table, "fi").C(enttask.FieldPageID), filter.PageID)))))
 	}
 	if len(visible) == 0 {
 		// A project-set run has no project column. It still requires access to
@@ -92,13 +88,13 @@ func workScopedSelector(teamID int64, filter tasks.Filter, id int64, visible []i
 	// no project column, so every frozen item must point at a readable project.
 	hidden := entsql.False()
 	if len(visible) > 0 {
-		item := postgres.Table(enttaskitem.Table, "hi")
+		item := postgres.Table(enttask.Table, "hi")
 		allowedItems := make([]*entsql.Predicate, len(visible))
 		for i, projectID := range visible {
-			allowedItems[i] = entsql.EQ(item.C(enttaskitem.FieldProjectID), projectID)
+			allowedItems[i] = entsql.EQ(item.C(enttask.FieldProjectID), projectID)
 		}
-		hidden = entsql.Exists(entsql.Dialect(dialect.Postgres).Select(item.C(enttaskitem.FieldID)).From(item).
-			Where(entsql.And(postgres.Compare(postgres.Column(item.C(enttaskitem.FieldRunID)), entsql.OpEQ, postgres.Column(run.C(entworkrun.FieldID))),
+		hidden = entsql.Exists(entsql.Dialect(dialect.Postgres).Select(item.C(enttask.FieldID)).From(item).
+			Where(entsql.And(postgres.Compare(postgres.Column(item.C(enttask.FieldRunID)), entsql.OpEQ, postgres.Column(run.C(entworkrun.FieldID))),
 				entsql.Not(entsql.Or(allowedItems...)))))
 	}
 	query.Where(entsql.Or(allowed, entsql.And(entsql.IsNull(run.C(entworkrun.FieldProjectID)),
@@ -110,23 +106,18 @@ func workScopedSelector(teamID int64, filter tasks.Filter, id int64, visible []i
 func workExpandedSelector() *entsql.Selector {
 	run := postgres.Table("scoped", "r")
 	task := postgres.Table(enttask.Table, "t")
-	item := postgres.Table(enttaskitem.Table, "i")
 	query := entsql.Dialect(dialect.Postgres).Select().From(run)
-	query.Join(item).On(item.C(enttaskitem.FieldRunID), run.C("id"))
-	query.LeftJoin(task).On(item.C(enttaskitem.FieldTaskID), task.C(enttask.FieldID))
+	query.Join(task).On(task.C(enttask.FieldRunID), run.C("id"))
 	query.AppendSelect(run.C("id"), run.C("kind"), run.C("stopped"), run.C("initiated_by"))
-	query.AppendSelectExprAs(postgres.Call(postgres.Coalesce, postgres.Column(task.C(enttask.FieldQueuedAt)),
-		postgres.Column(run.C("queued_at"))), "queued_at")
-	query.AppendSelectExprAs(postgres.Column(item.C(enttaskitem.FieldTaskID)), "task_id")
-	query.AppendSelectExprAs(postgres.Call(postgres.Coalesce, postgres.Column(task.C(enttask.FieldStatus)),
-		tasks.StatusCancelled), "status")
+	query.AppendSelect(task.C(enttask.FieldQueuedAt))
+	query.AppendSelectAs(task.C(enttask.FieldID), "task_id")
+	query.AppendSelect(task.C(enttask.FieldStatus))
 	query.AppendSelectAs(run.C("retry_count"), "retry_count")
-	query.AppendSelectExprAs(postgres.Call(postgres.Coalesce, postgres.Column(task.C(enttask.FieldStorageBytes)), int64(0)), "storage_bytes")
+	query.AppendSelect(task.C(enttask.FieldStorageBytes))
 	query.AppendSelect(task.C(enttask.FieldStartedAt), task.C(enttask.FieldFinishedAt))
-	query.AppendSelect(item.C(enttaskitem.FieldProjectID), item.C(enttaskitem.FieldPageID), item.C(enttaskitem.FieldOrdinal))
-	query.AppendSelectExprAs(postgres.Column(item.C(enttaskitem.FieldDisplayName)), "name")
-	query.AppendSelectExprAs(postgres.Case(entsql.IsNull(task.C(enttask.FieldID)), "page_deleted",
-		postgres.Call(postgres.Coalesce, postgres.Column(item.C(enttaskitem.FieldSkipReason)), "")), "skip_reason")
+	query.AppendSelect(task.C(enttask.FieldProjectID), task.C(enttask.FieldPageID), task.C(enttask.FieldOrdinal))
+	query.AppendSelectAs(task.C(enttask.FieldDisplayName), "name")
+	query.AppendSelectExprAs(postgres.Call(postgres.Coalesce, postgres.Column(task.C(enttask.FieldSkipReason)), ""), "skip_reason")
 	return query
 }
 
@@ -373,10 +364,7 @@ func (r *TaskRepository) readWorkGroups(ctx context.Context, access tasks.Access
 				Succeeded: rowInt(row.Succeeded), Failed: rowInt(row.Failed), Cancelled: rowInt(row.Cancelled)},
 		}, Stopped: rowBool(row.Stopped), RetryableFailure: rowBool(row.RetryableFailure)}
 		value.Group.RetryCount = row.RetryCount
-		value.ProjectIDs = make([]jsonID, len(row.ProjectIDs))
-		for j, projectID := range row.ProjectIDs {
-			value.ProjectIDs[j] = jsonID(projectID)
-		}
+		value.ProjectIDs = row.ProjectIDs
 		value.Group.Status = tasks.State(value.Group.Counts)
 		if value.Stopped && value.Group.Counts.Queued+value.Group.Counts.Running == 0 {
 			value.Group.Status = tasks.StatusCancelled
@@ -565,16 +553,17 @@ func (r *TaskRepository) scopeWork(ctx context.Context, id int64) (tasks.GroupSc
 	}
 	scope := tasks.GroupScope{TeamID: value.TeamID, ProjectSetID: value.ProjectSetID,
 		ProjectID: value.ProjectID, PageID: value.PageID, InitiatedBy: value.InitiatedBy, Kind: value.Kind}
-	rows, err := postgres.ORM(r.db).TaskItem.Query().
-		Where(enttaskitem.RunIDEQ(id)).Select(enttaskitem.FieldProjectID).All(ctx)
+	rows, err := postgres.ORM(r.db).Task.Query().
+		Where(enttask.RunIDEQ(id)).Select(enttask.FieldProjectID).All(ctx)
 	if err != nil {
 		return scope, postgres.StorageError(err)
 	}
 	seen := map[int64]bool{}
 	for _, row := range rows {
-		if !seen[row.ProjectID] {
-			seen[row.ProjectID] = true
-			scope.ProjectIDs = append(scope.ProjectIDs, row.ProjectID)
+		projectID := *row.ProjectID
+		if !seen[projectID] {
+			seen[projectID] = true
+			scope.ProjectIDs = append(scope.ProjectIDs, projectID)
 		}
 	}
 	return scope, nil

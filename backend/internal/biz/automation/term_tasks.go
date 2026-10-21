@@ -56,6 +56,7 @@ type TermTaskGroup struct {
 
 // TermTaskWriter owns one short admission or receipt transaction. It never reads roles.
 type TermTaskWriter interface {
+	LockProject(context.Context, int64) (bool, error)
 	LanguagePair(context.Context, int64) (LanguagePair, error)
 	TermInput(context.Context, int64) (TermExtractionInput, error)
 	NextID(context.Context) (int64, error)
@@ -126,6 +127,13 @@ func (s *TermTaskService) Start(ctx context.Context, actor biz.Actor, projectSet
 		queued := false
 		var err error
 		for ordinal, project := range projects {
+			archived, err := w.LockProject(ctx, project.ID)
+			if err != nil {
+				return err
+			}
+			if archived {
+				return &biz.Error{Code: biz.CodeConflict, Message: "Project is archived"}
+			}
 			pair, err := w.LanguagePair(ctx, project.ID)
 			if err != nil {
 				return err
@@ -222,6 +230,13 @@ func (s *TermTaskService) Run(ctx context.Context, groupID int64) error {
 					return err
 				}
 				// The current chapter text, formal terms and languages are read in this short admission.
+				archived, err := w.LockProject(ctx, current.ProjectID)
+				if err != nil {
+					return err
+				}
+				if archived {
+					return &biz.Error{Code: biz.CodeConflict, Message: "Project is archived"}
+				}
 				input, err = w.TermInput(ctx, current.ProjectID)
 				if err != nil {
 					return err

@@ -192,16 +192,19 @@ it("shows a clear empty permission state",()=>{
 });
 it("allows an authorized team metadata change with the displayed version and scope", async () => {
   const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (path, options) => {
-    if (options?.method === "PATCH") return new Response(JSON.stringify({ ...team, name: "新的团队名", version: 8 }));
+    if (options?.method === "PATCH") return new Response(JSON.stringify({ ...team, name: "新的团队名", join_policy: "open", version: 8 }));
     return new Response(JSON.stringify(String(path).includes("access") ? access : team));
   });
   setup(<TeamSettings team={team} access={access} />);
   fireEvent.change(screen.getByDisplayValue("测试团队"), { target: { value: "新的团队名" } });
+  fireEvent.click(screen.getByRole("radio", { name: /直接加入/ }));
   fireEvent.click(screen.getByRole("button", { name: "保存团队资料" }));
   await waitFor(() => expect(fetch.mock.calls.some(([, options]) => options?.method === "PATCH")).toBe(true));
   const [path, options] = fetch.mock.calls.find(([, options]) => options?.method === "PATCH")!;
   expect(path).toBe("/api/teams/team");
-  expect(JSON.parse(options!.body as string)).toMatchObject({ name: "新的团队名", expected_version: 7 });
+  expect(JSON.parse(options!.body as string)).toEqual({ name: "新的团队名", description: team.description, join_policy: "open", expected_version: 7 });
+  expect(fetch.mock.calls.filter(([, options]) => options?.method === "PATCH")).toHaveLength(1);
+  expect(fetch.mock.calls.some(([path]) => String(path).includes("join-settings"))).toBe(false);
 });
 it("shows team metadata without a write action for a read-only member", () => {
   setup(<TeamSettings team={team} access={{ ...access, permissions: ["project.read"], management_level: 100 }} />);

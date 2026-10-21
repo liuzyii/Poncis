@@ -4,10 +4,10 @@ import userEvent from "@testing-library/user-event";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { NoticeProvider } from "./ui";
 import { useWorkspace } from "../lib/store";
-import type { JoinSettings, MembershipRequest, ProjectSet, Role, Team } from "../lib/types";
+import type { MembershipRequest, ProjectSet, Role, Team } from "../lib/types";
 import { useMyTeam, useProjects } from "../lib/queries";
 import { AuthLayout } from "./shell";
-import { InvitationForm, JoinPolicyControl, RequestDecisionActions, ScopeRequestsPanel, JoinGroupForm, MembershipInbox } from "./membership-requests";
+import { InvitationForm, RequestDecisionActions, ScopeRequestsPanel, JoinGroupForm, MembershipInbox } from "./membership-requests";
 
 const router = vi.hoisted(() => ({ navigate: vi.fn() }));
 vi.mock("@tanstack/react-router", () => ({
@@ -18,7 +18,6 @@ vi.mock("@tanstack/react-router", () => ({
   Link: ({ to, activeOptions: _options, activeProps: _active, children, ...props }: any) => <a href={to} {...props}>{children}</a>,
 }));
 
-const settings: JoinSettings = { team_id: "team", policy: "closed", version: 0 };
 const role: Role = { id: "role", name: "成员", permissions: ["project.read"], management_level: 100, version: 1, template_code: null };
 const invite: MembershipRequest = { id: "request", kind: "invitation", team_id: "team", user_id: "member", created_by: "inviter", role_id: "role", status: "pending", version: 1, created_at: "2026-01-01T00:00:00Z", expires_at: "2099-01-01T00:00:00Z", decided_at: null, user_name: "成员", creator_name: "伙伴", scope_name: "团队", role_name: "成员" };
 const scrollIntoView = Object.getOwnPropertyDescriptor(Element.prototype, "scrollIntoView");
@@ -38,60 +37,6 @@ function setup(children: React.ReactNode) {
   const view = render(children, { wrapper: ({ children }) => <QueryClientProvider client={client}><NoticeProvider>{children}</NoticeProvider></QueryClientProvider> });
   return { client, ...view };
 }
-it("does not copy a previous team's late join-policy receipt into the newly viewed team",async()=>{
- let finish!:(value:Response)=>void;
- vi.spyOn(globalThis,"fetch").mockImplementation(async(path,options)=>{
-  if(options?.method==="PUT")return new Promise(resolve=>{finish=resolve;});
-  return new Response(JSON.stringify({...settings,team_id:String(path).includes("other-team")?"other-team":"team"}));
- });
- const {client,rerender}=setup(<JoinPolicyControl kind="teams" id="team" editable/>);
- await waitFor(()=>expect((screen.getByRole("radio",{name:/接受加入申请/}) as HTMLInputElement).disabled).toBe(false));
- fireEvent.click(screen.getByRole("radio",{name:/接受加入申请/}));
- fireEvent.click(screen.getByRole("button",{name:"保存加入方式"}));
- await waitFor(()=>expect(finish).toBeDefined());
- rerender(<JoinPolicyControl kind="teams" id="other-team" editable/>);
- await waitFor(()=>expect((screen.getByRole("radio",{name:/接受加入申请/}) as HTMLInputElement).disabled).toBe(false));
- await act(async()=>finish(new Response(JSON.stringify({...settings,policy:"approval",version:1}))));
- expect(client.getQueryData<JoinSettings>(["join-settings","teams","other-team"])).toMatchObject({team_id:"other-team",policy:"closed",version:0});
- expect((screen.getByRole("radio",{name:/只有管理员/}) as HTMLInputElement).checked).toBe(true);
- expect(screen.queryByText("已开放申请。")).toBeNull();
-});
-it("waits for joining settings before enabling writes", async () => {
-  let resolve!: (response: Response) => void;
-  vi.spyOn(globalThis, "fetch").mockImplementation(() => new Promise<Response>(r => { resolve = r; }));
-  setup(<JoinPolicyControl kind="teams" id="team" editable />);
-  expect((screen.getByRole("radio", { name: /接受加入申请/ }) as HTMLInputElement).disabled).toBe(true);
-  await act(async () => { resolve(new Response(JSON.stringify(settings))); });
-  await waitFor(() => expect((screen.getByRole("radio", { name: /接受加入申请/ }) as HTMLInputElement).disabled).toBe(false));
-});
-it("uses the observed version when enabling applications", async () => {
-  let latest = settings;
-  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (_path, options) => { if (options?.method === "PUT") latest = { ...settings, version: 1, policy: "approval" }; return new Response(JSON.stringify(latest)); });
-  setup(<JoinPolicyControl kind="teams" id="team" editable />);
-  await waitFor(() => expect((screen.getByRole("radio", { name: /接受加入申请/ }) as HTMLInputElement).disabled).toBe(false));
-  fireEvent.click(screen.getByRole("radio", { name: /接受加入申请/ }));
-  fireEvent.click(screen.getByRole("button", { name: "保存加入方式" }));
-  await waitFor(() => expect(fetch.mock.calls.some(([, o]) => o?.method === "PUT")).toBe(true));
-  const [path, options] = fetch.mock.calls.find(([, o]) => o?.method === "PUT")!;
-  expect(path).toBe("/api/teams/team/join-settings");
-  expect(JSON.parse(options!.body as string)).toEqual({ policy: "approval", expected_version: 0 });
-});
-it("requires explicit recovery after an external policy change", async () => {
-  let latest = settings;
-  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify(latest)));
-  const { client } = setup(<JoinPolicyControl kind="teams" id="team" editable />);
-  await waitFor(() => expect((screen.getByRole("radio", { name: /接受加入申请/ }) as HTMLInputElement).disabled).toBe(false));
-  latest = { ...settings, version: 2 };
-  act(() => { client.setQueryData(["join-settings", "teams", "team"], latest); });
-  await waitFor(() => expect((screen.getByRole("radio", { name: /接受加入申请/ }) as HTMLInputElement).disabled).toBe(true));
-  fireEvent.click(screen.getByRole("button", { name: /载入最新加入设置/ }));
-  await waitFor(() => expect((screen.getByRole("radio", { name: /接受加入申请/ }) as HTMLInputElement).disabled).toBe(false));
-  fireEvent.click(screen.getByRole("radio", { name: /接受加入申请/ }));
-  fireEvent.click(screen.getByRole("button", { name: "保存加入方式" }));
-  await waitFor(() => expect(fetch.mock.calls.some(([, o]) => o?.method === "PUT")).toBe(true));
-  const [, options] = fetch.mock.calls.find(([, o]) => o?.method === "PUT")!;
-  expect(JSON.parse(options!.body as string).expected_version).toBe(2);
-});
 it("allows recipients to accept invitations and sends the current request version", async () => {
   const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify({ ...invite, status: "accepted", version: 2 })));
   const onChanged = vi.fn();

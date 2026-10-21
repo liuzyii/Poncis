@@ -34,21 +34,9 @@ func resultTestStore(t *testing.T) *redisdata.Store {
 
 // Test setup uses the real execution admission and binding operations; no alternate lifecycle
 // implementation lives in the production work-store facade.
-func createWorkTaskFixture(ctx context.Context, db postgres.TxBeginner, runID int64) (int64, error) {
-	var id int64
-	err := postgres.InTx(ctx, db, func(tx postgres.Tx) error {
-		meta, err := tasksdata.CreateMetadata(ctx, tx, tasks.Metadata{})
-		if err != nil {
-			return err
-		}
-		store := tasksdata.NewStore(tx)
-		if err = store.AttachTask(ctx, meta.ID, runID); err != nil {
-			return err
-		}
-		id = meta.ID
-		return nil
-	})
-	return id, err
+func createWorkTaskFixture(ctx context.Context, tx postgres.Tx) (int64, error) {
+	meta, err := tasksdata.CreateMetadata(ctx, tx, tasks.Metadata{})
+	return meta.ID, err
 }
 
 func insertWorkFixture(t *testing.T, ctx context.Context, pool *pgxpool.Pool) (actorID, setID, projectID, pageID int64) {

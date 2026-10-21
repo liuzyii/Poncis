@@ -8,7 +8,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"poncis/backend/internal/biz"
 	"poncis/backend/internal/biz/automation"
 	"poncis/backend/internal/biz/terminology"
 	"poncis/backend/internal/data/postgres"
@@ -35,11 +34,11 @@ func (w *termReviewWriter) Terms(ctx context.Context, baseID int64) (terminology
 	return terminologydata.NewWriter(ctx, w.tx, baseID, w.actorID)
 }
 
-// ExtractionBase verifies that the chapter belongs to a writable project and returns the one
-// shared bank of its work. The caller's transaction keeps the chapter stable while it compares
+// ExtractionBase locks the chapter and returns the one shared bank of its work.
+// The caller's transaction keeps the chapter stable while it compares
 // the bank identifier; the bank itself is locked later by the terminology writer.
 func (w *termReviewWriter) ExtractionBase(ctx context.Context, projectID int64) (terminology.Base, error) {
-	if err := w.RequireWritableProject(ctx, projectID); err != nil {
+	if _, err := w.LockProject(ctx, projectID); err != nil {
 		return terminology.Base{}, err
 	}
 	chapter, err := postgres.ORM(w.tx).ProjectDetail.Query().
@@ -65,12 +64,8 @@ func (w *termReviewWriter) ExtractionBase(ctx context.Context, projectID int64) 
 func (w *automationWriter) TermInput(ctx context.Context, projectID int64) (automation.TermExtractionInput, error) {
 	client := postgres.ORM(w.tx)
 	in := automation.TermExtractionInput{ProjectID: projectID, Pairs: []automation.TermPair{}, Existing: automation.TermBankSnapshot{Terms: []automation.TermReference{}}}
-	archived, err := w.LockProject(ctx, projectID)
-	if err != nil {
+	if _, err := w.LockProject(ctx, projectID); err != nil {
 		return automation.TermExtractionInput{}, err
-	}
-	if archived {
-		return automation.TermExtractionInput{}, &biz.Error{Code: biz.CodeConflict, Message: "Project is archived"}
 	}
 	// The visible pages use the same canonical order as the project overview.
 	pages, err := w.Pages(ctx, projectID, nil)

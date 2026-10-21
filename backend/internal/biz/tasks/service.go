@@ -108,7 +108,7 @@ func (s *Service) Change(ctx context.Context, access Access, id int64, retry boo
 		return out, &biz.Error{Code: biz.CodeForbidden, Message: "Task action is not permitted"}
 	}
 	out.Skipped = selection.Skipped
-	out.GroupID, err = s.control.RetryBatch(ctx, access.Actor, Record{Kind: parent.Kind, Scope: parent.Scope, Mode: parent.Mode, ProjectSetID: parent.ProjectSetID, ProjectID: parent.ProjectID, PageID: parent.PageID, ActorID: access.Actor.ID}, ids)
+	out.GroupID, err = s.control.RetryBatch(ctx, access.Actor, Record{Kind: parent.Kind, Scope: parent.Scope, ProjectSetID: parent.ProjectSetID, ProjectID: parent.ProjectID, PageID: parent.PageID, ActorID: access.Actor.ID}, ids)
 	if err != nil {
 		return out, err
 	}

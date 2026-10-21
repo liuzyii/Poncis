@@ -3,7 +3,6 @@
 package ent
 
 import (
-	"poncis/backend/internal/data/postgres/ent/analysisrun"
 	"poncis/backend/internal/data/postgres/ent/asset"
 	"poncis/backend/internal/data/postgres/ent/comment"
 	"poncis/backend/internal/data/postgres/ent/commentdetail"
@@ -25,7 +24,6 @@ import (
 	"poncis/backend/internal/data/postgres/ent/source"
 	"poncis/backend/internal/data/postgres/ent/sourcedetail"
 	"poncis/backend/internal/data/postgres/ent/task"
-	"poncis/backend/internal/data/postgres/ent/taskitem"
 	"poncis/backend/internal/data/postgres/ent/team"
 	"poncis/backend/internal/data/postgres/ent/term"
 	"poncis/backend/internal/data/postgres/ent/termbase"
@@ -39,16 +37,6 @@ import (
 // (default values, validators, hooks and policies) and stitches it
 // to their package variables.
 func init() {
-	analysisrunFields := schema.AnalysisRun{}.Fields()
-	_ = analysisrunFields
-	// analysisrunDescMode is the schema descriptor for mode field.
-	analysisrunDescMode := analysisrunFields[1].Descriptor()
-	// analysisrun.DefaultMode holds the default value on creation for the mode field.
-	analysisrun.DefaultMode = analysisrunDescMode.Default.(string)
-	// analysisrunDescID is the schema descriptor for id field.
-	analysisrunDescID := analysisrunFields[0].Descriptor()
-	// analysisrun.IDValidator is a validator for the "id" field. It is called by the builders before save.
-	analysisrun.IDValidator = analysisrunDescID.Validators[0].(func(int64) error)
 	assetFields := schema.Asset{}.Fields()
 	_ = assetFields
 	// assetDescID is the schema descriptor for id field.
@@ -199,36 +187,14 @@ func init() {
 	task.DefaultStorageBytes = taskDescStorageBytes.Default.(int64)
 	// task.StorageBytesValidator is a validator for the "storage_bytes" field. It is called by the builders before save.
 	task.StorageBytesValidator = taskDescStorageBytes.Validators[0].(func(int64) error)
+	// taskDescDisplayName is the schema descriptor for display_name field.
+	taskDescDisplayName := taskFields[10].Descriptor()
+	// task.DefaultDisplayName holds the default value on creation for the display_name field.
+	task.DefaultDisplayName = taskDescDisplayName.Default.(string)
 	// taskDescID is the schema descriptor for id field.
 	taskDescID := taskFields[0].Descriptor()
 	// task.IDValidator is a validator for the "id" field. It is called by the builders before save.
 	task.IDValidator = taskDescID.Validators[0].(func(int64) error)
-	taskitemFields := schema.TaskItem{}.Fields()
-	_ = taskitemFields
-	// taskitemDescRunID is the schema descriptor for run_id field.
-	taskitemDescRunID := taskitemFields[1].Descriptor()
-	// taskitem.RunIDValidator is a validator for the "run_id" field. It is called by the builders before save.
-	taskitem.RunIDValidator = taskitemDescRunID.Validators[0].(func(int64) error)
-	// taskitemDescTaskID is the schema descriptor for task_id field.
-	taskitemDescTaskID := taskitemFields[2].Descriptor()
-	// taskitem.TaskIDValidator is a validator for the "task_id" field. It is called by the builders before save.
-	taskitem.TaskIDValidator = taskitemDescTaskID.Validators[0].(func(int64) error)
-	// taskitemDescOrdinal is the schema descriptor for ordinal field.
-	taskitemDescOrdinal := taskitemFields[3].Descriptor()
-	// taskitem.OrdinalValidator is a validator for the "ordinal" field. It is called by the builders before save.
-	taskitem.OrdinalValidator = taskitemDescOrdinal.Validators[0].(func(int) error)
-	// taskitemDescProjectID is the schema descriptor for project_id field.
-	taskitemDescProjectID := taskitemFields[4].Descriptor()
-	// taskitem.ProjectIDValidator is a validator for the "project_id" field. It is called by the builders before save.
-	taskitem.ProjectIDValidator = taskitemDescProjectID.Validators[0].(func(int64) error)
-	// taskitemDescDisplayName is the schema descriptor for display_name field.
-	taskitemDescDisplayName := taskitemFields[6].Descriptor()
-	// taskitem.DefaultDisplayName holds the default value on creation for the display_name field.
-	taskitem.DefaultDisplayName = taskitemDescDisplayName.Default.(string)
-	// taskitemDescID is the schema descriptor for id field.
-	taskitemDescID := taskitemFields[0].Descriptor()
-	// taskitem.IDValidator is a validator for the "id" field. It is called by the builders before save.
-	taskitem.IDValidator = taskitemDescID.Validators[0].(func(int64) error)
 	teamFields := schema.Team{}.Fields()
 	_ = teamFields
 	// teamDescJoinPolicy is the schema descriptor for join_policy field.

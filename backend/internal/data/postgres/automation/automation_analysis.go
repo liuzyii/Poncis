@@ -6,7 +6,7 @@ import (
 	"poncis/backend/internal/biz/automation"
 	"poncis/backend/internal/biz/tasks"
 	"poncis/backend/internal/data/postgres"
-	enttaskitem "poncis/backend/internal/data/postgres/ent/taskitem"
+	enttask "poncis/backend/internal/data/postgres/ent/task"
 	tasksdata "poncis/backend/internal/data/postgres/tasks"
 )
 
@@ -34,13 +34,13 @@ func (r *AutomationRepository) FailAnalysis(ctx context.Context, id int64) (bool
 
 // LockAnalysis locks the current page before the shared receipt, matching deletion and editing order.
 func (w *automationWriter) LockAnalysis(ctx context.Context, id int64) (automation.AnalysisTask, error) {
-	row, err := postgres.ORM(w.tx).TaskItem.Query().
-		Where(enttaskitem.TaskIDEQ(id)).Select(enttaskitem.FieldPageID).Only(ctx)
+	row, err := postgres.ORM(w.tx).Task.Query().
+		Where(enttask.IDEQ(id)).Select(enttask.FieldPageID).Only(ctx)
 	if err != nil {
 		return automation.AnalysisTask{}, err
 	}
 	if row.PageID == nil {
-		return automation.AnalysisTask{}, postgres.ErrInvalid("Task item has no page")
+		return automation.AnalysisTask{}, postgres.ErrInvalid("Task has no page")
 	}
 	if _, err := w.LockPage(ctx, *row.PageID); err != nil {
 		return automation.AnalysisTask{}, err
@@ -48,20 +48,12 @@ func (w *automationWriter) LockAnalysis(ctx context.Context, id int64) (automati
 	return readAnalysisTask(ctx, w.tx, id, true)
 }
 
-// ChangeAnalysis cancels one live task or creates a fresh retry receipt with the shared identity.
-func (w *automationWriter) ChangeAnalysis(ctx context.Context, value automation.AnalysisTask, retry bool) (automation.AnalysisTask, error) {
-	if !retry {
-		if _, err := tasksdata.FinishMetadata(ctx, w.tx, value.ID, tasks.StatusCancelled, 0); err != nil {
-			return automation.AnalysisTask{}, err
-		}
-		return readAnalysisTask(ctx, w.tx, value.ID, false)
-	}
-	meta, err := tasksdata.CreateMetadata(ctx, w.tx, tasks.Metadata{Kind: tasks.KindAnalysis,
-		ProjectID: value.ProjectID, InitiatedBy: value.InitiatedBy, RetryCount: value.RetryCount + 1})
-	if err != nil {
+// CancelAnalysis closes the task whose current state the business command has checked.
+func (w *automationWriter) CancelAnalysis(ctx context.Context, value automation.AnalysisTask) (automation.AnalysisTask, error) {
+	if _, err := tasksdata.FinishMetadata(ctx, w.tx, value.ID, tasks.StatusCancelled, 0); err != nil {
 		return automation.AnalysisTask{}, err
 	}
-	return automation.AnalysisTask{Base: meta, PageID: value.PageID}, nil
+	return readAnalysisTask(ctx, w.tx, value.ID, false)
 }
 
 // CompleteAnalysis closes the receipt; the page result stays in memory for direct delivery.

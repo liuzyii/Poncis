@@ -69,15 +69,14 @@ func TestTaskSchemaCompatibilityRejectsPreviousAndIncompleteModels(t *testing.T)
 		name, mutation string
 	}{
 		{"missing operation", `ALTER TABLE app.work_run RENAME TO missing_work_run`},
-		{"missing analysis detail", `ALTER TABLE app.analysis_run RENAME TO missing_analysis_run`},
 		{"missing export detail", `ALTER TABLE app.export_run RENAME TO missing_export_run`},
-		{"missing frozen target", `ALTER TABLE app.task_item RENAME TO missing_task_item`},
+		{"missing frozen target", `ALTER TABLE app.task RENAME COLUMN project_id TO missing_project_id`},
 		{"missing task owner link", `ALTER TABLE app.task RENAME COLUMN run_id TO missing_run_id`},
 		{"legacy group alongside current schema", `CREATE TABLE app.task_group(id bigint)`},
 		{"legacy per-kind task alongside current schema", `CREATE TABLE app.prefill_task(id bigint)`},
 		{"old metadata ownership", `ALTER TABLE app.task ADD COLUMN kind text`},
 		{"wrong operation counter type", `ALTER TABLE app.work_run ALTER COLUMN retry_count TYPE bigint`},
-		{"wrong target order type", `ALTER TABLE app.task_item ALTER COLUMN ordinal TYPE bigint`},
+		{"wrong target name type", `ALTER TABLE app.task ALTER COLUMN display_name TYPE varchar(255)`},
 		{"missing export output", `ALTER TABLE app.export_run RENAME COLUMN output_path TO missing_output_path`},
 		{"required temporary admission link", `ALTER TABLE app.task ALTER COLUMN run_id SET NOT NULL`},
 	} {

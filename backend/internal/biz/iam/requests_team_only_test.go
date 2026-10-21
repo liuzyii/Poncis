@@ -37,10 +37,8 @@ func TestMembershipRequestsOnlyAcceptTeamScopes(t *testing.T) {
 	scope := Scope{Kind: "project", ID: 10}
 	actor := biz.Actor{ID: 1, Admin: true}
 	for name, run := range map[string]func() error{
-		"settings read":  func() error { _, err := reads.Settings(ctx, scope); return err },
-		"preview":        func() error { _, err := reads.JoinInfo(ctx, scope); return err },
-		"list":           func() error { _, err := reads.ScopeRequests(ctx, scope, biz.Page{Limit: 10}); return err },
-		"settings write": func() error { _, err := writes.Settings(ctx, scope, SettingsCommand{Policy: "approval"}); return err },
+		"preview": func() error { _, err := reads.JoinInfo(ctx, scope); return err },
+		"list":    func() error { _, err := reads.ScopeRequests(ctx, scope, biz.Page{Limit: 10}); return err },
 		"invitation": func() error {
 			_, err := writes.Invite(ctx, actor, scope, administratorCapabilities(scope), InvitationCommand{UserID: 2, RoleID: 20})
 			return err

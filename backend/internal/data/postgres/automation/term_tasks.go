@@ -23,8 +23,6 @@ import (
 	redisdata "poncis/backend/internal/data/redis"
 )
 
-// The terminology receipt detail has no Ent model; its identifiers stay builder
-// constants beside the adapters that own it.
 type TermTaskRepository struct {
 	db      postgres.TxBeginner
 	pool    *pgxpool.Pool
@@ -83,23 +81,20 @@ func termTaskValue(row termTaskRecord) automation.TermTask {
 	return value
 }
 
-// termTaskSelector mounts one terminology task with its frozen item and owning
-// work run. The task_item owns order and the stable admission skip decision.
+// termTaskSelector reads the task's frozen target and owning group.
 func termTaskSelector() *entsql.Selector {
 	task := postgres.Table(enttask.Table, "t")
-	item := postgres.Table("task_item", "i")
 	run := postgres.Table("work_run", "r")
 	query := entsql.Dialect(dialect.Postgres).Select().From(task)
-	query.Join(item).On(item.C("task_id"), task.C(enttask.FieldID))
 	query.Join(run).On(run.C("id"), task.C(enttask.FieldRunID))
 	query.AppendSelect(task.C(enttask.FieldID),
 		task.C(enttask.FieldStatus), task.C(enttask.FieldStorageBytes),
 		task.C(enttask.FieldQueuedAt), task.C(enttask.FieldStartedAt), task.C(enttask.FieldFinishedAt))
-	query.AppendSelectAs(item.C("project_id"), "project_id")
+	query.AppendSelectAs(task.C(enttask.FieldProjectID), "project_id")
 	query.AppendSelectAs(run.C("retry_count"), "retry_count")
 	query.AppendSelectAs(run.C("initiated_by"), "initiated_by")
 	query.AppendSelectAs(run.C("id"), "group_id")
-	query.AppendSelect(item.C("ordinal"), item.C("skip_reason"))
+	query.AppendSelect(task.C(enttask.FieldOrdinal), task.C(enttask.FieldSkipReason))
 	query.Where(entsql.EQ(run.C("kind"), tasks.KindTerms))
 	return query
 }
@@ -107,7 +102,7 @@ func termTaskSelector() *entsql.Selector {
 func readTermTask(ctx context.Context, db postgres.DBTX, id int64, lock bool) (automation.TermTask, error) {
 	query := termTaskSelector().Where(entsql.EQ(postgres.ColumnName("t", enttask.FieldID), id))
 	if lock {
-		query.ForUpdate(entsql.WithLockTables("t", "i", "r"))
+		query.ForUpdate(entsql.WithLockTables("t", "r"))
 	}
 	row, err := postgres.EntOne[termTaskRecord](ctx, db, query)
 	if err != nil {
@@ -142,7 +137,7 @@ func readTermGroup(ctx context.Context, db postgres.DBTX, id int64, lock bool) (
 func readTermGroupTasks(ctx context.Context, db postgres.DBTX, groupID int64) ([]automation.TermTask, error) {
 	query := termTaskSelector().
 		Where(entsql.EQ(postgres.ColumnName("r", "id"), groupID)).
-		OrderBy(postgres.ColumnName("i", "ordinal"), postgres.ColumnName("t", enttask.FieldID))
+		OrderBy(postgres.ColumnName("t", enttask.FieldOrdinal), postgres.ColumnName("t", enttask.FieldID))
 	rows, err := postgres.EntMany[termTaskRecord](ctx, db, query)
 	if err != nil {
 		return nil, err
@@ -231,8 +226,8 @@ func (w *termTaskWriter) RecordWorkRun(ctx context.Context, record tasks.Record)
 	return tasksdata.Record(ctx, w.tx, record)
 }
 
-// CreateTermTask writes the required shared row first, then its matching detail with the same
-// identity. Input and context never reach the database; only a stable skip decision is retained.
+// CreateTermTask admits a task and binds its group and frozen target in the same transaction.
+// Input and context never reach the database; only a stable skip decision is retained.
 func (w *termTaskWriter) CreateTermTask(ctx context.Context, value automation.TermTask) error {
 	status := value.Status
 	if status == "" {
@@ -259,11 +254,8 @@ func (w *termTaskWriter) CreateTermTask(ctx context.Context, value automation.Te
 		return err
 	}
 	runStore := tasksdata.NewStore(w.tx)
-	if _, err = runStore.CreateItem(ctx, tasks.TaskItem{RunID: value.GroupID, TaskID: metadata.ID, Ordinal: value.Ordinal,
-		ProjectID: value.ProjectID, DisplayName: project.Name, SkipReason: value.SkippedReason}); err != nil {
-		return err
-	}
-	return runStore.AttachTask(ctx, metadata.ID, value.GroupID)
+	return runStore.BindTask(ctx, value.GroupID, value.Ordinal,
+		tasks.Target{TaskID: metadata.ID, ProjectID: value.ProjectID, Name: project.Name}, value.SkippedReason)
 }
 
 func (w *termTaskWriter) LockGroup(ctx context.Context, id int64) (automation.TermTaskGroup, error) {
@@ -272,9 +264,9 @@ func (w *termTaskWriter) LockGroup(ctx context.Context, id int64) (automation.Te
 
 // LockTermTask follows the same group-then-task lock order as execution and batch control.
 func (w *termTaskWriter) LockTermTask(ctx context.Context, id int64) (automation.TermTask, error) {
-	item := postgres.Table("task_item", "i")
-	query := entsql.Dialect(dialect.Postgres).Select().AppendSelectAs(item.C("run_id"), "group_id").From(item).
-		Where(entsql.EQ(item.C("task_id"), id))
+	task := postgres.Table(enttask.Table, "t")
+	query := entsql.Dialect(dialect.Postgres).Select().AppendSelectAs(task.C(enttask.FieldRunID), "group_id").From(task).
+		Where(entsql.EQ(task.C(enttask.FieldID), id))
 	row, err := postgres.EntOne[struct {
 		GroupID int64 `db:"group_id"`
 	}](ctx, w.tx, query)
@@ -335,9 +327,9 @@ func (w *termTaskWriter) FinishTermTask(ctx context.Context, value automation.Te
 	if skipReason != "" {
 		skip = skipReason
 	}
-	update := entsql.Dialect(dialect.Postgres).Update("task_item").
+	update := entsql.Dialect(dialect.Postgres).Update(enttask.Table).
 		Set("skip_reason", skip).
-		Where(entsql.EQ("task_id", value.ID))
+		Where(entsql.EQ(enttask.FieldID, value.ID))
 	_, err = postgres.EntExec(ctx, w.tx, update)
 	return err == nil, err
 }

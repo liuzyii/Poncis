@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"path/filepath"
 	"strconv"
-	"strings"
 
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
@@ -82,14 +80,11 @@ func assetValue(row *entmodel.Asset) delivery.Asset {
 func readExportRecord(ctx context.Context, db postgres.DBTX, id int64, lock bool) (delivery.ExportRecord, error) {
 	taskRow := entsql.Table(task.Table).As("t")
 	taskRow.SetDialect(dialect.Postgres)
-	item := entsql.Table("task_item").As("i")
-	item.SetDialect(dialect.Postgres)
 	run := entsql.Table("work_run").As("r")
 	run.SetDialect(dialect.Postgres)
 	detail := entsql.Table("export_run").As("e")
 	detail.SetDialect(dialect.Postgres)
 	query := entsql.Dialect(dialect.Postgres).Select().From(taskRow)
-	query.Join(item).OnP(entsql.ColumnsEQ(item.C("task_id"), taskRow.C(task.FieldID)))
 	query.Join(run).OnP(entsql.ColumnsEQ(run.C("id"), taskRow.C(task.FieldRunID)))
 	query.Join(detail).OnP(entsql.ColumnsEQ(detail.C("run_id"), run.C("id")))
 	query.AppendSelect(taskRow.C(task.FieldID),
@@ -98,7 +93,7 @@ func readExportRecord(ctx context.Context, db postgres.DBTX, id int64, lock bool
 	query.AppendSelectAs(run.C("project_id"), "project_id")
 	query.AppendSelectAs(run.C("initiated_by"), "initiated_by")
 	query.AppendSelectAs(run.C("retry_count"), "retry_count")
-	query.AppendSelect(item.C("page_id"))
+	query.AppendSelect(taskRow.C(task.FieldPageID))
 	query.AppendSelect(detail.C("mode"), detail.C("format"), detail.C("output_path"), detail.C("artifact_asset_id"))
 	query.Where(entsql.And(entsql.EQ(taskRow.C(task.FieldID), id), entsql.EQ(run.C("kind"), tasks.KindExport)))
 	if lock {
@@ -205,14 +200,14 @@ func (w *assetWriter) FindUpload(ctx context.Context, projectID int64, key strin
 }
 
 // UploadAdmission reads intake facts under the project lock before any external storage write.
-func (w *assetWriter) UploadAdmission(ctx context.Context, in delivery.UploadInput) (delivery.UploadAdmission, error) {
+func (w *assetWriter) UploadAdmission(ctx context.Context, projectID int64, excludedPageID *int64, name string) (delivery.UploadAdmission, error) {
 	var state delivery.UploadAdmission
 	client := postgres.ORM(w.tx)
 	projectTable := entsql.Table(project.Table).As("p")
 	projectTable.SetDialect(dialect.Postgres)
 	locked := entsql.Dialect(dialect.Postgres).Select(projectTable.C(project.FieldStatus))
 	locked.From(projectTable)
-	locked.Where(entsql.EQ(projectTable.C(project.FieldID), in.ProjectID))
+	locked.Where(entsql.EQ(projectTable.C(project.FieldID), projectID))
 	locked.For(entsql.LockNoKeyUpdate)
 	projectRow, err := postgres.EntOne[struct {
 		Status string `db:"status"`
@@ -221,9 +216,9 @@ func (w *assetWriter) UploadAdmission(ctx context.Context, in delivery.UploadInp
 		return state, err
 	}
 	state.ProjectArchived = projectRow.Status == "archived"
-	if in.ExcludePageID != nil {
+	if excludedPageID != nil {
 		excluded, err := client.Page.Query().
-			Where(page.IDEQ(*in.ExcludePageID), page.ProjectIDEQ(in.ProjectID)).
+			Where(page.IDEQ(*excludedPageID), page.ProjectIDEQ(projectID)).
 			Select(page.FieldKind).
 			Only(ctx)
 		if err != nil {
@@ -231,16 +226,16 @@ func (w *assetWriter) UploadAdmission(ctx context.Context, in delivery.UploadInp
 		}
 		state.PageKind = excluded.Kind
 	}
-	taken := client.Page.Query().Where(page.ProjectIDEQ(in.ProjectID), page.NameEQ(in.Name))
-	if in.ExcludePageID != nil {
-		taken = taken.Where(page.IDNEQ(*in.ExcludePageID))
+	taken := client.Page.Query().Where(page.ProjectIDEQ(projectID), page.NameEQ(name))
+	if excludedPageID != nil {
+		taken = taken.Where(page.IDNEQ(*excludedPageID))
 	}
 	if state.NameTaken, err = taken.Exist(ctx); err != nil {
 		return state, err
 	}
-	if in.ExcludePageID == nil && (in.Kind == "image" || in.Kind == "text") {
+	if excludedPageID == nil {
 		if state.PageCount, err = client.Page.Query().
-			Where(page.ProjectIDEQ(in.ProjectID), page.KindIn("image", "text")).
+			Where(page.ProjectIDEQ(projectID), page.KindIn("image", "text")).
 			Count(ctx); err != nil {
 			return state, err
 		}
@@ -248,37 +243,26 @@ func (w *assetWriter) UploadAdmission(ctx context.Context, in delivery.UploadInp
 	return state, nil
 }
 
-// CreateUpload writes one pending asset. The unique relative path and short extension
-// belong here; access state and status are database defaults.
-func (w *assetWriter) CreateUpload(ctx context.Context, in delivery.UploadInput, purpose string, key string, options delivery.AssetOptions) (delivery.Asset, error) {
+// CreateUpload assigns a database identifier and stores the asset prepared by the business command.
+func (w *assetWriter) CreateUpload(ctx context.Context, value delivery.Asset) (delivery.Asset, error) {
 	client := postgres.ORM(w.tx)
 	id, err := postgres.NextID(ctx, w.tx)
 	if err != nil {
 		return delivery.Asset{}, err
 	}
-	// The stored path carries a short lower-case extension so downloads keep a familiar suffix.
-	ext := strings.ToLower(filepath.Ext(in.Name))
-	if len(ext) > 12 {
-		ext = ""
-	}
-	location := delivery.NewObjectRef(options.FilePrefix, ext)
-	// The database owns access_state; only the storage facts are written here.
 	row, err := client.Asset.Create().
 		SetID(id).
-		SetProjectID(in.ProjectID).
-		SetPurpose(purpose).
-		SetName(in.Name).
-		SetPath(location.Path).
-		SetSizeBytes(in.Size).
-		SetContentType(in.ContentType).
-		SetChecksum(in.Checksum).
-		SetStatus("pending").
-		SetOperationKey(key).
+		SetProjectID(value.ProjectID).
+		SetPurpose(value.Purpose).
+		SetName(value.Name).
+		SetPath(value.Location.Path).
+		SetNillableSizeBytes(value.SizeBytes).
+		SetNillableContentType(value.ContentType).
+		SetNillableChecksum(value.Checksum).
+		SetStatus(value.Status).
+		SetAccessState(value.AccessState).
+		SetNillableOperationKey(value.OperationKey).
 		Save(ctx)
-	if err != nil {
-		return delivery.Asset{}, err
-	}
-	row, err = client.Asset.Query().Where(asset.IDEQ(row.ID)).Only(ctx)
 	if err != nil {
 		return delivery.Asset{}, err
 	}
@@ -566,11 +550,6 @@ func (w *exportWriter) exportSnapshot(ctx context.Context, projectID int64, in d
 	return snapshot, nil
 }
 
-// CreateExport writes one queued task; the shared row owns status and creation time.
-func (w *exportWriter) CreateExport(ctx context.Context, projectID int64, actorID int64, in delivery.ExportInput, output delivery.ObjectRef) (delivery.ExportTask, error) {
-	return w.createExport(ctx, projectID, actorID, in, output, 0)
-}
-
 // admitExport serializes one project's export admission and enforces its per-format active slot.
 // The project row is locked first, so two concurrent requests for the same format cannot both see
 // an empty slot; the task/detail rows themselves are then written by the caller in this transaction.
@@ -598,9 +577,9 @@ func (w *exportWriter) admitExport(ctx context.Context, projectID int64, format 
 	return nil
 }
 
-// createExport admits the work run, its export detail, the generic task and the
+// CreateExport admits the work run, its export detail, the generic task and the
 // frozen page item in the caller's transaction. Content is read only at execution.
-func (w *exportWriter) createExport(ctx context.Context, projectID int64, actorID int64, in delivery.ExportInput, output delivery.ObjectRef, retryCount int) (delivery.ExportTask, error) {
+func (w *exportWriter) CreateExport(ctx context.Context, projectID int64, actorID int64, in delivery.ExportInput, output delivery.ObjectRef, retryCount int) (delivery.ExportTask, error) {
 	if err := w.admitExport(ctx, projectID, in.Format); err != nil {
 		return delivery.ExportTask{}, err
 	}
@@ -630,12 +609,12 @@ func (w *exportWriter) createExport(ctx context.Context, projectID int64, actorI
 		}
 	}
 	runStore := tasksdata.NewStore(w.tx)
-	run, err := runStore.CreateRun(ctx, tasks.WorkRun{Kind: tasks.KindExport, Scope: scope,
-		ProjectSetID: projectRow.ProjectSetID, ProjectID: projectID, PageID: pageID, InitiatedBy: actorID, RetryCount: retryCount})
+	runID, err := runStore.CreateRun(ctx, tasks.Record{Kind: tasks.KindExport, Scope: scope,
+		ProjectSetID: projectRow.ProjectSetID, ProjectID: projectID, PageID: pageID, ActorID: actorID, RetryCount: retryCount})
 	if err != nil {
 		return delivery.ExportTask{}, err
 	}
-	if err = runStore.CreateExportDetail(ctx, run.ID, in.Mode, in.Format, output.Path, 0); err != nil {
+	if err = runStore.CreateExportDetail(ctx, runID, in.Mode, in.Format, output.Path, 0); err != nil {
 		return delivery.ExportTask{}, err
 	}
 	id, err := postgres.NextID(ctx, w.tx)
@@ -647,27 +626,11 @@ func (w *exportWriter) createExport(ctx context.Context, projectID int64, actorI
 	if err != nil {
 		return delivery.ExportTask{}, err
 	}
-	if err = runStore.AttachTask(ctx, id, run.ID); err != nil {
-		return delivery.ExportTask{}, err
-	}
-	if _, err = runStore.CreateItem(ctx, tasks.TaskItem{RunID: run.ID, TaskID: id, Ordinal: 0,
-		ProjectID: projectID, PageID: pageID, DisplayName: name}); err != nil {
+	if err = runStore.BindTask(ctx, runID, 0,
+		tasks.Target{TaskID: id, ProjectID: projectID, PageID: pageID, Name: name}, ""); err != nil {
 		return delivery.ExportTask{}, err
 	}
 	return delivery.ExportTask{Base: metadata, ScopePageID: in.ScopePageID, Mode: in.Mode, Format: in.Format}, nil
-}
-
-// RetryExport always creates a new task; the format slot remains a concurrency constraint.
-func (w *exportWriter) RetryExport(ctx context.Context, original delivery.ExportRecord, actorID int64, output delivery.ObjectRef) (delivery.ExportTask, error) {
-	in := delivery.ExportInput{ScopePageID: original.Task.ScopePageID, Mode: original.Task.Mode, Format: original.Task.Format}
-	value, err := w.createExport(ctx, original.Task.ProjectID, actorID, in, output, original.Task.RetryCount+1)
-	if err != nil {
-		return delivery.ExportTask{}, err
-	}
-	if err = w.EnqueueExport(ctx, value.ID); err != nil {
-		return delivery.ExportTask{}, err
-	}
-	return value, nil
 }
 
 // EnqueueExport inserts the worker job in the same transaction as the task row.
@@ -740,9 +703,6 @@ func (w *exportWriter) CompleteExport(ctx context.Context, value delivery.Export
 		return delivery.ExportTask{}, postgres.ErrConflict("Export is already finished")
 	}
 	if err := postgres.Notify(ctx, w.tx, value.ProjectID, value.ID, tasks.KindExport); err != nil {
-		return delivery.ExportTask{}, err
-	}
-	if err := w.pruneExportArtifacts(ctx, value.ProjectID); err != nil {
 		return delivery.ExportTask{}, err
 	}
 	record, err := readExportRecord(ctx, w.tx, value.ID, false)

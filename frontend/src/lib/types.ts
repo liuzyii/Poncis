@@ -163,11 +163,6 @@ export interface Membership {
   team_id: string | null;
   project_id: string | null;
 }
-export interface JoinSettings {
-  team_id: string;
-  policy: "closed" | "approval" | "open";
-  version: number;
-}
 export interface JoinInfo {
   id: string;
   kind: "team";

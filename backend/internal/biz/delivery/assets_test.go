@@ -86,9 +86,8 @@ type uploadAdmissionRepository struct {
 	admissions   int
 	admissionErr error
 	admission    UploadAdmission
-	checked      UploadInput
-	accepted     UploadInput
-	content      []byte
+	excludedPage *int64
+	accepted     Asset
 }
 
 var admittedUpload = errors.New("upload reached asset creation")
@@ -100,14 +99,13 @@ func (r *uploadAdmissionRepository) WithinAssets(ctx context.Context, _ int64, r
 func (r *uploadAdmissionRepository) FindUpload(context.Context, int64, string) (Asset, bool, error) {
 	return Asset{}, false, nil
 }
-func (r *uploadAdmissionRepository) UploadAdmission(_ context.Context, in UploadInput) (UploadAdmission, error) {
+func (r *uploadAdmissionRepository) UploadAdmission(_ context.Context, _ int64, excluded *int64, _ string) (UploadAdmission, error) {
 	r.admissions++
-	r.checked = in
+	r.excludedPage = excluded
 	return r.admission, r.admissionErr
 }
-func (r *uploadAdmissionRepository) CreateUpload(_ context.Context, in UploadInput, _, _ string, _ AssetOptions) (Asset, error) {
-	r.accepted = in
-	r.content, _ = io.ReadAll(in.Body)
+func (r *uploadAdmissionRepository) CreateUpload(_ context.Context, value Asset) (Asset, error) {
+	r.accepted = value
 	return Asset{}, admittedUpload
 }
 
@@ -146,13 +144,15 @@ func TestReplacementImageUsesContentInsteadOfFileSuffixAndOfferedMIME(t *testing
 	for _, format := range []string{"bmp", "webp"} {
 		t.Run(format, func(t *testing.T) {
 			body := rasterUpload(t, format)
+			reader := bytes.NewReader(body)
 			repository := &uploadAdmissionRepository{admission: UploadAdmission{PageKind: "image", PageCount: 256}}
 			service, _ := NewAssetService(repository, interruptedUploadStore{}, AssetOptions{UploadLimit: 32 * 1024 * 1024})
 			_, err := service.Upload(context.Background(), biz.Actor{ID: 3}, UploadInput{
 				ProjectID: 5, ExcludePageID: new(int64(9)), Name: "original.jpeg", Kind: "image", ContentType: "image/jpeg",
-				RequestKey: "key", Size: int64(len(body)), Body: bytes.NewReader(body),
+				RequestKey: "key", Size: int64(len(body)), Body: reader,
 			})
-			if !errors.Is(err, admittedUpload) || repository.accepted.Name != "original.jpeg" || repository.accepted.ContentType != "image/"+format || !bytes.Equal(repository.content, body) {
+			remaining, readErr := io.ReadAll(reader)
+			if !errors.Is(err, admittedUpload) || repository.accepted.Name != "original.jpeg" || repository.accepted.ContentType == nil || *repository.accepted.ContentType != "image/"+format || readErr != nil || !bytes.Equal(remaining, body) {
 				t.Fatal("replacement trusted suffix/MIME or rewrote the source", repository.accepted, err)
 			}
 		})
@@ -214,7 +214,7 @@ func TestImageUploadLimitAllowsExactly16MBAndRejectsLargerBeforeDecoding(t *test
 			ProjectID: 5, Name: "page.png", Kind: "image", RequestKey: "key", Size: size, Body: bytes.NewReader(content),
 		})
 		if size == MaxImageUploadBytes {
-			if !errors.Is(err, admittedUpload) || repository.admissions != 1 || repository.accepted.Size != MaxImageUploadBytes {
+			if !errors.Is(err, admittedUpload) || repository.admissions != 1 || repository.accepted.SizeBytes == nil || *repository.accepted.SizeBytes != MaxImageUploadBytes {
 				t.Fatal("image at the limit was rejected", err, repository.admissions)
 			}
 		} else {
@@ -240,7 +240,7 @@ func TestUploadAdmissionRejectsBeforeCreatingAnAssetAndReceivesExcludedPage(t *t
 			RequestKey: "key", Size: 1, Body: strings.NewReader("x"),
 		})
 		var failure *biz.Error
-		if !errors.As(err, &failure) || failure.Code != biz.CodeConflict || repository.transactions != 1 || repository.admissions != 1 || repository.accepted.ProjectID != 0 || repository.checked.ExcludePageID == nil || *repository.checked.ExcludePageID != 9 {
+		if !errors.As(err, &failure) || failure.Code != biz.CodeConflict || repository.transactions != 1 || repository.admissions != 1 || repository.accepted.ProjectID != 0 || repository.excludedPage == nil || *repository.excludedPage != 9 {
 			t.Fatal("upload admission failed after reserving an asset or lost its page", err, repository)
 		}
 	}
@@ -291,13 +291,18 @@ func TestUploadChecksRasterDimensionsLocallyAndRewindsAcceptedContent(t *testing
 				ProjectID: 5, Name: "page." + format, Kind: "image", RequestKey: "key", Size: int64(len(body)),
 				Body: reader,
 			})
-			if !errors.Is(err, admittedUpload) || repository.transactions != 1 || repository.accepted.Name != "page."+format || repository.accepted.ContentType != "image/"+format || !bytes.Equal(repository.content, body) {
+			remaining, readErr := io.ReadAll(reader)
+			if !errors.Is(err, admittedUpload) || repository.transactions != 1 || repository.accepted.Name != "page."+format || repository.accepted.ContentType == nil || *repository.accepted.ContentType != "image/"+format || readErr != nil || !bytes.Equal(remaining, body) {
 				t.Fatal("accepted bytes or real image content changed", repository.accepted, err)
+			}
+			value := repository.accepted
+			if value.ID != 0 || value.ProjectID != 5 || value.Purpose != "source_image" || value.Status != "pending" || value.AccessState != "open" || !value.Location.Valid() || !strings.HasSuffix(value.Location.Path, "."+format) || value.SizeBytes == nil || *value.SizeBytes != int64(len(body)) || value.Checksum == nil || value.OperationKey == nil || *value.OperationKey != "3:key" {
+				t.Fatal("upload command did not prepare the stored asset", value)
 			}
 		})
 	}
-	for _, kind := range []string{"text"} {
-		t.Run(kind, func(t *testing.T) {
+	for _, row := range []struct{ name, suffix string }{{"content", ""}, {"content.TXT", ".txt"}, {"content.extensiontoolong", ""}} {
+		t.Run(row.name, func(t *testing.T) {
 			body := []byte("plain content")
 			reader := bytes.NewReader(body)
 			_, _ = reader.Seek(0, io.SeekEnd)
@@ -307,11 +312,16 @@ func TestUploadChecksRasterDimensionsLocallyAndRewindsAcceptedContent(t *testing
 				t.Fatal(err)
 			}
 			_, err = service.Upload(context.Background(), biz.Actor{ID: 3}, UploadInput{
-				ProjectID: 5, Name: "content", Kind: kind, RequestKey: "key", Size: int64(len(body)),
+				ProjectID: 5, Name: row.name, Kind: "text", RequestKey: "key", Size: int64(len(body)),
 				ContentType: "text/plain; charset=utf-8", Body: reader,
 			})
-			if !errors.Is(err, admittedUpload) || !bytes.Equal(repository.content, body) {
+			remaining, readErr := io.ReadAll(reader)
+			if !errors.Is(err, admittedUpload) || readErr != nil || !bytes.Equal(remaining, body) {
 				t.Fatal("accepted content was not rewound", err)
+			}
+			value := repository.accepted
+			if value.Purpose != "source_text" || strings.Contains(value.Location.Path, ".") != (row.suffix != "") || !strings.HasSuffix(value.Location.Path, row.suffix) {
+				t.Fatal("text asset lost its purpose or normalized suffix", value)
 			}
 		})
 	}
@@ -362,11 +372,12 @@ func (r *uploadReceiptRepository) WithinAssets(ctx context.Context, _ int64, run
 func (r *uploadReceiptRepository) FindUpload(context.Context, int64, string) (Asset, bool, error) {
 	return Asset{}, false, nil
 }
-func (r *uploadReceiptRepository) UploadAdmission(context.Context, UploadInput) (UploadAdmission, error) {
+func (r *uploadReceiptRepository) UploadAdmission(context.Context, int64, *int64, string) (UploadAdmission, error) {
 	return UploadAdmission{}, nil
 }
-func (r *uploadReceiptRepository) CreateUpload(context.Context, UploadInput, string, string, AssetOptions) (Asset, error) {
-	return Asset{ID: 7, Status: "pending"}, nil
+func (r *uploadReceiptRepository) CreateUpload(_ context.Context, value Asset) (Asset, error) {
+	value.ID = 7
+	return value, nil
 }
 func (r *uploadReceiptRepository) MarkUploadFailed(ctx context.Context, id int64) error {
 	return r.failed(ctx, id)
@@ -442,11 +453,12 @@ func (r *lateUploadRepository) WithinAssets(ctx context.Context, _ int64, run fu
 func (r *lateUploadRepository) FindUpload(context.Context, int64, string) (Asset, bool, error) {
 	return Asset{}, false, nil
 }
-func (r *lateUploadRepository) UploadAdmission(context.Context, UploadInput) (UploadAdmission, error) {
+func (r *lateUploadRepository) UploadAdmission(context.Context, int64, *int64, string) (UploadAdmission, error) {
 	return UploadAdmission{}, nil
 }
-func (r *lateUploadRepository) CreateUpload(context.Context, UploadInput, string, string, AssetOptions) (Asset, error) {
-	return Asset{ID: 7, Status: "pending", Location: ObjectRef{Path: "upload.txt"}}, nil
+func (r *lateUploadRepository) CreateUpload(_ context.Context, value Asset) (Asset, error) {
+	value.ID = 7
+	return value, nil
 }
 func (r *lateUploadRepository) LockAsset(context.Context, int64) (Asset, error) {
 	return r.completed, nil

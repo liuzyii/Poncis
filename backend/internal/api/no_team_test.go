@@ -97,9 +97,6 @@ type noTeamRequestReader struct {
 func (r *noTeamRequestReader) JoinInfo(_ context.Context, scope iam.Scope) (iam.JoinInfo, error) {
 	return iam.JoinInfo{ID: scope.ID, Kind: scope.Kind, Name: "host", Policy: r.commands.policy}, nil
 }
-func (r *noTeamRequestReader) Settings(_ context.Context, scope iam.Scope) (iam.JoinSettings, error) {
-	return iam.JoinSettings{Scope: scope, Policy: r.commands.policy}, nil
-}
 func (r *noTeamRequestReader) Inbox(_ context.Context, viewer int64, _ biz.Page) ([]iam.MembershipRequest, error) {
 	r.viewer = viewer
 	if r.commands.value.ID == 0 || r.commands.value.UserID != viewer {
@@ -127,11 +124,12 @@ type noTeamRequestWriter struct {
 	commands *noTeamRequestCommands
 }
 
-func (w *noTeamRequestWriter) Settings(context.Context) (iam.JoinSettings, error) {
-	return iam.JoinSettings{Scope: w.commands.scope, Policy: w.commands.policy}, nil
+func (w *noTeamRequestWriter) JoinPolicy(context.Context) (string, error) {
+	return w.commands.policy, nil
 }
-func (w *noTeamRequestWriter) Create(_ context.Context, kind string, userID, creatorID int64, role *int64) (iam.MembershipRequest, error) {
-	w.commands.value = iam.MembershipRequest{ID: 12, Kind: kind, Scope: w.commands.scope, UserID: userID, CreatedBy: creatorID, RoleID: role, Status: "pending", Version: 1, ExpiresAt: w.Now().Add(14 * 24 * time.Hour)}
+func (w *noTeamRequestWriter) Create(_ context.Context, value iam.MembershipRequest) (iam.MembershipRequest, error) {
+	value.ID, value.Version = 12, 1
+	w.commands.value = value
 	return w.commands.value, nil
 }
 
@@ -299,6 +297,9 @@ func TestNoTeamAccountCanApplyAndHandleItsOwnInvitation(t *testing.T) {
 	if out := f.call("POST", "/api/teams/91/applications", `{}`, true); out.Code != 201 || f.requests.value.UserID != noTeamAccountID || f.requests.value.CreatedBy != noTeamAccountID || f.requests.members != 0 || f.requests.value.RoleID != nil {
 		t.Fatal("application cannot be made before joining", out.Code, out.Body.String())
 	}
+	if value := f.requests.value; value.Status != "pending" || value.CreatedAt.IsZero() || value.ExpiresAt.Sub(value.CreatedAt).Hours() != 14*24 {
+		t.Fatal("application lacks its decision window", value)
+	}
 	if out := f.call("GET", "/api/me/membership-requests?user_id=52", "", true); out.Code != 200 || !strings.Contains(out.Body.String(), `"user_id":"51"`) || f.reader.viewer != noTeamAccountID {
 		t.Fatal("own application inbox failed", out.Code, out.Body.String())
 	}
@@ -346,8 +347,8 @@ func TestNoTeamAccountCannotActOnAnotherTeamOrProject(t *testing.T) {
 		{"GET", "/api/users", ""}, {"POST", "/api/users", `{"name":"spoof","email":"spoof@example.test","password":"long-password-123","admin":true}`},
 		{"PATCH", "/api/users/52", `{"admin":true}`}, {"GET", "/api/teams/91", ""}, {"PATCH", "/api/teams/91", `{"name":"spoof","expected_version":1}`},
 		{"GET", "/api/teams/91/access", ""}, {"GET", "/api/teams/91/members", ""}, {"GET", "/api/teams/91/roles", ""},
-		{"GET", "/api/teams/91/join-settings", ""}, {"GET", "/api/teams/91/membership-requests", ""},
-		{"PUT", "/api/teams/91/join-settings", `{"policy":"approval","expected_version":0}`}, {"POST", "/api/teams/91/invitations", `{"account":"52","role_id":"77"}`},
+		{"GET", "/api/teams/91/membership-requests", ""},
+		{"POST", "/api/teams/91/invitations", `{"account":"52","role_id":"77"}`},
 		{"GET", "/api/projects?team_id=91", ""}, {"GET", "/api/project-sets?team_id=91", ""}, {"GET", "/api/me/recent-projects?team_id=91", ""},
 		{"GET", "/api/project-sets/21", ""}, {"GET", "/api/projects/31", ""}, {"GET", "/api/projects/31/statistics", ""},
 		{"GET", "/api/projects/31/members", ""}, {"GET", "/api/projects/31/access", ""},

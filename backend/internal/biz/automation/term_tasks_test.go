@@ -21,6 +21,7 @@ type termTasksFixture struct {
 	nextGroup   int64
 	input       map[int64]TermExtractionInput
 	inputErrors map[int64]error
+	archived    map[int64]bool
 	commitError error
 	next        int64
 	queued      int
@@ -86,6 +87,9 @@ func (f *termTasksFixture) Group(_ context.Context, id int64) (TermTaskGroup, []
 }
 func (f *termTasksFixture) LanguagePair(_ context.Context, projectID int64) (LanguagePair, error) {
 	return LanguagePair{ProjectID: projectID, ProjectSetID: 8, Source: "ja", Target: "zh-CN"}, nil
+}
+func (f *termTasksFixture) LockProject(_ context.Context, projectID int64) (bool, error) {
+	return f.archived[projectID], nil
 }
 func (f *termTasksFixture) TermInput(_ context.Context, projectID int64) (TermExtractionInput, error) {
 	return f.input[projectID], f.inputErrors[projectID]
@@ -181,6 +185,36 @@ func TestTermTaskIndependentAdmissionAndEmptyPolicy(t *testing.T) {
 	service.extractor = nil
 	if _, err = service.Start(context.Background(), actor, 8, projects); err == nil || len(f.children) != 6 {
 		t.Fatal("missing model created queued work", err)
+	}
+}
+
+func TestTermTaskArchivedChapterRejectsWorkUntilReopened(t *testing.T) {
+	f, service := newTermTasksFixture(t)
+	f.archived = map[int64]bool{2: true}
+	actor := biz.Actor{ID: 9}
+	_, err := service.Start(context.Background(), actor, 8, []TermTaskProject{{ID: 2}})
+	var failure *biz.Error
+	if !errors.As(err, &failure) || failure.Code != biz.CodeConflict || len(f.children) != 0 || f.queued != 0 {
+		t.Fatal("archived chapter admitted terminology work", f.children, err)
+	}
+	f.archived[2] = false
+	groupID, err := service.Start(context.Background(), actor, 8, []TermTaskProject{{ID: 2}, {ID: 6}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.archived[2] = true
+	if err := service.Run(context.Background(), groupID); err != nil || len(f.paid) != 1 || f.paid[0].ProjectID != 6 ||
+		f.children[0].Status != tasks.StatusFailed || f.children[1].Status != tasks.StatusSucceeded {
+		t.Fatal("archived chapter reached the model or stopped another chapter", f.children, f.paid, err)
+	}
+	f.archived[2] = false
+	retried, err := service.Change(context.Background(), actor, f.children[0].ID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Run(context.Background(), retried.GroupID); err != nil || len(f.paid) != 2 || f.paid[1].ProjectID != 2 ||
+		f.children[2].Status != tasks.StatusSucceeded || f.children[0].Status != tasks.StatusFailed {
+		t.Fatal("reopened chapter did not complete its independent retry", f.children, f.paid, err)
 	}
 }
 

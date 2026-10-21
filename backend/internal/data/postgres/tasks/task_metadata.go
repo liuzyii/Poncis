@@ -21,8 +21,10 @@ type taskMetadataRow struct {
 	QueuedAt     int64  `db:"queued_at"`
 	StartedAt    *int64 `db:"started_at"`
 	FinishedAt   *int64 `db:"finished_at"`
-	RunID        *int64 `db:"run_id"`
 }
+
+var metadataColumns = []string{enttask.FieldID, enttask.FieldStatus, enttask.FieldStorageBytes,
+	enttask.FieldQueuedAt, enttask.FieldStartedAt, enttask.FieldFinishedAt}
 
 func taskMetadataValue(row taskMetadataRow) tasks.Metadata {
 	return tasks.Metadata{ID: row.ID,
@@ -31,8 +33,8 @@ func taskMetadataValue(row taskMetadataRow) tasks.Metadata {
 		FinishedAt: postgres.TimePointer(row.FinishedAt)}
 }
 
-// createTaskMetadata admits the shared execution row. Its caller binds the work run and frozen
-// items in the same transaction. A zero ID uses the database default, and the database-default
+// CreateMetadata admits the execution row. Its caller binds the group and target
+// in the same transaction. A zero ID uses the database default, and the database-default
 // queued_at is read back through the same RETURNING clause.
 func CreateMetadata(ctx context.Context, db postgres.DBTX, value tasks.Metadata) (tasks.Metadata, error) {
 	columns := []string{enttask.FieldStatus, enttask.FieldStorageBytes}
@@ -44,7 +46,7 @@ func CreateMetadata(ctx context.Context, db postgres.DBTX, value tasks.Metadata)
 	insert := entsql.Dialect(dialect.Postgres).Insert(enttask.Table).
 		Columns(columns...).
 		Values(values...).
-		Returning(enttask.Columns...)
+		Returning(metadataColumns...)
 	row, err := postgres.EntOne[taskMetadataRow](ctx, db, insert)
 	if err != nil {
 		return tasks.Metadata{}, err
@@ -63,7 +65,7 @@ func ClaimMetadata(ctx context.Context, db postgres.DBTX, id int64) (tasks.Metad
 		Where(entsql.And(
 			entsql.EQ(enttask.FieldID, id),
 			entsql.EQ(enttask.FieldStatus, tasks.StatusQueued))).
-		Returning(enttask.Columns...)
+		Returning(metadataColumns...)
 	taskStarted(update)
 	row, err := postgres.EntOne[taskMetadataRow](ctx, db, update)
 	if err != nil {

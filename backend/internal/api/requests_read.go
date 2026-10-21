@@ -9,11 +9,6 @@ import (
 	"poncis/backend/internal/biz/iam"
 )
 
-type joinSettingsResponse struct {
-	TeamID  int64  `json:"team_id,string"`
-	Policy  string `json:"policy"`
-	Version int64  `json:"version"`
-}
 type joinInfoResponse struct {
 	ID     int64  `json:"id,string"`
 	Kind   string `json:"kind"`
@@ -40,11 +35,6 @@ type membershipRequestResponse struct {
 	CreatorName string     `json:"creator_name"`
 	ScopeName   string     `json:"scope_name"`
 	RoleName    *string    `json:"role_name"`
-}
-
-// joinSettingsView publishes the team that owns the policy and its ordinary row version.
-func joinSettingsView(value iam.JoinSettings) joinSettingsResponse {
-	return joinSettingsResponse{TeamID: value.Scope.ID, Policy: value.Policy, Version: value.Version}
 }
 
 func joinInfoView(value iam.JoinInfo) joinInfoResponse {
@@ -88,17 +78,7 @@ func requestView(value iam.MembershipRequest) membershipRequestResponse {
 func (a *API) registerRequestReads(g *gin.RouterGroup) {
 	g.GET("/me/membership-requests", a.respond(200, signedIn, a.listOwnRequests))
 	g.GET("/teams/:id/join-info", a.respond(200, signedIn, a.readJoinInfo))
-	g.GET("/teams/:id/join-settings", a.respond(200, a.authorizeRequestScope(iam.ReadProject, false), a.readJoinSettings))
 	g.GET("/teams/:id/membership-requests", a.respond(200, a.authorizeRequestScope(iam.ManageMembers, false), a.listScopeRequests))
-}
-
-// readJoinSettings publishes the policy of the scope the entry authorized.
-func (a *API) readJoinSettings(c *gin.Context) (any, error) {
-	settings, err := a.Requests.Settings(c.Request.Context(), c.MustGet("requestScope").(iam.Scope))
-	if err != nil {
-		return nil, err
-	}
-	return joinSettingsView(settings), nil
 }
 
 // readJoinInfo is available to signed-in accounts before they join a team.

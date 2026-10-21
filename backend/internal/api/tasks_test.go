@@ -14,10 +14,12 @@ import (
 
 type taskReadFixture struct {
 	tasks.Repository
-	filter tasks.Filter
-	reads  int
-	access tasks.Access
-	scope  tasks.GroupScope
+	filter  tasks.Filter
+	reads   int
+	access  tasks.Access
+	scope   tasks.GroupScope
+	group   tasks.Group
+	stopped bool
 }
 
 func (f *taskReadFixture) AccessFacts(context.Context, int64, int64) (tasks.AccessFacts, error) {
@@ -42,7 +44,16 @@ func (f *taskReadFixture) List(_ context.Context, _ tasks.Access, filter tasks.F
 func (f *taskReadFixture) Detail(_ context.Context, _ tasks.Access, _ int64, filter tasks.Filter) (tasks.Detail, error) {
 	f.reads++
 	f.filter = filter
-	return tasks.Detail{Items: []tasks.Item{}}, nil
+	return tasks.Detail{Group: f.group, Items: []tasks.Item{}}, nil
+}
+
+func (f *taskReadFixture) CancelGroup(context.Context, tasks.Access, int64) error {
+	f.stopped, f.group.Status = true, tasks.StatusCancelled
+	return nil
+}
+
+func (f *taskReadFixture) RetryCandidates(context.Context, tasks.Access, int64) (tasks.RetrySelection, error) {
+	return tasks.RetrySelection{Group: f.group}, nil
 }
 
 type taskControlFixture struct{ tasks.Controller }
@@ -69,6 +80,28 @@ func (taskProjectFixture) Work(_ context.Context, id int64) (project.Work, error
 }
 func (taskProjectFixture) Chapter(_ context.Context, id int64) (project.Chapter, error) {
 	return project.Chapter{ID: id, TeamID: 7, ProjectSetID: 11}, nil
+}
+
+func TestTaskRoutesKeepCancellationSeparateFromRetry(t *testing.T) {
+	for _, test := range []struct {
+		action string
+		status int
+	}{{"cancel", 200}, {"retry-failed", 403}} {
+		t.Run(test.action, func(t *testing.T) {
+			repo := &taskReadFixture{access: tasks.Access{Projects: map[int64]tasks.Permissions{31: {Read: true}}},
+				scope: tasks.GroupScope{TeamID: 7, InitiatedBy: 21, ProjectIDs: []int64{31}},
+				group: tasks.Group{ID: 123, Status: tasks.StatusRunning, CanCancel: true, Counts: tasks.Counts{Running: 1}}}
+			service, _ := tasks.NewService(repo, taskControlFixture{})
+			a := &API{Dependencies: Dependencies{Tasks: service}}
+			router := gin.New()
+			a.registerTasks(router.Group("/api", func(c *gin.Context) { c.Set("actor", iam.Account{ID: 21}) }))
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, httptest.NewRequest("POST", "/api/tasks/123/"+test.action, nil))
+			if response.Code != test.status || repo.stopped != (test.action == "cancel") {
+				t.Fatal("task route selected the wrong action", response.Code, repo.stopped, response.Body.String())
+			}
+		})
+	}
 }
 
 func TestTaskEntryRejectsForeignNarrowingWithoutBroadFallback(t *testing.T) {

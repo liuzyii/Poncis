@@ -18,7 +18,7 @@ import {
 } from "../components/ui";
 import { CreateTeamDialog } from "../components/create-team";
 import { CharacterInput, CharacterTextarea } from "../components/character-input";
-import { MembershipInbox, JoinPolicyControl } from "../components/membership-requests";
+import { MembershipInbox } from "../components/membership-requests";
 import { EmailField, PasswordField, TextField } from "../components/auth-fields";
 import { useFormDraft } from "../lib/form-drafts";
 import { useCommandContext, type CommandContext } from "../lib/command-context";
@@ -273,19 +273,19 @@ export function TeamSettings({
     notice = useNotice(),
     [leaving, setLeaving] = useState(false);
   const { context, isCurrent, isSameActor } = useCommandContext([team.id]);
-  const {value:form,setValue:setForm,dirty,accept,reset,beginSave}=useFormDraft(`team:${team.id}:metadata`,{name:team.name,description:team.description,version:team.version});
-  const {name,description,version:baseVersion}=form;
+  const {value:form,setValue:setForm,dirty,accept,reset,beginSave}=useFormDraft(`team:${team.id}:metadata`,{name:team.name,description:team.description,join_policy:team.join_policy,version:team.version});
+  const {name,description,join_policy,version:baseVersion}=form;
   const editable = access.permissions.includes("project.manage"),
     stale = team.version > baseVersion;
   const save = useMutation({
     mutationFn: (sent:CommandContext&{targetTeamId:string;form:typeof form;acceptReceipt:typeof accept;endSave:()=>void}) =>
       api<Team>(`/teams/${sent.targetTeamId}`, {
         method: "PATCH",
-        body: { name:sent.form.name, description:sent.form.description, expected_version:sent.form.version },
+        body: { name:sent.form.name, description:sent.form.description, join_policy:sent.form.join_policy, expected_version:sent.form.version },
       }),
     onSuccess: async (updated,sent) => {
       if(!isSameActor(sent))return;
-      sent.acceptReceipt({name:updated.name,description:updated.description,version:updated.version},sent.form);
+      sent.acceptReceipt({name:updated.name,description:updated.description,join_policy:updated.join_policy,version:updated.version},sent.form);
       client.setQueryData(["my-team",sent.targetTeamId],updated);
       await client.invalidateQueries({ queryKey: ["my-team"] });
       await client.invalidateQueries({ queryKey: ["teams"] });
@@ -327,6 +327,20 @@ export function TeamSettings({
             disabled={!editable||save.isPending}
           />
         </Field>
+        <div className="join-policy">
+          <h3>加入方式</h3>
+          <div className="join-policy-row" role="radiogroup" aria-label="加入方式">
+            {([
+              ["closed", "仅限邀请", "由管理员邀请成员"],
+              ["approval", "需要审批", "提交申请，管理员批准后以读者身份加入"],
+              ["open", "直接加入", "无需审批，加入后为读者"],
+            ] as const).map(([policy, title, description]) => <label key={policy} className="join-policy-option" data-selected={join_policy===policy} data-disabled={!editable||save.isPending}>
+              <input type="radio" name={`join-policy-${team.id}`} checked={join_policy===policy} disabled={!editable||save.isPending}
+                onChange={() => setForm({...form,join_policy:policy})} />
+              <span><strong>{title}</strong><small>{description}</small></span>
+            </label>)}
+          </div>
+        </div>
         {stale && (
           <div className="conflict-notice" role="alert">
             <strong>团队资料已被其他人修改</strong>
@@ -355,7 +369,6 @@ export function TeamSettings({
         </div>
       </form>
       <TeamAccessSummary access={access} />
-      <JoinPolicyControl kind="teams" id={team.id} editable={editable} />
       {access.membership?.active && (
         <div className="settings-danger">
           <h3>退出团队</h3>

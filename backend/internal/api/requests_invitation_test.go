@@ -78,10 +78,11 @@ func (w *invitationWriter) Member(context.Context, int64) (*iam.Membership, erro
 	}
 	return nil, nil
 }
-func (w *invitationWriter) Create(_ context.Context, kind string, userID, actorID int64, roleID *int64) (iam.MembershipRequest, error) {
+func (w *invitationWriter) Create(_ context.Context, value iam.MembershipRequest) (iam.MembershipRequest, error) {
 	w.repo.creates++
-	w.repo.recipient = userID
-	w.repo.value = iam.MembershipRequest{ID: 31, Kind: kind, Scope: w.repo.scope, UserID: userID, CreatedBy: actorID, RoleID: roleID, Status: "pending", Version: 1}
+	w.repo.recipient = value.UserID
+	value.ID, value.Version = 31, 1
+	w.repo.value = value
 	return w.repo.value, nil
 }
 
@@ -128,6 +129,9 @@ func TestInvitationsHTTPResolvesIDAndEmailAfterOneAuthorization(t *testing.T) {
 				var payload map[string]any
 				if out.Code != 201 || json.Unmarshal(out.Body.Bytes(), &payload) != nil || payload["user_id"] != strconv.FormatInt(recipient, 10) || repo.recipient != recipient || repo.creates != 1 || grants.grants != 1 {
 					t.Fatal("identity, decimal wire ID or single authorization changed", out.Code, out.Body.String(), repo, grants.grants)
+				}
+				if repo.value.Status != "pending" || repo.value.CreatedAt.IsZero() || repo.value.ExpiresAt.Sub(repo.value.CreatedAt).Hours() != 14*24 {
+					t.Fatal("invitation lacks its decision window", repo.value)
 				}
 				if strings.Contains(account, "@") {
 					if len(reader.emails) != 1 || reader.emails[0] != "member@example.invalid" {

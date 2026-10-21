@@ -15,6 +15,7 @@ import (
 	"poncis/backend/internal/biz/delivery"
 	"poncis/backend/internal/biz/editing"
 	"poncis/backend/internal/biz/tasks"
+	"poncis/backend/internal/data/postgres"
 	automationdata "poncis/backend/internal/data/postgres/automation"
 	deliverydata "poncis/backend/internal/data/postgres/delivery"
 	editingdata "poncis/backend/internal/data/postgres/editing"
@@ -56,7 +57,7 @@ func verifyWorkRunRecords(t *testing.T, ctx context.Context, pool *pgxpool.Pool,
 	}
 	forced := errors.New("fail after recording the group")
 	captures := 0
-	admit := func(_ string, groupProject int64, fail bool) ([]int64, error) {
+	admit := func(groupProject int64, fail bool) ([]int64, error) {
 		var ids []int64
 		err := repository.Within(ctx, func(w automation.Writer) error {
 			captures++
@@ -72,7 +73,7 @@ func verifyWorkRunRecords(t *testing.T, ctx context.Context, pool *pgxpool.Pool,
 			if err := w.EnqueueTaskBatch(ctx, ids); err != nil {
 				return err
 			}
-			if _, err := w.RecordWorkRun(ctx, tasks.Record{Kind: "analysis", Scope: "project", Mode: "both", ProjectID: groupProject,
+			if _, err := w.RecordWorkRun(ctx, tasks.Record{Kind: "analysis", Scope: "project", ProjectID: groupProject,
 				ActorID: actorID, Targets: []tasks.Target{{TaskID: ids[0], ProjectID: projectID, PageID: files[1]}, {TaskID: ids[1], ProjectID: projectID, PageID: files[0]}}}); err != nil {
 				return err
 			}
@@ -85,7 +86,7 @@ func verifyWorkRunRecords(t *testing.T, ctx context.Context, pool *pgxpool.Pool,
 	}
 
 	queueBefore := count(`SELECT count(*) FROM app.river_job`)
-	if _, err := admit("rollback", projectID, true); !errors.Is(err, forced) {
+	if _, err := admit(projectID, true); !errors.Is(err, forced) {
 		t.Fatal(err)
 	}
 	if count(`SELECT count(*) FROM app.work_run WHERE project_id=$1`, projectID) != 0 ||
@@ -93,13 +94,13 @@ func verifyWorkRunRecords(t *testing.T, ctx context.Context, pool *pgxpool.Pool,
 		count(`SELECT count(*) FROM app.river_job`) != queueBefore {
 		t.Fatal("parent, children and executable queue did not roll back together")
 	}
-	if _, err := admit("cross-project", otherProject, false); err == nil {
+	if _, err := admit(otherProject, false); err == nil {
 		t.Fatal("cross-project receipt was admitted")
 	}
 	if count(`SELECT count(*) FROM app.work_run WHERE project_id=$1 AND kind='analysis'`, projectID) != 0 || count(`SELECT count(*) FROM app.river_job`) != queueBefore {
 		t.Fatal("scope rejection leaked child or queue rows")
 	}
-	ids, err := admit("frozen", projectID, false)
+	ids, err := admit(projectID, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +110,7 @@ func verifyWorkRunRecords(t *testing.T, ctx context.Context, pool *pgxpool.Pool,
 		if err := pool.QueryRow(ctx, `SELECT id FROM app.work_run WHERE project_id=$1 AND kind='analysis' ORDER BY id LIMIT 1`, projectID).Scan(&id); err != nil {
 			t.Fatal(err)
 		}
-		rows, err := pool.Query(ctx, `SELECT task_id,project_id,page_id,display_name FROM app.task_item WHERE run_id=$1 ORDER BY ordinal`, id)
+		rows, err := pool.Query(ctx, `SELECT id,project_id,page_id,display_name FROM app.task WHERE run_id=$1 ORDER BY ordinal`, id)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -137,14 +138,15 @@ func verifyWorkRunRecords(t *testing.T, ctx context.Context, pool *pgxpool.Pool,
 		t.Fatal("wrong frozen order or queue count", frozen)
 	}
 	capturesBefore := captures
-	if replay, err := admit("frozen", projectID, false); err != nil || reflect.DeepEqual(replay, ids) || captures != capturesBefore+1 ||
+	replay, err := admit(projectID, false)
+	if err != nil || reflect.DeepEqual(replay, ids) || captures != capturesBefore+1 ||
 		count(`SELECT count(*) FROM app.work_run WHERE project_id=$1`, projectID) != 2 || count(`SELECT count(*) FROM app.river_job`) != queueBefore+4 {
 		t.Fatal("independent submission reused prior task identities", replay, err)
 	}
 	exec(`UPDATE app.page SET display_name='renamed' WHERE id=$1`, files[1])
 	if err := repository.Within(ctx, func(w automation.Writer) error {
-		_, err := w.RecordWorkRun(ctx, tasks.Record{Kind: "analysis", Scope: "project", Mode: "both", ProjectID: projectID,
-			ActorID: actorID, Targets: []tasks.Target{{TaskID: ids[0]}, {TaskID: ids[1]}}})
+		_, err := w.RecordWorkRun(ctx, tasks.Record{Kind: "analysis", Scope: "project", ProjectID: projectID,
+			ActorID: actorID, Targets: []tasks.Target{{TaskID: ids[0], ProjectID: projectID, PageID: files[1]}, {TaskID: ids[1], ProjectID: projectID, PageID: files[0]}}})
 		return err
 	}); err == nil {
 		t.Fatal("the same concrete task was assigned another group")
@@ -163,7 +165,7 @@ func verifyWorkRunRecords(t *testing.T, ctx context.Context, pool *pgxpool.Pool,
 		t.Fatal("analysis receipt was accepted as prefill")
 	}
 	if err := repository.Within(ctx, func(w automation.Writer) error {
-		task, err := w.CreateTask(ctx, projectID, actorID, automation.Input{PageID: files[0]})
+		task, err := w.CreateTask(ctx, projectID, files[0], actorID, 0)
 		if err != nil {
 			return err
 		}
@@ -181,7 +183,7 @@ func verifyWorkRunRecords(t *testing.T, ctx context.Context, pool *pgxpool.Pool,
 		t.Fatal(err)
 	}
 	if err := exports.WithinExport(ctx, actorID, func(w delivery.ExportWriter) error {
-		task, err := w.CreateExport(ctx, projectID, actorID, delivery.ExportInput{Mode: "draft", Format: "zip"}, delivery.ObjectRef{Path: "outputs/task-group-record-test.zip"})
+		task, err := w.CreateExport(ctx, projectID, actorID, delivery.ExportInput{Mode: "draft", Format: "zip"}, delivery.ObjectRef{Path: "outputs/task-group-record-test.zip"}, 0)
 		if err != nil {
 			return err
 		}
@@ -231,6 +233,19 @@ func verifyWorkRunRecords(t *testing.T, ctx context.Context, pool *pgxpool.Pool,
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := postgres.InTx(ctx, pool, func(tx postgres.Tx) error {
+		if _, _, err := tasksdata.ClaimMetadata(ctx, tx, replay[1]); err != nil {
+			return err
+		}
+		_, err := tasksdata.FinishMetadata(ctx, tx, replay[1], tasks.StatusSucceeded, 0)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var finishedAt int64
+	if err := pool.QueryRow(ctx, `SELECT finished_at FROM app.task WHERE id=$1`, replay[1]).Scan(&finishedAt); err != nil {
+		t.Fatal(err)
+	}
 	file, err := documents.Page(ctx, files[0])
 	if err != nil {
 		t.Fatal(err)
@@ -239,9 +254,12 @@ func verifyWorkRunRecords(t *testing.T, ctx context.Context, pool *pgxpool.Pool,
 		t.Fatal(err)
 	}
 	_, afterDelete := read()
-	if !reflect.DeepEqual(afterDelete, frozen) || count(`SELECT count(*) FROM app.task WHERE id=$1`, ids[1]) != 0 ||
+	if !reflect.DeepEqual(afterDelete, frozen) || count(`SELECT count(*) FROM app.task WHERE id=$1`, ids[1]) != 1 ||
 		count(`SELECT count(*) FROM app.work_run WHERE project_id=$1`, projectID) != 4 {
-		t.Fatal("deleting a page shrank the historical batch or retained its typed receipt", afterDelete)
+		t.Fatal("deleting a page removed a historical task or changed its target", afterDelete)
+	}
+	if count(`SELECT count(*) FROM app.task WHERE id=$1 AND status='succeeded' AND finished_at=$2`, replay[1], finishedAt) != 1 {
+		t.Fatal("deleting a page rewrote a completed task")
 	}
 	var historicalGroup int64
 	for _, candidate := range pageResult.Items {

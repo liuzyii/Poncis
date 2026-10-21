@@ -138,10 +138,10 @@ func workRunStatusPredicate(status string, records *entsql.SelectTable) *entsql.
 }
 
 type groupRead struct {
-	Group            tasks.Group `json:"group"`
-	ProjectIDs       []jsonID    `json:"project_ids"`
-	Stopped          bool        `json:"stopped"`
-	RetryableFailure bool        `json:"retryable_failure"`
+	Group            tasks.Group
+	ProjectIDs       []int64
+	Stopped          bool
+	RetryableFailure bool
 }
 
 // taskGroupRow is one row of a group page joined to the always-present count probe.
@@ -177,11 +177,7 @@ func taskVisibleProjects(access tasks.Access, filter tasks.Filter) ([]int64, err
 }
 
 func (g groupRead) facts() tasks.GroupFacts {
-	ids := make([]int64, len(g.ProjectIDs))
-	for i, id := range g.ProjectIDs {
-		ids[i] = int64(id)
-	}
-	return tasks.GroupFacts{ProjectIDs: ids, Stopped: g.Stopped, RetryableFailure: g.RetryableFailure}
+	return tasks.GroupFacts{ProjectIDs: g.ProjectIDs, Stopped: g.Stopped, RetryableFailure: g.RetryableFailure}
 }
 
 func rowInt64(value *int64) int64 {

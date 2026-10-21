@@ -186,7 +186,7 @@ func AddSource(ctx context.Context, w SourceCreator, in SourceDraft) (Source, er
 			break
 		}
 	}
-	if err = w.Notify(ctx, value.ProjectID, value.ID, "source"); err != nil {
+	if err = w.Notify(ctx, value.ProjectID, value.PageID, "page"); err != nil {
 		return Source{}, err
 	}
 	return value, nil
@@ -444,12 +444,12 @@ func (s *DocumentService) ClearSources(ctx context.Context, actor biz.Actor, in 
 			if err := w.DeleteSource(ctx, source); err != nil {
 				return err
 			}
-			if err := w.Notify(ctx, source.ProjectID, source.ID, "page"); err != nil {
-				return err
-			}
 			cleared.RemovedIDs = append(cleared.RemovedIDs, source.ID)
 		}
-		return nil
+		if len(sources) == 0 {
+			return nil
+		}
+		return w.Notify(ctx, page.Page.ProjectID, page.Page.ID, "page")
 	})
 	if err != nil {
 		return ClearedSources{}, err
@@ -493,7 +493,7 @@ func (s *DocumentService) AddComment(ctx context.Context, actor biz.Actor, in Co
 		if err != nil {
 			return err
 		}
-		if err = w.Notify(ctx, value.ProjectID, value.ID, "comment"); err != nil {
+		if err = w.Notify(ctx, page.Source.ProjectID, page.Source.PageID, "page"); err != nil {
 			return err
 		}
 		created = value
@@ -543,7 +543,7 @@ func (s *DocumentService) EditComment(ctx context.Context, actor biz.Actor, know
 		if err != nil {
 			return err
 		}
-		if err = w.Notify(ctx, known.ProjectID, known.SourceID, "comment"); err != nil {
+		if err = w.Notify(ctx, page.Source.ProjectID, page.Source.PageID, "page"); err != nil {
 			return err
 		}
 		stored = value
@@ -585,6 +585,6 @@ func (s *DocumentService) DeleteSource(ctx context.Context, actor biz.Actor, id 
 		if err = w.SetSourceOrder(ctx, page.Source.PageID, sourceIDs(layout)); err != nil {
 			return err
 		}
-		return w.Notify(ctx, page.Source.ProjectID, page.Source.ID, "page")
+		return w.Notify(ctx, page.Source.ProjectID, page.Source.PageID, "page")
 	})
 }

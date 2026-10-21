@@ -21,12 +21,13 @@ func (f extractionModel) ExtractTerms(ctx context.Context, in TermExtractionInpu
 // applyFixture implements only the ports reviewed terminology saving uses: one shared transaction,
 // the chapter's own bank read and a bound terminology writer. It never contacts a model.
 type applyFixture struct {
-	t       *testing.T
-	base    terminology.Base
-	terms   []TermReference
-	depth   int
-	writes  int
-	touches int
+	t        *testing.T
+	base     terminology.Base
+	terms    []TermReference
+	depth    int
+	writes   int
+	touches  int
+	archived bool
 }
 
 func (f *applyFixture) WithinExtraction(_ context.Context, actor int64, run func(ExtractionWriter) error) error {
@@ -42,6 +43,12 @@ func (f *applyFixture) ExtractionBase(_ context.Context, projectID int64) (termi
 		f.t.Fatal("bank ownership was not checked inside the save transaction", projectID)
 	}
 	return f.base, nil
+}
+func (f *applyFixture) LockProject(_ context.Context, projectID int64) (bool, error) {
+	if projectID != 2 || f.depth != 1 {
+		f.t.Fatal("project was not locked inside the save transaction", projectID)
+	}
+	return f.archived, nil
 }
 func (f *applyFixture) Terms(_ context.Context, id int64) (terminology.Writer, error) {
 	if id != f.base.ID || f.depth != 1 {
@@ -247,6 +254,12 @@ func TestExtractedTerminologyOnlyWritesAfterExplicitApply(t *testing.T) {
 	if !errors.As(err, &failure) || failure.Code != biz.CodeInvalid || failure.Message != "Term author required" || fixture.writes != 0 {
 		t.Fatal("reviewed terminology accepted a missing confirming author", err)
 	}
+	fixture.archived = true
+	_, err = service.ApplyTerms(context.Background(), biz.Actor{ID: 9}, 2, fixture.base.ID, proposals)
+	if !errors.As(err, &failure) || failure.Code != biz.CodeConflict || fixture.writes != 0 || fixture.touches != 0 {
+		t.Fatal("reviewed terminology changed an archived project", err)
+	}
+	fixture.archived = false
 	applied, err := service.ApplyTerms(context.Background(), biz.Actor{ID: 9}, 2, fixture.base.ID, proposals)
 	if err != nil || applied.Added.Count != 1 || applied.Added.Terms[0].Type != terminology.TypePlace || fixture.writes != 1 || applied.Added.Terms[0].SourceProjectName != "chapter two" {
 		t.Fatal("reviewed terminology was not explicitly saved", applied, err)

@@ -10,41 +10,38 @@ import (
 )
 
 type memoryRepository struct {
-	pair     Pair
-	proof    ProofPair
+	source   SourcePage
 	records  []Translation
 	proofs   []Proof
 	failure  error
 	storedAt *time.Time
 }
 type memoryWriter struct {
-	repository *memoryRepository
-	pair       Pair
-	proof      ProofPair
-	records    []Translation
-	proofs     []Proof
-	sources    []Source
-	pageID     int64
-	actorID    int64
-	storedAt   *time.Time
+	source   SourcePage
+	records  []Translation
+	proofs   []Proof
+	sources  []Source
+	pageID   int64
+	storedAt *time.Time
 }
 
-func (r *memoryRepository) newWriter(actorID int64) *memoryWriter {
+func (r *memoryRepository) newWriter() *memoryWriter {
 	w := &memoryWriter{
-		repository: r, pair: r.pair, proof: r.proof,
+		source:  r.source,
 		records: append([]Translation{}, r.records...), proofs: append([]Proof{}, r.proofs...),
-		actorID: actorID, storedAt: r.storedAt,
+		storedAt: r.storedAt,
 	}
-	if r.pair.Source.ID != 0 {
-		w.sources = []Source{{ID: r.pair.Source.ID, ProjectID: r.pair.Source.ProjectID, PageID: r.pair.Source.PageID, Order: 1}}
+	if r.source.Source.ID != 0 {
+		w.sources = []Source{r.source.Source}
+		w.sources[0].Order = 1
 	}
 	return w
 }
 
 // WithinSave mirrors the repository contract: one command runs against a cloned writer, commits
 // only when it succeeds, and a configured commit failure leaves the previous state untouched.
-func (r *memoryRepository) WithinSave(_ context.Context, actorID int64, _ SaveCommand, command func(SaveWriter) (SaveResult, error)) (SaveResult, error) {
-	w := r.newWriter(actorID)
+func (r *memoryRepository) WithinSave(_ context.Context, _ int64, _ SaveCommand, command func(SaveWriter) (SaveResult, error)) (SaveResult, error) {
+	w := r.newWriter()
 	result, err := command(w)
 	if err != nil {
 		return SaveResult{}, err
@@ -52,28 +49,22 @@ func (r *memoryRepository) WithinSave(_ context.Context, actorID int64, _ SaveCo
 	if r.failure != nil {
 		return SaveResult{}, r.failure
 	}
-	r.pair, r.proof = w.pair, w.proof
+	r.source = w.source
 	r.records, r.proofs = w.records, w.proofs
 	return result, nil
 }
 
-func (r *memoryRepository) Within(ctx context.Context, actorID int64, command func(Writer) error) error {
-	w := r.newWriter(actorID)
+func (r *memoryRepository) Within(ctx context.Context, _ int64, command func(Writer) error) error {
+	w := r.newWriter()
 	if err := command(w); err != nil {
 		return err
 	}
 	if r.failure != nil {
 		return r.failure
 	}
-	r.pair, r.proof = w.pair, w.proof
+	r.source = w.source
 	r.records, r.proofs = w.records, w.proofs
 	return nil
-}
-func (w *memoryWriter) LoadForSource(context.Context, int64) (Pair, error) {
-	return w.pair, nil
-}
-func (w *memoryWriter) LoadProofForSource(context.Context, int64) (ProofPair, error) {
-	return w.proof, nil
 }
 
 // Store appends a record with its own identity; an earlier record is never reused or rewritten.
@@ -83,7 +74,12 @@ func (w *memoryWriter) Store(_ context.Context, value Translation) (Translation,
 		value.CreatedAt = w.storedAt
 	}
 	w.records = append(w.records, value)
-	w.pair.Current, w.pair.Exists = value, true
+	for i := range w.sources {
+		if w.sources[i].ID == value.SourceID {
+			w.sources[i].Translation = &value
+		}
+	}
+	w.source.Source.Translation = &value
 	return value, nil
 }
 func (w *memoryWriter) StoreProof(_ context.Context, value Proof) (Proof, error) {
@@ -92,7 +88,12 @@ func (w *memoryWriter) StoreProof(_ context.Context, value Proof) (Proof, error)
 		value.CreatedAt = w.storedAt
 	}
 	w.proofs = append(w.proofs, value)
-	w.proof.Current, w.proof.Exists = value, true
+	for i := range w.sources {
+		if w.sources[i].ID == value.SourceID {
+			w.sources[i].Proof = &value
+		}
+	}
+	w.source.Source.Proof = &value
 	return value, nil
 }
 
@@ -119,7 +120,10 @@ func (w *memoryWriter) DeleteSource(context.Context, Source) error { return nil 
 // LockPage names the page of this save without a second page identity query.
 func (w *memoryWriter) LockPage(_ context.Context, id int64) (PageState, error) {
 	w.pageID = id
-	return PageState{Page: Page{ID: id, ProjectID: w.pair.Source.ProjectID, Kind: "image"}, ProjectArchived: w.pair.Source.ProjectArchived}, nil
+	for i := range w.sources {
+		w.sources[i].PageID = id
+	}
+	return PageState{Page: Page{ID: id, ProjectID: w.source.Source.ProjectID, Kind: "image"}, ProjectArchived: w.source.ProjectArchived}, nil
 }
 
 func (w *memoryWriter) CreateSource(_ context.Context, state PageState, value Source) (Source, error) {
@@ -147,14 +151,10 @@ func (w *memoryWriter) SetSourceOrder(_ context.Context, _ int64, ids []int64) e
 	return nil
 }
 func (w *memoryWriter) LoadSource(_ context.Context, id int64) (SourcePage, error) {
-	return SourcePage{
-		Source:          Source{ID: id, ProjectID: w.pair.Source.ProjectID, PageID: w.pageID},
-		Kind:            "image",
-		ProjectArchived: w.pair.Source.ProjectArchived,
-	}, nil
+	return w.source, nil
 }
 func (w *memoryWriter) StoreSource(_ context.Context, change Source) (Source, error) {
-	change.ProjectID = w.pair.Source.ProjectID
+	change.ProjectID = w.source.Source.ProjectID
 	change.PageID = w.pageID
 	for i := range w.sources {
 		if w.sources[i].ID == change.ID {
@@ -170,7 +170,7 @@ func (r *memoryRepository) Proofs(context.Context, int64) ([]Proof, error) {
 	return append([]Proof{}, r.proofs...), nil
 }
 func (r *memoryRepository) Source(context.Context, int64) (Source, error) {
-	return Source{ID: r.pair.Source.ID, ProjectID: r.pair.Source.ProjectID}, nil
+	return r.source.Source, nil
 }
 func (r *memoryRepository) Translations(context.Context, int64) ([]Translation, error) {
 	return append([]Translation{}, r.records...), nil
@@ -186,7 +186,7 @@ func translationSaveCommand(sourceID int64, content string) SaveCommand {
 }
 
 func TestUnifiedSaveAppendsRecordsAndAttributesTheWriter(t *testing.T) {
-	r := &memoryRepository{pair: Pair{Source: SourceState{ID: int64(466561496), ProjectID: int64(4106060478)}}}
+	r := &memoryRepository{source: SourcePage{Source: Source{ID: int64(466561496), ProjectID: int64(4106060478)}}}
 	s, err := NewService(r)
 	if err != nil {
 		t.Fatal(err)
@@ -215,13 +215,13 @@ func TestUnifiedSaveAppendsRecordsAndAttributesTheWriter(t *testing.T) {
 
 func TestSavePropagatesFailedCommitAndKeepsPreviousState(t *testing.T) {
 	failure := errors.New("commit unavailable")
-	r := &memoryRepository{pair: Pair{Source: SourceState{ID: int64(466561496), ProjectID: int64(4106060478)}}, failure: failure}
+	r := &memoryRepository{source: SourcePage{Source: Source{ID: int64(466561496), ProjectID: int64(4106060478)}}, failure: failure}
 	s, err := NewService(r)
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, err = s.Save(context.Background(), biz.Actor{ID: 1216469057}, translationSaveCommand(466561496, "uncommitted"))
-	if !errors.Is(err, failure) || r.pair.Exists || len(r.records) != 0 {
+	if !errors.Is(err, failure) || r.source.Source.Translation != nil || len(r.records) != 0 {
 		t.Fatalf("failed transaction reported success or changed state: %v", err)
 	}
 }
@@ -229,13 +229,12 @@ func TestSavePropagatesFailedCommitAndKeepsPreviousState(t *testing.T) {
 func TestRestoreTranslationAppendsRecordAndKeepsProof(t *testing.T) {
 	storedAt := time.Date(2026, 10, 17, 10, 0, 0, 0, time.UTC)
 	author := int64(51)
-	repo := &memoryRepository{storedAt: &storedAt, pair: Pair{
-		Source: SourceState{ID: 11, ProjectID: 21},
-		Exists: true, Current: Translation{ID: 41, SourceID: 11, CreatedBy: &author, Content: "保存正文\n"},
+	repo := &memoryRepository{storedAt: &storedAt, source: SourcePage{
+		Source: Source{ID: 11, ProjectID: 21,
+			Translation: &Translation{ID: 41, SourceID: 11, CreatedBy: &author, Content: "保存正文\n"},
+			Proof:       &Proof{ID: 71, Content: "校对稿"}},
 	}, records: []Translation{{ID: 41, SourceID: 11, Content: "保存正文\n", CreatedBy: &author},
-		{ID: 42, SourceID: 11, Content: "更早正文", CreatedBy: &author}},
-		proof: ProofPair{Source: SourceState{ID: 11, ProjectID: 21}, Exists: true,
-			Current: Proof{ID: 71, Content: "校对稿"}}}
+		{ID: 42, SourceID: 11, Content: "更早正文", CreatedBy: &author}}}
 	service, err := NewService(repo)
 	if err != nil {
 		t.Fatal(err)
@@ -247,7 +246,7 @@ func TestRestoreTranslationAppendsRecordAndKeepsProof(t *testing.T) {
 	if restored.CreatedAt == nil || !restored.CreatedAt.Equal(storedAt) {
 		t.Fatalf("restore did not record this operation's time: %+v", restored)
 	}
-	if repo.proof.Current.Content != "校对稿" {
+	if repo.source.Source.Proof.Content != "校对稿" {
 		t.Fatal("restoring a translation changed independent proofreading text")
 	}
 	if len(repo.records) != 3 {
@@ -266,8 +265,8 @@ func TestRestoreTranslationAppendsRecordAndKeepsProof(t *testing.T) {
 func TestRestoreTranslationRejectsMissingIdentityUnknownRecordAndFailedCommit(t *testing.T) {
 	failure := errors.New("commit unavailable")
 	author := int64(51)
-	repo := &memoryRepository{pair: Pair{Source: SourceState{ID: 11, ProjectID: 21},
-		Exists: true, Current: Translation{ID: 41, SourceID: 11, CreatedBy: &author, Content: "当前译文"}},
+	repo := &memoryRepository{source: SourcePage{Source: Source{ID: 11, ProjectID: 21,
+		Translation: &Translation{ID: 41, SourceID: 11, CreatedBy: &author, Content: "当前译文"}}},
 		records: []Translation{{ID: 41, SourceID: 11, Content: "当前译文"}}}
 	service, _ := NewService(repo)
 	for _, in := range []RestoreTranslationCommand{{SourceID: 0, RecordID: 1}, {SourceID: 11, RecordID: 0}} {
@@ -281,7 +280,7 @@ func TestRestoreTranslationRejectsMissingIdentityUnknownRecordAndFailedCommit(t 
 		t.Fatal("restore accepted a record of another source", err)
 	}
 	repo.failure = failure
-	if _, err := service.RestoreTranslation(context.Background(), biz.Actor{ID: 71}, RestoreTranslationCommand{SourceID: 11, RecordID: 41}); !errors.Is(err, failure) || repo.pair.Current.Content != "当前译文" {
+	if _, err := service.RestoreTranslation(context.Background(), biz.Actor{ID: 71}, RestoreTranslationCommand{SourceID: 11, RecordID: 41}); !errors.Is(err, failure) || repo.source.Source.Translation.Content != "当前译文" {
 		t.Fatal("failed restore leaked outside its transaction", err)
 	}
 }

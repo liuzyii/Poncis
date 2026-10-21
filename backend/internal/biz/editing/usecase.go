@@ -12,16 +12,6 @@ type RestoreTranslationCommand struct {
 	RecordID int64
 }
 
-// SaveCurrent appends one saved text record under the same shared rules for human and admitted
-// model writes. The previous record is never rewritten.
-func SaveCurrent(ctx context.Context, w CurrentWriter, actor biz.Actor, pair Pair, content string) (Translation, error) {
-	next, err := pair.Save(actor, content)
-	if err != nil {
-		return Translation{}, err
-	}
-	return w.Store(ctx, next)
-}
-
 // Service is constructed once with its required repository. Its zero value is not usable.
 type Service struct {
 	repository Repository
@@ -47,11 +37,15 @@ func (s *Service) RestoreTranslation(ctx context.Context, actor biz.Actor, in Re
 		if err != nil {
 			return err
 		}
-		pair, err := w.LoadForSource(ctx, in.SourceID)
+		source, err := w.LoadSource(ctx, in.SourceID)
 		if err != nil {
 			return err
 		}
-		stored, err = SaveCurrent(ctx, w, actor, pair, record.Content)
+		next, err := source.SaveTranslation(actor, record.Content)
+		if err != nil {
+			return err
+		}
+		stored, err = w.Store(ctx, next)
 		return err
 	})
 	if err != nil {

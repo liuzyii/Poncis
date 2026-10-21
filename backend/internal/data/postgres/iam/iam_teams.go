@@ -157,6 +157,7 @@ func (w *teamWriter) Store(ctx context.Context, value iam.Team) (iam.Team, error
 	row, err := postgres.ORM(w.tx).Team.UpdateOneID(value.ID).
 		SetName(value.Name).
 		SetDescription(value.Description).
+		SetJoinPolicy(value.JoinPolicy).
 		AddVersion(1).
 		Save(ctx)
 	if err != nil {

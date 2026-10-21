@@ -171,6 +171,121 @@ func (_u *TaskUpdate) ClearRunID() *TaskUpdate {
 	return _u
 }
 
+// SetOrdinal sets the "ordinal" field.
+func (_u *TaskUpdate) SetOrdinal(v int) *TaskUpdate {
+	_u.mutation.ResetOrdinal()
+	_u.mutation.SetOrdinal(v)
+	return _u
+}
+
+// SetNillableOrdinal sets the "ordinal" field if the given value is not nil.
+func (_u *TaskUpdate) SetNillableOrdinal(v *int) *TaskUpdate {
+	if v != nil {
+		_u.SetOrdinal(*v)
+	}
+	return _u
+}
+
+// AddOrdinal adds value to the "ordinal" field.
+func (_u *TaskUpdate) AddOrdinal(v int) *TaskUpdate {
+	_u.mutation.AddOrdinal(v)
+	return _u
+}
+
+// ClearOrdinal clears the value of the "ordinal" field.
+func (_u *TaskUpdate) ClearOrdinal() *TaskUpdate {
+	_u.mutation.ClearOrdinal()
+	return _u
+}
+
+// SetProjectID sets the "project_id" field.
+func (_u *TaskUpdate) SetProjectID(v int64) *TaskUpdate {
+	_u.mutation.ResetProjectID()
+	_u.mutation.SetProjectID(v)
+	return _u
+}
+
+// SetNillableProjectID sets the "project_id" field if the given value is not nil.
+func (_u *TaskUpdate) SetNillableProjectID(v *int64) *TaskUpdate {
+	if v != nil {
+		_u.SetProjectID(*v)
+	}
+	return _u
+}
+
+// AddProjectID adds value to the "project_id" field.
+func (_u *TaskUpdate) AddProjectID(v int64) *TaskUpdate {
+	_u.mutation.AddProjectID(v)
+	return _u
+}
+
+// ClearProjectID clears the value of the "project_id" field.
+func (_u *TaskUpdate) ClearProjectID() *TaskUpdate {
+	_u.mutation.ClearProjectID()
+	return _u
+}
+
+// SetPageID sets the "page_id" field.
+func (_u *TaskUpdate) SetPageID(v int64) *TaskUpdate {
+	_u.mutation.ResetPageID()
+	_u.mutation.SetPageID(v)
+	return _u
+}
+
+// SetNillablePageID sets the "page_id" field if the given value is not nil.
+func (_u *TaskUpdate) SetNillablePageID(v *int64) *TaskUpdate {
+	if v != nil {
+		_u.SetPageID(*v)
+	}
+	return _u
+}
+
+// AddPageID adds value to the "page_id" field.
+func (_u *TaskUpdate) AddPageID(v int64) *TaskUpdate {
+	_u.mutation.AddPageID(v)
+	return _u
+}
+
+// ClearPageID clears the value of the "page_id" field.
+func (_u *TaskUpdate) ClearPageID() *TaskUpdate {
+	_u.mutation.ClearPageID()
+	return _u
+}
+
+// SetDisplayName sets the "display_name" field.
+func (_u *TaskUpdate) SetDisplayName(v string) *TaskUpdate {
+	_u.mutation.SetDisplayName(v)
+	return _u
+}
+
+// SetNillableDisplayName sets the "display_name" field if the given value is not nil.
+func (_u *TaskUpdate) SetNillableDisplayName(v *string) *TaskUpdate {
+	if v != nil {
+		_u.SetDisplayName(*v)
+	}
+	return _u
+}
+
+// SetSkipReason sets the "skip_reason" field.
+func (_u *TaskUpdate) SetSkipReason(v string) *TaskUpdate {
+	_u.mutation.SetSkipReason(v)
+	return _u
+}
+
+// SetNillableSkipReason sets the "skip_reason" field if the given value is not nil.
+func (_u *TaskUpdate) SetNillableSkipReason(v *string) *TaskUpdate {
+	if v != nil {
+		_u.SetSkipReason(*v)
+	}
+	return _u
+}
+
+// ClearSkipReason clears the value of the "skip_reason" field.
+func (_u *TaskUpdate) ClearSkipReason() *TaskUpdate {
+	_u.mutation.ClearSkipReason()
+	return _u
+}
+
 // Mutation returns the TaskMutation object of the builder.
 func (_u *TaskUpdate) Mutation() *TaskMutation {
 	return _u.mutation
@@ -275,6 +390,42 @@ func (_u *TaskUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.RunIDCleared() {
 		_spec.ClearField(task.FieldRunID, field.TypeInt64)
+	}
+	if value, ok := _u.mutation.Ordinal(); ok {
+		_spec.SetField(task.FieldOrdinal, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedOrdinal(); ok {
+		_spec.AddField(task.FieldOrdinal, field.TypeInt, value)
+	}
+	if _u.mutation.OrdinalCleared() {
+		_spec.ClearField(task.FieldOrdinal, field.TypeInt)
+	}
+	if value, ok := _u.mutation.ProjectID(); ok {
+		_spec.SetField(task.FieldProjectID, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedProjectID(); ok {
+		_spec.AddField(task.FieldProjectID, field.TypeInt64, value)
+	}
+	if _u.mutation.ProjectIDCleared() {
+		_spec.ClearField(task.FieldProjectID, field.TypeInt64)
+	}
+	if value, ok := _u.mutation.PageID(); ok {
+		_spec.SetField(task.FieldPageID, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedPageID(); ok {
+		_spec.AddField(task.FieldPageID, field.TypeInt64, value)
+	}
+	if _u.mutation.PageIDCleared() {
+		_spec.ClearField(task.FieldPageID, field.TypeInt64)
+	}
+	if value, ok := _u.mutation.DisplayName(); ok {
+		_spec.SetField(task.FieldDisplayName, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.SkipReason(); ok {
+		_spec.SetField(task.FieldSkipReason, field.TypeString, value)
+	}
+	if _u.mutation.SkipReasonCleared() {
+		_spec.ClearField(task.FieldSkipReason, field.TypeString)
 	}
 	_spec.AddModifiers(_u.modifiers...)
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
@@ -441,6 +592,121 @@ func (_u *TaskUpdateOne) ClearRunID() *TaskUpdateOne {
 	return _u
 }
 
+// SetOrdinal sets the "ordinal" field.
+func (_u *TaskUpdateOne) SetOrdinal(v int) *TaskUpdateOne {
+	_u.mutation.ResetOrdinal()
+	_u.mutation.SetOrdinal(v)
+	return _u
+}
+
+// SetNillableOrdinal sets the "ordinal" field if the given value is not nil.
+func (_u *TaskUpdateOne) SetNillableOrdinal(v *int) *TaskUpdateOne {
+	if v != nil {
+		_u.SetOrdinal(*v)
+	}
+	return _u
+}
+
+// AddOrdinal adds value to the "ordinal" field.
+func (_u *TaskUpdateOne) AddOrdinal(v int) *TaskUpdateOne {
+	_u.mutation.AddOrdinal(v)
+	return _u
+}
+
+// ClearOrdinal clears the value of the "ordinal" field.
+func (_u *TaskUpdateOne) ClearOrdinal() *TaskUpdateOne {
+	_u.mutation.ClearOrdinal()
+	return _u
+}
+
+// SetProjectID sets the "project_id" field.
+func (_u *TaskUpdateOne) SetProjectID(v int64) *TaskUpdateOne {
+	_u.mutation.ResetProjectID()
+	_u.mutation.SetProjectID(v)
+	return _u
+}
+
+// SetNillableProjectID sets the "project_id" field if the given value is not nil.
+func (_u *TaskUpdateOne) SetNillableProjectID(v *int64) *TaskUpdateOne {
+	if v != nil {
+		_u.SetProjectID(*v)
+	}
+	return _u
+}
+
+// AddProjectID adds value to the "project_id" field.
+func (_u *TaskUpdateOne) AddProjectID(v int64) *TaskUpdateOne {
+	_u.mutation.AddProjectID(v)
+	return _u
+}
+
+// ClearProjectID clears the value of the "project_id" field.
+func (_u *TaskUpdateOne) ClearProjectID() *TaskUpdateOne {
+	_u.mutation.ClearProjectID()
+	return _u
+}
+
+// SetPageID sets the "page_id" field.
+func (_u *TaskUpdateOne) SetPageID(v int64) *TaskUpdateOne {
+	_u.mutation.ResetPageID()
+	_u.mutation.SetPageID(v)
+	return _u
+}
+
+// SetNillablePageID sets the "page_id" field if the given value is not nil.
+func (_u *TaskUpdateOne) SetNillablePageID(v *int64) *TaskUpdateOne {
+	if v != nil {
+		_u.SetPageID(*v)
+	}
+	return _u
+}
+
+// AddPageID adds value to the "page_id" field.
+func (_u *TaskUpdateOne) AddPageID(v int64) *TaskUpdateOne {
+	_u.mutation.AddPageID(v)
+	return _u
+}
+
+// ClearPageID clears the value of the "page_id" field.
+func (_u *TaskUpdateOne) ClearPageID() *TaskUpdateOne {
+	_u.mutation.ClearPageID()
+	return _u
+}
+
+// SetDisplayName sets the "display_name" field.
+func (_u *TaskUpdateOne) SetDisplayName(v string) *TaskUpdateOne {
+	_u.mutation.SetDisplayName(v)
+	return _u
+}
+
+// SetNillableDisplayName sets the "display_name" field if the given value is not nil.
+func (_u *TaskUpdateOne) SetNillableDisplayName(v *string) *TaskUpdateOne {
+	if v != nil {
+		_u.SetDisplayName(*v)
+	}
+	return _u
+}
+
+// SetSkipReason sets the "skip_reason" field.
+func (_u *TaskUpdateOne) SetSkipReason(v string) *TaskUpdateOne {
+	_u.mutation.SetSkipReason(v)
+	return _u
+}
+
+// SetNillableSkipReason sets the "skip_reason" field if the given value is not nil.
+func (_u *TaskUpdateOne) SetNillableSkipReason(v *string) *TaskUpdateOne {
+	if v != nil {
+		_u.SetSkipReason(*v)
+	}
+	return _u
+}
+
+// ClearSkipReason clears the value of the "skip_reason" field.
+func (_u *TaskUpdateOne) ClearSkipReason() *TaskUpdateOne {
+	_u.mutation.ClearSkipReason()
+	return _u
+}
+
 // Mutation returns the TaskMutation object of the builder.
 func (_u *TaskUpdateOne) Mutation() *TaskMutation {
 	return _u.mutation
@@ -575,6 +841,42 @@ func (_u *TaskUpdateOne) sqlSave(ctx context.Context) (_node *Task, err error) {
 	}
 	if _u.mutation.RunIDCleared() {
 		_spec.ClearField(task.FieldRunID, field.TypeInt64)
+	}
+	if value, ok := _u.mutation.Ordinal(); ok {
+		_spec.SetField(task.FieldOrdinal, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedOrdinal(); ok {
+		_spec.AddField(task.FieldOrdinal, field.TypeInt, value)
+	}
+	if _u.mutation.OrdinalCleared() {
+		_spec.ClearField(task.FieldOrdinal, field.TypeInt)
+	}
+	if value, ok := _u.mutation.ProjectID(); ok {
+		_spec.SetField(task.FieldProjectID, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedProjectID(); ok {
+		_spec.AddField(task.FieldProjectID, field.TypeInt64, value)
+	}
+	if _u.mutation.ProjectIDCleared() {
+		_spec.ClearField(task.FieldProjectID, field.TypeInt64)
+	}
+	if value, ok := _u.mutation.PageID(); ok {
+		_spec.SetField(task.FieldPageID, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedPageID(); ok {
+		_spec.AddField(task.FieldPageID, field.TypeInt64, value)
+	}
+	if _u.mutation.PageIDCleared() {
+		_spec.ClearField(task.FieldPageID, field.TypeInt64)
+	}
+	if value, ok := _u.mutation.DisplayName(); ok {
+		_spec.SetField(task.FieldDisplayName, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.SkipReason(); ok {
+		_spec.SetField(task.FieldSkipReason, field.TypeString, value)
+	}
+	if _u.mutation.SkipReasonCleared() {
+		_spec.ClearField(task.FieldSkipReason, field.TypeString)
 	}
 	_spec.AddModifiers(_u.modifiers...)
 	_node = &Task{config: _u.config}

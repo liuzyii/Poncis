@@ -189,7 +189,7 @@ func verifyDocuments(t *testing.T, ctx context.Context, pool *pgxpool.Pool, acto
 		t.Fatal(err)
 	}
 	verifyArchivedProjectEditing(t, ctx, pool, actor, repo, service, page.ID, live.ID, note)
-	// Bound analysis/prefill receipts and their River jobs must disappear with the page.
+	// Deleting a page cancels unfinished work and removes jobs while keeping the task history.
 	queue, err := river.NewClient(riverpgxv5.New(pool), &river.Config{Schema: "app"})
 	if err != nil {
 		t.Fatal(err)
@@ -204,7 +204,7 @@ func verifyDocuments(t *testing.T, ctx context.Context, pool *pgxpool.Pool, acto
  VALUES($1,'queued',app.now_ms())`, task.id); err != nil {
 				return err
 			}
-			if _, err := tasksdata.Record(ctx, tx, tasks.Record{Kind: task.kind, Scope: "page", Mode: "both",
+			if _, err := tasksdata.Record(ctx, tx, tasks.Record{Kind: task.kind, Scope: "page",
 				ProjectID: page.ProjectID, PageID: page.ID, ActorID: actor.ID,
 				Targets: []tasks.Target{{TaskID: task.id, ProjectID: page.ProjectID, PageID: page.ID}}}); err != nil {
 				return err
@@ -226,10 +226,10 @@ func verifyDocuments(t *testing.T, ctx context.Context, pool *pgxpool.Pool, acto
 	var jobs, bound int
 	if err := pool.QueryRow(ctx, `SELECT
  (SELECT count(*) FROM app.river_job WHERE kind='task' AND args->>'task_id'=ANY($1::text[])),
- (SELECT count(*) FROM app.task WHERE id=ANY($2::bigint[]))`,
+ (SELECT count(*) FROM app.task WHERE id=ANY($2::bigint[]) AND status='cancelled' AND finished_at IS NOT NULL)`,
 		[]string{strconv.FormatInt(analysisID, 10), strconv.FormatInt(prefillID, 10)},
-		[]int64{analysisID, prefillID}).Scan(&jobs, &bound); err != nil || jobs != 0 || bound != 0 {
-		t.Fatalf("page deletion left bound tasks/jobs: %d/%d %v", jobs, bound, err)
+		[]int64{analysisID, prefillID}).Scan(&jobs, &bound); err != nil || jobs != 0 || bound != 2 {
+		t.Fatalf("page deletion lost cancelled tasks or left jobs: %d/%d %v", jobs, bound, err)
 	}
 	verifyPageDeleted(t, ctx, pool, page.ID, live.ID)
 }

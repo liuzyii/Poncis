@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"poncis/backend/internal/data/postgres/ent/analysisrun"
 	"poncis/backend/internal/data/postgres/ent/asset"
 	"poncis/backend/internal/data/postgres/ent/comment"
 	"poncis/backend/internal/data/postgres/ent/commentdetail"
@@ -29,7 +28,6 @@ import (
 	"poncis/backend/internal/data/postgres/ent/source"
 	"poncis/backend/internal/data/postgres/ent/sourcedetail"
 	"poncis/backend/internal/data/postgres/ent/task"
-	"poncis/backend/internal/data/postgres/ent/taskitem"
 	"poncis/backend/internal/data/postgres/ent/team"
 	"poncis/backend/internal/data/postgres/ent/term"
 	"poncis/backend/internal/data/postgres/ent/termbase"
@@ -103,7 +101,6 @@ var (
 func checkColumn(t, c string) error {
 	initCheck.Do(func() {
 		columnCheck = sql.NewColumnCheck(map[string]func(string) bool{
-			analysisrun.Table:             analysisrun.ValidColumn,
 			asset.Table:                   asset.ValidColumn,
 			comment.Table:                 comment.ValidColumn,
 			commentdetail.Table:           commentdetail.ValidColumn,
@@ -126,7 +123,6 @@ func checkColumn(t, c string) error {
 			source.Table:                  source.ValidColumn,
 			sourcedetail.Table:            sourcedetail.ValidColumn,
 			task.Table:                    task.ValidColumn,
-			taskitem.Table:                taskitem.ValidColumn,
 			team.Table:                    team.ValidColumn,
 			term.Table:                    term.ValidColumn,
 			termbase.Table:                termbase.ValidColumn,

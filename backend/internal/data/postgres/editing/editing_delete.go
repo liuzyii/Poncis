@@ -12,23 +12,22 @@ import (
 	"poncis/backend/internal/biz/tasks"
 	"poncis/backend/internal/data/postgres"
 	"poncis/backend/internal/data/postgres/ent/task"
+	tasksdata "poncis/backend/internal/data/postgres/tasks"
 	queuedata "poncis/backend/internal/data/queue"
 )
 
-// DeletePage removes the page's bound tasks and queue jobs, then lets the foreign keys cascade
+// DeletePage cancels active page tasks and removes queue jobs, then lets the foreign keys cascade
 // through sources, saved texts and comments. Shared terms and uploaded assets belong to wider
 // scopes and remain. The caller holds the chapter and page locks throughout this cleanup.
 func (w *documentWriter) DeletePage(ctx context.Context, value editing.Page) error {
 	client := postgres.ORM(w.tx)
 	taskTable := postgres.Table(task.Table, "t")
-	itemTable := postgres.Table("task_item", "i")
 	runTable := postgres.Table("work_run", "r")
 	taskRows, err := postgres.EntMany[struct {
 		ID int64 `db:"id"`
 	}](ctx, w.tx, entsql.Dialect(dialect.Postgres).Select(taskTable.C(task.FieldID)).From(taskTable).
-		Join(itemTable).OnP(entsql.ColumnsEQ(itemTable.C("task_id"), taskTable.C(task.FieldID))).
 		Join(runTable).OnP(entsql.ColumnsEQ(runTable.C("id"), taskTable.C(task.FieldRunID))).
-		Where(entsql.And(entsql.EQ(itemTable.C("page_id"), value.ID),
+		Where(entsql.And(entsql.EQ(taskTable.C(task.FieldPageID), value.ID),
 			entsql.In(runTable.C("kind"), tasks.KindAnalysis, tasks.KindPrefill))))
 	if err != nil {
 		return err
@@ -38,7 +37,8 @@ func (w *documentWriter) DeletePage(ctx context.Context, value editing.Page) err
 		taskIDs[i] = row.ID
 	}
 	if len(taskIDs) > 0 {
-		if _, err := client.Task.Delete().Where(task.IDIn(taskIDs...)).Exec(ctx); err != nil {
+		if err := client.Task.Update().Where(task.IDIn(taskIDs...), task.StatusIn(tasks.StatusQueued, tasks.StatusRunning)).
+			SetStatus(tasks.StatusCancelled).SetSkipReason("page_deleted").Modify(tasksdata.MarkFinished).Exec(ctx); err != nil {
 			return err
 		}
 	}

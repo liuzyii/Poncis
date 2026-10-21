@@ -14,6 +14,7 @@ import (
 // ExtractionWriter contains the reads and commands used when reviewed terminology is saved.
 // Its terminology writer shares the transaction that verifies the chapter's own shared bank.
 type ExtractionWriter interface {
+	LockProject(context.Context, int64) (bool, error)
 	ExtractionBase(context.Context, int64) (terminology.Base, error)
 	Terms(context.Context, int64) (terminology.Writer, error)
 }
@@ -50,6 +51,13 @@ func (s *TermExtractionService) ApplyTerms(ctx context.Context, actor biz.Actor,
 		}
 	}
 	err := s.repository.WithinExtraction(ctx, actor.ID, func(w ExtractionWriter) error {
+		archived, err := w.LockProject(ctx, projectID)
+		if err != nil {
+			return err
+		}
+		if archived {
+			return &biz.Error{Code: biz.CodeConflict, Message: "Project is archived"}
+		}
 		base, err := w.ExtractionBase(ctx, projectID)
 		if err != nil {
 			return err

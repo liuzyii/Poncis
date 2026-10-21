@@ -374,10 +374,6 @@ func (w *documentWriter) StoreComment(ctx context.Context, value editing.Comment
 // Notify publishes one document notification inside this transaction and credits the editing
 // account of this transaction with the edit.
 func (w *documentWriter) Notify(ctx context.Context, projectID int64, objectID int64, kind string) error {
-	switch kind {
-	case "source", "translation", "comment":
-		kind = "page"
-	}
 	return postgres.NotifyEdit(ctx, w.tx, w.actorID, projectID, objectID, kind)
 }
 

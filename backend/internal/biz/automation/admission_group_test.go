@@ -16,7 +16,7 @@ func TestProjectAnalysisRecordsOneOrderedGroupPerSubmission(t *testing.T) {
 	service := projectAnalysisService(t, f)
 	admission := Admission{Actor: biz.Actor{ID: 9}, CanEditSource: true}
 	ids, err := service.AnalyzeProject(context.Background(), admission, 2, AnalyzeProjectArguments{Mode: "text"})
-	want := []tasks.Record{{Kind: "analysis", Scope: "project", Mode: "text", ProjectID: 2, ActorID: 9,
+	want := []tasks.Record{{Kind: "analysis", Scope: "project", ProjectID: 2, ActorID: 9,
 		Targets: []tasks.Target{{TaskID: 100, ProjectID: 2, PageID: 3}, {TaskID: 101, ProjectID: 2, PageID: 1}}}}
 	if err != nil || !reflect.DeepEqual(f.groups, want) || !reflect.DeepEqual(f.batches, [][]int64{ids}) {
 		t.Fatalf("one admitted action must record one ordered group: groups=%+v ids=%v err=%v", f.groups, ids, err)
@@ -49,7 +49,7 @@ func TestPageAnalysisRecordsPageScopeAfterAdmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = service.Analyze(context.Background(), Admission{Actor: biz.Actor{ID: 9}, CanEditSource: true}, 1, AnalyzeArguments{PageID: 1, Mode: "text"})
-	want := []tasks.Record{{Kind: "analysis", Scope: "page", Mode: "text", ProjectID: 2, PageID: 1, ActorID: 9,
+	want := []tasks.Record{{Kind: "analysis", Scope: "page", ProjectID: 2, PageID: 1, ActorID: 9,
 		Targets: []tasks.Target{{TaskID: 31, ProjectID: 2, PageID: 1}}}}
 	if err != nil || !reflect.DeepEqual(f.groups, want) || f.taskJobs != 1 || f.analysis.Status != "queued" {
 		t.Fatal("wrong page group or queue admission", f.groups, f.taskJobs, err)

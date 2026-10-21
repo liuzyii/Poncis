@@ -9,6 +9,7 @@ import (
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 
+	"poncis/backend/internal/biz"
 	"poncis/backend/internal/biz/automation"
 	"poncis/backend/internal/biz/tasks"
 	"poncis/backend/internal/data/postgres"
@@ -82,8 +83,11 @@ func requireTaskClock(t *testing.T, ctx context.Context, db postgres.DBTX, kind 
 // No model call or object storage write happens here; only the receipt's own transactions run.
 func verifyTaskLifecycleClock(t *testing.T, ctx context.Context, pool *pgxpool.Pool, actorID, projectID int64) {
 	t.Helper()
-	pageID := fixtureID()
-	if _, err := pool.Exec(ctx, `INSERT INTO app.page(id,project_id,name,display_name,kind) VALUES($1,$2,'clock.png','clock','image')`, pageID, projectID); err != nil {
+	pageID, assetID := fixtureID(), fixtureID()
+	if _, err := pool.Exec(ctx, `INSERT INTO app.asset(id,project_id,purpose,name,path,status) VALUES($1,$2,'source_image','clock.png','synthetic/clock.png','ready')`, assetID, projectID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO app.page(id,project_id,name,display_name,kind,asset_id) VALUES($1,$2,'clock.png','clock','image',$3)`, pageID, projectID, assetID); err != nil {
 		t.Fatal(err)
 	}
 	queue, err := river.NewClient(riverpgxv5.New(pool), &river.Config{Schema: "app"})
@@ -101,7 +105,7 @@ func verifyTaskLifecycleClock(t *testing.T, ctx context.Context, pool *pgxpool.P
 		if err != nil {
 			return err
 		}
-		_, err = w.RecordWorkRun(ctx, tasks.Record{Kind: tasks.KindAnalysis, Scope: "page", Mode: "text",
+		_, err = w.RecordWorkRun(ctx, tasks.Record{Kind: tasks.KindAnalysis, Scope: "page",
 			ProjectID: projectID, PageID: pageID, ActorID: actorID, Targets: []tasks.Target{{TaskID: created.ID, ProjectID: projectID, PageID: pageID}}})
 		return err
 	}); err != nil {
@@ -126,14 +130,11 @@ func verifyTaskLifecycleClock(t *testing.T, ctx context.Context, pool *pgxpool.P
 	if redelivered.Status != "running" || !redelivered.StartedAt.Equal(*running.StartedAt) {
 		t.Fatal("rejected claim rewrote the running lifecycle", redelivered)
 	}
-	if err := repository.Within(ctx, func(w automation.Writer) error {
-		_, err := w.CompleteAnalysis(ctx, claimed)
-		return err
-	}); err != nil {
+	if changed, err := repository.FailAnalysis(ctx, claimed.ID); err != nil || !changed {
 		t.Fatal(err)
 	}
 	finished := requireTaskClock(t, ctx, pool, "analysis", created.ID)
-	if finished.Status != "succeeded" || finished.StartedAt == nil || finished.FinishedAt == nil || !finished.StartedAt.Equal(*running.StartedAt) {
+	if finished.Status != "failed" || finished.StartedAt == nil || finished.FinishedAt == nil || !finished.StartedAt.Equal(*running.StartedAt) {
 		t.Fatal("finish did not close the same lifecycle", finished)
 	}
 	lateChanged, err := repository.FailAnalysis(ctx, created.ID)
@@ -141,25 +142,16 @@ func verifyTaskLifecycleClock(t *testing.T, ctx context.Context, pool *pgxpool.P
 		t.Fatal("late failure rewrote a terminal receipt", lateChanged, err)
 	}
 	late := requireTaskClock(t, ctx, pool, "analysis", created.ID)
-	if late.Status != "succeeded" || late.StartedAt == nil || late.FinishedAt == nil ||
+	if late.Status != "failed" || late.StartedAt == nil || late.FinishedAt == nil ||
 		!late.StartedAt.Equal(*finished.StartedAt) || !late.FinishedAt.Equal(*finished.FinishedAt) || late.StorageBytes != finished.StorageBytes {
 		t.Fatal("late finish changed terminal status, clock or storage", finished, late)
 	}
-	current, err := repository.Analysis(ctx, created.ID)
+	service, err := automation.NewService(repository, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var retried automation.AnalysisTask
-	if err := repository.Within(ctx, func(w automation.Writer) error {
-		var err error
-		retried, err = w.ChangeAnalysis(ctx, current, true)
-		if err != nil {
-			return err
-		}
-		_, err = w.RecordWorkRun(ctx, tasks.Record{Kind: tasks.KindAnalysis, Scope: "page", Mode: "text",
-			ProjectID: projectID, PageID: pageID, ActorID: actorID, RetryCount: retried.RetryCount, Targets: []tasks.Target{{TaskID: retried.ID, ProjectID: projectID, PageID: pageID}}})
-		return err
-	}); err != nil {
+	retried, err := service.ChangeAnalysis(ctx, biz.Actor{ID: actorID}, created.ID, true)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if retried.ID == created.ID || retried.RetryCount != 1 || retried.Status != "queued" || retried.StartedAt != nil || retried.FinishedAt != nil || retried.StorageBytes != 0 {
@@ -184,7 +176,7 @@ func verifyTaskLifecycleClock(t *testing.T, ctx context.Context, pool *pgxpool.P
 		t.Fatal("retry did not close its own lifecycle", retriedFinished)
 	}
 	preserved := requireTaskClock(t, ctx, pool, "analysis", created.ID)
-	if preserved.Status != "succeeded" || preserved.StartedAt == nil || preserved.FinishedAt == nil ||
+	if preserved.Status != "failed" || preserved.StartedAt == nil || preserved.FinishedAt == nil ||
 		!preserved.StartedAt.Equal(*finished.StartedAt) || !preserved.FinishedAt.Equal(*finished.FinishedAt) || preserved.StorageBytes != finished.StorageBytes {
 		t.Fatal("finishing the retry rewrote the original lifecycle", finished, preserved)
 	}

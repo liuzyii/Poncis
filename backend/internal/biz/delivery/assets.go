@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"io"
+	"path"
 	"strconv"
+	"strings"
 	"time"
 
 	"poncis/backend/internal/biz"
@@ -54,8 +56,8 @@ type AssetReader interface {
 type AssetWriter interface {
 	LockAsset(context.Context, int64) (Asset, error)
 	FindUpload(context.Context, int64, string) (Asset, bool, error)
-	UploadAdmission(context.Context, UploadInput) (UploadAdmission, error)
-	CreateUpload(context.Context, UploadInput, string, string, AssetOptions) (Asset, error)
+	UploadAdmission(context.Context, int64, *int64, string) (UploadAdmission, error)
+	CreateUpload(context.Context, Asset) (Asset, error)
 	StoreAsset(context.Context, Asset) (Asset, error)
 	Notify(context.Context, int64, int64, string) error
 }
@@ -168,14 +170,24 @@ func (s *AssetService) Upload(ctx context.Context, actor biz.Actor, in UploadInp
 			value, err = w.StoreAsset(ctx, next)
 			return err
 		}
-		admission, err := w.UploadAdmission(ctx, in)
+		admission, err := w.UploadAdmission(ctx, in.ProjectID, in.ExcludePageID, in.Name)
 		if err != nil {
 			return err
 		}
 		if err := validateUploadAdmission(in, admission); err != nil {
 			return err
 		}
-		value, err = w.CreateUpload(ctx, in, purpose, operationKey, s.options)
+		// Keep a familiar short suffix without coupling the immutable path to a database ID.
+		extension := strings.ToLower(path.Ext(in.Name))
+		if len(extension) > 12 {
+			extension = ""
+		}
+		value, err = w.CreateUpload(ctx, Asset{
+			ProjectID: in.ProjectID, Purpose: purpose, Name: in.Name,
+			Location: NewObjectRef(s.options.FilePrefix, extension), SizeBytes: &in.Size,
+			ContentType: &in.ContentType, Checksum: &in.Checksum, OperationKey: &operationKey,
+			Status: "pending", AccessState: "open",
+		})
 		return err
 	})
 	if err != nil {

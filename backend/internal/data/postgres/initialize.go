@@ -90,9 +90,7 @@ var applicationRelations = []string{
 	"term",
 	"task",
 	"work_run",
-	"analysis_run",
 	"export_run",
-	"task_item",
 	"translation",
 	"proof",
 	"current_translation",
@@ -208,6 +206,7 @@ func checkAppSchema(ctx context.Context, db DBTX, schema string) error {
 		"proof_history", "term_history", "files", "pages", "tasks", "task_runs",
 		"target", "outbox", "outbox_event", "session", "sessions",
 		"task_group", "analysis_task", "prefill_task", "export_task", "term_task",
+		"task_item", "analysis_run",
 	} {
 		require(!tableExists[name])
 	}
@@ -251,7 +250,7 @@ func checkAppSchema(ctx context.Context, db DBTX, schema string) error {
 		{table: "translation", forbidden: []string{"project_id", "contributor_id", "updated_by", "updated_at"}},
 		{table: "proof", forbidden: []string{"project_id", "contributor_id", "updated_by", "updated_at"}},
 		{table: "term", forbidden: []string{"version", "edit_time", "last_editor_name", "term_id", "deleted", "origin"}},
-		{table: "task", forbidden: []string{"kind", "project_id", "initiated_by", "retry_count"}},
+		{table: "task", forbidden: []string{"kind", "initiated_by", "retry_count"}},
 	} {
 		for _, name := range rule.required {
 			require(hasColumn(rule.table, name))
@@ -288,9 +287,7 @@ func checkAppSchema(ctx context.Context, db DBTX, schema string) error {
 	}
 	require(taskContractColumns == 5)
 
-	// The work operation, frozen targets and execution receipt have distinct
-	// owners. An older task/task_group model must not appear ready just because
-	// it happens to expose the same five lifecycle columns.
+	// Each execution owns its frozen target; workflow options exist only for exports.
 	for _, rule := range []struct {
 		table, column, dataType, nullable string
 	}{
@@ -300,6 +297,11 @@ func checkAppSchema(ctx context.Context, db DBTX, schema string) error {
 		{"task", "queued_at", "bigint", "NO"},
 		{"task", "started_at", "bigint", "YES"},
 		{"task", "finished_at", "bigint", "YES"},
+		{"task", "ordinal", "integer", "YES"},
+		{"task", "project_id", "bigint", "YES"},
+		{"task", "page_id", "bigint", "YES"},
+		{"task", "display_name", "text", "NO"},
+		{"task", "skip_reason", "text", "YES"},
 		{"work_run", "kind", "text", "NO"},
 		{"work_run", "scope", "text", "NO"},
 		{"work_run", "project_set_id", "bigint", "NO"},
@@ -309,20 +311,11 @@ func checkAppSchema(ctx context.Context, db DBTX, schema string) error {
 		{"work_run", "retry_count", "integer", "NO"},
 		{"work_run", "cancelled", "boolean", "NO"},
 		{"work_run", "created_at", "bigint", "NO"},
-		{"analysis_run", "run_id", "bigint", "NO"},
-		{"analysis_run", "mode", "text", "NO"},
 		{"export_run", "run_id", "bigint", "NO"},
 		{"export_run", "mode", "text", "NO"},
 		{"export_run", "format", "text", "NO"},
 		{"export_run", "output_path", "text", "NO"},
 		{"export_run", "artifact_asset_id", "bigint", "YES"},
-		{"task_item", "run_id", "bigint", "NO"},
-		{"task_item", "task_id", "bigint", "NO"},
-		{"task_item", "ordinal", "integer", "NO"},
-		{"task_item", "project_id", "bigint", "NO"},
-		{"task_item", "page_id", "bigint", "YES"},
-		{"task_item", "display_name", "text", "NO"},
-		{"task_item", "skip_reason", "text", "YES"},
 	} {
 		require(hasColumnType(rule.table, rule.column, rule.dataType))
 		require(hasNullability(rule.table, rule.column, rule.nullable))

@@ -8,18 +8,6 @@ import (
 	"poncis/backend/internal/data/postgres/ent"
 )
 
-// The AnalysisRunFunc type is an adapter to allow the use of ordinary
-// function as AnalysisRun mutator.
-type AnalysisRunFunc func(context.Context, *ent.AnalysisRunMutation) (ent.Value, error)
-
-// Mutate calls f(ctx, m).
-func (f AnalysisRunFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
-	if mv, ok := m.(*ent.AnalysisRunMutation); ok {
-		return f(ctx, mv)
-	}
-	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.AnalysisRunMutation", m)
-}
-
 // The AssetFunc type is an adapter to allow the use of ordinary
 // function as Asset mutator.
 type AssetFunc func(context.Context, *ent.AssetMutation) (ent.Value, error)
@@ -162,18 +150,6 @@ func (f TaskFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error)
 		return f(ctx, mv)
 	}
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.TaskMutation", m)
-}
-
-// The TaskItemFunc type is an adapter to allow the use of ordinary
-// function as TaskItem mutator.
-type TaskItemFunc func(context.Context, *ent.TaskItemMutation) (ent.Value, error)
-
-// Mutate calls f(ctx, m).
-func (f TaskItemFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
-	if mv, ok := m.(*ent.TaskItemMutation); ok {
-		return f(ctx, mv)
-	}
-	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.TaskItemMutation", m)
 }
 
 // The TeamFunc type is an adapter to allow the use of ordinary

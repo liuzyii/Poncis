@@ -103,6 +103,76 @@ func (_c *TaskCreate) SetNillableRunID(v *int64) *TaskCreate {
 	return _c
 }
 
+// SetOrdinal sets the "ordinal" field.
+func (_c *TaskCreate) SetOrdinal(v int) *TaskCreate {
+	_c.mutation.SetOrdinal(v)
+	return _c
+}
+
+// SetNillableOrdinal sets the "ordinal" field if the given value is not nil.
+func (_c *TaskCreate) SetNillableOrdinal(v *int) *TaskCreate {
+	if v != nil {
+		_c.SetOrdinal(*v)
+	}
+	return _c
+}
+
+// SetProjectID sets the "project_id" field.
+func (_c *TaskCreate) SetProjectID(v int64) *TaskCreate {
+	_c.mutation.SetProjectID(v)
+	return _c
+}
+
+// SetNillableProjectID sets the "project_id" field if the given value is not nil.
+func (_c *TaskCreate) SetNillableProjectID(v *int64) *TaskCreate {
+	if v != nil {
+		_c.SetProjectID(*v)
+	}
+	return _c
+}
+
+// SetPageID sets the "page_id" field.
+func (_c *TaskCreate) SetPageID(v int64) *TaskCreate {
+	_c.mutation.SetPageID(v)
+	return _c
+}
+
+// SetNillablePageID sets the "page_id" field if the given value is not nil.
+func (_c *TaskCreate) SetNillablePageID(v *int64) *TaskCreate {
+	if v != nil {
+		_c.SetPageID(*v)
+	}
+	return _c
+}
+
+// SetDisplayName sets the "display_name" field.
+func (_c *TaskCreate) SetDisplayName(v string) *TaskCreate {
+	_c.mutation.SetDisplayName(v)
+	return _c
+}
+
+// SetNillableDisplayName sets the "display_name" field if the given value is not nil.
+func (_c *TaskCreate) SetNillableDisplayName(v *string) *TaskCreate {
+	if v != nil {
+		_c.SetDisplayName(*v)
+	}
+	return _c
+}
+
+// SetSkipReason sets the "skip_reason" field.
+func (_c *TaskCreate) SetSkipReason(v string) *TaskCreate {
+	_c.mutation.SetSkipReason(v)
+	return _c
+}
+
+// SetNillableSkipReason sets the "skip_reason" field if the given value is not nil.
+func (_c *TaskCreate) SetNillableSkipReason(v *string) *TaskCreate {
+	if v != nil {
+		_c.SetSkipReason(*v)
+	}
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *TaskCreate) SetID(v int64) *TaskCreate {
 	_c.mutation.SetID(v)
@@ -152,6 +222,10 @@ func (_c *TaskCreate) defaults() {
 		v := task.DefaultStorageBytes
 		_c.mutation.SetStorageBytes(v)
 	}
+	if _, ok := _c.mutation.DisplayName(); !ok {
+		v := task.DefaultDisplayName
+		_c.mutation.SetDisplayName(v)
+	}
 }
 
 // check runs all checks and user-defined validators on the builder.
@@ -166,6 +240,9 @@ func (_c *TaskCreate) check() error {
 		if err := task.StorageBytesValidator(v); err != nil {
 			return &ValidationError{Name: "storage_bytes", err: fmt.Errorf(`ent: validator failed for field "Task.storage_bytes": %w`, err)}
 		}
+	}
+	if _, ok := _c.mutation.DisplayName(); !ok {
+		return &ValidationError{Name: "display_name", err: errors.New(`ent: missing required field "Task.display_name"`)}
 	}
 	if v, ok := _c.mutation.ID(); ok {
 		if err := task.IDValidator(v); err != nil {
@@ -227,6 +304,26 @@ func (_c *TaskCreate) createSpec() (*Task, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.RunID(); ok {
 		_spec.SetField(task.FieldRunID, field.TypeInt64, value)
 		_node.RunID = &value
+	}
+	if value, ok := _c.mutation.Ordinal(); ok {
+		_spec.SetField(task.FieldOrdinal, field.TypeInt, value)
+		_node.Ordinal = &value
+	}
+	if value, ok := _c.mutation.ProjectID(); ok {
+		_spec.SetField(task.FieldProjectID, field.TypeInt64, value)
+		_node.ProjectID = &value
+	}
+	if value, ok := _c.mutation.PageID(); ok {
+		_spec.SetField(task.FieldPageID, field.TypeInt64, value)
+		_node.PageID = &value
+	}
+	if value, ok := _c.mutation.DisplayName(); ok {
+		_spec.SetField(task.FieldDisplayName, field.TypeString, value)
+		_node.DisplayName = value
+	}
+	if value, ok := _c.mutation.SkipReason(); ok {
+		_spec.SetField(task.FieldSkipReason, field.TypeString, value)
+		_node.SkipReason = &value
 	}
 	return _node, _spec
 }
