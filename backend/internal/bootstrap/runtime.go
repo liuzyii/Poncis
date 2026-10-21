@@ -14,15 +14,6 @@ import (
 	"sync"
 	"time"
 
-	"poncis/backend/internal/biz/automation"
-	"poncis/backend/internal/biz/delivery"
-	"poncis/backend/internal/biz/tasks"
-	"poncis/backend/internal/conf"
-	"poncis/backend/internal/data"
-	"poncis/backend/internal/data/llm"
-	"poncis/backend/internal/data/postgres"
-	"poncis/backend/internal/data/redisstore"
-
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
@@ -30,11 +21,24 @@ import (
 	// Register the optional standard image decoders at process assembly.
 	_ "golang.org/x/image/bmp"
 	_ "golang.org/x/image/webp"
+
+	"poncis/backend/internal/biz/automation"
+	"poncis/backend/internal/biz/delivery"
+	"poncis/backend/internal/biz/tasks"
+	"poncis/backend/internal/conf"
+	"poncis/backend/internal/data/llm"
+	"poncis/backend/internal/data/postgres"
+	automationdata "poncis/backend/internal/data/postgres/automation"
+	deliverydata "poncis/backend/internal/data/postgres/delivery"
+	tasksdata "poncis/backend/internal/data/postgres/tasks"
+	queuedata "poncis/backend/internal/data/queue"
+	redisdata "poncis/backend/internal/data/redis"
+	storagedata "poncis/backend/internal/data/storage"
 )
 
 type Runtime struct {
 	db              *pgxpool.Pool
-	memory          *redisstore.Store
+	memory          *redisdata.Store
 	config          conf.Config
 	queue           *river.Client[pgx.Tx]
 	assets          *delivery.AssetService
@@ -45,25 +49,19 @@ type Runtime struct {
 	textChecks      *automation.CheckService
 	exports         *delivery.ExportService
 	events          *postgres.Bus
-	prefillResults  *data.PrefillResults
-	analysisResults *data.TaskResults[automation.AnalysisTask]
+	prefillResults  *redisdata.PrefillResults
+	analysisResults *redisdata.TaskResults[automation.AnalysisTask]
 	store           delivery.ObjectStore
 }
 
-func New(db *pgxpool.Pool, cfg conf.Config, store delivery.ObjectStore, model *llm.OpenAIClient, worker bool, memory *redisstore.Store) (*Runtime, error) {
+func New(db *pgxpool.Pool, cfg conf.Config, store delivery.ObjectStore, model *llm.OpenAIClient, worker bool, memory *redisdata.Store) (*Runtime, error) {
 	if db == nil || memory == nil {
 		return nil, errors.New("runtime requires database and shared memory adapters")
 	}
 	workers := river.NewWorkers()
-	prefillWorker := &data.PrefillWorker{}
-	analysisWorker := &data.AnalysisWorker{}
-	exportWorker := &data.ExportWorker{}
-	termWorker := &data.TermTasksWorker{}
-	exportCleanupWorker := &data.ExportCleanupWorker{}
-	taskWorker := &data.TaskWorker{DB: db}
-	river.AddWorker(workers, prefillWorker)
-	river.AddWorker(workers, analysisWorker)
-	river.AddWorker(workers, exportWorker)
+	termWorker := &queuedata.TermTasksWorker{}
+	exportCleanupWorker := &queuedata.ExportCleanupWorker{}
+	taskWorker := &queuedata.TaskWorker{DB: db}
 	river.AddWorker(workers, exportCleanupWorker)
 	river.AddWorker(workers, termWorker)
 	river.AddWorker(workers, taskWorker)
@@ -75,7 +73,7 @@ func New(db *pgxpool.Pool, cfg conf.Config, store delivery.ObjectStore, model *l
 	if err != nil {
 		return nil, err
 	}
-	assetRecords, err := data.NewDeliveryRepository(db, queue)
+	assetRecords, err := deliverydata.NewDeliveryRepository(db, queue)
 	if err != nil {
 		return nil, err
 	}
@@ -84,11 +82,11 @@ func New(db *pgxpool.Pool, cfg conf.Config, store delivery.ObjectStore, model *l
 	if err != nil {
 		return nil, err
 	}
-	exports, err := delivery.NewExportService(assetRecords, store, data.NewExportBuffer, options)
+	exports, err := delivery.NewExportService(assetRecords, store, storagedata.NewExportBuffer, options)
 	if err != nil {
 		return nil, err
 	}
-	automationRecords, err := data.NewAutomationRepository(db, queue)
+	automationRecords, err := automationdata.NewAutomationRepository(db, queue)
 	if err != nil {
 		return nil, err
 	}
@@ -102,11 +100,11 @@ func New(db *pgxpool.Pool, cfg conf.Config, store delivery.ObjectStore, model *l
 		extractor = model
 		checker = model
 	}
-	results, err := data.NewPrefillResults(memory, cfg.TaskResultTTL)
+	results, err := redisdata.NewPrefillResults(memory, cfg.TaskResultTTL)
 	if err != nil {
 		return nil, err
 	}
-	analysisResults, err := data.NewAnalysisResults(memory, cfg.TaskResultTTL)
+	analysisResults, err := redisdata.NewAnalysisResults(memory, cfg.TaskResultTTL)
 	if err != nil {
 		return nil, err
 	}
@@ -114,23 +112,23 @@ func New(db *pgxpool.Pool, cfg conf.Config, store delivery.ObjectStore, model *l
 	if err != nil {
 		return nil, err
 	}
-	termExtraction, err := automation.NewTermExtractionService(automationRecords, extractor)
+	termExtraction, err := automation.NewTermExtractionService(automationRecords)
 	if err != nil {
 		return nil, err
 	}
-	termResults, err := data.NewTermResults(memory, cfg.TaskResultTTL)
+	termResults, err := redisdata.NewTermResults(memory, cfg.TaskResultTTL)
 	if err != nil {
 		return nil, err
 	}
-	termRecords, err := data.NewTermTaskRepository(db, queue, termResults)
+	termRecords, err := automationdata.NewTermTaskRepository(db, queue, termResults)
 	if err != nil {
 		return nil, err
 	}
-	termTasks, err := automation.NewTermTaskService(termRecords, termExtraction)
+	termTasks, err := automation.NewTermTaskService(termRecords, extractor)
 	if err != nil {
 		return nil, err
 	}
-	taskRecords, err := data.NewTaskRepository(db, queue)
+	taskRecords, err := tasksdata.NewTaskRepository(db, queue)
 	if err != nil {
 		return nil, err
 	}
@@ -141,7 +139,7 @@ func New(db *pgxpool.Pool, cfg conf.Config, store delivery.ObjectStore, model *l
 	if err != nil {
 		return nil, err
 	}
-	checkRecords, err := data.NewCheckRepository(db)
+	checkRecords, err := automationdata.NewCheckRepository(db)
 	if err != nil {
 		return nil, err
 	}
@@ -149,16 +147,10 @@ func New(db *pgxpool.Pool, cfg conf.Config, store delivery.ObjectStore, model *l
 	if err != nil {
 		return nil, err
 	}
-	prefillWorker.Service = assisted
-	prefillWorker.Results = results
-	analysisWorker.Results = analysisResults
-	analysisWorker.Service = assisted
-	exportWorker.Service = exports
+	taskWorker.Automation, taskWorker.Exports = assisted, exports
+	taskWorker.PrefillResults, taskWorker.AnalysisResults = results, analysisResults
 	termWorker.Service = termTasks
 	exportCleanupWorker.Service = exports
-	taskWorker.Prefill = prefillWorker
-	taskWorker.Analysis = analysisWorker
-	taskWorker.Export = exportWorker
 	return &Runtime{
 		db: db, memory: memory, config: cfg, queue: queue, store: store,
 		assets: assets, exports: exports, events: postgres.NewBus(), prefillResults: results, analysisResults: analysisResults,

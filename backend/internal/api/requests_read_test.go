@@ -14,16 +14,16 @@ import (
 )
 
 type requestEntryReader struct {
-	hostReads    int
+	previewReads int
 	settingReads int
 	listReads    int
 	viewer       int64
 	scope        iam.Scope
 }
 
-func (r *requestEntryReader) Host(_ context.Context, scope iam.Scope) (iam.JoinHost, error) {
-	r.hostReads++
-	return iam.JoinHost{Scope: scope, TeamID: 2734521612, Name: "host"}, nil
+func (r *requestEntryReader) JoinInfo(_ context.Context, scope iam.Scope) (iam.JoinInfo, error) {
+	r.previewReads++
+	return iam.JoinInfo{ID: scope.ID, Kind: scope.Kind, Name: "host", Policy: "closed"}, nil
 }
 func (r *requestEntryReader) Settings(_ context.Context, scope iam.Scope) (iam.JoinSettings, error) {
 	r.settingReads++
@@ -87,7 +87,7 @@ func TestRequestReadsHTTPKeepsTeamPreviewAndOwnInbox(t *testing.T) {
 	a := &API{Dependencies: Dependencies{Requests: service, Access: access}}
 	router := gin.New()
 	router.Use(a.security())
-	group := router.Group("/api", func(c *gin.Context) { c.Set("actor", iam.Account{ID: viewer}); c.Next() }, a.authorize())
+	group := router.Group("/api", func(c *gin.Context) { c.Set("actor", iam.Account{ID: viewer}); c.Next() })
 	a.registerRequestReads(group)
 	request := func(path string) *httptest.ResponseRecorder {
 		t.Helper()
@@ -97,13 +97,8 @@ func TestRequestReadsHTTPKeepsTeamPreviewAndOwnInbox(t *testing.T) {
 	}
 	preview := request("/api/teams/" + strconv.FormatInt(host, 10) + "/join-info")
 	var info map[string]any
-	if preview.Code != 200 || json.Unmarshal(preview.Body.Bytes(), &info) != nil || len(info) != 4 || grants.grants != 0 || r.hostReads != 1 || r.settingReads != 1 {
-		t.Fatal("ordinary preview added authority or reread host", preview.Code, preview.Body.String())
-	}
-	for _, route := range []string{"join-info", "join-settings", "membership-requests"} {
-		if out := request("/api/projects/" + strconv.FormatInt(host, 10) + "/" + route); out.Code != 404 || r.hostReads != 1 || r.settingReads != 1 || grants.grants != 0 {
-			t.Fatal("removed project joining route remained available", route, out.Code)
-		}
+	if preview.Code != 200 || json.Unmarshal(preview.Body.Bytes(), &info) != nil || len(info) != 4 || grants.grants != 0 || r.previewReads != 1 || r.settingReads != 0 {
+		t.Fatal("ordinary preview acquired membership requirements or lost its policy", preview.Code, preview.Body.String())
 	}
 	grants.active = true
 	before := r.settingReads

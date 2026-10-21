@@ -103,7 +103,7 @@ func invitationHTTP(t *testing.T, reader *invitationEntryReader, repo *invitatio
 	a := &API{Dependencies: Dependencies{Requests: reads, RequestCommands: commands, Access: access}}
 	router := gin.New()
 	router.Use(a.security())
-	group := router.Group("/api", func(c *gin.Context) { c.Set("actor", iam.Account{ID: 1}); c.Next() }, a.authorize())
+	group := router.Group("/api", func(c *gin.Context) { c.Set("actor", iam.Account{ID: 1}); c.Next() })
 	a.registerRequestWrites(group)
 	return router
 }

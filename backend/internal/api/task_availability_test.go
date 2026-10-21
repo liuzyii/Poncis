@@ -28,11 +28,11 @@ type detailAvailabilitySource struct {
 	actors  []int64
 }
 
-func (s *detailAvailabilitySource) AvailableMany(_ context.Context, ids []int64, actorID int64) (map[int64]bool, error) {
+func (s *detailAvailabilitySource) AvailableMany(_ context.Context, identities []tasks.Metadata) (map[int64]bool, error) {
 	out := map[int64]bool{}
-	for _, taskID := range ids {
-		s.lookups, s.actors = append(s.lookups, taskID), append(s.actors, actorID)
-		out[taskID] = taskID == 1
+	for _, meta := range identities {
+		s.lookups, s.actors = append(s.lookups, meta.ID), append(s.actors, meta.InitiatedBy)
+		out[meta.ID] = meta.ID == 1
 	}
 	return out, nil
 }

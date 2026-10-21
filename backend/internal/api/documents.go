@@ -65,19 +65,19 @@ func commentDTO(value editing.Comment) commentResponse {
 }
 
 func (a *API) registerDocuments(g *gin.RouterGroup) {
-	g.GET("/projects/:id/progress", a.respond(200, a.editingProgress))
-	g.GET("/projects/:id/pages", a.respond(200, a.listDocumentPages))
-	g.POST("/projects/:id/pages", a.respond(201, a.createDocumentPage))
-	g.GET("/pages/:id", a.respond(200, a.documentPageDetails))
-	g.PATCH("/pages/:id", a.respond(200, a.editDocumentPage))
-	g.PUT("/pages/:id/asset", a.respond(200, a.replaceDocumentAsset))
-	g.DELETE("/pages/:id", a.respond(204, a.deleteDocumentPage))
-	g.POST("/pages/:id/sources", a.respond(201, a.addDocumentSource))
-	g.POST("/pages/:id/clear-sources", a.respond(200, a.clearDocumentSources))
-	g.GET("/sources/:id/comments", a.respond(200, a.listSourceComments))
-	g.POST("/sources/:id/comments", a.respond(201, a.addSourceComment))
-	g.PATCH("/comments/:id", a.respond(200, a.editSourceComment))
-	g.DELETE("/comments/:id", a.respond(204, a.editSourceComment))
+	g.GET("/projects/:id/progress", a.respond(200, a.requirePermission(iam.ResourceProject, iam.ReadProject), a.editingProgress))
+	g.GET("/projects/:id/pages", a.respond(200, a.requirePermission(iam.ResourceProject, iam.ReadPage), a.listDocumentPages))
+	g.POST("/projects/:id/pages", a.respond(201, a.requirePermission(iam.ResourceProject, iam.EditPage), a.createDocumentPage))
+	g.GET("/pages/:id", a.respond(200, a.requirePermission(iam.ResourcePage, iam.ReadPage), a.documentPageDetails))
+	g.PATCH("/pages/:id", a.respond(200, a.requirePermission(iam.ResourcePage, iam.EditPage), a.editDocumentPage))
+	g.PUT("/pages/:id/asset", a.respond(200, a.requirePermission(iam.ResourcePage, iam.EditPage), a.replaceDocumentAsset))
+	g.DELETE("/pages/:id", a.respond(204, a.requirePermission(iam.ResourcePage, iam.EditPage), a.deleteDocumentPage))
+	g.POST("/pages/:id/sources", a.respond(201, a.requirePermission(iam.ResourcePage, iam.EditSource), a.addDocumentSource))
+	g.POST("/pages/:id/clear-sources", a.respond(200, a.requirePermission(iam.ResourcePage, iam.EditSource), a.clearDocumentSources))
+	g.GET("/sources/:id/comments", a.respond(200, a.requirePermission(iam.ResourceSource, iam.ReadPage), a.listSourceComments))
+	g.POST("/sources/:id/comments", a.respond(201, a.requirePermission(iam.ResourceSource, iam.EditCommentOwn), a.addSourceComment))
+	g.PATCH("/comments/:id", a.respond(200, a.authorizeComment, a.editSourceComment))
+	g.DELETE("/comments/:id", a.respond(204, a.authorizeComment, a.editSourceComment))
 }
 
 // editingProgress counts the chapter's required lines, optionally inside one page of the chapter.
@@ -302,54 +302,25 @@ func (a *API) editSourceComment(c *gin.Context) (any, error) {
 	return commentDTO(comment), nil
 }
 
-// authorizeDocuments declares the entry policy of the document routes with one fixed resource per
-// route and one authorization decision. Comment writes first read the real note, because ownership
-// decides whether the caller's own or the wider comment capability applies; the note is then bound
-// for the handler, which never decodes it again.
-func (a *API) authorizeDocuments(c *gin.Context) (bool, error) {
-	route := c.Request.Method + " " + c.FullPath()
+// authorizeComment chooses the capability from the stored comment's owner.
+func (a *API) authorizeComment(c *gin.Context) error {
 	ctx := c.Request.Context()
 	actor := serverActor(c)
-	resource := iam.Resource{}
-	permission := ""
-	comment := false
-	switch route {
-	case "GET /api/projects/:id/progress":
-		resource, permission = iam.Resource{Kind: iam.ResourceProject, ID: requestID(c.Param("id"))}, iam.ReadProject
-	case "GET /api/projects/:id/pages":
-		resource, permission = iam.Resource{Kind: iam.ResourceProject, ID: requestID(c.Param("id"))}, iam.ReadPage
-	case "POST /api/projects/:id/pages":
-		resource, permission = iam.Resource{Kind: iam.ResourceProject, ID: requestID(c.Param("id"))}, iam.EditPage
-	case "GET /api/pages/:id":
-		resource, permission = iam.Resource{Kind: iam.ResourcePage, ID: requestID(c.Param("id"))}, iam.ReadPage
-	case "PATCH /api/pages/:id", "DELETE /api/pages/:id", "PUT /api/pages/:id/asset":
-		resource, permission = iam.Resource{Kind: iam.ResourcePage, ID: requestID(c.Param("id"))}, iam.EditPage
-	case "POST /api/pages/:id/sources", "POST /api/pages/:id/clear-sources":
-		resource, permission = iam.Resource{Kind: iam.ResourcePage, ID: requestID(c.Param("id"))}, iam.EditSource
-	case "GET /api/sources/:id/comments":
-		resource, permission = iam.Resource{Kind: iam.ResourceSource, ID: requestID(c.Param("id"))}, iam.ReadPage
-	case "POST /api/sources/:id/comments":
-		resource, permission = iam.Resource{Kind: iam.ResourceSource, ID: requestID(c.Param("id"))}, iam.EditCommentOwn
-	case "PATCH /api/comments/:id", "DELETE /api/comments/:id":
-		comment = true
-	default:
-		return false, nil
-	}
-	if comment {
-		known, err := a.Documents.Comment(ctx, requestID(c.Param("id")))
-		if err != nil {
-			return true, err
-		}
-		permission = iam.EditCommentOthers
-		if known.UserID != nil && *known.UserID == actor.ID {
-			permission = iam.EditCommentOwn
-		}
-		resource = iam.Resource{Kind: iam.ResourceSource, ID: known.SourceID}
-		c.Set("documentComment", known)
-	}
-	scope, err := a.Access.Resolve(ctx, resource)
+	known, err := a.Documents.Comment(ctx, requestID(c.Param("id")))
 	if err != nil {
-		return true, err
+		return err
 	}
-	return true, a.Access.Authorize(ctx, actor, scope, permission)
+	permission := iam.EditCommentOthers
+	if known.UserID != nil && *known.UserID == actor.ID {
+		permission = iam.EditCommentOwn
+	}
+	scope, err := a.Access.Resolve(ctx, iam.Resource{Kind: iam.ResourceSource, ID: known.SourceID})
+	if err != nil {
+		return err
+	}
+	if err = a.Access.Authorize(ctx, actor, scope, permission); err != nil {
+		return err
+	}
+	c.Set("documentComment", known)
+	return nil
 }

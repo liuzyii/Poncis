@@ -18,7 +18,7 @@ func (s *Service) Start(ctx context.Context, admission Admission, projectID int6
 	}
 	ids := []int64{}
 	targets := []tasks.Target{}
-	err := s.repository.Within(ctx, admission.Actor.ID, func(w Writer) error {
+	err := s.repository.Within(ctx, func(w Writer) error {
 		if _, err := w.LanguagePair(ctx, projectID); err != nil {
 			return err
 		}
@@ -169,7 +169,7 @@ func (e prefillExecution) Complete(ctx context.Context, w Writer, call PrefillTa
 	if err != nil {
 		return PrefillTask{}, false, err
 	}
-	if current.Status != tasks.StatusRunning {
+	if current.Status != tasks.StatusRunning || !current.Metadata().SameIdentity(call.Metadata()) {
 		return current, false, nil
 	}
 	if err = compatiblePage(ctx, w, current.ProjectID, call.Input); err != nil {

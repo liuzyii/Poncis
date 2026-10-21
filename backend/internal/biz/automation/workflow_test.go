@@ -35,7 +35,6 @@ type workflowFixture struct {
 	lockTaskCalls int
 	finishOnCheck bool
 	controls      int
-	analysisJobs  int
 	taskJobs      int
 	taskBatchJobs int
 	groups        []tasks.Record
@@ -51,7 +50,7 @@ func (f *workflowFixture) RecordWorkRun(_ context.Context, record tasks.Record) 
 	return 1, nil
 }
 
-func (f *workflowFixture) Within(ctx context.Context, _ int64, run func(Writer) error) error {
+func (f *workflowFixture) Within(ctx context.Context, run func(Writer) error) error {
 	return run(f)
 }
 func (f *workflowFixture) LanguagePair(context.Context, int64) (LanguagePair, error) {
@@ -153,10 +152,6 @@ func (f *workflowFixture) ChangeAnalysis(_ context.Context, task AnalysisTask, r
 		task.Status = "queued"
 	}
 	return task, nil
-}
-func (f *workflowFixture) EnqueueAnalysis(context.Context, int64) error {
-	f.analysisJobs++
-	return nil
 }
 func admittedPage() editing.PageState {
 	return editing.PageState{Page: editing.Page{ID: 1, ProjectID: 2, Kind: "text"}}

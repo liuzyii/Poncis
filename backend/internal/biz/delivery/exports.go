@@ -84,11 +84,11 @@ type Snapshot struct {
 	CreatedAt time.Time       `json:"created_at"`
 	Pages     []ExportPage    `json:"pages"`
 	Warnings  []Warning       `json:"warnings"`
-	// Output keeps the accepted task's path even if the configured output prefix changes later.
-	Output *ObjectRef `json:"output,omitempty"`
 }
 type ExportRecord struct {
-	Task     ExportTask
+	Task ExportTask
+	// Output is the durable binding; Snapshot is populated only when execution begins.
+	Output   ObjectRef
 	Snapshot Snapshot
 }
 type Artifact struct {
@@ -100,10 +100,9 @@ type Artifact struct {
 }
 type ExportWriter interface {
 	AssetReader
-	Freeze(context.Context, int64, ExportInput) (Snapshot, error)
-	CreateExport(context.Context, int64, int64, ExportInput, Snapshot) (ExportTask, error)
+	CreateExport(context.Context, int64, int64, ExportInput, ObjectRef) (ExportTask, error)
 	// RetryExport admits an independent attempt and queues it in this transaction.
-	RetryExport(context.Context, ExportRecord, int64, Snapshot) (ExportTask, error)
+	RetryExport(context.Context, ExportRecord, int64, ObjectRef) (ExportTask, error)
 	EnqueueExport(context.Context, int64) error
 	EnqueueExportCleanup(context.Context, int64, ObjectRef) error
 	LockExport(context.Context, int64) (ExportRecord, error)
@@ -171,22 +170,7 @@ func (s *ExportService) Create(ctx context.Context, actor biz.Actor, projectID i
 	}
 	var taskID int64
 	err = s.repository.WithinExport(ctx, actor.ID, func(w ExportWriter) error {
-		snapshot, err := w.Freeze(ctx, projectID, normalized)
-		if err != nil {
-			return err
-		}
-		snapshot.CreatedAt = time.Now().UTC()
-		extension := ".txt"
-		if normalized.Format == "zip" {
-			extension = ".zip"
-		}
-		output := NewObjectRef(s.options.OutputPrefix, extension)
-		snapshot.Output = &output
-		prepared, err := prepareSnapshot(snapshot, normalized.Format)
-		if err != nil {
-			return err
-		}
-		task, err := w.CreateExport(ctx, projectID, actor.ID, normalized, prepared)
+		task, err := w.CreateExport(ctx, projectID, actor.ID, normalized, s.newOutput(normalized.Format))
 		if err != nil {
 			return err
 		}
@@ -219,23 +203,18 @@ func (s *ExportService) Retry(ctx context.Context, actor biz.Actor, id int64) (E
 		if err := original.Task.CheckRetry(actor); err != nil {
 			return err
 		}
-		snapshot, err := w.Freeze(ctx, original.Task.ProjectID, ExportInput{ScopePageID: original.Task.ScopePageID, Mode: original.Task.Mode, Format: original.Task.Format})
-		if err != nil {
-			return err
-		}
-		extension := ".txt"
-		if original.Task.Format == "zip" {
-			extension = ".zip"
-		}
-		output := NewObjectRef(s.options.OutputPrefix, extension)
-		snapshot.Output = &output
-		value, err = w.RetryExport(ctx, original, actor.ID, snapshot)
-		if err != nil {
-			return err
-		}
-		return nil
+		value, err = w.RetryExport(ctx, original, actor.ID, s.newOutput(original.Task.Format))
+		return err
 	})
 	return value, err
+}
+
+func (s *ExportService) newOutput(format string) ObjectRef {
+	extension := ".txt"
+	if format == "zip" {
+		extension = ".zip"
+	}
+	return NewObjectRef(s.options.OutputPrefix, extension)
 }
 
 func (s *ExportService) List(ctx context.Context, query ExportListQuery) (biz.PageResult[ExportListItem], error) {
@@ -262,7 +241,7 @@ func (s *ExportService) Cancel(ctx context.Context, actor biz.Actor, id int64) (
 		if err := current.CheckCancel(actor); err != nil {
 			return err
 		}
-		location, err := s.outputLocation(record)
+		location, err := record.outputLocation()
 		if err != nil {
 			return err
 		}
@@ -300,7 +279,7 @@ func (s *ExportService) run(ctx context.Context, id int64) error {
 		return nil
 	}
 	task, snapshot := record.Task, record.Snapshot
-	location, locationErr := s.outputLocation(record)
+	location, locationErr := record.outputLocation()
 	fail := func(code string, cause error) error {
 		receiptCtx, cancel := exportReceiptContext(ctx)
 		defer cancel()
@@ -406,11 +385,11 @@ func exportReceiptContext(ctx context.Context) (context.Context, context.CancelF
 	return context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 }
 
-func (s *ExportService) outputLocation(record ExportRecord) (ObjectRef, error) {
-	if record.Snapshot.Output == nil || record.Snapshot.Output.Path == "" {
+func (record ExportRecord) outputLocation() (ObjectRef, error) {
+	if record.Output.Path == "" {
 		return ObjectRef{}, &biz.Error{Code: biz.CodeConflict, Message: "导出任务缺少已冻结的文件路径，无法继续。请重新创建导出。"}
 	}
-	return *record.Snapshot.Output, nil
+	return record.Output, nil
 }
 
 // Cleanup uses the same session lock as Run, so it cannot delete an object being published.
@@ -446,8 +425,8 @@ func (s *ExportService) Cleanup(ctx context.Context, id int64, location ObjectRe
 	})
 }
 
-// Build prepares an independent snapshot before writing it. Accepted tasks already hold this
-// prepared plan, so the worker writes it directly without repeating static format validation.
+// Build prepares an independent snapshot before writing it. The worker prepares
+// its execution snapshot once and then writes it through build.
 func (s *ExportService) Build(ctx context.Context, snapshot Snapshot, format string, dst io.Writer) (string, error) {
 	prepared, err := prepareSnapshot(snapshot, format)
 	if err != nil {
@@ -891,10 +870,6 @@ func (s *ExportService) SettleFailure(ctx context.Context, id int64) error {
 		if record.Task.Status == tasks.StatusSucceeded {
 			return nil
 		}
-		location := ObjectRef{}
-		if record.Snapshot.Output != nil {
-			location = *record.Snapshot.Output
-		}
-		return repository.FailExport(ctx, id, "delivery_exhausted", location)
+		return repository.FailExport(ctx, id, "delivery_exhausted", record.Output)
 	})
 }

@@ -1,6 +1,8 @@
 package storage
 
-import "time"
+import (
+	"time"
+)
 
 // Config contains only the transport settings needed by object-store adapters.
 type Config struct {

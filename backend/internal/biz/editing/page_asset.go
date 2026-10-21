@@ -20,7 +20,7 @@ func (s *DocumentService) ReplaceAsset(ctx context.Context, actor biz.Actor, in 
 	}
 	var stored Page
 	err := s.repository.WithinDocument(ctx, actor.ID, func(w DocumentWriter) error {
-		state, err := w.LockPageState(ctx, in.PageID)
+		state, err := w.LockPage(ctx, in.PageID)
 		if err != nil {
 			return err
 		}

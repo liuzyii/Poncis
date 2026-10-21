@@ -75,24 +75,28 @@ type TermTaskWriter interface {
 type TermTaskRepository interface {
 	Task(context.Context, int64) (TermTask, error)
 	Group(context.Context, int64) (TermTaskGroup, []TermTask, error)
-	Within(context.Context, int64, func(TermTaskWriter) error) error
+	Within(context.Context, func(TermTaskWriter) error) error
 	// Execution serializes the project set without holding a SQL transaction over inference.
 	Execution(context.Context, int64, func(TermTaskRepository) error) error
 }
 
 type TermTaskService struct {
 	repository TermTaskRepository
-	extraction *TermExtractionService
+	extractor  TermExtractor
 }
+
+// A queued extraction reads the whole chapter, so one large chapter may use the full inference
+// budget instead of being cut off like a short page request.
+const termExtractionTimeout = 150 * time.Second
 
 // ErrTermTaskYield leaves unfinished receipts queued for the next finite worker slice.
 var ErrTermTaskYield = errors.New("term task execution needs another worker slice")
 
-func NewTermTaskService(repository TermTaskRepository, extraction *TermExtractionService) (*TermTaskService, error) {
-	if repository == nil || extraction == nil {
-		return nil, errors.New("term task service requires repository and extraction service")
+func NewTermTaskService(repository TermTaskRepository, extractor TermExtractor) (*TermTaskService, error) {
+	if repository == nil {
+		return nil, errors.New("term task service requires a repository")
 	}
-	return &TermTaskService{repository: repository, extraction: extraction}, nil
+	return &TermTaskService{repository: repository, extractor: extractor}, nil
 }
 
 // Start admits chapters in their frozen order. It stores only identity and the stable skip decision;
@@ -113,8 +117,8 @@ func (s *TermTaskService) Start(ctx context.Context, actor biz.Actor, projectSet
 		seen[project.ID] = true
 	}
 	var groupID int64
-	err := s.repository.Within(ctx, actor.ID, func(w TermTaskWriter) error {
-		if s.extraction.extractor == nil {
+	err := s.repository.Within(ctx, func(w TermTaskWriter) error {
+		if s.extractor == nil {
 			return &biz.Error{Code: biz.CodeUnavailable, Reason: biz.ReasonTermExtractionNotConfigured, Message: "Term extraction model is not configured"}
 		}
 		children := make([]TermTask, 0, len(projects))
@@ -202,7 +206,7 @@ func (s *TermTaskService) Run(ctx context.Context, groupID int64) error {
 			var input TermExtractionInput
 			var current TermTask
 			claimed, interrupted := false, false
-			err = repository.Within(ctx, group.InitiatedBy, func(w TermTaskWriter) error {
+			err = repository.Within(ctx, func(w TermTaskWriter) error {
 				parent, err := w.LockGroup(ctx, groupID)
 				if err != nil || parent.Cancelled {
 					return err
@@ -265,7 +269,7 @@ func (s *TermTaskService) Run(ctx context.Context, groupID int64) error {
 				// The chapter lost its saved original text after admission: a stable skip, not a failure.
 				empty := TermExtractionResult{BaseID: input.Existing.BaseID, Proposals: []ProposedTerm{}}
 				receipt, cancel := taskReceiptContext(ctx)
-				err = repository.Within(receipt, current.InitiatedBy, func(w TermTaskWriter) error {
+				err = repository.Within(receipt, func(w TermTaskWriter) error {
 					_, err := w.FinishTermTask(receipt, current, &empty, biz.ReasonNoSavedOriginalText)
 					return err
 				})
@@ -301,7 +305,7 @@ func (s *TermTaskService) Run(ctx context.Context, groupID int64) error {
 			}
 			receipt, cancel := taskReceiptContext(ctx)
 			closed := false
-			err = repository.Within(receipt, current.InitiatedBy, func(w TermTaskWriter) error {
+			err = repository.Within(receipt, func(w TermTaskWriter) error {
 				var err error
 				closed, err = w.FinishTermTask(receipt, current, answer, failure)
 				return err
@@ -364,7 +368,7 @@ func (s *TermTaskService) Change(ctx context.Context, actor biz.Actor, id int64,
 		return s.repository.Task(ctx, ids[0])
 	}
 	var value TermTask
-	err := s.repository.Within(ctx, actor.ID, func(w TermTaskWriter) error {
+	err := s.repository.Within(ctx, func(w TermTaskWriter) error {
 		current, err := w.LockTermTask(ctx, id)
 		if err != nil {
 			return err
@@ -385,11 +389,7 @@ func (s *TermTaskService) Change(ctx context.Context, actor biz.Actor, id int64,
 // The execution lock prevents a duplicate queue job from being marked failed while it runs.
 func (s *TermTaskService) FailGroup(ctx context.Context, groupID int64) error {
 	return s.repository.Execution(ctx, groupID, func(repository TermTaskRepository) error {
-		group, _, err := repository.Group(ctx, groupID)
-		if err != nil {
-			return err
-		}
-		return repository.Within(ctx, group.InitiatedBy, func(w TermTaskWriter) error {
+		return repository.Within(ctx, func(w TermTaskWriter) error {
 			if _, err := w.LockGroup(ctx, groupID); err != nil {
 				return err
 			}
@@ -401,12 +401,12 @@ func (s *TermTaskService) FailGroup(ctx context.Context, groupID int64) error {
 // extractFrozen executes exactly the accepted input: no live reads and no cache writes.
 func (s *TermTaskService) extractFrozen(ctx context.Context, input TermExtractionInput) (TermExtractionResult, error) {
 	out := TermExtractionResult{BaseID: input.Existing.BaseID, Proposals: []ProposedTerm{}, Added: AddedTerms{Terms: []terminology.Term{}}, Conflicts: []terminology.Conflict{}}
-	if s.extraction.extractor == nil {
+	if s.extractor == nil {
 		return out, &biz.Error{Code: biz.CodeUnavailable, Reason: biz.ReasonTermExtractionNotConfigured, Message: "Term extraction model is not configured"}
 	}
 	modelCtx, cancel := context.WithTimeout(ctx, termExtractionTimeout)
 	defer cancel()
-	proposed, _, err := s.extraction.extractor.ExtractTerms(modelCtx, cloneTermTaskInput(input))
+	proposed, _, err := s.extractor.ExtractTerms(modelCtx, cloneTermTaskInput(input))
 	if err != nil {
 		reason := biz.ReasonTermExtractionFailed
 		if errors.Is(err, context.DeadlineExceeded) {
@@ -445,7 +445,7 @@ func failTermChild(ctx context.Context, repository TermTaskRepository, group Ter
 	closed := false
 	receipt, cancel := taskReceiptContext(ctx)
 	defer cancel()
-	err := repository.Within(receipt, group.InitiatedBy, func(w TermTaskWriter) error {
+	err := repository.Within(receipt, func(w TermTaskWriter) error {
 		parent, err := w.LockGroup(receipt, group.ID)
 		if err != nil || parent.Cancelled {
 			return err

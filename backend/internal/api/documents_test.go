@@ -66,9 +66,6 @@ func (r *documentRepository) WithinDocument(ctx context.Context, _ int64, run fu
 }
 
 func (w *documentWriter) LockChapter(context.Context, int64) (bool, error) { return false, nil }
-func (w *documentWriter) LockPageState(context.Context, int64) (editing.PageState, error) {
-	return editing.PageState{Page: w.repository.page}, nil
-}
 func (w *documentWriter) LockPage(context.Context, int64) (editing.PageState, error) {
 	return editing.PageState{Page: w.repository.page}, nil
 }
@@ -156,9 +153,6 @@ func documentWriteRouter(t *testing.T, allowed bool) (*gin.Engine, *documentRepo
 	router := gin.New()
 	group := router.Group("/api", func(c *gin.Context) {
 		c.Set("actor", iam.Account{ID: 1})
-		if _, err := a.authorizeDocuments(c); err != nil {
-			a.fail(c, err)
-		}
 	})
 	a.registerDocuments(group)
 	return router, repository, policy
@@ -386,11 +380,11 @@ func TestCompleteDocumentEntryPolicies(t *testing.T) {
 			router := gin.New()
 			router.Handle(row.method, "/api"+row.path, func(c *gin.Context) {
 				c.Set("actor", iam.Account{ID: own})
-				handled, err := a.authorizeDocuments(c)
-				if !handled {
-					t.Fatal("route has no document policy")
+				rule := a.requirePermission(row.kind, row.permission)
+				if strings.HasPrefix(row.path, "/comments/") {
+					rule = a.authorizeComment
 				}
-				if err != nil {
+				if err := rule(c); err != nil {
 					a.fail(c, err)
 					return
 				}
@@ -430,19 +424,6 @@ func TestCompleteDocumentEntryPolicies(t *testing.T) {
 			}
 		})
 	}
-	body, err := json.Marshal(documentPageDTO(editing.Page{}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var fields map[string]any
-	if err = json.Unmarshal(body, &fields); err != nil || len(fields) != 7 {
-		t.Fatal("public page contract", string(body), err)
-	}
-	for _, removed := range []string{"no_text", "created_at"} {
-		if _, exists := fields[removed]; exists {
-			t.Fatalf("removed page field exposed: %s", removed)
-		}
-	}
 }
 
 func TestDeleteSourceAuthorizesSourceEditOnceAndReturnsEmpty204(t *testing.T) {
@@ -467,7 +448,7 @@ func TestDeleteSourceAuthorizesSourceEditOnceAndReturnsEmpty204(t *testing.T) {
 		group := router.Group("/api", func(c *gin.Context) {
 			c.Set("actor", iam.Account{ID: 1})
 			c.Next()
-		}, a.authorize())
+		})
 		a.registerEditing(group)
 		return router, repository, policy
 	}

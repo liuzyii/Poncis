@@ -89,7 +89,7 @@ func TestSiteAdministratorCanAdjustTeamAdministratorButNotCreator(t *testing.T) 
 			}
 			a := &API{Dependencies: Dependencies{ManagementCommands: commands, Access: access}}
 			router := gin.New()
-			group := router.Group("/api", func(c *gin.Context) { c.Set("actor", iam.Account{ID: 1, Admin: true}); c.Next() }, a.authorize())
+			group := router.Group("/api", func(c *gin.Context) { c.Set("actor", iam.Account{ID: 1, Admin: true}); c.Next() })
 			a.registerManagementWrites(group)
 			body, err := json.Marshal(map[string]any{"user_id": "2", "role_id": "41", "active": test.active, "expected_version": 4})
 			if err != nil {

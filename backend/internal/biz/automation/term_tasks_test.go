@@ -35,7 +35,7 @@ func newTermTasksFixture(t *testing.T) (*termTasksFixture, *TermTaskService) {
 		f.input[id] = TermExtractionInput{ProjectID: id, SourceLanguage: "ja", TargetLanguage: "zh-CN",
 			Pairs: []TermPair{{Source: source}}, Existing: TermBankSnapshot{BaseID: 5}}
 	}
-	extraction, err := NewTermExtractionService(f, extractionModel(func(_ context.Context, input TermExtractionInput) ([]ProposedTerm, ModelMetadata, error) {
+	service, err := NewTermTaskService(f, extractionModel(func(_ context.Context, input TermExtractionInput) ([]ProposedTerm, ModelMetadata, error) {
 		f.paid = append(f.paid, input)
 		if f.model != nil {
 			values, err := f.model(input)
@@ -46,14 +46,10 @@ func newTermTasksFixture(t *testing.T) (*termTasksFixture, *TermTaskService) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	service, err := NewTermTaskService(f, extraction)
-	if err != nil {
-		t.Fatal(err)
-	}
 	return f, service
 }
 
-func (f *termTasksFixture) Within(ctx context.Context, _ int64, run func(TermTaskWriter) error) error {
+func (f *termTasksFixture) Within(ctx context.Context, run func(TermTaskWriter) error) error {
 	children, groups, queued := slices.Clone(f.children), maps.Clone(f.groups), f.queued
 	err := run(f)
 	if err == nil && f.commitError != nil {
@@ -164,10 +160,6 @@ func (f *termTasksFixture) FailTermGroup(_ context.Context, id int64) error {
 	}
 	return nil
 }
-func (f *termTasksFixture) WithinExtraction(context.Context, int64, func(ExtractionWriter) error) error {
-	panic("task execution must not save reviewed terminology")
-}
-
 func TestTermTaskIndependentAdmissionAndEmptyPolicy(t *testing.T) {
 	f, service := newTermTasksFixture(t)
 	actor := biz.Actor{ID: 9}
@@ -186,7 +178,7 @@ func TestTermTaskIndependentAdmissionAndEmptyPolicy(t *testing.T) {
 	if _, err = service.Start(context.Background(), actor, 8, projects); err != nil || len(f.children) != 6 {
 		t.Fatal("separate submission reused work", err)
 	}
-	service.extraction.extractor = nil
+	service.extractor = nil
 	if _, err = service.Start(context.Background(), actor, 8, projects); err == nil || len(f.children) != 6 {
 		t.Fatal("missing model created queued work", err)
 	}

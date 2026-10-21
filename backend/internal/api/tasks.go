@@ -7,24 +7,25 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gin-gonic/gin"
 	"poncis/backend/internal/biz"
 	"poncis/backend/internal/biz/automation"
 	"poncis/backend/internal/biz/iam"
 	"poncis/backend/internal/biz/project"
 	"poncis/backend/internal/biz/tasks"
+
+	"github.com/gin-gonic/gin"
 )
 
 func (a *API) registerTasks(g *gin.RouterGroup) {
-	g.GET("/tasks", a.respond(200, a.listTasks))
-	g.GET("/tasks/:id", a.respond(200, a.readTask))
-	g.DELETE("/tasks/:id", a.respond(204, a.deleteTask))
-	g.POST("/tasks/:id/cancel", a.respond(200, a.changeTask))
-	g.POST("/tasks/:id/retry-failed", a.respond(202, a.changeTask))
-	g.POST("/project-sets/:id/extract-terms", a.respond(202, a.extractWorkTerms))
-	g.GET("/term-tasks/:id", a.respond(200, a.readTermTask))
-	g.POST("/term-tasks/:id/cancel", a.respond(200, a.changeTermTask))
-	g.POST("/term-tasks/:id/retry", a.respond(202, a.changeTermTask))
+	g.GET("/tasks", a.respond(200, a.authorizeTaskList, a.listTasks))
+	g.GET("/tasks/:id", a.respond(200, a.authorizeTaskDetail(false), a.readTask))
+	g.DELETE("/tasks/:id", a.respond(204, a.authorizeTaskDetail(true), a.deleteTask))
+	g.POST("/tasks/:id/cancel", a.respond(200, a.authorizeTaskDetail(true), a.changeTask))
+	g.POST("/tasks/:id/retry-failed", a.respond(202, a.authorizeTaskDetail(true), a.changeTask))
+	g.POST("/project-sets/:id/extract-terms", a.respond(202, a.authorizeWorkTerms, a.extractWorkTerms))
+	g.GET("/term-tasks/:id", a.respond(200, a.authorizeTermTask(false), a.readTermTask))
+	g.POST("/term-tasks/:id/cancel", a.respond(200, a.authorizeTermTask(true), a.changeTermTask))
+	g.POST("/term-tasks/:id/retry", a.respond(202, a.authorizeTermTask(true), a.changeTermTask))
 }
 
 func taskFilter(c *gin.Context) (tasks.Filter, error) {
@@ -106,93 +107,94 @@ func (a *API) authorizeTaskFilter(c *gin.Context, f *tasks.Filter) (tasks.Access
 	return access, nil
 }
 
-func (a *API) authorizeTasks(c *gin.Context) (bool, error) {
-	route := c.Request.Method + " " + c.FullPath()
-	ctx := c.Request.Context()
-	actor := serverActor(c)
-	switch route {
-	case "GET /api/tasks":
-		f, err := taskFilter(c)
-		if err != nil {
-			return true, err
-		}
-		access, err := a.authorizeTaskFilter(c, &f)
-		if err == nil {
-			c.Set("taskAccess", access)
-			c.Set("taskFilter", f)
-		}
-		return true, err
-	case "GET /api/tasks/:id", "DELETE /api/tasks/:id", "POST /api/tasks/:id/cancel", "POST /api/tasks/:id/retry-failed":
+func (a *API) authorizeTaskList(c *gin.Context) error {
+	f, err := taskFilter(c)
+	if err != nil {
+		return err
+	}
+	access, err := a.authorizeTaskFilter(c, &f)
+	if err != nil {
+		return err
+	}
+	c.Set("taskAccess", access)
+	c.Set("taskFilter", f)
+	return nil
+}
+
+func (a *API) authorizeTaskDetail(writing bool) authorization {
+	return func(c *gin.Context) error {
 		id := requestID(c.Param("id"))
 		if err := requireID(id); err != nil {
-			return true, err
+			return err
 		}
-		scope, err := a.Tasks.Scope(ctx, id)
+		scope, err := a.Tasks.Scope(c.Request.Context(), id)
 		if err != nil {
-			return true, err
+			return err
 		}
 		f, err := taskFilter(c)
 		if err != nil {
-			return true, err
+			return err
 		}
 		if f.TeamID != 0 && f.TeamID != scope.TeamID {
-			return true, forbidden()
+			return forbidden()
 		}
 		f.TeamID = scope.TeamID
 		if f.ProjectSetID != 0 && f.ProjectSetID != scope.ProjectSetID {
-			return true, forbidden()
+			return forbidden()
 		}
 		access, err := a.authorizeTaskFilter(c, &f)
 		if err != nil {
-			return true, err
+			return err
 		}
 		for _, projectID := range scope.ProjectIDs {
 			if !access.Projects[projectID].Read {
-				return true, forbidden()
+				return forbidden()
 			}
 		}
 		if f.ProjectID != 0 && !slices.Contains(scope.ProjectIDs, f.ProjectID) {
-			return true, forbidden()
+			return forbidden()
 		}
-		// Scope visibility is checked here; locked task controls and their concrete
-		// workflow permissions are enforced by the business command path.
-		if route != "GET /api/tasks/:id" && !(tasks.Base{InitiatedBy: scope.InitiatedBy}).OwnedBy(actor) {
-			return true, forbidden()
+		if writing && !(tasks.Base{InitiatedBy: scope.InitiatedBy}).OwnedBy(serverActor(c)) {
+			return forbidden()
 		}
 		c.Set("taskAccess", access)
 		c.Set("taskFilter", f)
-		return true, nil
-	case "POST /api/project-sets/:id/extract-terms":
-		work, err := a.Projects.Work(ctx, requestID(c.Param("id")))
+		return nil
+	}
+}
+
+func (a *API) authorizeWorkTerms(c *gin.Context) error {
+	work, err := a.Projects.Work(c.Request.Context(), requestID(c.Param("id")))
+	if err != nil {
+		return err
+	}
+	f := tasks.Filter{TeamID: work.TeamID, ProjectSetID: work.ID}
+	access, err := a.authorizeTaskFilter(c, &f)
+	if err != nil {
+		return err
+	}
+	c.Set("taskAccess", access)
+	c.Set("taskWork", work)
+	return nil
+}
+
+func (a *API) authorizeTermTask(writing bool) authorization {
+	return func(c *gin.Context) error {
+		value, err := a.TermTasks.Get(c.Request.Context(), requestID(c.Param("id")))
 		if err != nil {
-			return true, err
-		}
-		f := tasks.Filter{TeamID: work.TeamID, ProjectSetID: work.ID}
-		access, err := a.authorizeTaskFilter(c, &f)
-		if err != nil {
-			return true, err
-		}
-		c.Set("taskAccess", access)
-		c.Set("taskWork", work)
-		return true, nil
-	case "GET /api/term-tasks/:id", "POST /api/term-tasks/:id/cancel", "POST /api/term-tasks/:id/retry":
-		value, err := a.TermTasks.Get(ctx, requestID(c.Param("id")))
-		if err != nil {
-			return true, err
+			return err
 		}
 		permission := iam.ReadPage
 		var required []string
-		if c.Request.Method == "POST" {
-			permission = iam.ManageProject
-			required = []string{iam.ReadPage}
+		if writing {
+			permission, required = iam.ManageProject, []string{iam.ReadPage}
 		}
-		if err = a.authorizeTaskProject(ctx, actor, value.ProjectID, permission, required...); err != nil {
-			return true, err
+		if err = a.authorizeTaskProject(c.Request.Context(), serverActor(c), value.ProjectID, permission, required...); err != nil {
+			return err
 		}
 		c.Set("termTask", value)
-		return true, nil
+		return nil
 	}
-	return false, nil
 }
 
 func (a *API) listTasks(c *gin.Context) (any, error) {

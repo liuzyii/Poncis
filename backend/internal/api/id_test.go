@@ -19,7 +19,7 @@ func TestNumericIDsKeepExactTransportAndRejectInvalidScopes(t *testing.T) {
 	a := &API{}
 	router := gin.New()
 	calls := 0
-	router.GET("/objects/:id", a.security(), a.respond(200, func(c *gin.Context) (any, error) {
+	router.GET("/objects/:id", a.security(), a.publicResponse(200, func(c *gin.Context) (any, error) {
 		calls++
 		return struct {
 			ID       int64    `json:"id,string"`
@@ -27,7 +27,7 @@ func TestNumericIDsKeepExactTransportAndRejectInvalidScopes(t *testing.T) {
 			TaskIDs  []string `json:"task_ids"`
 		}{requestID(c.Param("id")), &idCopy, wireIDs([]int64{id})}, nil
 	}))
-	router.GET("/page", a.security(), a.respond(200, func(c *gin.Context) (any, error) {
+	router.GET("/page", a.security(), a.publicResponse(200, func(c *gin.Context) (any, error) {
 		return pageResponse(c, func(p biz.Page) (biz.PageResult[int], error) {
 			return biz.PageResult[int]{Items: []int{1}, NextCursor: p.After}, nil
 		}, func(value int) int { return value })

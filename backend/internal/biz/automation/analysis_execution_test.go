@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"poncis/backend/internal/biz"
 	"poncis/backend/internal/biz/delivery"
@@ -22,11 +23,10 @@ func (f analysisModel) AnalyzePage(ctx context.Context, in PageAnalysisInput) (M
 
 type analysisExecutionFixture struct {
 	*workflowFixture
-	failed  int
-	retried AnalysisTask
+	failed int
 }
 
-func (f *analysisExecutionFixture) Within(ctx context.Context, _ int64, run func(Writer) error) error {
+func (f *analysisExecutionFixture) Within(ctx context.Context, run func(Writer) error) error {
 	return run(f)
 }
 func (f *analysisExecutionFixture) Asset(context.Context, int64) (delivery.Asset, error) {
@@ -43,17 +43,6 @@ func (f *analysisExecutionFixture) FailAnalysis(context.Context, int64) (bool, e
 	f.analysis.Status = "failed"
 	return true, nil
 }
-func (f *analysisExecutionFixture) ChangeAnalysis(_ context.Context, task AnalysisTask, retry bool) (AnalysisTask, error) {
-	if !retry {
-		return f.workflowFixture.ChangeAnalysis(context.Background(), task, false)
-	}
-	task.ID++
-	task.RetryCount++
-	task.Status = "queued"
-	task.Snapshot, task.Result = AnalysisSnapshot{}, nil
-	f.retried = task
-	return task, nil
-}
 func analysisExecutionPage() editing.PageState {
 	state := admittedPage()
 	state.Page.Kind, state.Page.AssetID = "image", new(int64(7))
@@ -63,7 +52,7 @@ func analysisExecutionPage() editing.PageState {
 func TestOriginalExtractionExecutionCapturesAllSavedEntriesAndReturnsOnlyTransientResult(t *testing.T) {
 	for _, empty := range []bool{false, true} {
 		t.Run(map[bool]string{false: "existing plus new", true: "empty page"}[empty], func(t *testing.T) {
-			call := AnalysisTask{Base: tasks.Base{ID: 31, ProjectID: 2, InitiatedBy: 9, Status: "running"},
+			call := AnalysisTask{Base: tasks.Base{ID: 31, ProjectID: 2, InitiatedBy: 9, Status: "running", QueuedAt: time.UnixMilli(1)},
 				PageID: 1,
 				Mode:   "both"}
 			f := &analysisExecutionFixture{workflowFixture: &workflowFixture{page: analysisExecutionPage(), analysis: call, claimedCall: call}}
@@ -93,7 +82,7 @@ func TestOriginalExtractionExecutionCapturesAllSavedEntriesAndReturnsOnlyTransie
 }
 
 func TestOriginalExtractionUsesCanonicalMarkerCoordinates(t *testing.T) {
-	call := AnalysisTask{Base: tasks.Base{ID: 31, ProjectID: 2, InitiatedBy: 9, Status: "running"},
+	call := AnalysisTask{Base: tasks.Base{ID: 31, ProjectID: 2, InitiatedBy: 9, Status: "running", QueuedAt: time.UnixMilli(1)},
 		PageID: 1,
 		Mode:   "text"}
 	x, y := 0.251234567, 0.401234567
@@ -125,9 +114,9 @@ func TestOriginalExtractionUsesCanonicalMarkerCoordinates(t *testing.T) {
 }
 
 func TestOriginalExtractionRejectsInvalidCompletionAndDropsCancelledLateOutput(t *testing.T) {
-	for _, phase := range []string{"cancelled before capture", "cancelled during model", "incomplete output", "image replaced", "existing position moved", "existing relative order changed"} {
+	for _, phase := range []string{"cancelled before capture", "cancelled during model", "new generation", "incomplete output", "image replaced", "existing position moved", "existing relative order changed"} {
 		t.Run(phase, func(t *testing.T) {
-			call := AnalysisTask{Base: tasks.Base{ID: 31, ProjectID: 2, InitiatedBy: 9, Status: "running"},
+			call := AnalysisTask{Base: tasks.Base{ID: 31, ProjectID: 2, InitiatedBy: 9, Status: "running", QueuedAt: time.UnixMilli(1)},
 				PageID: 1,
 				Mode:   "text"}
 			f := &analysisExecutionFixture{workflowFixture: &workflowFixture{page: analysisExecutionPage(), analysis: call, claimedCall: call, sources: []editing.Source{{ID: 7, Raw: "saved", X: new(0.2), Y: new(0.3), PositionType: new("inside")}}}}
@@ -143,6 +132,9 @@ func TestOriginalExtractionRejectsInvalidCompletionAndDropsCancelledLateOutput(t
 				}
 				if phase == "cancelled during model" {
 					f.analysis.Status = "cancelled"
+				}
+				if phase == "new generation" {
+					f.analysis.QueuedAt = f.analysis.QueuedAt.Add(time.Millisecond)
 				}
 				if phase == "image replaced" {
 					f.page.Page.AssetID = new(int64(8))
@@ -163,11 +155,15 @@ func TestOriginalExtractionRejectsInvalidCompletionAndDropsCancelledLateOutput(t
 			s, _ := NewService(f, f, model, nil)
 			value, err := s.ExecuteAnalysis(context.Background(), 31)
 			cancelled := strings.HasPrefix(phase, "cancelled")
-			if (err == nil) != cancelled || value.Result != nil || f.finishes != 0 || f.writes != 0 || (f.failed == 0) != cancelled {
+			ignored := cancelled || phase == "new generation"
+			if (err == nil) != ignored || value.Result != nil || f.finishes != 0 || f.writes != 0 || (f.failed == 0) != ignored {
 				t.Fatal("invalid or cancelled result was delivered", value, f.failed, f.finishes, err)
 			}
 			if cancelled && value.Status != "cancelled" {
 				t.Fatal("cancelled receipt changed", value)
+			}
+			if phase == "new generation" && (value.Status != "running" || !value.QueuedAt.Equal(f.analysis.QueuedAt)) {
+				t.Fatal("an old execution changed or answered for the new task", value, f.analysis)
 			}
 		})
 	}
@@ -182,30 +178,15 @@ func TestOriginalExtractionAdmissionRejectsRemovedModesAndNormalizesDefault(t *t
 			if err != nil || call.Mode != "text" || len(f.groups) != 1 || f.groups[0].Mode != "text" {
 				t.Fatal("default was not normalized", call, f.groups, err)
 			}
-		} else if err == nil || len(f.groups) != 0 || f.analysisJobs != 0 {
+		} else if err == nil || len(f.groups) != 0 || f.taskJobs != 0 {
 			t.Fatal("removed mode was admitted", mode, call, err)
-		}
-	}
-}
-
-func TestOriginalExtractionRetryCreatesNewTextTaskFromLegacyMode(t *testing.T) {
-	for _, scope := range []string{"page", "project"} {
-		call := AnalysisTask{Base: tasks.Base{ID: 31, ProjectID: 2, InitiatedBy: 9, Status: "failed", RetryCount: 2},
-			PageID: 1,
-			Mode:   "markers",
-			Scope:  scope}
-		f := &analysisExecutionFixture{workflowFixture: &workflowFixture{page: analysisExecutionPage(), analysis: call}}
-		s, _ := NewService(f, f, nil, nil)
-		ids, groupID, err := s.RetryAnalysisBatch(context.Background(), biz.Actor{ID: 9}, []int64{31}, tasks.Record{})
-		if err != nil || !reflect.DeepEqual(ids, []int64{32}) || groupID != 1 || !reflect.DeepEqual(f.analysis, call) || f.retried.Mode != "text" || f.retried.Status != "queued" || f.retried.RetryCount != 3 || len(f.groups) != 1 || f.groups[0].Mode != "text" || f.groups[0].Scope != scope || f.analysisJobs != 1 {
-			t.Fatal("retry revived removed operation or mutated old task", ids, f.retried, f.groups, err)
 		}
 	}
 }
 
 func TestOriginalExtractionCompletionLogsSafeCoverageCounts(t *testing.T) {
 	logs := captureLogs(t)
-	call := AnalysisTask{Base: tasks.Base{ID: 31, ProjectID: 2, InitiatedBy: 9, Status: "running"},
+	call := AnalysisTask{Base: tasks.Base{ID: 31, ProjectID: 2, InitiatedBy: 9, Status: "running", QueuedAt: time.UnixMilli(1)},
 		PageID: 1,
 		Mode:   "text"}
 	const original = "private original sentinel"
@@ -235,7 +216,7 @@ func TestOriginalExtractionRejectsBlankCapturedTextWithoutCommittingSuccess(t *t
 	for _, blank := range []string{"", " \n\t　"} {
 		t.Run(map[bool]string{true: "empty", false: "unicode whitespace"}[blank == ""], func(t *testing.T) {
 			logs := captureLogs(t)
-			call := AnalysisTask{Base: tasks.Base{ID: 31, ProjectID: 2, InitiatedBy: 9, Status: "running"},
+			call := AnalysisTask{Base: tasks.Base{ID: 31, ProjectID: 2, InitiatedBy: 9, Status: "running", QueuedAt: time.UnixMilli(1)},
 				PageID: 1,
 				Mode:   "text"}
 			f := &analysisExecutionFixture{workflowFixture: &workflowFixture{page: analysisExecutionPage(), analysis: call, claimedCall: call, sources: []editing.Source{{ID: 7, Order: 1, Raw: ""}}}}

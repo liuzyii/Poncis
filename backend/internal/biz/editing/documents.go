@@ -109,14 +109,12 @@ type DocumentWriter interface {
 	SourceWriter
 	SourceCreator
 	LockChapter(context.Context, int64) (bool, error)
-	LockPageState(context.Context, int64) (PageState, error)
 	Asset(context.Context, int64, int64) (AssetReference, error)
 	PageCount(context.Context, int64) (int, error)
 	CreatePage(context.Context, PageDraft) (Page, error)
 	StorePage(context.Context, Page) (Page, error)
 	DeletePage(context.Context, Page) error
 	ReplacePageAsset(context.Context, PageState, AssetReference) (Page, error)
-	PageSources(context.Context, int64) ([]Source, error)
 	LockComment(context.Context, int64) (Comment, error)
 	CreateComment(context.Context, Source, string, int64) (Comment, error)
 	StoreComment(context.Context, Comment, bool) (Comment, error)
@@ -341,7 +339,7 @@ func (s *DocumentService) EditFile(ctx context.Context, actor biz.Actor, in Page
 		if _, err := w.LockChapter(ctx, known.ProjectID); err != nil {
 			return err
 		}
-		state, err := w.LockPageState(ctx, in.ID)
+		state, err := w.LockPage(ctx, in.ID)
 		if err != nil {
 			return err
 		}
@@ -386,7 +384,7 @@ func (s *DocumentService) DeleteFile(ctx context.Context, actor biz.Actor, in Pa
 		if _, err := w.LockChapter(ctx, known.ProjectID); err != nil {
 			return err
 		}
-		state, err := w.LockPageState(ctx, in.ID)
+		state, err := w.LockPage(ctx, in.ID)
 		if err != nil {
 			return err
 		}

@@ -97,7 +97,7 @@ func TestManagementCommandsHTTPBindsScopeAndKeepsLeaveAvailable(t *testing.T) {
 	}
 	a := &API{Dependencies: Dependencies{ManagementCommands: commands, Access: access}}
 	router := gin.New()
-	group := router.Group("/api", func(c *gin.Context) { c.Set("actor", iam.Account{ID: actorID}); c.Next() }, a.authorize())
+	group := router.Group("/api", func(c *gin.Context) { c.Set("actor", iam.Account{ID: actorID}); c.Next() })
 	a.registerManagementWrites(group)
 	request := func(method string, path string, body string) *httptest.ResponseRecorder {
 		t.Helper()

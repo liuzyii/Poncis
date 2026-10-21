@@ -15,8 +15,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
-	entmodel "poncis/backend/internal/data/ent"
-	"poncis/backend/internal/data/ent/projectuseredit"
+	entmodel "poncis/backend/internal/data/postgres/ent"
+	"poncis/backend/internal/data/postgres/ent/projectuseredit"
 )
 
 // ORM borrows exactly the supplied pool or transaction. It never creates another pool, commits

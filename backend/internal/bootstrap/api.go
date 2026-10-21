@@ -8,12 +8,15 @@ import (
 	biziam "poncis/backend/internal/biz/iam"
 	bizproject "poncis/backend/internal/biz/project"
 	"poncis/backend/internal/biz/terminology"
-	"poncis/backend/internal/data"
+	editingdata "poncis/backend/internal/data/postgres/editing"
+	iamdata "poncis/backend/internal/data/postgres/iam"
+	projectdata "poncis/backend/internal/data/postgres/project"
+	terminologydata "poncis/backend/internal/data/postgres/terminology"
 )
 
 func (r *Runtime) API() (*api.API, error) {
 	// The editing use case is assembled from its repository once, here at the composition root.
-	edits, err := data.NewEditingRepository(r.db)
+	edits, err := editingdata.NewEditingRepository(r.db)
 	if err != nil {
 		return nil, err
 	}
@@ -26,7 +29,7 @@ func (r *Runtime) API() (*api.API, error) {
 		return nil, err
 	}
 	// Resource scopes and capabilities are read through the same repository.
-	access, err := data.NewAccessRepository(r.db)
+	access, err := iamdata.NewAccessRepository(r.db)
 	if err != nil {
 		return nil, err
 	}
@@ -39,7 +42,7 @@ func (r *Runtime) API() (*api.API, error) {
 		return nil, err
 	}
 	// The terminology use case is assembled from its repository once, here.
-	terms, err := data.NewTermRepository(r.db)
+	terms, err := terminologydata.NewTermRepository(r.db)
 	if err != nil {
 		return nil, err
 	}
@@ -48,7 +51,7 @@ func (r *Runtime) API() (*api.API, error) {
 		return nil, err
 	}
 	// The team use case is assembled from its repository once, here.
-	teamRecords, err := data.NewTeamRepository(r.db)
+	teamRecords, err := iamdata.NewTeamRepository(r.db)
 	if err != nil {
 		return nil, err
 	}
@@ -57,7 +60,7 @@ func (r *Runtime) API() (*api.API, error) {
 		return nil, err
 	}
 	// The management reads are assembled from their repository once, here.
-	management, err := data.NewManagementRepository(r.db)
+	management, err := iamdata.NewManagementRepository(r.db)
 	if err != nil {
 		return nil, err
 	}
@@ -71,7 +74,7 @@ func (r *Runtime) API() (*api.API, error) {
 		return nil, err
 	}
 	// The project reads are assembled from their repository once, here.
-	projectRecords, err := data.NewProjectRepository(r.db)
+	projectRecords, err := projectdata.NewProjectRepository(r.db)
 	if err != nil {
 		return nil, err
 	}
@@ -88,7 +91,7 @@ func (r *Runtime) API() (*api.API, error) {
 		return nil, err
 	}
 	// The membership request reads are assembled from their repository once, here.
-	requestRecords, err := data.NewRequestRepository(r.db)
+	requestRecords, err := iamdata.NewRequestRepository(r.db)
 	if err != nil {
 		return nil, err
 	}

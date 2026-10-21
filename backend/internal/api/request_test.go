@@ -5,8 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gin-gonic/gin"
 	"poncis/backend/internal/biz/editing"
+
+	"github.com/gin-gonic/gin"
 )
 
 func TestRequestDecoderRequiresOneJSONObject(t *testing.T) {
@@ -14,7 +15,7 @@ func TestRequestDecoderRequiresOneJSONObject(t *testing.T) {
 	a := &API{}
 	router := gin.New()
 	accepted := 0
-	router.POST("/request", a.respond(200, func(c *gin.Context) (any, error) {
+	router.POST("/request", a.publicResponse(200, func(c *gin.Context) (any, error) {
 		value, err := decode[struct {
 			Name string `json:"name"`
 		}](c)
@@ -69,7 +70,7 @@ func TestSecurityRejectsAmbiguousOrMalformedQueryParameters(t *testing.T) {
 	a := &API{}
 	router := gin.New()
 	accepted := 0
-	router.GET("/query", a.security(), a.respond(200, func(*gin.Context) (any, error) {
+	router.GET("/query", a.security(), a.publicResponse(200, func(*gin.Context) (any, error) {
 		accepted++
 		return nil, nil
 	}))

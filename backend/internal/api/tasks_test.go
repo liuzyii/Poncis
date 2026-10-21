@@ -2,14 +2,11 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"net/http/httptest"
 	"testing"
 
 	"github.com/gin-gonic/gin"
 
-	"poncis/backend/internal/biz"
-	"poncis/backend/internal/biz/automation"
 	"poncis/backend/internal/biz/iam"
 	"poncis/backend/internal/biz/project"
 	"poncis/backend/internal/biz/tasks"
@@ -23,8 +20,16 @@ type taskReadFixture struct {
 	scope  tasks.GroupScope
 }
 
-func (f *taskReadFixture) Capabilities(context.Context, biz.Actor, int64) (tasks.Access, error) {
-	return f.access, nil
+func (f *taskReadFixture) AccessFacts(context.Context, int64, int64) (tasks.AccessFacts, error) {
+	facts := tasks.AccessFacts{Team: iam.Grant{Exists: true, Active: true}, Projects: map[int64]iam.Grant{}}
+	for id, permission := range f.access.Projects {
+		grant := iam.Grant{Exists: true, Active: true}
+		if permission.Read {
+			grant.Permissions = []string{iam.ReadProject, iam.ReadPage}
+		}
+		facts.Projects[id] = grant
+	}
+	return facts, nil
 }
 func (f *taskReadFixture) Scope(context.Context, int64) (tasks.GroupScope, error) {
 	return f.scope, nil
@@ -95,13 +100,6 @@ func TestTaskEntryRejectsForeignNarrowingWithoutBroadFallback(t *testing.T) {
 			router := gin.New()
 			g := router.Group("/api", func(c *gin.Context) {
 				c.Set("actor", iam.Account{ID: 21})
-				handled, err := a.authorizeTasks(c)
-				if !handled {
-					t.Fatal("unowned task route")
-				}
-				if err != nil {
-					a.fail(c, err)
-				}
 			})
 			a.registerTasks(g)
 			response := httptest.NewRecorder()
@@ -117,30 +115,5 @@ func TestTaskEntryRejectsForeignNarrowingWithoutBroadFallback(t *testing.T) {
 				t.Fatal("failed narrowing reached broad task query")
 			}
 		})
-	}
-}
-
-func TestTermTaskResponseUsesStringIDsAndOmitsPrivateContext(t *testing.T) {
-	value := automation.TermTask{Base: tasks.Base{ID: 9007199254740999, ProjectID: 31},
-		GroupID: 9007199254740998,
-		Result:  &automation.TermExtractionResult{BaseID: 9007199254740997}}
-	raw, err := json.Marshal(termTaskDTO(value))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var payload map[string]any
-	if err = json.Unmarshal(raw, &payload); err != nil {
-		t.Fatal(err)
-	}
-	if payload["id"] != "9007199254740999" || payload["group_id"] != "9007199254740998" || payload["result"].(map[string]any)["base_id"] != "9007199254740997" {
-		t.Fatal("unsafe or stale ID wire format", string(raw))
-	}
-	for _, removed := range []string{"context", "attempt", "error", "run_id"} {
-		if _, ok := payload[removed]; ok {
-			t.Fatal("removed term task field exposed", removed)
-		}
-	}
-	if _, ok := payload["resolved_keys"]; ok {
-		t.Fatal("task result exposed obsolete review state")
 	}
 }

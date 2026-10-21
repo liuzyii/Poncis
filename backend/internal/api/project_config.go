@@ -8,8 +8,8 @@ import (
 )
 
 func (a *API) registerProjectConfig(g *gin.RouterGroup) {
-	g.PATCH("/project-sets/:id", a.respond(200, a.editWorkConfig))
-	g.PATCH("/projects/:id", a.respond(200, a.editChapterConfig))
+	g.PATCH("/project-sets/:id", a.respond(200, a.requirePermission(iam.ResourceProjectSet, iam.ManageProject), a.editWorkConfig))
+	g.PATCH("/projects/:id", a.respond(200, a.requirePermission(iam.ResourceProject, iam.ManageProject), a.editChapterConfig))
 }
 
 // editWorkConfig sends the whole work metadata; the languages stay optional and the command merges
@@ -71,24 +71,4 @@ func (a *API) editChapterConfig(c *gin.Context) (any, error) {
 		return nil, err
 	}
 	return chapterView(chapter), nil
-}
-
-// authorizeProjectConfig declares the entry policy of the configuration writes: each route names the
-// resource it changes, one resolution yields the real scope, and project management decides once.
-func (a *API) authorizeProjectConfig(c *gin.Context) (bool, error) {
-	route := c.Request.Method + " " + c.FullPath()
-	var resource iam.Resource
-	switch route {
-	case "PATCH /api/project-sets/:id":
-		resource = iam.Resource{Kind: iam.ResourceProjectSet, ID: requestID(c.Param("id"))}
-	case "PATCH /api/projects/:id":
-		resource = iam.Resource{Kind: iam.ResourceProject, ID: requestID(c.Param("id"))}
-	default:
-		return false, nil
-	}
-	scope, err := a.Access.Resolve(c.Request.Context(), resource)
-	if err != nil {
-		return true, err
-	}
-	return true, a.Access.Authorize(c.Request.Context(), serverActor(c), scope, iam.ManageProject)
 }

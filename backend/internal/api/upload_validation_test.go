@@ -23,6 +23,9 @@ import (
 	"poncis/backend/internal/biz/iam"
 )
 
+// Upload validation must finish before any repository access.
+type uploadRepository struct{ delivery.AssetRepository }
+
 func uploadImageFixture(t *testing.T, format string) []byte {
 	t.Helper()
 	var body bytes.Buffer
@@ -79,7 +82,7 @@ func TestUploadHTTPAcceptsSupportedImageBytesForNewPagesAndReplacements(t *testi
 				ctx.Request = request
 				ctx.Params = gin.Params{{Key: "id", Value: "5"}}
 				ctx.Set("actor", iam.Account{ID: 3})
-				assets, _ := delivery.NewAssetService(&deliveryRead{}, nil, delivery.AssetOptions{UploadLimit: 32 * 1024 * 1024})
+				assets, _ := delivery.NewAssetService(&uploadRepository{}, nil, delivery.AssetOptions{UploadLimit: 32 * 1024 * 1024})
 				a := &API{Dependencies: Dependencies{DeliveryAssets: assets}, Config: Config{UploadLimit: 32 * 1024 * 1024}}
 				_, err = a.uploadAsset(ctx)
 				var failure *biz.Error
@@ -125,7 +128,7 @@ func TestUploadHTTPValidationAndTemporaryFileCleanup(t *testing.T) {
 		t.Run(row.name, func(t *testing.T) {
 			temporary := t.TempDir()
 			t.Setenv("TMPDIR", temporary)
-			assets, err := delivery.NewAssetService(&deliveryRead{}, nil, delivery.AssetOptions{UploadLimit: row.limit})
+			assets, err := delivery.NewAssetService(&uploadRepository{}, nil, delivery.AssetOptions{UploadLimit: row.limit})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -134,7 +137,7 @@ func TestUploadHTTPValidationAndTemporaryFileCleanup(t *testing.T) {
 			router := gin.New()
 			router.POST("/api/projects/:id/assets", func(c *gin.Context) {
 				c.Set("actor", iam.Account{ID: 3})
-			}, a.respond(201, a.uploadAsset))
+			}, a.publicResponse(201, a.uploadAsset))
 			var requestBody bytes.Buffer
 			form := multipart.NewWriter(&requestBody)
 			part, err := form.CreateFormFile("file", "content")

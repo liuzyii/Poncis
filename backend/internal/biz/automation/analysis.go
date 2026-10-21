@@ -26,7 +26,7 @@ func (s *Service) Analyze(ctx context.Context, admission Admission, fileID int64
 		return AnalysisTask{}, err
 	}
 	var taskID int64
-	err = s.repository.Within(ctx, admission.Actor.ID, func(w Writer) error {
+	err = s.repository.Within(ctx, func(w Writer) error {
 		state, err := w.LockPage(ctx, in.PageID)
 		if err != nil {
 			return err
@@ -48,7 +48,7 @@ func (s *Service) Analyze(ctx context.Context, admission Admission, fileID int64
 		if err != nil {
 			return err
 		}
-		return w.EnqueueAnalysis(ctx, taskID)
+		return w.EnqueueTask(ctx, taskID)
 	})
 	if err != nil {
 		return AnalysisTask{}, err
@@ -94,7 +94,7 @@ func (s *Service) ChangeAnalysis(ctx context.Context, actor biz.Actor, id int64,
 		return s.repository.Analysis(ctx, ids[0])
 	}
 	var value AnalysisTask
-	err := s.repository.Within(ctx, actor.ID, func(w Writer) error {
+	err := s.repository.Within(ctx, func(w Writer) error {
 		current, err := w.LockAnalysis(ctx, id)
 		if err != nil {
 			return err
@@ -180,7 +180,7 @@ func (e analysisExecution) Complete(ctx context.Context, w Writer, call Analysis
 	if err != nil {
 		return AnalysisTask{}, false, err
 	}
-	if current.Status != tasks.StatusRunning {
+	if current.Status != tasks.StatusRunning || !current.Metadata().SameIdentity(call.Metadata()) {
 		return current, false, nil
 	}
 	if err = checkAnalysisPage(ctx, w, call); err != nil {
@@ -202,26 +202,11 @@ func (e analysisExecution) Complete(ctx context.Context, w Writer, call Analysis
 // captureCurrentAnalysis reads the page's current saved point set under the execution transaction.
 // Already saved text never suppresses recognition: the model still sees the complete point set.
 func captureCurrentAnalysis(ctx context.Context, w Writer, call AnalysisTask) (AnalysisSnapshot, error) {
-	pages, err := w.Pages(ctx, call.ProjectID, &call.PageID)
-	if err != nil {
-		return AnalysisSnapshot{}, err
-	}
-	var page editing.Page
-	found := false
-	for _, value := range pages {
-		if value.ID == call.PageID {
-			page, found = value, true
-			break
-		}
-	}
-	if !found || page.Kind != "image" {
-		return AnalysisSnapshot{}, &biz.Error{Code: biz.CodeNotFound, Message: "Resource not found"}
-	}
 	state, err := w.LockPage(ctx, call.PageID)
 	if err != nil {
 		return AnalysisSnapshot{}, err
 	}
-	if state.Page.ID != call.PageID || state.Page.ProjectID != call.ProjectID {
+	if state.Page.ID != call.PageID || state.Page.ProjectID != call.ProjectID || state.Page.Kind != "image" {
 		return AnalysisSnapshot{}, &biz.Error{Code: biz.CodeNotFound, Message: "Resource not found"}
 	}
 	if err = state.Writable(); err != nil {

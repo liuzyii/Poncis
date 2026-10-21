@@ -11,26 +11,23 @@ import (
 )
 
 func (a *API) registerTextChecks(g *gin.RouterGroup) {
-	g.POST("/pages/:id/check-text", a.respond(200, a.checkText))
+	g.POST("/pages/:id/check-text", a.respond(200, a.authorizeTextChecks, a.checkText))
 }
 
-func (a *API) authorizeTextChecks(c *gin.Context) (bool, error) {
-	if c.Request.Method+" "+c.FullPath() != "POST /api/pages/:id/check-text" {
-		return false, nil
-	}
+func (a *API) authorizeTextChecks(c *gin.Context) error {
 	ctx := c.Request.Context()
 	scope, err := a.Access.Resolve(ctx, iam.Resource{Kind: iam.ResourcePage, ID: requestID(c.Param("id"))})
 	if err != nil {
-		return true, err
+		return err
 	}
 	capabilities, err := a.Access.Capability(ctx, serverActor(c), scope, iam.EditTranslation)
 	if err != nil {
-		return true, err
+		return err
 	}
 	if !slices.Contains(capabilities.Permissions, iam.ReadPage) {
-		return true, forbidden()
+		return forbidden()
 	}
-	return true, nil
+	return nil
 }
 
 type checkLineResponse struct {

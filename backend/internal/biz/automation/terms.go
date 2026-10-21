@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"poncis/backend/internal/biz"
 	"poncis/backend/internal/biz/terminology"
@@ -25,24 +24,23 @@ type TermExtractionRepository interface {
 
 type TermExtractionService struct {
 	repository TermExtractionRepository
-	extractor  TermExtractor
 }
 
-// A queued extraction reads the whole chapter, so one large chapter may use the full inference
-// budget instead of being cut off like a short page request.
-const termExtractionTimeout = 150 * time.Second
-
-func NewTermExtractionService(repository TermExtractionRepository, extractor TermExtractor) (*TermExtractionService, error) {
+// Reviewed proposals can be saved independently of model configuration or task execution.
+func NewTermExtractionService(repository TermExtractionRepository) (*TermExtractionService, error) {
 	if repository == nil {
 		return nil, errors.New("term extraction service requires a repository")
 	}
-	return &TermExtractionService{repository: repository, extractor: extractor}, nil
+	return &TermExtractionService{repository: repository}, nil
 }
 
 // ApplyTerms explicitly saves reviewed proposals in the chapter's own shared glossary.
 func (s *TermExtractionService) ApplyTerms(ctx context.Context, actor biz.Actor, projectID, baseID int64, terms []ProposedTerm) (TermExtractionResult, error) {
 	terms = slices.Clone(terms)
 	out := TermExtractionResult{BaseID: baseID, Proposals: terms, Added: AddedTerms{Terms: []terminology.Term{}}, Conflicts: []terminology.Conflict{}}
+	if actor.ID <= 0 {
+		return out, &biz.Error{Code: biz.CodeInvalid, Message: "Term author required"}
+	}
 	if baseID <= 0 || len(terms) > 50 {
 		return out, &biz.Error{Code: biz.CodeInvalid, Message: "Invalid reviewed terminology"}
 	}

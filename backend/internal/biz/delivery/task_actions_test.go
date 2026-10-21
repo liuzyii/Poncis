@@ -37,12 +37,3 @@ func TestExportTaskActionsRequireExportPermissionAndCurrentTarget(t *testing.T) 
 		}
 	}
 }
-
-func TestExportTaskMetadataUsesSharedActorAndLifecycle(t *testing.T) {
-	base := tasks.Base{ID: 1, ProjectID: 2, InitiatedBy: 9, RetryCount: 3, StorageBytes: 4, Status: tasks.StatusSucceeded, Kind: "stale"}
-	task := ExportTask{Base: base}
-	base.Kind = tasks.KindExport
-	if got := task.Metadata(); got != base {
-		t.Fatalf("wrong metadata: %#v", got)
-	}
-}

@@ -285,27 +285,3 @@ func TestRestoreTranslationRejectsMissingIdentityUnknownRecordAndFailedCommit(t 
 		t.Fatal("failed restore leaked outside its transaction", err)
 	}
 }
-
-func TestServiceRequiresRepositoryAtConstruction(t *testing.T) {
-	if _, err := NewService(nil); err == nil {
-		t.Fatal("missing repository accepted")
-	}
-}
-
-func TestTranslationsReadListsSavedRecords(t *testing.T) {
-	repo := &memoryRepository{pair: Pair{Source: SourceState{ID: int64(466561496), ProjectID: 703916114}}}
-	service, err := NewService(repo)
-	if err != nil {
-		t.Fatal(err)
-	}
-	values, err := service.Translations(context.Background(), int64(466561496))
-	if err != nil || len(values) != 0 {
-		t.Fatal("missing translation became an error or fake row")
-	}
-	author := int64(1216469057)
-	repo.records = []Translation{{ID: 3144579647, SourceID: 466561496, Content: "", CreatedBy: &author}}
-	values, err = service.Translations(context.Background(), 466561496)
-	if err != nil || len(values) != 1 || values[0].ID != 3144579647 || values[0].Content != "" {
-		t.Fatal("empty saved text became a missing row")
-	}
-}

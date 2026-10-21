@@ -117,7 +117,7 @@ func TestCompleteProjectWriteHTTP(t *testing.T) {
 	a := &API{Dependencies: Dependencies{Access: access, ProjectConfig: config, ProjectCreation: creation}}
 	gin.SetMode(gin.ReleaseMode)
 	engine := gin.New()
-	g := engine.Group("/api", func(c *gin.Context) { c.Set("actor", iam.Account{ID: actorID}); c.Next() }, a.authorize())
+	g := engine.Group("/api", func(c *gin.Context) { c.Set("actor", iam.Account{ID: actorID}); c.Next() })
 	a.registerProjectConfig(g)
 	a.registerProjectCreation(g)
 	cases := []struct {
@@ -193,7 +193,7 @@ func TestProjectDescriptionLimitAtCreationAndEdit(t *testing.T) {
 				a := &API{Dependencies: Dependencies{Access: access, ProjectConfig: config, ProjectCreation: creation}}
 				gin.SetMode(gin.ReleaseMode)
 				engine := gin.New()
-				group := engine.Group("/api", func(c *gin.Context) { c.Set("actor", iam.Account{ID: 4}); c.Next() }, a.authorize())
+				group := engine.Group("/api", func(c *gin.Context) { c.Set("actor", iam.Account{ID: 4}); c.Next() })
 				a.registerProjectConfig(group)
 				a.registerProjectCreation(group)
 				method, path, wantStatus := "PATCH", "/api/projects/3", 200

@@ -65,7 +65,7 @@ func TestTeamHTTPUsesTrustedCreatorAndKeepsEmptyCurrentTeam(t *testing.T) {
 	a := &API{Dependencies: Dependencies{Teams: service, Access: access}}
 	router := gin.New()
 	router.Use(a.security())
-	group := router.Group("/api", func(c *gin.Context) { c.Set("actor", iam.Account{ID: actorID}); c.Next() }, a.authorize())
+	group := router.Group("/api", func(c *gin.Context) { c.Set("actor", iam.Account{ID: actorID}); c.Next() })
 	a.registerTeams(group)
 	request := func(method string, path string, body string) *httptest.ResponseRecorder {
 		t.Helper()

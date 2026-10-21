@@ -6,9 +6,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gin-gonic/gin"
 	"poncis/backend/internal/biz/editing"
 	"poncis/backend/internal/biz/iam"
+
+	"github.com/gin-gonic/gin"
 )
 
 type saveEntryRepository struct {
@@ -31,7 +32,7 @@ func TestSaveEntryPermissions(t *testing.T) {
 	service, _ := editing.NewService(repository)
 	a := &API{Dependencies: Dependencies{Editing: service, Access: access}}
 	router := gin.New()
-	group := router.Group("/api", func(c *gin.Context) { c.Set("actor", iam.Account{ID: 2524724415}); c.Next() }, a.authorize())
+	group := router.Group("/api", func(c *gin.Context) { c.Set("actor", iam.Account{ID: 2524724415}); c.Next() })
 	a.registerEditing(group)
 	request := func(project, body string) int {
 		recorder := httptest.NewRecorder()
@@ -76,7 +77,7 @@ func TestSaveSourceOrderUsesOnlyTheSourceOrderField(t *testing.T) {
 	service, _ := editing.NewService(repository)
 	a := &API{Dependencies: Dependencies{Editing: service, Access: access}}
 	router := gin.New()
-	group := router.Group("/api", func(c *gin.Context) { c.Set("actor", iam.Account{ID: 2524724415}); c.Next() }, a.authorize())
+	group := router.Group("/api", func(c *gin.Context) { c.Set("actor", iam.Account{ID: 2524724415}); c.Next() })
 	a.registerEditing(group)
 	request := func(body string) *httptest.ResponseRecorder {
 		response := httptest.NewRecorder()

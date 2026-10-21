@@ -17,10 +17,13 @@ type availabilityProbe struct {
 	err   error
 }
 
-func (p *availabilityProbe) AvailableMany(_ context.Context, ids []int64, actor int64) (map[int64]bool, error) {
+func (p *availabilityProbe) AvailableMany(_ context.Context, identities []Metadata) (map[int64]bool, error) {
 	p.calls++
-	p.ids = append([]int64{}, ids...)
-	p.actor = actor
+	p.ids = nil
+	for _, meta := range identities {
+		p.ids = append(p.ids, meta.ID)
+		p.actor = meta.InitiatedBy
+	}
 	return p.value, p.err
 }
 
@@ -76,17 +79,6 @@ func TestTaskResultAvailabilityNeverProbesAnotherUsersOutput(t *testing.T) {
 	}
 }
 
-func TestTaskResultAvailabilityMissingStoreIsUnavailableWithoutChangingState(t *testing.T) {
-	service := &Service{}
-	detail := Detail{Group: Group{InitiatedBy: 7}, Items: []Item{{Kind: KindPrefill, Status: StatusSucceeded, Available: true}}}
-	if err := service.attachResultAvailability(context.Background(), Access{Actor: biz.Actor{ID: 7}}, &detail); err != nil {
-		t.Fatal(err)
-	}
-	if detail.Items[0].Available || detail.Items[0].Status != StatusSucceeded {
-		t.Fatal("missing result was confused with task failure", detail.Items[0])
-	}
-}
-
 func TestTaskResultAvailabilityStoreFailureRemainsServiceError(t *testing.T) {
 	failed := errors.New("test result transport failure")
 	for _, kind := range []string{KindAnalysis, KindPrefill, KindTerms} {
@@ -99,21 +91,5 @@ func TestTaskResultAvailabilityStoreFailureRemainsServiceError(t *testing.T) {
 				t.Fatal("transport failure became a successful cache miss", err)
 			}
 		})
-	}
-}
-
-func TestTaskResultSourcesRejectInvalidWiring(t *testing.T) {
-	probe := &availabilityProbe{}
-	for _, sources := range [][]ResultSource{
-		{{Kind: KindExport, Availability: probe}},
-		{{Kind: KindAnalysis}},
-		{{Kind: KindTerms, Availability: probe}, {Kind: KindTerms, Availability: probe}},
-	} {
-		if _, err := resultSources(sources); err == nil {
-			t.Fatal("invalid result dependency wiring accepted", sources)
-		}
-	}
-	if _, err := resultSources([]ResultSource{{Kind: KindAnalysis, Availability: probe}, {Kind: KindPrefill, Availability: probe}, {Kind: KindTerms, Availability: probe}}); err != nil {
-		t.Fatal(err)
 	}
 }

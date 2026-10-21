@@ -82,15 +82,16 @@ describe("HTTP contract", () => {
     const fetch = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValue(new Response(JSON.stringify({ id: "saved" })));
-    await api("/sources/source/translation", {
-      method: "PUT",
-      body: { target_id: "target", content: "正文" },
+    const body = { pages: [{ page_id: "page", entries: [{ source_id: "source", translation: { content: "正文" } }] }] };
+    await api("/projects/project/edits", {
+      method: "POST",
+      body,
     });
     const [path, request] = fetch.mock.calls[0];
-    expect(path).toBe("/api/sources/source/translation");
+    expect(path).toBe("/api/projects/project/edits");
     expect(request?.credentials).toBe("same-origin");
     expect(new Headers(request?.headers).get("Authorization")).toBeNull();
-    expect(JSON.parse(request?.body as string)).toEqual({ target_id: "target", content: "正文" });
+    expect(JSON.parse(request?.body as string)).toEqual(body);
     expect(localStorage.length).toBe(0);
   });
   it("loads every cursor page instead of silently stopping at the first 200 rows", async () => {

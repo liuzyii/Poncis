@@ -86,7 +86,7 @@ func (w *documentTransaction) LockChapter(context.Context, int64) (bool, error) 
 	return w.repository.archived, nil
 }
 
-func (w *documentTransaction) LockPageState(context.Context, int64) (PageState, error) {
+func (w *documentTransaction) LockPage(context.Context, int64) (PageState, error) {
 	w.repository.operations = append(w.repository.operations, "page")
 	return PageState{Page: w.page, ProjectArchived: w.repository.archived}, nil
 }

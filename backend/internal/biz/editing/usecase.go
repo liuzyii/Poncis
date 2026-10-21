@@ -51,9 +51,6 @@ func (s *Service) RestoreTranslation(ctx context.Context, actor biz.Actor, in Re
 		if err != nil {
 			return err
 		}
-		if err = pair.Source.Writable(); err != nil {
-			return err
-		}
 		stored, err = SaveCurrent(ctx, w, actor, pair, record.Content)
 		return err
 	})

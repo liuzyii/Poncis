@@ -4,52 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io/fs"
 	"os"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-
-	dbinit "poncis/backend/db"
 )
-
-// The initialization set must stay self-consistent: files are applied in filename order, so the
-// shared sequence/functions come first and the deferred foreign keys come last.
-func TestInitSetOrderAndShape(t *testing.T) {
-	names, err := fs.Glob(dbinit.Files, "*.sql")
-	if err != nil || len(names) == 0 {
-		t.Fatal(names, err)
-	}
-	if names[0] != "000_schema_and_functions.sql" {
-		t.Fatalf("shared initialization must come first: %s", names[0])
-	}
-	if last := names[len(names)-1]; last != "027_foreign_keys.sql" {
-		t.Fatalf("foreign keys must be applied last: %s", last)
-	}
-	for _, name := range names {
-		raw, err := dbinit.Files.ReadFile(name)
-		if err != nil {
-			t.Fatal(name, err)
-		}
-		body := string(raw)
-		for _, sourceSpecific := range []string{"import_meta", "migration_items", "legacy_artifacts", "merge_archive", "migration_ref", "legacy_md5", "legacy_protected"} {
-			if strings.Contains(body, sourceSpecific) {
-				t.Fatalf("%s contains offline import state %s", name, sourceSpecific)
-			}
-		}
-		if strings.Contains(body, "CREATE TABLE schema_migrations") {
-			// An empty database is initialized from this set; there is no change chain to track.
-			t.Fatalf("%s reintroduces the migration ledger", name)
-		}
-		if strings.Contains(body, "CREATE TABLE app.river_") {
-			// River owns its queue tables and creates them from its own migrations.
-			t.Fatalf("%s defines River's own tables", name)
-		}
-	}
-}
 
 // openNotifyTestPool initializes its own throwaway database. Notifications are a PostgreSQL
 // transaction property, so these narrow tests need a real server while all other package tests

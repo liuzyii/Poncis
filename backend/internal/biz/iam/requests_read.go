@@ -10,12 +10,6 @@ import (
 	"time"
 )
 
-// JoinHost carries the minimum metadata of a team's join preview.
-type JoinHost struct {
-	Scope  Scope
-	TeamID int64
-	Name   string
-}
 type JoinSettings struct {
 	Scope   Scope
 	Policy  string
@@ -46,7 +40,7 @@ type MembershipRequest struct {
 }
 type RequestReader interface {
 	AccountIDByEmail(context.Context, string) (int64, error)
-	Host(context.Context, Scope) (JoinHost, error)
+	JoinInfo(context.Context, Scope) (JoinInfo, error)
 	Settings(context.Context, Scope) (JoinSettings, error)
 	Inbox(context.Context, int64, biz.Page) ([]MembershipRequest, error)
 	ScopeRequests(context.Context, Scope, biz.Page) ([]MembershipRequest, error)
@@ -98,17 +92,7 @@ func (s *RequestService) ResolveInvitee(ctx context.Context, account string) (in
 	return s.reader.AccountIDByEmail(ctx, account)
 }
 
-// Host resolves the minimum metadata of one join target. A missing host is not found; no role is
-// read here, because the caller was already authorized at the entry.
-func (s *RequestService) Host(ctx context.Context, scope Scope) (JoinHost, error) {
-	if err := ValidateJoinScope(scope); err != nil {
-		return JoinHost{}, err
-	}
-	return s.reader.Host(ctx, scope)
-}
-
-// Settings publishes the join policy of one scope. A scope without a stored row is the documented
-// first-write state: closed at version zero.
+// Settings publishes the team row's current join policy and version.
 func (s *RequestService) Settings(ctx context.Context, scope Scope) (JoinSettings, error) {
 	if err := ValidateJoinScope(scope); err != nil {
 		return JoinSettings{}, err
@@ -116,17 +100,12 @@ func (s *RequestService) Settings(ctx context.Context, scope Scope) (JoinSetting
 	return s.reader.Settings(ctx, scope)
 }
 
-// Info publishes the already approved host with its policy. The host was resolved by the entry, so
-// neither the host row nor any role is read twice.
-func (s *RequestService) Info(ctx context.Context, host JoinHost) (JoinInfo, error) {
-	if err := ValidateJoinScope(host.Scope); err != nil {
+// JoinInfo reads the team's name and join policy as one preview. No membership is required.
+func (s *RequestService) JoinInfo(ctx context.Context, scope Scope) (JoinInfo, error) {
+	if err := ValidateJoinScope(scope); err != nil {
 		return JoinInfo{}, err
 	}
-	settings, err := s.reader.Settings(ctx, host.Scope)
-	if err != nil {
-		return JoinInfo{}, err
-	}
-	return JoinInfo{ID: host.Scope.ID, Kind: host.Scope.Kind, Name: host.Name, Policy: settings.Policy}, nil
+	return s.reader.JoinInfo(ctx, scope)
 }
 
 // Inbox pages invitations received by the caller and their own applications. An administrator's

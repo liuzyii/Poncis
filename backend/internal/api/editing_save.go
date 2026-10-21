@@ -4,9 +4,10 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/gin-gonic/gin"
 	"poncis/backend/internal/biz/editing"
 	"poncis/backend/internal/biz/iam"
+
+	"github.com/gin-gonic/gin"
 )
 
 type saveEditsRequest struct {
@@ -34,37 +35,34 @@ type savedPageResponse struct {
 	SourceIDs    map[string]string     `json:"source_ids"`
 }
 
-func (a *API) authorizeSave(c *gin.Context) (bool, error) {
-	if c.Request.Method != "POST" || c.FullPath() != "/api/projects/:id/edits" {
-		return false, nil
-	}
+func (a *API) authorizeSave(c *gin.Context) error {
 	in, err := decodeLimit[saveEditsRequest](c, 16*1024*1024)
 	if err != nil {
-		return true, err
+		return err
 	}
 	scope, err := a.Access.Resolve(c.Request.Context(), iam.Resource{Kind: iam.ResourceProject, ID: requestID(c.Param("id"))})
 	if err != nil {
-		return true, err
+		return err
 	}
 	caps, err := a.Access.Capability(c.Request.Context(), serverActor(c), scope, iam.ReadPage)
 	if err != nil {
-		return true, err
+		return err
 	}
 	for _, page := range in.Pages {
 		for _, entry := range page.Entries {
 			if entry.Source != nil && !slices.Contains(caps.Permissions, iam.EditSource) {
-				return true, forbidden()
+				return forbidden()
 			}
 			if entry.Translation != nil && !slices.Contains(caps.Permissions, iam.EditTranslation) {
-				return true, forbidden()
+				return forbidden()
 			}
 			if entry.Proof != nil && !slices.Contains(caps.Permissions, iam.Select) {
-				return true, forbidden()
+				return forbidden()
 			}
 		}
 	}
 	c.Set("saveEdits", in)
-	return true, nil
+	return nil
 }
 func (a *API) saveEdits(c *gin.Context) (any, error) {
 	in := c.MustGet("saveEdits").(saveEditsRequest)

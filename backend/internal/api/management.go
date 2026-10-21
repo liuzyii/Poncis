@@ -80,12 +80,12 @@ type leaveRequest struct {
 func (a *API) registerManagementWrites(g *gin.RouterGroup) {
 	for _, kind := range []string{"team", "project"} {
 		prefix := "/" + kind + "s/:id"
-		g.POST(prefix+"/roles", a.respond(201, a.createScopeRole))
-		g.PUT(prefix+"/members", a.respond(200, a.putScopeMember))
-		g.POST(prefix+"/leave", a.respond(204, a.leaveScope))
+		g.POST(prefix+"/roles", a.respond(201, a.authorizeManagement(iam.ResourceKind(kind), iam.ManageMembers, true), a.createScopeRole))
+		g.PUT(prefix+"/members", a.respond(200, a.authorizeManagement(iam.ResourceKind(kind), iam.ManageMembers, true), a.putScopeMember))
+		g.POST(prefix+"/leave", a.respond(204, a.authorizeManagement(iam.ResourceKind(kind), "", false), a.leaveScope))
 	}
-	g.PATCH("/roles/:id", a.respond(200, a.editScopeRole))
-	g.DELETE("/roles/:id", a.respond(204, a.editScopeRole))
+	g.PATCH("/roles/:id", a.respond(200, a.authorizeManagement(iam.ResourceRole, iam.ManageMembers, true), a.editScopeRole))
+	g.DELETE("/roles/:id", a.respond(204, a.authorizeManagement(iam.ResourceRole, iam.ManageMembers, true), a.editScopeRole))
 }
 
 // createScopeRole stores one role of the resolved scope with the capabilities the entry published.
@@ -237,12 +237,12 @@ func scopeAccessView(value iam.ScopeAccess) scopeAccessResponse {
 func (a *API) registerManagementReads(g *gin.RouterGroup) {
 	for _, kind := range []string{"team", "project"} {
 		prefix := "/" + kind + "s/:id"
-		g.GET(prefix+"/roles", a.respond(200, a.listScopeRoles))
-		g.GET(prefix+"/members", a.respond(200, a.listScopeMembers))
-		g.GET(prefix+"/member-profiles", a.respond(200, a.listMemberProfiles))
-		g.GET(prefix+"/access", a.respond(200, a.readScopeAccess))
+		g.GET(prefix+"/roles", a.respond(200, a.authorizeManagement(iam.ResourceKind(kind), iam.ReadProject, false), a.listScopeRoles))
+		g.GET(prefix+"/members", a.respond(200, a.authorizeManagement(iam.ResourceKind(kind), iam.ReadProject, false), a.listScopeMembers))
+		g.GET(prefix+"/member-profiles", a.respond(200, a.authorizeManagement(iam.ResourceKind(kind), iam.ReadProject, false), a.listMemberProfiles))
+		g.GET(prefix+"/access", a.respond(200, a.authorizeManagement(iam.ResourceKind(kind), iam.ReadProject, true), a.readScopeAccess))
 	}
-	g.GET("/projects/:id/contributors", a.respond(200, a.listContributors))
+	g.GET("/projects/:id/contributors", a.respond(200, a.authorizeManagement(iam.ResourceProject, iam.ReadProject, false), a.listContributors))
 }
 
 // managementScope is the real scope the entry resolved and authorized.
@@ -313,55 +313,25 @@ func (a *API) readScopeAccess(c *gin.Context) (any, error) {
 	return scopeAccessView(access), nil
 }
 
-// authorizeManagement declares the entry policy of the management routes. The route names the
-// resource, one resolution yields the real scope, and the capability the route needs decides:
-// reading needs project reading, writing needs member management. The access route publishes the
-// effective capabilities of that very same decision, so no second snapshot is taken. Leaving needs
-// only a signed-in identity and a real scope, because the business decides who may leave.
-func (a *API) authorizeManagement(c *gin.Context) (bool, error) {
-	route := c.Request.Method + " " + c.FullPath()
-	var resource iam.Resource
-	permission := ""
-	publish := false
-	switch route {
-	case "GET /api/teams/:id/roles", "GET /api/teams/:id/members", "GET /api/teams/:id/member-profiles":
-		resource, permission = iam.Resource{Kind: iam.ResourceTeam, ID: requestID(c.Param("id"))}, iam.ReadProject
-	case "GET /api/teams/:id/access":
-		resource, permission, publish = iam.Resource{Kind: iam.ResourceTeam, ID: requestID(c.Param("id"))}, iam.ReadProject, true
-	case "POST /api/teams/:id/roles", "PUT /api/teams/:id/members":
-		resource, permission, publish = iam.Resource{Kind: iam.ResourceTeam, ID: requestID(c.Param("id"))}, iam.ManageMembers, true
-	case "POST /api/teams/:id/leave":
-		resource = iam.Resource{Kind: iam.ResourceTeam, ID: requestID(c.Param("id"))}
-	case "GET /api/projects/:id/roles", "GET /api/projects/:id/members", "GET /api/projects/:id/member-profiles", "GET /api/projects/:id/contributors":
-		resource, permission = iam.Resource{Kind: iam.ResourceProject, ID: requestID(c.Param("id"))}, iam.ReadProject
-	case "GET /api/projects/:id/access":
-		resource, permission, publish = iam.Resource{Kind: iam.ResourceProject, ID: requestID(c.Param("id"))}, iam.ReadProject, true
-	case "POST /api/projects/:id/roles", "PUT /api/projects/:id/members":
-		resource, permission, publish = iam.Resource{Kind: iam.ResourceProject, ID: requestID(c.Param("id"))}, iam.ManageMembers, true
-	case "POST /api/projects/:id/leave":
-		resource = iam.Resource{Kind: iam.ResourceProject, ID: requestID(c.Param("id"))}
-	case "PATCH /api/roles/:id", "DELETE /api/roles/:id":
-		// The role itself names its scope; nothing about it is taken from the request body.
-		resource, permission, publish = iam.Resource{Kind: iam.ResourceRole, ID: requestID(c.Param("id"))}, iam.ManageMembers, true
-	default:
-		return false, nil
-	}
-	scope, err := a.Access.Resolve(c.Request.Context(), resource)
-	if err != nil {
-		return true, err
-	}
-	c.Set("managementScope", scope)
-	if permission == "" {
-		return true, nil
-	}
-	actor := serverActor(c)
-	if publish {
-		capabilities, err := a.Access.Capability(c.Request.Context(), actor, scope, permission)
+// authorizeManagement binds the real scope and optionally publishes the same capability decision.
+func (a *API) authorizeManagement(kind iam.ResourceKind, permission string, publish bool) authorization {
+	return func(c *gin.Context) error {
+		scope, err := a.Access.Resolve(c.Request.Context(), iam.Resource{Kind: kind, ID: requestID(c.Param("id"))})
 		if err != nil {
-			return true, err
+			return err
+		}
+		c.Set("managementScope", scope)
+		if permission == "" {
+			return nil
+		}
+		if !publish {
+			return a.Access.Authorize(c.Request.Context(), serverActor(c), scope, permission)
+		}
+		capabilities, err := a.Access.Capability(c.Request.Context(), serverActor(c), scope, permission)
+		if err != nil {
+			return err
 		}
 		c.Set("managementCapabilities", capabilities)
-		return true, nil
+		return nil
 	}
-	return true, a.Access.Authorize(c.Request.Context(), actor, scope, permission)
 }

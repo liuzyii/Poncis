@@ -131,11 +131,10 @@ func TestTermQueryHasBoundedPageAndExplicitCursor(t *testing.T) {
 // serviceRepository is an in-memory natural-key store. It serializes every command like the real
 // bank lock and rolls the whole command back on error.
 type serviceRepository struct {
-	baseID           int64
-	rows             []Term
-	nextID           int64
-	touches          int
-	contextProjectID int64
+	baseID  int64
+	rows    []Term
+	nextID  int64
+	touches int
 }
 
 func newServiceRepository() *serviceRepository {
@@ -182,8 +181,7 @@ func (r *serviceRepository) History(_ context.Context, id int64) ([]Revision, er
 func (r *serviceRepository) Terms(context.Context, int64, Query) ([]Term, error) {
 	return r.current(), nil
 }
-func (r *serviceRepository) Context(_ context.Context, projectID int64) (TermContext, error) {
-	r.contextProjectID = projectID
+func (r *serviceRepository) Context(context.Context, int64) (TermContext, error) {
 	return TermContext{Base: Base{ID: r.baseID}, Terms: r.current()}, nil
 }
 func (r *serviceRepository) Within(_ context.Context, _ int64, actorID int64, run func(Writer) error) error {
@@ -247,23 +245,6 @@ func (w *serviceWriter) store(value Term) Term {
 	}
 	value.CreatedAt = time.UnixMilli(w.repository.next())
 	w.repository.rows = append(w.repository.rows, value)
-	// The shared save contract retains the five newest records of one natural key.
-	kept := make([]Term, 0, len(w.repository.rows))
-	seen := 0
-	for index := len(w.repository.rows) - 1; index >= 0; index-- {
-		row := w.repository.rows[index]
-		if row.TermBaseID == value.TermBaseID && row.Source == value.Source {
-			seen++
-			if seen > 5 {
-				continue
-			}
-		}
-		kept = append(kept, row)
-	}
-	for left, right := 0, len(kept)-1; left < right; left, right = left+1, right-1 {
-		kept[left], kept[right] = kept[right], kept[left]
-	}
-	w.repository.rows = kept
 	return value
 }
 func (w *serviceWriter) Remove(_ context.Context, term Term) error {
@@ -332,56 +313,10 @@ func TestAddEditAndRemoveFollowTheNaturalKey(t *testing.T) {
 	if retained, err := repository.Term(ctx, renamed.ID); err != nil || retained.Source != "大阪" {
 		t.Fatal("conflicting rename mutated the current term", retained, err)
 	}
-}
-
-func TestRemoveDeletesEveryRecordAndRetentionKeepsFive(t *testing.T) {
-	ctx := context.Background()
-	repository := newServiceRepository()
-	service, _ := NewService(repository)
-	actor := biz.Actor{ID: 11, Name: "editor"}
-	current, err := service.Add(ctx, actor, AddCommand{BaseID: 5, Draft: Draft{Source: "履歴", Target: "历史", Type: 999}})
-	if err != nil {
-		t.Fatal(err)
+	if _, err = service.Edit(ctx, actor, EditCommand{ID: renamed.ID, Remove: true}); err != nil {
+		t.Fatal("term removal failed", err)
 	}
-	for edit := 1; edit <= 6; edit++ {
-		current, err = service.Edit(ctx, actor, EditCommand{ID: current.ID, Draft: Draft{Source: "履歴", Target: "历史" + string(rune('0'+edit)), Type: 999}})
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	history, err := service.History(ctx, current.ID)
-	if err != nil || len(history) != 5 {
-		t.Fatal("retention did not keep the five newest records", len(history), err)
-	}
-	for index := 1; index < len(history); index++ {
-		if history[index].ID <= history[index-1].ID {
-			t.Fatal("retained records are not ordered by identity", history)
-		}
-	}
-	if _, err = service.Edit(ctx, actor, EditCommand{ID: current.ID, Remove: true}); err != nil {
-		t.Fatal("remove failed", err)
-	}
-	if len(repository.rows) != 0 {
-		t.Fatal("remove left records of the natural group behind", repository.rows)
-	}
-	if _, err = service.History(ctx, current.ID); err == nil {
-		t.Fatal("removed natural group still answered with history")
-	}
-}
-
-func TestContextReturnsTheRepositoryTermContextWithoutCopying(t *testing.T) {
-	ctx := context.Background()
-	repository := newServiceRepository()
-	service, err := NewService(repository)
-	if err != nil {
-		t.Fatal(err)
-	}
-	created, err := service.Add(ctx, biz.Actor{ID: 7, Name: "reader"}, AddCommand{BaseID: 5, Draft: Draft{Source: "東京", Target: "东京", Type: TypePlace}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	value, err := service.Context(ctx, 42)
-	if err != nil || repository.contextProjectID != 42 || value.Base.ID != repository.baseID || len(value.Terms) != 1 || value.Terms[0].ID != created.ID || value.Terms[0].Source != "東京" {
-		t.Fatalf("context did not return the repository result unchanged: %+v, %v", value, err)
+	if len(repository.rows) != 1 || repository.rows[0].Source != "京都" {
+		t.Fatal("term removal left old records or removed another term", repository.rows)
 	}
 }

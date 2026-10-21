@@ -27,19 +27,9 @@ type Writer interface {
 	RetryTask(context.Context, PrefillTask) (PrefillTask, error)
 	CompleteTask(context.Context, PrefillTask) (PrefillTask, error)
 	CreateAnalysis(context.Context, int64, int64, int64, int) (AnalysisTask, error)
-	EnqueueAnalysis(context.Context, int64) error
-	EnqueueAnalysisBatch(context.Context, []int64) error
 	LockAnalysis(context.Context, int64) (AnalysisTask, error)
 	ChangeAnalysis(context.Context, AnalysisTask, bool) (AnalysisTask, error)
 	CompleteAnalysis(context.Context, AnalysisTask) (AnalysisTask, error)
-}
-
-func taskTargets(ids []int64) []tasks.Target {
-	targets := make([]tasks.Target, len(ids))
-	for i, id := range ids {
-		targets[i].TaskID = id
-	}
-	return targets
 }
 
 type Repository interface {
@@ -47,7 +37,7 @@ type Repository interface {
 	Task(context.Context, int64) (PrefillTask, error)
 	Analysis(context.Context, int64) (AnalysisTask, error)
 	Page(context.Context, int64) (editing.Page, error)
-	Within(context.Context, int64, func(Writer) error) error
+	Within(context.Context, func(Writer) error) error
 	ClaimTask(context.Context, int64) (PrefillTask, bool, error)
 	ClaimAnalysis(context.Context, int64) (AnalysisTask, bool, error)
 	FailTask(context.Context, int64) (bool, error)

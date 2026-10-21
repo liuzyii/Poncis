@@ -70,7 +70,6 @@ type AssetStore interface {
 	Put(context.Context, ObjectRef, io.Reader, PutMetadata) (ObjectMetadata, error)
 	Stat(context.Context, ObjectRef) (ObjectMetadata, error)
 	SignRead(context.Context, ObjectRef, ReadOptions) (SignedURL, error)
-	Check(context.Context) error
 }
 
 type AssetService struct {
@@ -270,13 +269,6 @@ func (s *AssetService) SetAccess(ctx context.Context, actor biz.Actor, id int64,
 		return Asset{}, err
 	}
 	return value, nil
-}
-
-func (s *AssetService) Check(ctx context.Context) error {
-	if s.store == nil {
-		return &biz.Error{Code: biz.CodeUnavailable, Message: "Storage not configured"}
-	}
-	return s.store.Check(ctx)
 }
 
 // validateUpload checks the offered upload and reports the purpose its kind maps to. The name rule is

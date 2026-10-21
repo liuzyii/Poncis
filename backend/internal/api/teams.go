@@ -23,11 +23,11 @@ func teamView(value biziam.Team) teamResponse {
 
 // registerTeams owns the team routes that read, create and edit teams.
 func (a *API) registerTeams(g *gin.RouterGroup) {
-	g.GET("/me/team", a.respond(200, a.currentTeam))
-	g.GET("/teams", a.respond(200, a.listTeams))
-	g.POST("/teams", a.respond(201, a.createTeam))
-	g.GET("/teams/:id", a.respond(200, a.readTeam))
-	g.PATCH("/teams/:id", a.respond(200, a.editTeam))
+	g.GET("/me/team", a.respond(200, signedIn, a.currentTeam))
+	g.GET("/teams", a.respond(200, signedIn, a.listTeams))
+	g.POST("/teams", a.respond(201, signedIn, a.createTeam))
+	g.GET("/teams/:id", a.respond(200, a.requirePermission(biziam.ResourceTeam, biziam.ReadProject), a.readTeam))
+	g.PATCH("/teams/:id", a.respond(200, a.requirePermission(biziam.ResourceTeam, biziam.ManageProject), a.editTeam))
 }
 
 // currentTeam answers the working team of the caller. Having no current team is a normal answer,
@@ -101,26 +101,4 @@ func (a *API) editTeam(c *gin.Context) (any, error) {
 		return nil, err
 	}
 	return teamView(team), nil
-}
-
-// authorizeTeams declares the entry policy of the migrated team routes: the current team, the list
-// and creation need only a signed-in identity, while reading one team needs project reading and
-// editing it needs project management, both decided from one membership snapshot per request.
-func (a *API) authorizeTeams(c *gin.Context) (bool, error) {
-	route := c.Request.Method + " " + c.FullPath()
-	switch route {
-	case "GET /api/me/team", "GET /api/teams", "POST /api/teams":
-		return true, nil
-	case "GET /api/teams/:id", "PATCH /api/teams/:id":
-		permission := biziam.ReadProject
-		if c.Request.Method == "PATCH" {
-			permission = biziam.ManageProject
-		}
-		scope, err := a.Access.Resolve(c.Request.Context(), biziam.Resource{Kind: biziam.ResourceTeam, ID: requestID(c.Param("id"))})
-		if err != nil {
-			return true, err
-		}
-		return true, a.Access.Authorize(c.Request.Context(), serverActor(c), scope, permission)
-	}
-	return false, nil
 }

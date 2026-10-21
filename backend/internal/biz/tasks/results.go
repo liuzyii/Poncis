@@ -10,7 +10,7 @@ import (
 // ResultAvailability only probes disposable output. Durable task state and
 // resource eligibility have already been established by the repository.
 type ResultAvailability interface {
-	AvailableMany(context.Context, []int64, int64) (map[int64]bool, error)
+	AvailableMany(context.Context, []Metadata) (map[int64]bool, error)
 }
 
 type ResultSource struct {
@@ -38,7 +38,7 @@ func (s *Service) attachResultAvailability(ctx context.Context, access Access, d
 	// A shared artifact has its own ordinary permission and lifecycle checks.
 	// Only model proposals are private, short-lived results owned by the initiator.
 	for _, kind := range []string{KindAnalysis, KindPrefill, KindTerms} {
-		ids := make([]int64, 0, len(detail.Items))
+		identities := make([]Metadata, 0, len(detail.Items))
 		for i := range detail.Items {
 			item := &detail.Items[i]
 			if item.Kind != kind || !item.Available {
@@ -48,15 +48,15 @@ func (s *Service) attachResultAvailability(ctx context.Context, access Access, d
 				item.Available = false
 				continue
 			}
-			ids = append(ids, item.TaskID)
+			identities = append(identities, Metadata{ID: item.TaskID, Kind: item.Kind, ProjectID: item.ProjectID, InitiatedBy: detail.Group.InitiatedBy, QueuedAt: item.QueuedAt})
 		}
-		if len(ids) == 0 {
+		if len(identities) == 0 {
 			continue
 		}
 		available := map[int64]bool{}
 		if source := s.results[kind]; source != nil {
 			var err error
-			available, err = source.AvailableMany(ctx, ids, access.Actor.ID)
+			available, err = source.AvailableMany(ctx, identities)
 			if err != nil {
 				message := "Task result service unavailable"
 				if kind == KindTerms {

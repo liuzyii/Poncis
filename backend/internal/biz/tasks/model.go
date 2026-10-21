@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"poncis/backend/internal/biz"
+	"poncis/backend/internal/biz/iam"
 )
 
 // Task kinds and lifecycle states are one shared vocabulary. Persistence, HTTP filters and
@@ -102,6 +103,12 @@ type Access struct {
 	TeamID   int64
 	Projects map[int64]Permissions
 }
+
+// AccessFacts contains stored membership facts. Effective capabilities are derived by the service.
+type AccessFacts struct {
+	Team     iam.Grant
+	Projects map[int64]iam.Grant
+}
 type Permissions struct{ Read, Source, Translation, Prefill, Manage, Export bool }
 type Filter struct {
 	TeamID, ProjectSetID, ProjectID, PageID, After int64
@@ -120,10 +127,19 @@ type Detail struct {
 	NextCursor string `json:"next_cursor,omitempty"`
 }
 
+// RetrySelection freezes command candidates without using the detail page or cursor.
+// The concrete retry command still locks and validates every selected receipt.
+type RetrySelection struct {
+	Group   Group
+	TaskIDs []int64
+	Skipped int
+}
+
 type Repository interface {
-	Capabilities(context.Context, biz.Actor, int64) (Access, error)
+	AccessFacts(context.Context, int64, int64) (AccessFacts, error)
 	List(context.Context, Access, Filter) (Page, error)
 	Detail(context.Context, Access, int64, Filter) (Detail, error)
+	RetryCandidates(context.Context, Access, int64) (RetrySelection, error)
 	Scope(context.Context, int64) (GroupScope, error)
 	CancelGroup(context.Context, Access, int64) error
 	DeleteGroup(context.Context, Access, int64) error

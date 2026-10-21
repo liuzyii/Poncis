@@ -46,7 +46,7 @@ func TestOriginalEditsDistinguishTextMarkersAndStructure(t *testing.T) {
 // A text page has exactly one derived classification; blank raw values are valid separators and
 // stay stored as written. No client input and no ignored state exists.
 func TestTextPageRequirementIsDerived(t *testing.T) {
-	for _, raw := range []string{" ", "\t\n", "\u00a0", "\u3000", "\u2003\r\n"} {
+	for _, raw := range []string{"", " ", "\t\n", "\u00a0", "\u3000", "\u2003\r\n"} {
 		p := originalPage()
 		p.Kind = "text"
 		gap, err := p.Apply(SourcePatch{Raw: pointer(raw)})
@@ -64,20 +64,6 @@ func TestTextPageRequirementIsDerived(t *testing.T) {
 	blank, err := image.Apply(SourcePatch{Raw: pointer("  ")})
 	if err != nil || blank.Requirement != "required" {
 		t.Fatalf("image line requirement is not always required: %+v %v", blank, err)
-	}
-}
-
-func TestDerivedRequirementUsesUnicodeWhitespace(t *testing.T) {
-	for _, raw := range []string{"", " \t\r\n", "\u00a0\u3000"} {
-		if got := DerivedRequirement("text", raw); got != "separator" {
-			t.Fatalf("text %q: %s", raw, got)
-		}
-		if got := DerivedRequirement("image", raw); got != "required" {
-			t.Fatalf("image %q: %s", raw, got)
-		}
-	}
-	if got := DerivedRequirement("text", " 原文 "); got != "required" {
-		t.Fatalf("non-blank text line: %s", got)
 	}
 }
 

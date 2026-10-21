@@ -97,70 +97,44 @@ func exportDTO(value delivery.ExportTask) exportResponse {
 }
 
 func (a *API) registerDeliveryDomain(g *gin.RouterGroup) {
-	g.POST("/projects/:id/assets", a.respond(201, a.uploadAsset))
-	g.GET("/assets/:id/access", a.respond(200, a.assetSignedAccess))
-	g.PATCH("/assets/:id/access", a.respond(200, a.editAssetAccess))
-	g.POST("/projects/:id/exports", a.respond(202, a.createExport))
-	g.GET("/projects/:id/exports", a.respond(200, a.listExports))
-	g.POST("/exports/:id/cancel", a.respond(200, a.cancelExport))
-	g.POST("/exports/:id/retry", a.respond(202, a.retryExport))
-	g.DELETE("/exports/:id", a.respond(204, a.removeExport))
+	g.POST("/projects/:id/assets", a.respond(201, a.requirePermission(iam.ResourceProject, iam.EditPage), a.uploadAsset))
+	g.GET("/assets/:id/access", a.respond(200, a.authorizeAsset(iam.ReadPage), a.assetSignedAccess))
+	g.PATCH("/assets/:id/access", a.respond(200, a.authorizeAsset(iam.ManageProject), a.editAssetAccess))
+	g.POST("/projects/:id/exports", a.respond(202, a.requirePermission(iam.ResourceProject, iam.Export), a.createExport))
+	g.GET("/projects/:id/exports", a.respond(200, a.requirePermission(iam.ResourceProject, iam.ReadPage), a.listExports))
+	g.POST("/exports/:id/cancel", a.respond(200, a.authorizeExport, a.cancelExport))
+	g.POST("/exports/:id/retry", a.respond(202, a.authorizeExport, a.retryExport))
+	g.DELETE("/exports/:id", a.respond(204, a.authorizeExport, a.removeExport))
 }
 
-// authorizeDeliveryDomain declares the entry policy of the delivery routes. Every route names
-// its real resource: an asset belongs to exactly one project, and an export names its own
-// chapter, so the project is resolved before the shared capability check runs.
-func (a *API) authorizeDeliveryDomain(c *gin.Context) (bool, error) {
-	route := c.Request.Method + " " + c.FullPath()
-	ctx := c.Request.Context()
-	actor := serverActor(c)
-	resource := iam.Resource{}
-	permission := ""
-	asset := false
-	export := false
-	switch route {
-	case "POST /api/projects/:id/assets":
-		resource, permission = iam.Resource{Kind: iam.ResourceProject, ID: requestID(c.Param("id"))}, iam.EditPage
-	case "POST /api/projects/:id/exports":
-		resource, permission = iam.Resource{Kind: iam.ResourceProject, ID: requestID(c.Param("id"))}, iam.Export
-	case "GET /api/projects/:id/exports":
-		resource, permission = iam.Resource{Kind: iam.ResourceProject, ID: requestID(c.Param("id"))}, iam.ReadPage
-	case "GET /api/assets/:id/access":
-		asset, permission = true, iam.ReadPage
-	case "PATCH /api/assets/:id/access":
-		asset, permission = true, iam.ManageProject
-	case "POST /api/exports/:id/cancel", "POST /api/exports/:id/retry", "DELETE /api/exports/:id":
-		export, permission = true, iam.Export
-	default:
-		return false, nil
-	}
-	if export {
-		record, err := a.DeliveryExports.Get(ctx, requestID(c.Param("id")))
+func (a *API) authorizeAsset(permission string) authorization {
+	return func(c *gin.Context) error {
+		value, err := a.DeliveryAssets.Get(c.Request.Context(), requestID(c.Param("id")))
 		if err != nil {
-			return true, err
+			return err
 		}
-		scope, err := a.Access.Resolve(ctx, iam.Resource{Kind: iam.ResourceProject, ID: record.Task.ProjectID})
+		scope, err := a.Access.Resolve(c.Request.Context(), iam.Resource{Kind: iam.ResourceProject, ID: value.ProjectID})
 		if err != nil {
-			return true, err
+			return err
 		}
-		if err = a.Access.Authorize(ctx, actor, scope, permission); err != nil {
-			return true, err
-		}
-		c.Set("deliveryExport", record)
-		return true, nil
+		return a.Access.Authorize(c.Request.Context(), serverActor(c), scope, permission)
 	}
-	if asset {
-		value, err := a.DeliveryAssets.Get(ctx, requestID(c.Param("id")))
-		if err != nil {
-			return true, err
-		}
-		resource = iam.Resource{Kind: iam.ResourceProject, ID: value.ProjectID}
-	}
-	scope, err := a.Access.Resolve(ctx, resource)
+}
+
+func (a *API) authorizeExport(c *gin.Context) error {
+	record, err := a.DeliveryExports.Get(c.Request.Context(), requestID(c.Param("id")))
 	if err != nil {
-		return true, err
+		return err
 	}
-	return true, a.Access.Authorize(ctx, actor, scope, permission)
+	scope, err := a.Access.Resolve(c.Request.Context(), iam.Resource{Kind: iam.ResourceProject, ID: record.Task.ProjectID})
+	if err != nil {
+		return err
+	}
+	if err = a.Access.Authorize(c.Request.Context(), serverActor(c), scope, iam.Export); err != nil {
+		return err
+	}
+	c.Set("deliveryExport", record)
+	return nil
 }
 
 // uploadAsset streams one multipart upload into a temporary file, hashes it, reads its real content

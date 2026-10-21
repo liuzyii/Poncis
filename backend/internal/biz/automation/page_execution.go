@@ -87,7 +87,7 @@ func executePage[T executionReceipt](ctx context.Context, repository Repository,
 		return pageOutcome[T]{}, recordExecutionFailure(ctx, kind, id, phase, cause, flow.Fail)
 	}
 	var captured T
-	err = repository.Within(ctx, call.Metadata().InitiatedBy, func(w Writer) error {
+	err = repository.Within(ctx, func(w Writer) error {
 		captured, err = flow.Capture(ctx, w, call)
 		return err
 	})
@@ -104,7 +104,7 @@ func executePage[T executionReceipt](ctx context.Context, repository Repository,
 	}
 	receipt, cancel := taskReceiptContext(ctx)
 	defer cancel()
-	err = repository.Within(receipt, call.Metadata().InitiatedBy, func(w Writer) error {
+	err = repository.Within(receipt, func(w Writer) error {
 		out.task, out.completed, err = flow.Complete(receipt, w, captured, answer.result)
 		if err != nil {
 			return err

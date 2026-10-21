@@ -27,7 +27,6 @@ func (s *Service) RestoreProof(ctx context.Context, actor biz.Actor, in RestoreP
 		return Proof{}, &biz.Error{Code: biz.CodeInvalid, Message: "source id and record id are required"}
 	}
 	var stored Proof
-	byline := actor.ID
 	err := s.repository.Within(ctx, actor.ID, func(w Writer) error {
 		record, err := w.ProofRecord(ctx, in.SourceID, in.RecordID)
 		if err != nil {
@@ -37,15 +36,11 @@ func (s *Service) RestoreProof(ctx context.Context, actor biz.Actor, in RestoreP
 		if err != nil {
 			return err
 		}
-		if err = pair.Source.Writable(); err != nil {
+		next, err := pair.Save(actor, record.Content)
+		if err != nil {
 			return err
 		}
-		stored, err = w.StoreProof(ctx, Proof{
-			ProjectID: pair.Source.ProjectID,
-			SourceID:  pair.Source.ID,
-			Content:   record.Content,
-			CreatedBy: &byline,
-		})
+		stored, err = w.StoreProof(ctx, next)
 		return err
 	})
 	if err != nil {

@@ -3,10 +3,39 @@ package tasks
 import (
 	"context"
 	"errors"
-	"fmt"
 	"poncis/backend/internal/biz"
+	"poncis/backend/internal/biz/iam"
 	"testing"
 )
+
+type accessRepository struct {
+	Repository
+	facts AccessFacts
+}
+
+func (r *accessRepository) AccessFacts(context.Context, int64, int64) (AccessFacts, error) {
+	return r.facts, nil
+}
+
+func TestTaskAccessUsesMembershipFactsAndPreservesRevocation(t *testing.T) {
+	repo := &accessRepository{facts: AccessFacts{
+		Team:     iam.Grant{Exists: true, Active: true, Permissions: []string{iam.ReadProject, iam.ReadPage, iam.EditSource}},
+		Projects: map[int64]iam.Grant{1: {}, 2: {Exists: true, Active: false}},
+	}}
+	service, _ := NewService(repo, &changeController{})
+	access, err := service.Capabilities(context.Background(), biz.Actor{ID: 7}, 9)
+	if err != nil || !access.Projects[1].Read || !access.Projects[1].Source || access.Projects[2].Read {
+		t.Fatal("team inheritance or revoked project override changed", access, err)
+	}
+	repo.facts.Team.Active = false
+	if _, err = service.Capabilities(context.Background(), biz.Actor{ID: 7}, 9); err == nil {
+		t.Fatal("revoked team membership still granted task access")
+	}
+	access, err = service.Capabilities(context.Background(), biz.Actor{ID: 8, Admin: true}, 9)
+	if err != nil || !access.Projects[2].Read || !access.Projects[2].Export {
+		t.Fatal("administrator did not receive project capabilities", access, err)
+	}
+}
 
 type changeRepository struct {
 	Repository
@@ -16,26 +45,28 @@ type changeRepository struct {
 	group   Group
 }
 
-func (r *changeRepository) Detail(_ context.Context, _ Access, _ int64, f Filter) (Detail, error) {
+func (r *changeRepository) RetryCandidates(context.Context, Access, int64) (RetrySelection, error) {
 	r.read++
-	if r.mutated && r.read < 3 {
-		return Detail{}, fmt.Errorf("batch mutated before target snapshot was complete")
+	if r.mutated {
+		return RetrySelection{}, errors.New("batch mutated before target snapshot was complete")
 	}
-	if r.read == 1 {
-		value := r.group
-		if value.Kind == "" {
-			value = Group{Kind: "analysis", Status: "failed", CanRetry: true}
+	value := r.group
+	if value.Kind == "" {
+		value = Group{Kind: "analysis", Status: "failed", CanRetry: true}
+	}
+	selection := RetrySelection{Group: value}
+	for _, item := range r.items {
+		if item.CanRetry {
+			selection.TaskIDs = append(selection.TaskIDs, item.TaskID)
+		} else {
+			selection.Skipped++
 		}
-		return Detail{Group: value, Items: r.items[:1], NextCursor: "1"}, nil
 	}
-	if r.read == 2 {
-		value := r.group
-		if value.Kind == "" {
-			value = Group{Kind: "analysis", Status: "failed", CanRetry: true}
-		}
-		return Detail{Group: value, Items: r.items[1:]}, nil
-	}
-	return Detail{Group: Group{Status: "queued"}}, nil
+	return selection, nil
+}
+
+func (*changeRepository) Detail(context.Context, Access, int64, Filter) (Detail, error) {
+	return Detail{}, errors.New("display detail must not supply retry candidates")
 }
 
 type changeController struct {
@@ -50,24 +81,15 @@ func (c *changeController) RetryBatch(_ context.Context, _ biz.Actor, _ Record, 
 	return 99, nil
 }
 
-func TestBatchRetryDoesNotRequireClientIdempotencyKey(t *testing.T) {
-	for _, kind := range []string{"prefill", "analysis", "terms", "export"} {
-		repo := &changeRepository{group: Group{Kind: kind, Scope: "project", CanRetry: true}, items: []Item{{Target: Target{TaskID: 1}, Kind: kind, Status: "failed", CanRetry: true}}}
-		control := &changeController{repo: repo}
-		service, _ := NewService(repo, control)
-		result, err := service.Change(context.Background(), Access{}, 1, true)
-		if err != nil || result.Changed != 1 {
-			t.Fatal("retry without a client key rejected", kind, result, err)
-		}
-	}
-}
-
 func TestBatchRetryFreezesEveryPageAndKeepsSuccessfulResults(t *testing.T) {
 	repo := &changeRepository{items: []Item{{Target: Target{TaskID: 1}, Kind: "analysis", CanRetry: true}, {Target: Target{TaskID: 2}, Kind: "analysis", Status: "succeeded"}, {Target: Target{TaskID: 3}, Kind: "analysis", CanRetry: true}}}
+	for id := int64(4); id <= 1001; id++ {
+		repo.items = append(repo.items, Item{Target: Target{TaskID: id}, Kind: "analysis", Status: "succeeded"})
+	}
 	control := &changeController{repo: repo}
 	service, _ := NewService(repo, control)
 	result, err := service.Change(context.Background(), Access{}, 1, true)
-	if err != nil || result.Changed != 2 || result.Skipped != 1 || len(control.ids) != 2 || control.ids[0] != 1 || control.ids[1] != 3 || result.Group.Status != "failed" || result.GroupID != 99 {
+	if err != nil || repo.read != 1 || result.Changed != 2 || result.Skipped != 999 || len(control.ids) != 2 || control.ids[0] != 1 || control.ids[1] != 3 || result.Group.Status != "failed" || result.GroupID != 99 {
 		t.Fatal("batch did not preserve its frozen retry scope", result, control.ids, err)
 	}
 }

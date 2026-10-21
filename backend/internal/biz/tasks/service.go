@@ -3,9 +3,10 @@ package tasks
 import (
 	"context"
 	"errors"
-	"strconv"
+	"slices"
 
 	"poncis/backend/internal/biz"
+	"poncis/backend/internal/biz/iam"
 )
 
 type Controller interface {
@@ -29,7 +30,28 @@ func NewService(repo Repository, control Controller, sources ...ResultSource) (*
 	return &Service{repo: repo, control: control, results: results}, nil
 }
 func (s *Service) Capabilities(ctx context.Context, actor biz.Actor, teamID int64) (Access, error) {
-	return s.repo.Capabilities(ctx, actor, teamID)
+	facts, err := s.repo.AccessFacts(ctx, actor.ID, teamID)
+	if err != nil {
+		return Access{}, err
+	}
+	if !actor.Admin && (!facts.Team.Exists || !facts.Team.Active) {
+		return Access{}, &biz.Error{Code: biz.CodeForbidden, Message: "Permission denied"}
+	}
+	access := Access{Actor: actor, TeamID: teamID, Projects: make(map[int64]Permissions, len(facts.Projects))}
+	for projectID, direct := range facts.Projects {
+		permissions := iam.DefaultPermissions("project")
+		if !actor.Admin {
+			grants := iam.GrantSnapshot{Team: facts.Team, Direct: direct}
+			permissions, _ = grants.Permissions(iam.Scope{Kind: "project", ID: projectID})
+		}
+		access.Projects[projectID] = Permissions{
+			Read:   slices.Contains(permissions, iam.ReadProject) && slices.Contains(permissions, iam.ReadPage),
+			Source: slices.Contains(permissions, iam.EditSource), Translation: slices.Contains(permissions, iam.EditTranslation),
+			Prefill: slices.Contains(permissions, iam.Prefill), Manage: slices.Contains(permissions, iam.ManageProject),
+			Export: slices.Contains(permissions, iam.Export),
+		}
+	}
+	return access, nil
 }
 func (s *Service) Scope(ctx context.Context, id int64) (GroupScope, error) {
 	return s.repo.Scope(ctx, id)
@@ -55,21 +77,18 @@ type ChangeResult struct {
 	Skipped int   `json:"skipped"`
 }
 
-// Change freezes the concrete target list before acting. A state change never
-// shifts subsequent pages, and successful work is never selected for a retry.
+// Change freezes the complete retry target list before acting. Successful work
+// is never selected, and the command does not depend on detail pagination.
 func (s *Service) Change(ctx context.Context, access Access, id int64, retry bool) (ChangeResult, error) {
 	out := ChangeResult{}
-	detail, err := s.repo.Detail(ctx, access, id, Filter{Limit: 500})
-	if err != nil {
-		return out, err
-	}
-	if retry && detail.Group.DirectRetry {
-		return out, &biz.Error{Code: biz.CodeInvalid, Message: "Retry a page through its task endpoint to receive its result"}
-	}
-	if (retry && !detail.Group.CanRetry) || (!retry && !detail.Group.CanCancel) {
-		return out, &biz.Error{Code: biz.CodeForbidden, Message: "Task action is not permitted"}
-	}
 	if !retry {
+		detail, err := s.repo.Detail(ctx, access, id, Filter{Limit: 1})
+		if err != nil {
+			return out, err
+		}
+		if !detail.Group.CanCancel {
+			return out, &biz.Error{Code: biz.CodeForbidden, Message: "Task action is not permitted"}
+		}
 		if err = s.repo.CancelGroup(ctx, access, id); err != nil {
 			return out, err
 		}
@@ -77,27 +96,18 @@ func (s *Service) Change(ctx context.Context, access Access, id int64, retry boo
 		out.Group, out.Changed = latest.Group, detail.Group.Counts.Queued+detail.Group.Counts.Running
 		return out, err
 	}
-	parent := detail.Group
-	items := append([]Item{}, detail.Items...)
-	for detail.NextCursor != "" {
-		after, parseErr := strconv.ParseInt(detail.NextCursor, 10, 64)
-		if parseErr != nil || after <= 0 {
-			return out, &biz.Error{Code: biz.CodeInvalid, Message: "Invalid task detail cursor"}
-		}
-		detail, err = s.repo.Detail(ctx, access, id, Filter{Limit: 500, After: after})
-		if err != nil {
-			return out, err
-		}
-		items = append(items, detail.Items...)
+	selection, err := s.repo.RetryCandidates(ctx, access, id)
+	if err != nil {
+		return out, err
 	}
-	ids := []int64{}
-	for _, item := range items {
-		if item.CanRetry {
-			ids = append(ids, item.TaskID)
-		} else {
-			out.Skipped++
-		}
+	parent, ids := selection.Group, selection.TaskIDs
+	if parent.DirectRetry {
+		return out, &biz.Error{Code: biz.CodeInvalid, Message: "Retry a page through its task endpoint to receive its result"}
 	}
+	if !parent.CanRetry {
+		return out, &biz.Error{Code: biz.CodeForbidden, Message: "Task action is not permitted"}
+	}
+	out.Skipped = selection.Skipped
 	out.GroupID, err = s.control.RetryBatch(ctx, access.Actor, Record{Kind: parent.Kind, Scope: parent.Scope, Mode: parent.Mode, ProjectSetID: parent.ProjectSetID, ProjectID: parent.ProjectID, PageID: parent.PageID, ActorID: access.Actor.ID}, ids)
 	if err != nil {
 		return out, err

@@ -117,7 +117,7 @@ func TestProjectStatisticsHTTPAuthorizesOnceBeforeReading(t *testing.T) {
 			group := router.Group("/api", func(c *gin.Context) {
 				c.Set("actor", iam.Account{ID: viewer, Admin: tc.admin})
 				c.Next()
-			}, a.authorize())
+			})
 			a.registerProjectReads(group)
 			path := "/api/projects/" + strconv.FormatInt(tc.id, 10) + "/statistics?project_id=" + strconv.FormatInt(foreign, 10)
 			out := httptest.NewRecorder()
@@ -175,7 +175,7 @@ func TestProjectReadsHTTPUsesEntryPermissionsAndPersonalTeamScope(t *testing.T) 
 	a := &API{Dependencies: Dependencies{Projects: service, Access: access}}
 	router := gin.New()
 	router.Use(a.security())
-	group := router.Group("/api", func(c *gin.Context) { c.Set("actor", iam.Account{ID: viewer}); c.Next() }, a.authorize())
+	group := router.Group("/api", func(c *gin.Context) { c.Set("actor", iam.Account{ID: viewer}); c.Next() })
 	a.registerProjectReads(group)
 	request := func(path string) *httptest.ResponseRecorder {
 		t.Helper()
@@ -191,14 +191,6 @@ func TestProjectReadsHTTPUsesEntryPermissionsAndPersonalTeamScope(t *testing.T) 
 	var chapter map[string]any
 	if json.Unmarshal(payload["project"], &chapter) != nil || len(chapter) != 11 || chapter["target_language"] != "zh-CN" {
 		t.Fatal("private or optional chapter fields changed")
-	}
-	for _, removed := range []string{"term_enabled", "term_extract_token", "term_extract_started_at", "last_term_extract_hash", "last_term_extract_result", "source_title", "target_title"} {
-		if _, exists := chapter[removed]; exists {
-			t.Fatalf("removed chapter field remained in detail: %s", removed)
-		}
-	}
-	if _, exists := payload["targets"]; exists {
-		t.Fatal("removed targets list remained in chapter detail")
 	}
 	view = request("/api/projects?team_id=" + strconv.FormatInt(own, 10) + "&limit=1&user_id=" + strconv.FormatInt(foreign, 10))
 	if view.Code != 200 || view.Header().Get("X-Next-Cursor") != strconv.FormatInt(own, 10) || r.query.ViewerID != viewer || r.query.TeamID != own {

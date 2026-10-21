@@ -43,7 +43,6 @@ type SaveWriter interface {
 	SourceWriter
 	SourceCreator
 	CurrentWriter
-	PageSources(context.Context, int64) ([]Source, error)
 }
 type SaveRepository interface {
 	// Every affected page and entry commits in the same transaction.
@@ -58,8 +57,10 @@ func (s *Service) Save(ctx context.Context, actor biz.Actor, in SaveCommand) (Sa
 	in.Pages = append([]PageEdits{}, in.Pages...)
 	sort.Slice(in.Pages, func(i, j int) bool { return in.Pages[i].PageID < in.Pages[j].PageID })
 	return s.repository.WithinSave(ctx, actor.ID, in, func(w SaveWriter) (SaveResult, error) {
-		seenPages, seenSources, seenKeys := map[int64]bool{}, map[int64]bool{}, map[string]bool{}
+		seenPages, seenKeys := map[int64]bool{}, map[string]bool{}
 		states := make(map[int64]PageState, len(in.Pages))
+		// Each locked original is edited at most once in this command.
+		sources := make(map[int64]SourcePage)
 		// Validate identities and writability for the complete click before writing.
 		for _, page := range in.Pages {
 			if page.PageID <= 0 || seenPages[page.PageID] || len(page.Entries) == 0 {
@@ -88,10 +89,9 @@ func (s *Service) Save(ctx context.Context, actor biz.Actor, in SaveCommand) (Sa
 					seenKeys[entry.ClientKey] = true
 					continue
 				}
-				if entry.SourceID < 0 || seenSources[entry.SourceID] {
+				if _, seen := sources[entry.SourceID]; entry.SourceID < 0 || seen {
 					return SaveResult{}, invalidSave()
 				}
-				seenSources[entry.SourceID] = true
 				current, err := w.LoadSource(ctx, entry.SourceID)
 				if err != nil {
 					return SaveResult{}, err
@@ -102,9 +102,7 @@ func (s *Service) Save(ctx context.Context, actor biz.Actor, in SaveCommand) (Sa
 				if err = current.Writable(); err != nil {
 					return SaveResult{}, err
 				}
-				if edit := entry.Proof; edit != nil && len([]rune(edit.Content)) > MaxBodyCharacters {
-					return SaveResult{}, invalidSave()
-				}
+				sources[entry.SourceID] = current
 			}
 		}
 		out := SaveResult{Pages: []SavedPage{}}
@@ -143,15 +141,16 @@ func (s *Service) Save(ctx context.Context, actor biz.Actor, in SaveCommand) (Sa
 						return SaveResult{}, err
 					}
 				} else if entry.Source != nil {
-					loaded, err := w.LoadSource(ctx, id)
-					if err != nil {
-						return SaveResult{}, err
-					}
+					loaded := sources[id]
 					patch := *entry.Source
 					patch.Order = nil
 					patch, changed := changedSourcePatch(loaded.Source, patch)
 					if changed {
-						if _, err = EditSource(ctx, w, EditSourceCommand{ID: id, Patch: patch}); err != nil {
+						next, err := loaded.Apply(patch)
+						if err != nil {
+							return SaveResult{}, err
+						}
+						if _, err = w.StoreSource(ctx, next); err != nil {
 							return SaveResult{}, err
 						}
 					}
@@ -188,13 +187,11 @@ func (s *Service) Save(ctx context.Context, actor biz.Actor, in SaveCommand) (Sa
 					// An unchanged proofreading text keeps its existing record; a real change
 					// appends a new record rather than reusing the current identity.
 					if !pair.Exists || pair.Current.Content != edit.Content {
-						byline := actor.ID
-						value, err = w.StoreProof(ctx, Proof{
-							ProjectID: pair.Source.ProjectID,
-							SourceID:  pair.Source.ID,
-							Content:   edit.Content,
-							CreatedBy: &byline,
-						})
+						next, err := pair.Save(actor, edit.Content)
+						if err != nil {
+							return SaveResult{}, err
+						}
+						value, err = w.StoreProof(ctx, next)
 						if err != nil {
 							return SaveResult{}, err
 						}
@@ -242,10 +239,7 @@ func changedSourcePatch(current Source, patch SourcePatch) (SourcePatch, bool) {
 	if sameSavePointer(patch.PositionType, current.PositionType) {
 		patch.PositionType = nil
 	}
-	if patch.Order != nil && *patch.Order == current.Order {
-		patch.Order = nil
-	}
-	return patch, patch.Raw != nil || patch.X != nil || patch.Y != nil || patch.ClearPosition || patch.PositionType != nil || patch.Order != nil
+	return patch, patch.Raw != nil || patch.X != nil || patch.Y != nil || patch.ClearPosition || patch.PositionType != nil
 }
 
 func sameSavePointer[T comparable](first, second *T) bool {

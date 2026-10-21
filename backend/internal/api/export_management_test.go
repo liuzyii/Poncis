@@ -33,20 +33,19 @@ type exportAPIRepository struct {
 	tasks.Repository
 	delivery.ExportRepository
 	delivery.AssetRepository
-	record        delivery.ExportRecord
-	asset         delivery.Asset
-	query         delivery.ExportListQuery
-	page          biz.PageResult[delivery.ExportListItem]
-	listCalls     int
-	transactions  int
-	actorID       int64
-	input         delivery.ExportInput
-	projectID     int64
-	queued        int
-	removed       int
-	retries       int
-	retrySnapshot delivery.Snapshot
-	locked        []string
+	record       delivery.ExportRecord
+	asset        delivery.Asset
+	query        delivery.ExportListQuery
+	page         biz.PageResult[delivery.ExportListItem]
+	listCalls    int
+	transactions int
+	actorID      int64
+	input        delivery.ExportInput
+	projectID    int64
+	queued       int
+	removed      int
+	retries      int
+	retryOutput  delivery.ObjectRef
 }
 
 func (r *exportAPIRepository) Export(context.Context, int64) (delivery.ExportRecord, error) {
@@ -95,19 +94,13 @@ func (w *exportAPIWriter) RecordWorkRun(context.Context, tasks.Record) (int64, e
 	return 1, nil
 }
 
-func (w *exportAPIWriter) Freeze(_ context.Context, projectID int64, _ delivery.ExportInput) (delivery.Snapshot, error) {
+func (w *exportAPIWriter) CreateExport(_ context.Context, projectID, actorID int64, input delivery.ExportInput, output delivery.ObjectRef) (delivery.ExportTask, error) {
 	w.repo.projectID = projectID
-	return delivery.Snapshot{
-		Project: delivery.SnapshotProject{ID: projectID, Name: "current chapter"},
-		Pages:   []delivery.ExportPage{{Path: "current.png"}},
-	}, nil
-}
-func (w *exportAPIWriter) CreateExport(_ context.Context, projectID, actorID int64, input delivery.ExportInput, snapshot delivery.Snapshot) (delivery.ExportTask, error) {
 	w.repo.input = input
 	w.repo.record = delivery.ExportRecord{Task: delivery.ExportTask{Base: tasks.Base{ID: exportAPITaskID, ProjectID: projectID, InitiatedBy: actorID, Status: "queued"},
 		ScopePageID: input.ScopePageID,
 		Mode:        input.Mode,
-		Format:      input.Format}, Snapshot: snapshot}
+		Format:      input.Format}, Output: output}
 	return w.repo.record.Task, nil
 }
 func (w *exportAPIWriter) EnqueueExport(context.Context, int64) error {
@@ -115,17 +108,10 @@ func (w *exportAPIWriter) EnqueueExport(context.Context, int64) error {
 	return nil
 }
 func (w *exportAPIWriter) LockProject(context.Context, int64) error {
-	w.repo.locked = append(w.repo.locked, "project")
 	return nil
 }
 func (w *exportAPIWriter) LockExport(context.Context, int64) (delivery.ExportRecord, error) {
-	w.repo.locked = append(w.repo.locked, "export")
 	return w.repo.record, nil
-}
-func (w *exportAPIWriter) RemoveExportArtifact(context.Context, delivery.ExportTask) error {
-	w.repo.removed++
-	w.repo.asset.Status = "archived"
-	return nil
 }
 
 type exportAPIAccess struct {
@@ -183,18 +169,15 @@ func newExportAPI(t *testing.T, actor iam.Account, permission string) (*gin.Engi
 	a := &API{Dependencies: Dependencies{DeliveryAssets: assets, DeliveryExports: exports, Tasks: mustExportTaskService(t, repo), Access: access}}
 	router := gin.New()
 	router.Use(a.security())
-	group := router.Group("/api", func(c *gin.Context) { c.Set("actor", actor) }, a.authorize())
+	group := router.Group("/api", func(c *gin.Context) { c.Set("actor", actor) })
 	a.registerDeliveryDomain(group)
 	return router, repo, grants, store
 }
 
-func exportAPICall(router *gin.Engine, method, path, body, key string) *httptest.ResponseRecorder {
+func exportAPICall(router *gin.Engine, method, path, body string) *httptest.ResponseRecorder {
 	request := httptest.NewRequest(method, path, strings.NewReader(body))
 	if body != "" {
 		request.Header.Set("Content-Type", "application/json")
-	}
-	if key != "" {
-		request.Header.Set("Idempotency-Key", key)
 	}
 	out := httptest.NewRecorder()
 	router.ServeHTTP(out, request)
@@ -210,7 +193,7 @@ func TestExportListPublishesSharedRowsAndPagination(t *testing.T) {
 				{Task: repo.record.Task, ProjectName: "作品", ProjectSetName: "项目集", CreatedByName: "其他成员", ArtifactName: new("作品.zip"), SizeBytes: new(int64(2048)), Available: true},
 			}, NextCursor: exportAPITaskID}
 			repo.page.Items[0].Task.InitiatedBy = 52
-			out := exportAPICall(router, "GET", "/api/projects/31/exports?after=9007199254741003&limit=1", "", "")
+			out := exportAPICall(router, "GET", "/api/projects/31/exports?after=9007199254741003&limit=1", "")
 			if out.Code != 200 || out.Header().Get("X-Next-Cursor") != strconv.FormatInt(exportAPITaskID, 10) {
 				t.Fatal(out.Code, out.Header(), out.Body.String())
 			}
@@ -234,7 +217,7 @@ func TestExportListPublishesSharedRowsAndPagination(t *testing.T) {
 		})
 	}
 	router, repo, _, _ := newExportAPI(t, iam.Account{ID: exportAPIActorID}, iam.ReadPage)
-	out := exportAPICall(router, "GET", "/api/projects/31/exports", "", "")
+	out := exportAPICall(router, "GET", "/api/projects/31/exports", "")
 	if out.Code != 200 || strings.TrimSpace(out.Body.String()) != "[]" || out.Header().Get("X-Next-Cursor") != "" || repo.query.Page.Limit != 200 {
 		t.Fatal("empty/final page contract", out.Code, out.Body.String(), repo.query)
 	}
@@ -244,21 +227,21 @@ func TestExportListRejectsInvalidOrAmbiguousParameters(t *testing.T) {
 	for _, query := range []string{"after=0", "after=invalid", "after=9223372036854775808", "after=1&after=2", "limit=0", "limit=501", "limit=x", "limit=1&limit=2"} {
 		t.Run(query, func(t *testing.T) {
 			router, repo, _, _ := newExportAPI(t, iam.Account{ID: exportAPIActorID}, iam.ReadPage)
-			out := exportAPICall(router, "GET", "/api/projects/31/exports?"+query, "", "")
+			out := exportAPICall(router, "GET", "/api/projects/31/exports?"+query, "")
 			if out.Code != 400 || repo.listCalls != 0 {
 				t.Fatal("invalid list parameter reached repository", out.Code, repo.listCalls, out.Body.String())
 			}
 		})
 	}
 	router, repo, access, _ := newExportAPI(t, iam.Account{ID: exportAPIActorID}, iam.Export)
-	out := exportAPICall(router, "GET", "/api/projects/31/exports", "", "")
+	out := exportAPICall(router, "GET", "/api/projects/31/exports", "")
 	if out.Code != 403 || repo.listCalls != 0 || access.grants != 1 {
 		t.Fatal("listing lacks file.read", out.Code, out.Body.String())
 	}
 	for _, id := range []string{"0", "-1", "01", "wrong", "9223372036854775808"} {
 		t.Run("project "+id, func(t *testing.T) {
 			router, repo, access, _ := newExportAPI(t, iam.Account{ID: exportAPIActorID}, iam.ReadPage)
-			out := exportAPICall(router, "GET", "/api/projects/"+id+"/exports", "", "")
+			out := exportAPICall(router, "GET", "/api/projects/"+id+"/exports", "")
 			if out.Code != 400 || repo.listCalls != 0 || access.resolves != 0 {
 				t.Fatal("invalid path project reached authorization/repository", out.Code, repo.listCalls, access.resolves)
 			}
@@ -266,13 +249,9 @@ func TestExportListRejectsInvalidOrAmbiguousParameters(t *testing.T) {
 	}
 }
 
-func TestExportListHasOnlyAProjectEntry(t *testing.T) {
+func TestExportListCannotBeRedirectedToAnotherProject(t *testing.T) {
 	router, repo, access, _ := newExportAPI(t, iam.Account{ID: exportAPIActorID}, iam.ReadPage)
-	out := exportAPICall(router, "GET", "/api/teams/91/exports", "", "")
-	if out.Code != 404 || repo.listCalls != 0 || access.resolves != 0 {
-		t.Fatal("obsolete team export entry remains", out.Code, repo.listCalls, access.resolves)
-	}
-	out = exportAPICall(router, "GET", "/api/projects/31/exports?project_id=32", "", "")
+	out := exportAPICall(router, "GET", "/api/projects/31/exports?project_id=32", "")
 	if out.Code != 200 || repo.query.ProjectID != exportAPIProjectID || access.resource != (iam.Resource{Kind: iam.ResourceProject, ID: exportAPIProjectID}) {
 		t.Fatal("query redirected the project export scope", out.Code, repo.query, access.resource)
 	}
@@ -280,24 +259,23 @@ func TestExportListHasOnlyAProjectEntry(t *testing.T) {
 
 func TestExportCreationUsesServerScopeAndRejectsOldInput(t *testing.T) {
 	for _, tc := range []struct {
-		name, body, key, mode, format string
-		scope                         *int64
-		status                        int
+		name, body, mode, format string
+		scope                    *int64
+		status                   int
 	}{
-		{name: "defaults", body: `{}`, key: "request", mode: "draft", format: "labelplus", status: 202},
-		{name: "zip scope", body: `{"format":"zip","mode":"proofread_only","scope_page_id":"71"}`, key: "request", mode: "proofread_only", format: "zip", scope: new(int64(71)), status: 202},
-		{name: "labelplus", body: `{"format":"labelplus","mode":"draft"}`, key: "request", mode: "draft", format: "labelplus", status: 202},
-		{name: "unknown field", body: `{"created_by":"52"}`, key: "request", status: 400},
-		{name: "invalid format", body: `{"format":"pdf"}`, key: "request", status: 400},
-		{name: "invalid mode", body: `{"mode":"all"}`, key: "request", status: 400},
-		{name: "zero scope", body: `{"scope_page_id":"0"}`, key: "request", status: 400},
-		{name: "numeric scope", body: `{"scope_page_id":71}`, key: "request", status: 400},
-		{name: "null object", body: `null`, key: "request", status: 400},
-		{name: "without client key", body: `{}`, mode: "draft", format: "labelplus", status: 202},
+		{name: "defaults", body: `{}`, mode: "draft", format: "labelplus", status: 202},
+		{name: "zip scope", body: `{"format":"zip","mode":"proofread_only","scope_page_id":"71"}`, mode: "proofread_only", format: "zip", scope: new(int64(71)), status: 202},
+		{name: "labelplus", body: `{"format":"labelplus","mode":"draft"}`, mode: "draft", format: "labelplus", status: 202},
+		{name: "unknown field", body: `{"created_by":"52"}`, status: 400},
+		{name: "invalid format", body: `{"format":"pdf"}`, status: 400},
+		{name: "invalid mode", body: `{"mode":"all"}`, status: 400},
+		{name: "zero scope", body: `{"scope_page_id":"0"}`, status: 400},
+		{name: "numeric scope", body: `{"scope_page_id":71}`, status: 400},
+		{name: "null object", body: `null`, status: 400},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			router, repo, access, _ := newExportAPI(t, iam.Account{ID: exportAPIActorID}, iam.Export)
-			out := exportAPICall(router, "POST", "/api/projects/31/exports", tc.body, tc.key)
+			out := exportAPICall(router, "POST", "/api/projects/31/exports", tc.body)
 			if out.Code != tc.status || access.grants != 1 {
 				t.Fatal(out.Code, access, out.Body.String())
 			}
@@ -319,7 +297,7 @@ func TestExportCreationUsesServerScopeAndRejectsOldInput(t *testing.T) {
 		})
 	}
 	router, repo, _, _ := newExportAPI(t, iam.Account{ID: exportAPIActorID}, iam.ReadPage)
-	out := exportAPICall(router, "POST", "/api/projects/31/exports", `{}`, "request")
+	out := exportAPICall(router, "POST", "/api/projects/31/exports", `{}`)
 	if out.Code != 403 || repo.transactions != 0 {
 		t.Fatal("reader created export", out.Code)
 	}
@@ -344,7 +322,7 @@ func TestExportDeletionUsesCommonTaskRemoval(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			router, repo, access, _ := newExportAPI(t, iam.Account{ID: exportAPIActorID, Admin: tc.admin}, tc.permission)
 			repo.record.Task.Status, repo.record.Task.InitiatedBy = tc.status, tc.owner
-			out := exportAPICall(router, "DELETE", "/api/exports/9007199254741001", "", "")
+			out := exportAPICall(router, "DELETE", "/api/exports/9007199254741001", "")
 			if out.Code != tc.code || (!tc.admin && access.grants != 1) || (tc.admin && access.grants != 0) {
 				t.Fatal(out.Code, access, out.Body.String())
 			}
@@ -358,7 +336,7 @@ func TestExportDeletionUsesCommonTaskRemoval(t *testing.T) {
 				return
 			}
 			if out.Body.Len() != 0 || repo.removed != 1 || repo.actorID != exportAPIActorID {
-				t.Fatal("removal response/transaction", out.Body.String(), repo.locked)
+				t.Fatal("removal response/transaction", out.Body.String(), repo.removed)
 			}
 			if repo.asset.Status != "archived" {
 				t.Fatal("removal lost history or retained artifact", repo.record.Task, repo.asset)
@@ -369,7 +347,7 @@ func TestExportDeletionUsesCommonTaskRemoval(t *testing.T) {
 
 func TestExportReaderDownloadsAnotherMembersArtifact(t *testing.T) {
 	router, repo, access, store := newExportAPI(t, iam.Account{ID: exportAPIActorID}, iam.ReadPage)
-	out := exportAPICall(router, "GET", "/api/assets/9007199254741002/access?variant=download", "", "")
+	out := exportAPICall(router, "GET", "/api/assets/9007199254741002/access?variant=download", "")
 	if out.Code != 200 || access.grants != 1 || store.signed != 1 || store.options.DownloadName != "作品.zip" || store.options.TTL != 15*time.Minute || store.location != repo.asset.Location {
 		t.Fatal("shared artifact download", out.Code, store, out.Body.String())
 	}
@@ -381,15 +359,15 @@ func TestExportReaderDownloadsAnotherMembersArtifact(t *testing.T) {
 		t.Fatal("signed URL protocol", response)
 	}
 	repo.asset.Status = "archived"
-	out = exportAPICall(router, "GET", "/api/assets/9007199254741002/access?variant=download", "", "")
+	out = exportAPICall(router, "GET", "/api/assets/9007199254741002/access?variant=download", "")
 	if out.Code != 503 || store.signed != 1 {
 		t.Fatal("retired artifact still signed", out.Code)
 	}
 }
 
-func (w *exportAPIWriter) RetryExport(_ context.Context, original delivery.ExportRecord, actor int64, snapshot delivery.Snapshot) (delivery.ExportTask, error) {
+func (w *exportAPIWriter) RetryExport(_ context.Context, original delivery.ExportRecord, actor int64, output delivery.ObjectRef) (delivery.ExportTask, error) {
 	w.repo.retries++
-	w.repo.retrySnapshot = snapshot
+	w.repo.retryOutput = output
 	task := original.Task
 	task.ID++
 	task.RetryCount = original.Task.RetryCount + 1
@@ -398,17 +376,18 @@ func (w *exportAPIWriter) RetryExport(_ context.Context, original delivery.Expor
 	task.ArtifactAssetID = nil
 	return task, nil
 }
-func TestExportRetryHTTPReadsCurrentSavedInputAndReturnsNewAttempt(t *testing.T) {
+func TestExportRetryHTTPAdmitsIndependentOperationWithoutReadingContent(t *testing.T) {
 	router, repo, access, store := newExportAPI(t, iam.Account{ID: exportAPIActorID}, iam.Export)
 	repo.record.Task.Status = "failed"
 	repo.record.Task.Format = "zip"
 	repo.record.Task.Mode = "proofread_only"
 	repo.record.Task.ScopePageID = new(int64(71))
 	repo.record.Task.ArtifactAssetID = nil
-	repo.record.Snapshot = delivery.Snapshot{Project: delivery.SnapshotProject{ID: 31, Name: "frozen chapter"}, Pages: []delivery.ExportPage{{Path: "frozen.png"}}, Output: &delivery.ObjectRef{Path: "private-output-of-A"}}
-	out := exportAPICall(router, "POST", "/api/exports/"+strconv.FormatInt(exportAPITaskID, 10)+"/retry", "", "retry-key")
-	if out.Code != 202 || repo.retries != 1 || repo.transactions != 1 || repo.projectID != exportAPIProjectID || repo.record.Task.Status != "failed" || store.signed != 0 {
-		t.Fatal("retry did not re-read saved input or touched storage", out.Code, out.Body.String(), repo)
+	repo.record.Snapshot = delivery.Snapshot{Project: delivery.SnapshotProject{ID: 31, Name: "frozen chapter"}, Pages: []delivery.ExportPage{{Path: "frozen.png"}}}
+	repo.record.Output = delivery.ObjectRef{Path: "private-output-of-A"}
+	out := exportAPICall(router, "POST", "/api/exports/"+strconv.FormatInt(exportAPITaskID, 10)+"/retry", "")
+	if out.Code != 202 || repo.retries != 1 || repo.transactions != 1 || repo.record.Task.Status != "failed" || store.signed != 0 {
+		t.Fatal("retry did not admit an independent operation or touched storage", out.Code, out.Body.String(), repo)
 	}
 	if access.resolves != 1 || access.grants != 1 || access.resource.ID != exportAPIProjectID {
 		t.Fatal("retry bypassed actual project authorization", access)
@@ -420,8 +399,8 @@ func TestExportRetryHTTPReadsCurrentSavedInputAndReturnsNewAttempt(t *testing.T)
 	if task["id"] != strconv.FormatInt(exportAPITaskID+1, 10) || task["retry_count"] != float64(1) || task["status"] != "queued" || task["scope_page_id"] != "71" || task["format"] != "zip" || task["mode"] != "proofread_only" {
 		t.Fatal("retry lost lineage or saved scope", task)
 	}
-	if repo.retrySnapshot.Project.Name != "current chapter" || len(repo.retrySnapshot.Pages) != 1 || repo.retrySnapshot.Pages[0].Path != "current.png" || repo.retrySnapshot.Output == nil || repo.retrySnapshot.Output.Path == "private-output-of-A" {
-		t.Fatal("retry reused the old frozen snapshot or output path", repo.retrySnapshot)
+	if repo.retryOutput.Path == "" || repo.retryOutput.Path == "private-output-of-A" || !strings.HasPrefix(repo.retryOutput.Path, "private-outputs/") {
+		t.Fatal("retry reused the old output path", repo.retryOutput)
 	}
 	if repo.record.Snapshot.Project.Name != "frozen chapter" || repo.record.Snapshot.Pages[0].Path != "frozen.png" {
 		t.Fatal("retry mutated the original frozen receipt")
@@ -436,7 +415,7 @@ func TestExportRetryHTTPReadsCurrentSavedInputAndReturnsNewAttempt(t *testing.T)
 	}{{52, iam.Export, "failed", 403}, {exportAPIActorID, iam.ReadPage, "failed", 403}, {exportAPIActorID, iam.Export, "succeeded", 409}} {
 		router, repo, _, _ := newExportAPI(t, iam.Account{ID: tc.actor}, tc.permission)
 		repo.record.Task.Status = tc.status
-		out := exportAPICall(router, "POST", "/api/exports/"+strconv.FormatInt(exportAPITaskID, 10)+"/retry", "", "retry-key")
+		out := exportAPICall(router, "POST", "/api/exports/"+strconv.FormatInt(exportAPITaskID, 10)+"/retry", "")
 		if out.Code != tc.want || repo.retries != 0 {
 			t.Fatal("rejected retry reached new attempt", tc, out.Code, out.Body.String())
 		}

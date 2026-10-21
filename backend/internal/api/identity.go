@@ -30,27 +30,13 @@ type passwordRequest struct {
 }
 
 func (a *API) registerIdentity(g *gin.RouterGroup) {
-	g.GET("/me", a.respond(200, a.currentAccount))
-	g.PATCH("/me", a.respond(200, a.editOwnProfile))
-	g.POST("/me/password", a.respond(204, a.changeOwnPassword))
-	g.POST("/auth/logout", a.respond(204, a.logout))
-	g.POST("/users", a.respond(201, a.createAccount))
-	g.GET("/users", a.respond(200, a.listAccounts))
-	g.PATCH("/users/:id", a.respond(200, a.updateAccount))
-}
-
-func (a *API) authorizeIdentity(c *gin.Context) (bool, error) {
-	switch c.Request.Method + " " + c.FullPath() {
-	case "GET /api/me", "PATCH /api/me", "POST /api/me/password", "POST /api/auth/logout":
-		return true, nil
-	case "GET /api/users", "POST /api/users", "PATCH /api/users/:id":
-		if !actor(c).Admin {
-			return true, forbidden()
-		}
-		return true, nil
-	default:
-		return false, nil
-	}
+	g.GET("/me", a.respond(200, signedIn, a.currentAccount))
+	g.PATCH("/me", a.respond(200, signedIn, a.editOwnProfile))
+	g.POST("/me/password", a.respond(204, signedIn, a.changeOwnPassword))
+	g.POST("/auth/logout", a.respond(204, signedIn, a.logout))
+	g.POST("/users", a.respond(201, administrator, a.createAccount))
+	g.GET("/users", a.respond(200, administrator, a.listAccounts))
+	g.PATCH("/users/:id", a.respond(200, administrator, a.updateAccount))
 }
 
 func accountView(account biziam.Account) accountResponse {

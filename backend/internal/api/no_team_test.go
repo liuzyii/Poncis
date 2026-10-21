@@ -94,6 +94,9 @@ type noTeamRequestReader struct {
 	commands *noTeamRequestCommands
 }
 
+func (r *noTeamRequestReader) JoinInfo(_ context.Context, scope iam.Scope) (iam.JoinInfo, error) {
+	return iam.JoinInfo{ID: scope.ID, Kind: scope.Kind, Name: "host", Policy: r.commands.policy}, nil
+}
 func (r *noTeamRequestReader) Settings(_ context.Context, scope iam.Scope) (iam.JoinSettings, error) {
 	return iam.JoinSettings{Scope: scope, Policy: r.commands.policy}, nil
 }
@@ -189,8 +192,8 @@ func newNoTeamHTTP(t *testing.T) *noTeamHTTP {
 	f.router = gin.New()
 	a.Engine = f.router
 	f.router.Use(a.security())
-	f.router.POST("/api/auth/login", a.respond(200, a.login))
-	g := f.router.Group("/api", a.authenticate(), a.authorize())
+	f.router.POST("/api/auth/login", a.publicResponse(200, a.login))
+	g := f.router.Group("/api", a.authenticate())
 	a.registerIdentity(g)
 	a.registerTeams(g)
 	a.registerRequestReads(g)

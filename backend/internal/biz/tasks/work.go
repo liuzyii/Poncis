@@ -1,7 +1,6 @@
 package tasks
 
 import (
-	"context"
 	"time"
 )
 
@@ -21,17 +20,6 @@ type WorkRun struct {
 	CreatedAt    time.Time
 }
 
-// ExecutionTask is the generic unit consumed by a Terminal. Kind, scope,
-// project and result ownership are deliberately absent.
-type ExecutionTask struct {
-	ID         int64
-	RunID      int64
-	Status     string
-	QueuedAt   time.Time
-	StartedAt  *time.Time
-	FinishedAt *time.Time
-}
-
 // TaskItem is the immutable target snapshot frozen with an execution task.
 // project_id/page_id are historical identities; display_name survives live
 // resource deletion.
@@ -44,17 +32,4 @@ type TaskItem struct {
 	PageID      int64
 	DisplayName string
 	SkipReason  string
-}
-
-// Execution is the complete input handed to a Terminal.
-type Execution struct {
-	Task  ExecutionTask
-	Run   WorkRun
-	Items []TaskItem
-}
-
-// Terminal consumes one durable execution task. LLM and OSS are transport
-// adapters behind a registered terminal, never task-domain fields.
-type Terminal interface {
-	Consume(context.Context, Execution) error
 }

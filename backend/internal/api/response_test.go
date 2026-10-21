@@ -33,7 +33,7 @@ func TestErrorResponsesKeepCodesWithoutExposingInternalFailures(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			a := &API{}
 			router := gin.New()
-			router.GET("/failure", a.respond(200, func(*gin.Context) (any, error) { return nil, test.err }))
+			router.GET("/failure", a.publicResponse(200, func(*gin.Context) (any, error) { return nil, test.err }))
 			out := httptest.NewRecorder()
 			router.ServeHTTP(out, httptest.NewRequest("GET", "/failure", nil))
 			if out.Code != test.status || !strings.Contains(out.Body.String(), `"code":"`+test.code+`"`) || strings.Contains(out.Body.String(), "private") {
@@ -113,7 +113,7 @@ func TestPageResponseUsesEmptyArrayAndStopsOnInvalidLimit(t *testing.T) {
 	a := &API{}
 	router := gin.New()
 	calls := 0
-	router.GET("/page", a.respond(200, func(c *gin.Context) (any, error) {
+	router.GET("/page", a.publicResponse(200, func(c *gin.Context) (any, error) {
 		return pageResponse(c, func(biz.Page) (biz.PageResult[int64], error) {
 			calls++
 			return biz.PageResult[int64]{}, nil

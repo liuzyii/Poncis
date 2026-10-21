@@ -1,6 +1,8 @@
 package postgres
 
-import "time"
+import (
+	"time"
+)
 
 // Time converts a stored Unix millisecond timestamp at the persistence boundary.
 func Time(ms int64) time.Time { return time.UnixMilli(ms).UTC() }

@@ -30,7 +30,7 @@ func (f *transactionalAnalysis) ClaimAnalysis(context.Context, int64) (AnalysisT
 	return f.analysis, true, nil
 }
 
-func (f *transactionalAnalysis) Within(ctx context.Context, _ int64, work func(Writer) error) error {
+func (f *transactionalAnalysis) Within(ctx context.Context, work func(Writer) error) error {
 	before, finishes := f.analysis, f.finishes
 	f.inside = true
 	err := work(f)
@@ -47,7 +47,7 @@ func TestSharedAnalysisExecutionRollsBackUndeliverableResult(t *testing.T) {
 	logs := captureLogs(t)
 	f := &transactionalAnalysis{analysisExecutionFixture: &analysisExecutionFixture{workflowFixture: &workflowFixture{
 		page: analysisExecutionPage(), sources: []editing.Source{{ID: 7, Raw: "saved original", Order: 1}},
-		analysis: AnalysisTask{Base: tasks.Base{ID: 31, Kind: tasks.KindAnalysis, ProjectID: 2, InitiatedBy: 9, Status: tasks.StatusQueued}, PageID: 1},
+		analysis: AnalysisTask{Base: tasks.Base{ID: 31, Kind: tasks.KindAnalysis, ProjectID: 2, InitiatedBy: 9, Status: tasks.StatusQueued, QueuedAt: time.UnixMilli(1)}, PageID: 1},
 	}}}
 	key := new(int)
 	ctx, cancel := context.WithCancel(context.WithValue(context.Background(), key, "request identity"))

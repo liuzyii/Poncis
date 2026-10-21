@@ -73,7 +73,7 @@ func TestAccountAdministratorHTTPUsesServerAuthorityAndProtectedState(t *testing
 			}
 			a := &API{Dependencies: Dependencies{Identity: identity}}
 			router := gin.New()
-			group := router.Group("/api", a.authenticate(), a.authorize())
+			group := router.Group("/api", a.authenticate())
 			a.registerIdentity(group)
 			out := httptest.NewRecorder()
 			req := httptest.NewRequest("PATCH", "/api/users/"+strconv.FormatInt(before.Account.ID, 10), strings.NewReader(test.body))

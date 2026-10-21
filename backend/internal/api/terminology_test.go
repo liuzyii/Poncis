@@ -162,7 +162,7 @@ func TestTerminologyHTTPUsesEntryPolicyAndStablePublicCursor(t *testing.T) {
 	a := &API{Dependencies: Dependencies{Terms: terms, Access: access}} // New endpoints must work without legacy DB/IAM.
 	router := gin.New()
 	router.Use(a.security())
-	group := router.Group("/api", func(c *gin.Context) { c.Set("actor", iam.Account{ID: target, Name: "term editor"}); c.Next() }, a.authorize())
+	group := router.Group("/api", func(c *gin.Context) { c.Set("actor", iam.Account{ID: target, Name: "term editor"}); c.Next() })
 	a.registerTerminology(group)
 	request := func(method string, path string, body string) *httptest.ResponseRecorder {
 		t.Helper()

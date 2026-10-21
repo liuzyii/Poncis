@@ -15,7 +15,7 @@ func (s *TermTaskService) RetryBatch(ctx context.Context, actor biz.Actor, ids [
 	}
 	var out []int64
 	var groupID int64
-	err := s.repository.Within(ctx, actor.ID, func(w TermTaskWriter) error {
+	err := s.repository.Within(ctx, func(w TermTaskWriter) error {
 		first, err := w.LockTermTask(ctx, ids[0])
 		if err != nil {
 			return err

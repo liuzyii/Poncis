@@ -20,7 +20,7 @@ func (s *Service) Retry(ctx context.Context, actor biz.Actor, id int64) (Prefill
 // Cancel stops one admitted prefill; a finished task refuses cancellation.
 func (s *Service) Cancel(ctx context.Context, actor biz.Actor, id int64) (PrefillTask, error) {
 	var value PrefillTask
-	err := s.repository.Within(ctx, actor.ID, func(w Writer) error {
+	err := s.repository.Within(ctx, func(w Writer) error {
 		current, err := w.LockTask(ctx, id)
 		if err != nil {
 			return err

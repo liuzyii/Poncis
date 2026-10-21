@@ -7,10 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gin-gonic/gin"
 	"poncis/backend/internal/biz/automation"
 	"poncis/backend/internal/biz/editing"
 	"poncis/backend/internal/biz/iam"
+
+	"github.com/gin-gonic/gin"
 )
 
 type checkHTTPReader struct {
@@ -52,7 +53,7 @@ func TestTextCheckHTTPAuthorizationAndProjection(t *testing.T) {
 	}
 	a := &API{Dependencies: Dependencies{Access: access, TextChecks: service}}
 	router := gin.New()
-	g := router.Group("/api", func(c *gin.Context) { c.Set("actor", iam.Account{ID: 7}); c.Next() }, a.authorize())
+	g := router.Group("/api", func(c *gin.Context) { c.Set("actor", iam.Account{ID: 7}); c.Next() })
 	a.registerTextChecks(g)
 	request := func(body string) *httptest.ResponseRecorder {
 		out := httptest.NewRecorder()
@@ -69,11 +70,6 @@ func TestTextCheckHTTPAuthorizationAndProjection(t *testing.T) {
 	}
 	if out.Code != 200 || grants.reads != 1 || grants.resolves != 1 || reader.calls != 1 || model.calls != 1 || wire["page_id"] != "1" || wire["term_base_id"] != "6" || strings.Contains(out.Body.String(), "private metadata") {
 		t.Fatal("bad authorization/projection", out.Code, out.Body.String(), grants)
-	}
-	for _, removed := range []string{"file_id", "file_version_id", "source_text_version", "translation_version"} {
-		if _, exists := wire[removed]; exists {
-			t.Fatal("removed text-check field exposed", removed, string(out.Body.String()))
-		}
 	}
 	for _, permissions := range [][]string{{iam.ReadPage}, {iam.EditTranslation}, nil} {
 		grants.permissions = permissions

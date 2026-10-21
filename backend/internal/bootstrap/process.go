@@ -14,7 +14,7 @@ import (
 	"poncis/backend/internal/conf"
 	"poncis/backend/internal/data/llm"
 	"poncis/backend/internal/data/postgres"
-	"poncis/backend/internal/data/redisstore"
+	redisdata "poncis/backend/internal/data/redis"
 	"poncis/backend/internal/data/storage"
 )
 
@@ -45,7 +45,7 @@ func OpenRuntime(ctx context.Context, cfg conf.Config, worker bool) (runtime *Ru
 	if err != nil {
 		return nil, nil, err
 	}
-	memory := redisstore.New(cfg.RedisAddress, cfg.RedisPassword)
+	memory := redisdata.New(cfg.RedisAddress, cfg.RedisPassword)
 	defer func() {
 		// Close on every unsuccessful assembly, including a constructor panic.
 		if runtime == nil {

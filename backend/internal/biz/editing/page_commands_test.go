@@ -46,9 +46,6 @@ func (r *pageCommandRepository) WithinDocument(ctx context.Context, actorID int6
 func (w *pageCommandWriter) LockPage(context.Context, int64) (PageState, error) {
 	return w.page, nil
 }
-func (w *pageCommandWriter) LockPageState(context.Context, int64) (PageState, error) {
-	return w.page, nil
-}
 func (w *pageCommandWriter) Asset(_ context.Context, projectID, assetID int64) (AssetReference, error) {
 	asset := w.repository.asset
 	if asset.ProjectID != projectID || asset.ID != assetID {

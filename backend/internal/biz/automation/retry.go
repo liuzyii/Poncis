@@ -15,7 +15,7 @@ func (s *Service) RetryAnalysisBatch(ctx context.Context, actor biz.Actor, ids [
 	if len(ids) == 0 {
 		return nil, 0, &biz.Error{Code: biz.CodeInvalid, Message: "Invalid retry request"}
 	}
-	err := s.repository.Within(ctx, actor.ID, func(w Writer) error {
+	err := s.repository.Within(ctx, func(w Writer) error {
 		first, err := w.LockAnalysis(ctx, ids[0])
 		if err != nil {
 			return err
@@ -45,21 +45,7 @@ func (s *Service) RetryAnalysisBatch(ctx context.Context, actor biz.Actor, ids [
 			if current.ProjectID != first.ProjectID {
 				return &biz.Error{Code: biz.CodeInvalid, Message: "Retry batch cannot mix inputs"}
 			}
-			// The retry reads the page again, so only its current writability is checked here.
-			pages, err := w.Pages(ctx, current.ProjectID, &current.PageID)
-			if err != nil {
-				return err
-			}
-			found := false
-			for _, value := range pages {
-				if value.ID == current.PageID {
-					found = true
-					break
-				}
-			}
-			if !found {
-				return &biz.Error{Code: biz.CodeNotFound, Message: "Resource not found"}
-			}
+			// The locked page is authoritative; no separate page-list read is needed.
 			state, err := w.LockPage(ctx, current.PageID)
 			if err != nil {
 				return err
@@ -77,7 +63,7 @@ func (s *Service) RetryAnalysisBatch(ctx context.Context, actor biz.Actor, ids [
 			}
 			out = append(out, value.ID)
 			targets = append(targets, tasks.Target{TaskID: value.ID, ProjectID: current.ProjectID, PageID: current.PageID, Name: state.Page.DisplayName})
-			if err = w.EnqueueAnalysis(ctx, value.ID); err != nil {
+			if err = w.EnqueueTask(ctx, value.ID); err != nil {
 				return err
 			}
 		}
@@ -94,7 +80,7 @@ func (s *Service) RetryPrefillBatch(ctx context.Context, actor biz.Actor, ids []
 	if len(ids) == 0 {
 		return nil, 0, &biz.Error{Code: biz.CodeInvalid, Message: "Invalid retry request"}
 	}
-	err := s.repository.Within(ctx, actor.ID, func(w Writer) error {
+	err := s.repository.Within(ctx, func(w Writer) error {
 		first, err := w.LockTask(ctx, ids[0])
 		if err != nil {
 			return err

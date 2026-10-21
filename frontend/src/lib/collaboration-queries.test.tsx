@@ -62,16 +62,6 @@ it("coalesces a batch of collaboration events without cancelling active reads or
   expect(predicate({ queryKey: ["asset-ratio", "image"] } as never)).toBe(false);
   expect(predicate({ queryKey: ["progress", "chapter"] } as never)).toBe(true);
 });
-it("refreshes content for a task notification instead of dropping the event", async () => {
-  const { refresh, socket } = setup();
-  act(() => socket.onmessage?.(notification("prefill")));
-  await act(async () => vi.advanceTimersByTimeAsync(80));
-  expect(refresh).toHaveBeenCalledTimes(1);
-  const predicate = refresh.mock.calls[0][0]!.predicate!;
-  expect(predicate({ queryKey: ["task-runs", "account", "team", 1] } as never)).toBe(false);
-  expect(predicate({ queryKey: ["progress", "chapter"] } as never)).toBe(true);
-});
-
 it("defers an early websocket result so the initiating HTTP command keeps its overwrite choice", async () => {
   const { client, socket } = setup();
   vi.useRealTimers();

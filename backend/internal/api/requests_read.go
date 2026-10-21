@@ -42,8 +42,7 @@ type membershipRequestResponse struct {
 	RoleName    *string    `json:"role_name"`
 }
 
-// joinSettingsView publishes the team that owns the setting. The version is the team row's own
-// version; a missing policy row is the documented closed state at version zero.
+// joinSettingsView publishes the team that owns the policy and its ordinary row version.
 func joinSettingsView(value iam.JoinSettings) joinSettingsResponse {
 	return joinSettingsResponse{TeamID: value.Scope.ID, Policy: value.Policy, Version: value.Version}
 }
@@ -87,10 +86,10 @@ func requestView(value iam.MembershipRequest) membershipRequestResponse {
 
 // registerRequestReads owns the request inbox, the team join preview and team request lists.
 func (a *API) registerRequestReads(g *gin.RouterGroup) {
-	g.GET("/me/membership-requests", a.respond(200, a.listOwnRequests))
-	g.GET("/teams/:id/join-info", a.respond(200, a.readJoinInfo))
-	g.GET("/teams/:id/join-settings", a.respond(200, a.readJoinSettings))
-	g.GET("/teams/:id/membership-requests", a.respond(200, a.listScopeRequests))
+	g.GET("/me/membership-requests", a.respond(200, signedIn, a.listOwnRequests))
+	g.GET("/teams/:id/join-info", a.respond(200, signedIn, a.readJoinInfo))
+	g.GET("/teams/:id/join-settings", a.respond(200, a.authorizeRequestScope(iam.ReadProject, false), a.readJoinSettings))
+	g.GET("/teams/:id/membership-requests", a.respond(200, a.authorizeRequestScope(iam.ManageMembers, false), a.listScopeRequests))
 }
 
 // readJoinSettings publishes the policy of the scope the entry authorized.
@@ -102,9 +101,9 @@ func (a *API) readJoinSettings(c *gin.Context) (any, error) {
 	return joinSettingsView(settings), nil
 }
 
-// readJoinInfo publishes the preview of the host the entry already resolved and approved.
+// readJoinInfo is available to signed-in accounts before they join a team.
 func (a *API) readJoinInfo(c *gin.Context) (any, error) {
-	info, err := a.Requests.Info(c.Request.Context(), c.MustGet("joinHost").(iam.JoinHost))
+	info, err := a.Requests.JoinInfo(c.Request.Context(), iam.Scope{Kind: "team", ID: requestID(c.Param("id"))})
 	if err != nil {
 		return nil, err
 	}
@@ -126,45 +125,25 @@ func (a *API) listScopeRequests(c *gin.Context) (any, error) {
 	}, requestView)
 }
 
-// authorizeRequestReads declares the entry policy of the migrated request reads. The inbox is only
-// ever the caller's own. A team join preview needs the real host. Settings need project reading,
-// team request lists need member management, both decided once from the real scope.
-func (a *API) authorizeRequestReads(c *gin.Context) (bool, error) {
-	route := c.Request.Method + " " + c.FullPath()
-	actor := serverActor(c)
-	ctx := c.Request.Context()
-	kind := ""
-	permission := ""
-	preview := false
-	switch route {
-	case "GET /api/me/membership-requests":
-		return true, nil
-	case "GET /api/teams/:id/join-info":
-		kind, preview = "team", true
-	case "GET /api/teams/:id/join-settings":
-		kind, permission = "team", iam.ReadProject
-	case "GET /api/teams/:id/membership-requests":
-		kind, permission = "team", iam.ManageMembers
-	default:
-		return false, nil
-	}
-	scope := iam.Scope{Kind: kind, ID: requestID(c.Param("id"))}
-	if preview {
-		host, err := a.Requests.Host(ctx, scope)
+// Request endpoints always belong to teams; the resource resolver verifies the actual team.
+func (a *API) authorizeRequestScope(permission string, publish bool) authorization {
+	return func(c *gin.Context) error {
+		scope, err := a.Access.Resolve(c.Request.Context(), iam.Resource{Kind: iam.ResourceTeam, ID: requestID(c.Param("id"))})
 		if err != nil {
-			return true, err
+			return err
 		}
-		c.Set("joinHost", host)
-		return true, nil
+		if permission != "" {
+			if publish {
+				capabilities, err := a.Access.Capability(c.Request.Context(), serverActor(c), scope, permission)
+				if err != nil {
+					return err
+				}
+				c.Set("requestCapabilities", capabilities)
+			} else if err = a.Access.Authorize(c.Request.Context(), serverActor(c), scope, permission); err != nil {
+				return err
+			}
+		}
+		c.Set("requestScope", scope)
+		return nil
 	}
-	resource := iam.Resource{Kind: iam.ResourceTeam, ID: scope.ID}
-	decision, err := a.Access.Resolve(ctx, resource)
-	if err != nil {
-		return true, err
-	}
-	if err := a.Access.Authorize(ctx, actor, decision, permission); err != nil {
-		return true, err
-	}
-	c.Set("requestScope", scope)
-	return true, nil
 }

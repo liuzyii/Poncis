@@ -21,7 +21,7 @@ func (s *Service) AnalyzeProject(ctx context.Context, admission Admission, proje
 	}
 	ids := []int64{}
 	targets := []tasks.Target{}
-	err := s.repository.Within(ctx, admission.Actor.ID, func(w Writer) error {
+	err := s.repository.Within(ctx, func(w Writer) error {
 		pages, err := w.Pages(ctx, projectID, nil)
 		if err != nil {
 			return err
@@ -56,7 +56,7 @@ func (s *Service) AnalyzeProject(ctx context.Context, admission Admission, proje
 			// Nothing eligible is a valid empty submission: no group and no queue work is created.
 			return nil
 		}
-		if err = w.EnqueueAnalysisBatch(ctx, ids); err != nil {
+		if err = w.EnqueueTaskBatch(ctx, ids); err != nil {
 			return err
 		}
 		if err = w.Notify(ctx, projectID, ids[0], tasks.KindAnalysis); err != nil {

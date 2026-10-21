@@ -18,7 +18,7 @@ type independentAnalysisFixture struct {
 	delivery.ObjectStore
 }
 
-func (f *independentAnalysisFixture) Within(ctx context.Context, _ int64, run func(Writer) error) error {
+func (f *independentAnalysisFixture) Within(ctx context.Context, run func(Writer) error) error {
 	return run(f)
 }
 func (f *independentAnalysisFixture) Page(context.Context, int64) (editing.Page, error) {
@@ -57,7 +57,7 @@ func TestIndependentAnalysisAdmitsWithoutAnEmptyDiscoveryCache(t *testing.T) {
 	call, err := service.Analyze(context.Background(), Admission{Actor: biz.Actor{ID: 9}, CanEditSource: true}, 1, AnalyzeArguments{
 		PageID: 1,
 	})
-	if err != nil || call.Status != "queued" || fixture.groups[0].Mode != "text" || fixture.analysisJobs != 1 {
+	if err != nil || call.Status != "queued" || fixture.groups[0].Mode != "text" || fixture.taskJobs != 1 {
 		t.Fatal("independent recognition was suppressed or captured at admission", call, err)
 	}
 }
@@ -87,7 +87,7 @@ func newProjectAnalysisFixture(ids ...int64) *projectAnalysisFixture {
 	}
 	return f
 }
-func (f *projectAnalysisFixture) Within(ctx context.Context, _ int64, run func(Writer) error) error {
+func (f *projectAnalysisFixture) Within(ctx context.Context, run func(Writer) error) error {
 	f.transactions++
 	return run(f)
 }
@@ -108,7 +108,7 @@ func (f *projectAnalysisFixture) CreateAnalysis(_ context.Context, projectID, fi
 	f.created = append(f.created, call)
 	return call, nil
 }
-func (f *projectAnalysisFixture) EnqueueAnalysisBatch(_ context.Context, ids []int64) error {
+func (f *projectAnalysisFixture) EnqueueTaskBatch(_ context.Context, ids []int64) error {
 	f.batches = append(f.batches, append([]int64{}, ids...))
 	return nil
 }
@@ -132,8 +132,8 @@ func TestProjectAnalysisAdmitsOrderedEligiblePagesOnceWithoutCapturingContent(t 
 	s := projectAnalysisService(t, f)
 	admission := Admission{Actor: biz.Actor{ID: 9}, CanEditSource: true}
 	ids, err := s.AnalyzeProject(context.Background(), admission, 2, AnalyzeProjectArguments{Mode: "text"})
-	if err != nil || !reflect.DeepEqual(ids, []int64{100, 101, 102}) || len(f.batches) != 1 || !reflect.DeepEqual(f.batches[0], ids) || f.analysisJobs != 0 {
-		t.Fatalf("ordered batch not admitted once: ids=%v batches=%v singlejobs=%d err=%v", ids, f.batches, f.analysisJobs, err)
+	if err != nil || !reflect.DeepEqual(ids, []int64{100, 101, 102}) || len(f.batches) != 1 || !reflect.DeepEqual(f.batches[0], ids) || f.taskJobs != 0 {
+		t.Fatalf("ordered batch not admitted once: ids=%v batches=%v singlejobs=%d err=%v", ids, f.batches, f.taskJobs, err)
 	}
 	if !reflect.DeepEqual(f.lockedVersions, []int64{1, 3, 5, 6, 7, 8}) || len(f.captureLocks) != 0 {
 		t.Fatalf("admission must lock pages for validation without capturing content: locks=%v capture=%v", f.lockedVersions, f.captureLocks)
@@ -147,23 +147,6 @@ func TestProjectAnalysisAdmitsOrderedEligiblePagesOnceWithoutCapturingContent(t 
 	replayed, err := s.AnalyzeProject(context.Background(), admission, 2, AnalyzeProjectArguments{Mode: "text"})
 	if err != nil || len(replayed) != 0 || len(f.batches) != 1 || len(f.created) != 3 {
 		t.Fatalf("empty new submission reused or enqueued old work: %v %v", replayed, err)
-	}
-}
-func TestProjectAnalysisDoesNotSkipFilledOriginals(t *testing.T) {
-	for _, mode := range []string{"", "text"} {
-		t.Run(mode, func(t *testing.T) {
-			f := newProjectAnalysisFixture(1)
-			ids, err := projectAnalysisService(t, f).AnalyzeProject(context.Background(), Admission{Actor: biz.Actor{ID: 9}, CanEditSource: true}, 2, AnalyzeProjectArguments{Mode: mode})
-			if err != nil || len(ids) != 1 || len(f.batches) != 1 || f.created[0].Status != "queued" {
-				t.Fatal(ids, f.batches, f.created, err)
-			}
-		})
-	}
-	f := newProjectAnalysisFixture(1)
-	f.pages[0].Kind = "text"
-	ids, err := projectAnalysisService(t, f).AnalyzeProject(context.Background(), Admission{Actor: biz.Actor{ID: 9}, CanEditSource: true}, 2, AnalyzeProjectArguments{Mode: "text"})
-	if err != nil || len(ids) != 0 || len(f.batches) != 0 {
-		t.Fatal(ids, f.batches, err)
 	}
 }
 func TestProjectAnalysisRejectsUnauthorizedInvalidAndOversizedBatches(t *testing.T) {

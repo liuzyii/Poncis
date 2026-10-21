@@ -51,8 +51,8 @@ func TestPageAnalysisRecordsPageScopeAfterAdmission(t *testing.T) {
 	_, err = service.Analyze(context.Background(), Admission{Actor: biz.Actor{ID: 9}, CanEditSource: true}, 1, AnalyzeArguments{PageID: 1, Mode: "text"})
 	want := []tasks.Record{{Kind: "analysis", Scope: "page", Mode: "text", ProjectID: 2, PageID: 1, ActorID: 9,
 		Targets: []tasks.Target{{TaskID: 31, ProjectID: 2, PageID: 1}}}}
-	if err != nil || !reflect.DeepEqual(f.groups, want) || f.analysisJobs != 1 || f.analysis.Status != "queued" {
-		t.Fatal("wrong page group or queue admission", f.groups, f.analysisJobs, err)
+	if err != nil || !reflect.DeepEqual(f.groups, want) || f.taskJobs != 1 || f.analysis.Status != "queued" {
+		t.Fatal("wrong page group or queue admission", f.groups, f.taskJobs, err)
 	}
 }
 

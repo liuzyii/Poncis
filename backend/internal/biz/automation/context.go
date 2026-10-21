@@ -10,6 +10,23 @@ import (
 const contextTextBudget = 64 * 1024
 const glossaryTextBudget = 32 * 1024
 
+// Source limits also bound repository reads; one extra source detects a truncated page.
+const (
+	ContextPageSourceLimit     = 3000
+	ContextAdjacentSourceLimit = 200
+	contextSourceTextLimit     = 8192
+	contextTranslationLimit    = 16384
+)
+
+// Bounded returns a reference line within the context's byte limits, preserving UTF-8 text.
+func (line ContextLine) Bounded() ContextLine {
+	content, contentCut := contextText(line.Content, contextSourceTextLimit)
+	translation, translationCut := contextText(line.Translation, contextTranslationLimit)
+	line.Content, line.Translation = content, translation
+	line.Truncated = line.Truncated || contentCut || translationCut
+	return line
+}
+
 // boundContext keeps the frozen reference inside its budget, trimming project prose first, then the
 // current page, then the adjacent pages, and reporting every trim it had to make.
 func boundContext(value TranslationContext) TranslationContext {
@@ -39,8 +56,9 @@ func boundContext(value TranslationContext) TranslationContext {
 				page.Truncated = true
 				break
 			}
-			line.Truncated = take(&line.Content, 8192) || line.Truncated
-			line.Truncated = take(&line.Translation, 16384) || line.Truncated
+			line = line.Bounded()
+			line.Truncated = take(&line.Content, remaining) || line.Truncated
+			line.Truncated = take(&line.Translation, remaining) || line.Truncated
 			line.X, line.Y = editing.RoundSourceCoordinatePointer(line.X), editing.RoundSourceCoordinatePointer(line.Y)
 			page.Truncated = page.Truncated || line.Truncated
 			kept = append(kept, line)
@@ -48,10 +66,10 @@ func boundContext(value TranslationContext) TranslationContext {
 		page.Sources = kept
 		value.Truncated = value.Truncated || page.Truncated
 	}
-	boundPage(&value.CurrentPage, 3000)
+	boundPage(&value.CurrentPage, ContextPageSourceLimit)
 	value.AdjacentPages = slices.Clone(value.AdjacentPages)
 	for i := range value.AdjacentPages {
-		boundPage(&value.AdjacentPages[i], 200)
+		boundPage(&value.AdjacentPages[i], ContextAdjacentSourceLimit)
 	}
 	return value
 }

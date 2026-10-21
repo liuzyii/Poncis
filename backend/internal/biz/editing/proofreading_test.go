@@ -115,6 +115,26 @@ func TestSaveProofRejectsUnavailableAndOversizedInput(t *testing.T) {
 	}
 }
 
+func TestSaveProofRejectsOversizedTextForNewEntries(t *testing.T) {
+	repo := proofRepository()
+	service, _ := NewService(repo)
+	_, err := service.Save(context.Background(), biz.Actor{ID: 829999642}, SaveCommand{
+		ProjectID: proofTestProject,
+		Pages: []PageEdits{{PageID: proofTestPage, Entries: []EntryEdits{{
+			ClientKey: "new-entry",
+			Source:    &SourcePatch{Raw: new("new original")},
+			Proof:     &ProofEdit{Content: strings.Repeat("校", MaxBodyCharacters+1)},
+		}}}},
+	})
+	var failure *biz.Error
+	if !errors.As(err, &failure) || failure.Code != biz.CodeInvalid {
+		t.Fatalf("new entry accepted oversized proofreading text: %v", err)
+	}
+	if len(repo.proofs) != 1 || repo.proof.Current.Content != "旧校对正文" || repo.pair.Current.Content != "正文" {
+		t.Fatal("rejected new entry changed saved proofreading or translation")
+	}
+}
+
 func TestRestoreProofAppendsRecordWithoutChangingTranslation(t *testing.T) {
 	repo := proofRepository()
 	restoredContent := int64(61)

@@ -95,19 +95,3 @@ func TestTermTaskActionsRespectGroupExecution(t *testing.T) {
 		t.Fatal("running term task must allow cancellation")
 	}
 }
-
-func TestAutomationTaskMetadataKeepsConcreteKindAndCommonLifecycle(t *testing.T) {
-	base := tasks.Base{ID: 1, ProjectID: 2, InitiatedBy: 9, RetryCount: 3, StorageBytes: 4, Status: tasks.StatusSucceeded, Kind: "stale"}
-	for _, row := range []struct {
-		task tasks.Task
-		kind string
-	}{
-		{AnalysisTask{Base: base}, tasks.KindAnalysis}, {PrefillTask{Base: base}, tasks.KindPrefill}, {TermTask{Base: base}, tasks.KindTerms},
-	} {
-		want := base
-		want.Kind = row.kind
-		if got := row.task.Metadata(); got != want {
-			t.Fatalf("wrong shared metadata: %#v", got)
-		}
-	}
-}

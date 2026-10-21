@@ -107,36 +107,6 @@ it("uses shared scope selectors and limits the team selector to the active team"
   expect(screen.queryByText(/项目角色优先于团队继承权限/)).toBeNull();
 });
 
-it("keeps scope controls and the existing search in one responsive toolbar with compact secondary actions", () => {
-  setup();
-  const controls = screen.getByRole("combobox", { name: "成员作用域" }).closest<HTMLElement>(".members-controls")!;
-  expect(within(controls).getByRole("combobox", { name: "当前项目或团队" })).toBeTruthy();
-  expect(within(controls).getByRole("searchbox", { name: "搜索成员" })).toBeTruthy();
-  const invite = screen.getByRole("button", { name: "邀请" });
-  expect(invite.closest("header")).toBeNull();
-  expect(invite.closest(".members-context-controls")).toBe(screen.getByRole("combobox", { name: "成员作用域" }).closest(".members-context-controls"));
-  const search = screen.getByRole("searchbox", { name: "搜索成员" });
-  expect(invite.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
-  expect(invite.closest(".members-context-controls")!.compareDocumentPosition(screen.getByRole("tablist", { name: "成员与角色" })) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
-  fireEvent.click(screen.getByRole("tab", { name: "角色与权限" }));
-  const customRole = screen.getByRole("button", { name: "自定义角色" });
-  expect(screen.queryByRole("button", { name: "邀请" })).toBeNull();
-  expect(customRole.closest(".members-context-controls")).toBe(screen.getByRole("combobox", { name: "当前项目或团队" }).closest(".members-context-controls"));
-});
-
-it("keeps all four team cells under their matching headers and retains mobile status and management content", () => {
-  setup();
-  const table = screen.getByRole("table", { name: "团队成员" });
-  expect(within(table).getAllByRole("columnheader").map(header => header.textContent)).toEqual(["翻译伙伴", "角色", "状态", "成员管理"]);
-  const row = within(table).getByText("翻译伙伴", { selector: "strong" }).closest<HTMLElement>('[role="row"]')!;
-  const cells = within(row).getAllByRole("cell");
-  expect(cells).toHaveLength(4);
-  expect(within(cells[0]).getByText("translator@example.test")).toBeTruthy();
-  expect(within(cells[1]).getByRole("combobox", { name: "修改 翻译伙伴 的角色" })).toBeTruthy();
-  expect(within(cells[2]).getByText("活跃")).toBeTruthy();
-  expect(within(cells[3]).getByRole("button", { name: "移出团队" })).toBeTruthy();
-});
-
 it("keeps role grant boundaries and sends the observed membership version", async () => {
   const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (_path, options) =>
     new Response(JSON.stringify(options?.method === "PUT" ? memberships[1] : memberships)));

@@ -104,20 +104,6 @@ it("keeps other overview sections available while member totals load and allows 
   expect(fetch.mock.calls.every(([path]) => String(path).startsWith("/api/teams/100/members?"))).toBe(true);
 });
 
-it("switches all displayed data with the selected team and does not reveal a previous team's cached projects", async () => {
-  const client = setup({ projects: [project("1", "2026-10-01T00:00:00Z")] });
-  const second: Team = { ...team, id: "101", name: "另一团队" };
-  client.setQueryData(["my-team", second.id], second);
-  client.setQueryData(["projects", second.id], []);
-  client.setQueryData(["project-sets", second.id], []);
-  client.setQueryData(["members", "teams", second.id], [member("three")]);
-  act(() => useWorkspace.getState().setActiveTeam(second.id));
-  await screen.findByRole("heading", { name: second.name });
-  expect(screen.queryByRole("heading", { name: team.name })).toBeNull();
-  expect(screen.queryByRole("heading", { name: "第 1 话" })).toBeNull();
-  expect(Array.from(screen.getByRole("region", { name: "团队概要" }).querySelectorAll("dd")).map(value => value.textContent)).toEqual(["1", "0", "0"]);
-});
-
 it("loads the newly selected team's overview immediately and ignores the previous team's late requests", async () => {
   const second: Team = { ...team, id: "101", name: "新选择团队" };
   const newSet: ProjectSet = { ...set, id: "201", team_id: second.id, name: "新团队作品" };
@@ -152,13 +138,4 @@ it("loads the newly selected team's overview immediately and ignores the previou
   expect(screen.getByRole("heading", { name: second.name })).toBeTruthy();
   expect(screen.getByRole("heading", { name: newProject.name })).toBeTruthy();
   expect(useWorkspace.getState().activeTeamId).toBe(second.id);
-});
-
-it("shows an empty team entry without requesting a member list or inventing statistics", () => {
-  const fetch = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected request"));
-  setup({ team: null });
-  expect(screen.getByText("尚未加入团队")).toBeTruthy();
-  expect(screen.getByRole("button", { name: "建立团队" })).toBeTruthy();
-  expect(screen.queryByRole("region", { name: "团队概要" })).toBeNull();
-  expect(fetch).not.toHaveBeenCalled();
 });

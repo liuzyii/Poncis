@@ -74,8 +74,8 @@ func TestIdentityHTTPKeepsPublicFieldsAndTrustedAccountIdentity(t *testing.T) {
 	a := &API{Dependencies: Dependencies{Identity: identity}, Config: Config{PublicURL: "https://poncis.example"}, loginLimiter: rate.NewLimiter(20, 40), loginSlots: make(chan struct{}, 8)}
 	router := gin.New()
 	router.Use(a.security())
-	router.POST("/api/auth/login", a.respond(200, a.login))
-	group := router.Group("/api", a.authenticate(), a.authorize())
+	router.POST("/api/auth/login", a.publicResponse(200, a.login))
+	group := router.Group("/api", a.authenticate())
 	a.registerIdentity(group)
 	request := func(method string, path string, body string, authenticated bool) *httptest.ResponseRecorder {
 		t.Helper()

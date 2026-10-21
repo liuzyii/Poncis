@@ -31,6 +31,9 @@ func TestBoundContextPreservesCapturedInputWhileApplyingItsBudgets(t *testing.T)
 		len(bounded.CurrentPage.Sources[0].Translation) != 16383 {
 		t.Fatal("context caps or truncation report changed", bounded)
 	}
+	if line := input.CurrentPage.Sources[0].Bounded(); !reflect.DeepEqual(line, bounded.CurrentPage.Sources[0]) {
+		t.Fatal("repository reference bounds differ from the model context", line)
+	}
 	size := len(bounded.Project.Name) + len(bounded.Project.Description)
 	for _, page := range append([]PageContext{bounded.CurrentPage}, bounded.AdjacentPages...) {
 		size += len(page.Path)

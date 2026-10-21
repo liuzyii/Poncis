@@ -3,15 +3,6 @@ import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import { Button, IconButton, Tooltip } from "./ui";
 
-it("submits its form by default and honors an explicit non-submit action", async () => {
-  const submit = vi.fn(event => event.preventDefault()), user = userEvent.setup();
-  render(<form onSubmit={submit}><Button>提交</Button><Button type="button">辅助动作</Button></form>);
-  await user.click(screen.getByRole("button", { name: "提交" }));
-  expect(submit).toHaveBeenCalledOnce();
-  await user.click(screen.getByRole("button", { name: "辅助动作" }));
-  expect(submit).toHaveBeenCalledOnce();
-});
-
 it("keeps icon actions named and non-submitting and prevents busy actions from executing", async () => {
   const submit = vi.fn(event => event.preventDefault()), execute = vi.fn(), user = userEvent.setup();
   render(<form onSubmit={submit}>

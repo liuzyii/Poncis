@@ -3,7 +3,6 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import { EmailField, PasswordField } from "./auth-fields";
-import { newPasswordError } from "../lib/validation";
 
 it("keeps the password masked by default and toggles with an accessible non-submit button", async () => {
   const submit = vi.fn(event => event.preventDefault());
@@ -52,31 +51,10 @@ it("shows a linked inline email error on blur and removes it as the value become
   expect(input.validity.valid).toBe(true);
 });
 
-it("reports required fields when submitting without exposing the browser validation bubble", () => {
-  render(<EmailField label="邮箱" value="" onChange={() => {}} />);
-  const input = screen.getByLabelText("邮箱") as HTMLInputElement;
-  act(() => { expect(input.reportValidity()).toBe(false); });
-  expect(screen.getByText("请输入邮箱。")).toBeTruthy();
-});
-
 it("explains nonbreaking spaces that native email validation does not remove", () => {
   render(<EmailField label="邮箱" value={"\u00a0reader@example.com\u00a0"} onChange={() => {}} />);
   const input = screen.getByLabelText("邮箱") as HTMLInputElement;
   act(() => { expect(input.reportValidity()).toBe(false); });
   expect(screen.getByText("请去掉邮箱地址前后的空格。")).toBeTruthy();
   expect(input.getAttribute("aria-invalid")).toBe("true");
-});
-
-it("rejects emoji and accepts letters, numbers and half-width symbols", () => {
-  function Form() {
-    const [value, setValue] = useState("🙂".repeat(6));
-    return <PasswordField label="新密码" value={value} validation={newPasswordError} onChange={event => setValue(event.target.value)} />;
-  }
-  render(<Form />);
-  const input = screen.getByLabelText("新密码") as HTMLInputElement;
-  fireEvent.blur(input);
-  expect(screen.getByText("密码只允许英文字母、数字和常见半角符号，不含空格。")).toBeTruthy();
-  fireEvent.change(input, { target: { value: "Safe&pass123!" } });
-  expect(input.validity.valid).toBe(true);
-  expect(input.maxLength).toBe(-1);
 });

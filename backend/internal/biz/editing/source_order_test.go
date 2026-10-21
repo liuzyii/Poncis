@@ -107,13 +107,17 @@ func TestPageSaveSettlesSourceOrdersTogetherAndRejectsUnavailablePositions(t *te
 	for _, reverse := range []bool{false, true} {
 		r := base()
 		s, _ := NewService(r)
-		entries := []EntryEdits{{SourceID: 10, Source: &SourcePatch{Order: new(int64(2))}}, {SourceID: 20, Source: &SourcePatch{Order: new(int64(1))}}}
+		entries := []EntryEdits{{SourceID: 10, Source: &SourcePatch{Raw: new("edited"), X: new(0.123456), Y: new(0.876543), Order: new(int64(2))}}, {SourceID: 20, Source: &SourcePatch{Order: new(int64(1))}}}
 		if reverse {
 			entries[0], entries[1] = entries[1], entries[0]
 		}
 		result, err := s.Save(context.Background(), biz.Actor{ID: 9}, SaveCommand{ProjectID: 2, Pages: []PageEdits{{PageID: 11, Entries: entries}}})
 		if err != nil || !reflect.DeepEqual(sourceIDs(result.Pages[0].Sources), []int64{20, 10, 30}) {
 			t.Fatal("request array order changed final layout", result, err)
+		}
+		changed := r.sources[10]
+		if changed.Raw != "edited" || changed.X == nil || *changed.X != 0.1235 || changed.Y == nil || *changed.Y != 0.8765 || r.sources[20].Raw != "B" {
+			t.Fatal("reordering lost original edits or changed untouched content", r.sources)
 		}
 	}
 	r := base()

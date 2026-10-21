@@ -41,7 +41,7 @@ function setup() {
 }
 const order = () => screen.getByRole("spinbutton", { name: "条目顺序 · 第 1 条" }) as HTMLInputElement;
 
-it.each(["", "0", "-2", "2.5", "9007199254740992"])(
+it.each(["", "0", "-2", "1e2", "2.5", "9007199254740992"])(
   "keeps invalid order %j in the draft and marks the field invalid",
   (invalid) => {
     setup();

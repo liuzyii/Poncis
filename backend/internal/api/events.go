@@ -118,7 +118,7 @@ func (a *API) streamEvents(c *gin.Context) {
 			}
 			// A deletion can retire the receipt after execution but before this write.
 			current, err := a.Automation.Get(ctx, result.ID)
-			if err != nil || current.Status != tasks.StatusSucceeded || current.InitiatedBy != actor(c).ID {
+			if err != nil || current.Status != tasks.StatusSucceeded || current.InitiatedBy != actor(c).ID || !current.Metadata().SameIdentity(result.Metadata()) {
 				continue
 			}
 			writeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -136,7 +136,7 @@ func (a *API) streamEvents(c *gin.Context) {
 			}
 			// The same deletion, ownership and terminal-success checks gate the pushed page result.
 			current, err := a.Automation.GetAnalysis(ctx, result.ID)
-			if err != nil || current.Status != tasks.StatusSucceeded || current.InitiatedBy != actor(c).ID {
+			if err != nil || current.Status != tasks.StatusSucceeded || current.InitiatedBy != actor(c).ID || !current.Metadata().SameIdentity(result.Metadata()) {
 				continue
 			}
 			writeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)

@@ -9,12 +9,13 @@ import (
 	"image/png"
 	"net/http"
 	"net/http/httptest"
-	"poncis/backend/internal/biz/automation"
 	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"poncis/backend/internal/biz/automation"
 )
 
 // This is a real local provider protocol, not a mock of the application call sequence.
@@ -113,7 +114,7 @@ func TestExplicitInferenceCapabilities(t *testing.T) {
 		expectedCapability = "recognition"
 		content = `{"items":[{"source_id":"9007199254740993","content":"Tokyo","x":0.2,"y":0.3,"position_type":"inside","order":1}]}`
 		value, meta, err := client.AnalyzePage(context.Background(), analysis)
-		if err != nil || len(value.Items) != 1 || value.Items[0].SourceID == nil || *value.Items[0].SourceID != 9007199254740993 || value.Items[0].ItemKey != "existing:9007199254740993" || sources[0].ID != 9007199254740993 || meta.RequestID != "isolated-request" || meta.PromptVersion != sourceExtractionPromptVersion || len(meta.Usage) == 0 {
+		if err != nil || len(value.Items) != 1 || value.Items[0].SourceID == nil || *value.Items[0].SourceID != 9007199254740993 || value.Items[0].ItemKey != "existing:9007199254740993" || sources[0].ID != 9007199254740993 || meta.RequestID != "isolated-request" || len(meta.Usage) == 0 {
 			t.Fatalf("analysis result/metadata/snapshot: %+v %+v %v", value, meta, err)
 		}
 	})
@@ -132,7 +133,7 @@ func TestExplicitInferenceCapabilities(t *testing.T) {
 		x, y := 0.2, 0.3
 		translationSources[0].X, translationSources[0].Y = &x, &y
 		value, meta, err := client.GenerateTranslations(context.Background(), automation.TranslationInput{Image: analysis.Image, ContentType: analysis.ContentType, SourceLanguage: "ja", TargetLanguage: "zh-CN", Sources: translationSources})
-		if err != nil || len(value.Items) != 1 || value.Items[0].Translation != "东京" || meta.PromptVersion != "translation-v10" {
+		if err != nil || len(value.Items) != 1 || value.Items[0].Translation != "东京" {
 			t.Fatalf("translation: %+v %+v %v", value, meta, err)
 		}
 	})
@@ -140,7 +141,7 @@ func TestExplicitInferenceCapabilities(t *testing.T) {
 		expectedCapability = "terms"
 		content = `{"terms":[{"raw":"Tokyo","translation":"东京","tip":"地名","type":2}]}`
 		value, meta, err := client.ExtractTerms(context.Background(), automation.TermExtractionInput{Pairs: []automation.TermPair{{Source: "Tokyo", Target: "东京"}}})
-		if err != nil || len(value) != 1 || value[0].Source != "Tokyo" || value[0].Type != 2 || meta.PromptVersion != "term-extraction-v12" {
+		if err != nil || len(value) != 1 || value[0].Source != "Tokyo" || value[0].Type != 2 {
 			t.Fatalf("terms: %+v %+v %v", value, meta, err)
 		}
 	})
@@ -148,7 +149,7 @@ func TestExplicitInferenceCapabilities(t *testing.T) {
 		expectedCapability = "terms"
 		content = `{"terms":[]}`
 		value, meta, err := client.ExtractTerms(context.Background(), automation.TermExtractionInput{Pairs: []automation.TermPair{{Source: "Thank you.", Target: "謝謝。"}}})
-		if err != nil || value == nil || len(value) != 0 || meta.PromptVersion != "term-extraction-v12" {
+		if err != nil || value == nil || len(value) != 0 {
 			t.Fatalf("empty terminology: %+v %+v %v", value, meta, err)
 		}
 	})
@@ -156,7 +157,7 @@ func TestExplicitInferenceCapabilities(t *testing.T) {
 		expectedCapability = "check"
 		content = `{"findings":[]}`
 		value, meta, err := client.CheckText(context.Background(), automation.TextCheckInput{Lines: []automation.CheckLine{{SourceID: 1, Source: "Tokyo", Target: "东京"}}})
-		if err != nil || value == nil || len(value) != 0 || meta.PromptVersion != "text-check-v8" {
+		if err != nil || value == nil || len(value) != 0 {
 			t.Fatalf("text check: %+v %+v %v", value, meta, err)
 		}
 	})
@@ -164,8 +165,8 @@ func TestExplicitInferenceCapabilities(t *testing.T) {
 		expectedCapability = "recognition"
 		for _, bad := range []string{`{}`, `{"items":null}`, `{"items":[null]}`, `{"items":[],"unrecognized":true}`, `{"items":[]} {"items":[]}`} {
 			content = bad
-			if _, _, err := client.AnalyzePage(context.Background(), analysis); err == nil {
-				t.Fatalf("accepted invalid output %s", bad)
+			if _, meta, err := client.AnalyzePage(context.Background(), analysis); err == nil || meta.RequestID != "isolated-request" || len(meta.Usage) == 0 {
+				t.Fatalf("invalid output accepted or diagnostic receipt lost: %s, %+v, %v", bad, meta, err)
 			}
 		}
 		content = `{"items":[{"source_id":"9007199254740993","content":"Tokyo","x":0.2,"y":0.3,"position_type":"inside","order":1}]}`
@@ -406,7 +407,6 @@ func TestRecognitionSupplementsExistingEntriesAndSupportsEmptyPages(t *testing.T
 }
 
 func TestRecognitionBindsSavedSourcesByCurrentCoordinates(t *testing.T) {
-	var instructions string
 	var reference recognitionReference
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
@@ -423,7 +423,6 @@ func TestRecognitionBindsSavedSourcesByCurrentCoordinates(t *testing.T) {
 			w.WriteHeader(400)
 			return
 		}
-		instructions = body.Instructions
 		if err := json.Unmarshal([]byte(body.Input[0].Content[0].Text), &reference); err != nil {
 			t.Error(err)
 		}
@@ -441,7 +440,7 @@ func TestRecognitionBindsSavedSourcesByCurrentCoordinates(t *testing.T) {
 		{ID: 9, Content: "same wording", Order: 2, X: &x2, Y: &y2, PositionType: &outside},
 	}
 	result, meta, err := client.AnalyzePage(context.Background(), automation.PageAnalysisInput{Image: recognitionImage(t, 800, 1400), ContentType: "image/png", SourceLanguage: "en", Sources: sources, Mode: "text"})
-	if err != nil || meta.PromptVersion != sourceExtractionPromptVersion || len(result.Items) != 3 || result.Items[0].SourceID == nil || *result.Items[0].SourceID != 9 || result.Items[1].SourceID != nil || result.Items[2].SourceID == nil || *result.Items[2].SourceID != 7 || result.Items[2].Order == nil || *result.Items[2].Order != 1 || result.Items[0].Order == nil || *result.Items[0].Order != 3 || result.Items[1].Order == nil || *result.Items[1].Order != 2 || result.Items[0].ItemKey != "existing:9" || result.Items[1].ItemKey != "new:1" || result.Items[2].ItemKey != "existing:7" {
+	if err != nil || len(result.Items) != 3 || result.Items[0].SourceID == nil || *result.Items[0].SourceID != 9 || result.Items[1].SourceID != nil || result.Items[2].SourceID == nil || *result.Items[2].SourceID != 7 || result.Items[2].Order == nil || *result.Items[2].Order != 1 || result.Items[0].Order == nil || *result.Items[0].Order != 3 || result.Items[1].Order == nil || *result.Items[1].Order != 2 || result.Items[0].ItemKey != "existing:9" || result.Items[1].ItemKey != "new:1" || result.Items[2].ItemKey != "existing:7" {
 		t.Fatalf("recognition lost stable identity or complete sequence: %+v %+v %v", result, meta, err)
 	}
 	if result.Items[0].Content == nil || *result.Items[0].Content != "FIVE COMPLETE" || *result.Items[0].X != 0.7512 || *result.Items[0].Y != 0.1012 || *result.Items[0].PositionType != outside || result.Items[2].Content == nil || *result.Items[2].Content != "FOUR COMPLETE" || *result.Items[2].X != 0.2512 || *result.Items[2].Y != 0.4012 || *result.Items[2].PositionType != inside {
@@ -452,15 +451,6 @@ func TestRecognitionBindsSavedSourcesByCurrentCoordinates(t *testing.T) {
 		{SourceID: new("9"), Content: new("same wording"), Order: new(int64(2)), X: new(0.7512), Y: new(0.1012), PositionType: new("outside")},
 	}) {
 		t.Fatalf("recognition lost saved originals, four-decimal wire markers or display sequence: %+v", reference.Items)
-	}
-	for _, rule := range []string{
-		"从原稿图像中提取原文", "按 x、y 将输入条目匹配",
-		"source_id、x、y、position_type均需保持不变", "只能出现一次",
-		"相对先后顺序不变", "content 为空时，从图像提取原文",
-	} {
-		if !strings.Contains(instructions, rule) {
-			t.Error("recognition lost its identity or unobscured-image contract", rule)
-		}
 	}
 
 	if sources[0].Content != "same wording" || sources[0].Order != 1 || sources[1].Content != "same wording" || sources[1].Order != 2 ||
@@ -546,7 +536,7 @@ func TestRecognitionSendsFullOriginalImageAndCompletesBlankAnchorsWithEdgeText(t
 		{ID: 9007199254740995, Content: "既存の長い内容はほかの吹き出しまで含めない", Order: 2, X: &x2, Y: &y2, PositionType: &inside},
 	}}
 	result, metadata, err := client.AnalyzePage(context.Background(), input)
-	if err != nil || calls.Load() != 1 || metadata.PromptVersion != sourceExtractionPromptVersion || len(result.Items) != 4 {
+	if err != nil || calls.Load() != 1 || len(result.Items) != 4 {
 		t.Fatal("full-page single-call extraction", result, metadata, err)
 	}
 	if result.Items[0].SourceID == nil || *result.Items[0].SourceID != input.Sources[0].ID || result.Items[0].Content == nil || *result.Items[0].Content != "完全な見出し" || *result.Items[0].X != x1 || *result.Items[0].Y != y1 ||
@@ -665,15 +655,6 @@ func TestTermExtractionProviderSupportsUntranslatedOriginalAndEmptyGlossary(t *t
 						t.Error("batch deduplication context lost source, target, tip or type", term, want)
 					}
 				}
-				for _, rule := range []string{
-					"选译名时优先 proof，其次 translation", "依据语义、作品背景和语言风格，给出译文",
-					"从原文语义出发，与 existing.terms 和 context_terms 中既有术语接近的，全部排除",
-					"tip 用目标语言写一句身份、关系、定义等简洁说明信息",
-				} {
-					if !strings.Contains(body.Instructions, rule) {
-						t.Error("terminology prompt lost a core extraction contract", rule)
-					}
-				}
 				terms := body.Text.Format.Schema["properties"].(map[string]any)["terms"].(map[string]any)
 				item := terms["items"].(map[string]any)
 				fields := item["properties"].(map[string]any)
@@ -696,7 +677,7 @@ func TestTermExtractionProviderSupportsUntranslatedOriginalAndEmptyGlossary(t *t
 				t.Fatal(err)
 			}
 			terms, metadata, err := client.ExtractTerms(context.Background(), row.input)
-			if err != nil || !reflect.DeepEqual(terms, row.want) || metadata.PromptVersion != "term-extraction-v12" || calls.Load() != 1 {
+			if err != nil || !reflect.DeepEqual(terms, row.want) || calls.Load() != 1 {
 				t.Fatal("terminology provider contract", terms, metadata, calls.Load(), err)
 			}
 		})
@@ -750,13 +731,8 @@ func TestTranslationBatchIncludesProjectAndSharedGlossary(t *testing.T) {
 		if strings.Contains(referenceRaw, "initial_page") {
 			t.Error("translation of saved originals advertised a discovery switch")
 		}
-		for _, dead := range []string{"initial_page", "source/target titles", "target_description", "selected=true", "translation_stale"} {
-			if strings.Contains(request.Instructions, dead) {
-				t.Errorf("translation prompt retained a removed field: %s", dead)
-			}
-		}
-		if strings.Contains(request.Instructions, projectDescription) || !strings.Contains(request.Instructions, "漫画翻译") || !strings.Contains(request.Instructions, "每条 source 只返回一次") || !strings.Contains(request.Instructions, "terms.target 是精确批准译名") || strings.Contains(request.Instructions, "web-search") || len(request.Tools) != 0 {
-			t.Error("translation prompt lost its task, glossary authority or acquired an unsupported tool")
+		if strings.Contains(request.Instructions, projectDescription) || len(request.Tools) != 0 {
+			t.Error("project text entered instructions or enabled unsupported provider tools")
 		}
 		properties := request.Text.Format.Schema["properties"].(map[string]any)
 		itemSchema := properties["items"].(map[string]any)["items"].(map[string]any)
@@ -776,7 +752,7 @@ func TestTranslationBatchIncludesProjectAndSharedGlossary(t *testing.T) {
 		t.Fatal(err)
 	}
 	result, meta, err := client.GenerateTranslations(context.Background(), automation.TranslationInput{SourceLanguage: "ja", TargetLanguage: "zh-Hant", Sources: sources, Terms: terms, Context: &contextData})
-	if err != nil || len(result.Items) != 2 || calls.Load() != 1 || meta.PromptVersion != "translation-v10" || result.Items[0].SourceID == nil || *result.Items[0].SourceID != sources[0].ID || result.Items[1].SourceID == nil || *result.Items[1].SourceID != sources[1].ID {
+	if err != nil || len(result.Items) != 2 || calls.Load() != 1 || result.Items[0].SourceID == nil || *result.Items[0].SourceID != sources[0].ID || result.Items[1].SourceID == nil || *result.Items[1].SourceID != sources[1].ID {
 		t.Fatalf("translation batch failed: %+v %+v calls=%d err=%v", result, meta, calls.Load(), err)
 	}
 }

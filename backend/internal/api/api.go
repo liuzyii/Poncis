@@ -88,11 +88,11 @@ func New(cfg Config, d Dependencies) (*API, error) {
 		c.JSON(200, gin.H{"status": "ok"})
 	})
 	a.Engine.NoRoute(func(c *gin.Context) { a.fail(c, notFound()) })
-	a.Engine.POST("/api/auth/login", a.respond(200, a.login))
+	a.Engine.POST("/api/auth/login", a.publicResponse(200, a.login))
 	for _, method := range []string{http.MethodGet, http.MethodHead} {
 		a.Engine.Handle(method, "/api/storage/read", gin.WrapH(d.LocalRead))
 	}
-	authed := a.Engine.Group("/api", a.authenticate(), a.authorize())
+	authed := a.Engine.Group("/api", a.authenticate())
 	a.registerIdentity(authed)
 	a.registerTeams(authed)
 	a.registerManagementReads(authed)

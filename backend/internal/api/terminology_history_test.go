@@ -66,7 +66,7 @@ func TestTermHistoryHTTPKeepsTeamIsolationAndSharedRecordContract(t *testing.T) 
 	group := router.Group("/api", func(c *gin.Context) {
 		c.Set("actor", iam.Account{ID: actorID})
 		c.Next()
-	}, a.authorize())
+	})
 	a.registerTerminology(group)
 	request := func(id int64) *httptest.ResponseRecorder {
 		out := httptest.NewRecorder()

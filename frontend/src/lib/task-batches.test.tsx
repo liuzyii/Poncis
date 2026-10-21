@@ -6,11 +6,6 @@ import { useAutomationRunning } from "./task-batches";
 import { useWorkspace } from "./store";
 import type { TaskRunPage } from "./task-types";
 
-// Recovered from dangling blob 8c422493c22d. The old TrackedTask frontier and
-// reopenTaskBatch were removed with the request-receipt cache; recovery now lives
-// in useTaskResultRecovery (see task-queries.test.tsx for bounded reads, late
-// output identity checks and failure retry). Only the shared running scope remains.
-
 const summary = (active: number): TaskRunPage => ({
   items: [],
   total: active,

@@ -15,7 +15,6 @@ it("preserves the server's localized page-specific validation explanation", () =
 });
 it("explains an export admission conflict as an actionable refresh", () => {
   expect(errorMessage(exportCreationError(new ApiError(409, "conflict", "Page changed")))).toContain("项目内容或导出请求状态已变化");
-  expect(errorMessage(exportCreationError(new ApiError(409, "conflict", "Export key was used with different parameters")))).toContain("项目内容或导出请求状态已变化");
 });
 it.each([
   ["export_marker_required", "标记位置"],

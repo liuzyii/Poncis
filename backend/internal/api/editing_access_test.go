@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -64,7 +65,7 @@ func TestEditingEntryAuthorizesRealScopeOnceAndStopsForeignWrites(t *testing.T) 
 	group := router.Group("/api", func(c *gin.Context) {
 		c.Set("actor", biziam.Account{ID: 2524724415})
 		c.Next()
-	}, a.authorize())
+	})
 	a.registerEditing(group)
 	request := func(source int64) *httptest.ResponseRecorder {
 		t.Helper()
@@ -95,24 +96,27 @@ func TestEditingEntryAuthorizesRealScopeOnceAndStopsForeignWrites(t *testing.T) 
 }
 
 func TestEditingRoutesRequireEntryPermissions(t *testing.T) {
+	fixture := &entryAccessFixture{allowed: true, ownedSource: 43, permissions: []string{}}
+	access, err := biziam.NewAccessService(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &API{Dependencies: Dependencies{Access: access}}
 	router := gin.New()
-	group := router.Group("/api")
-	(&API{}).registerEditing(group)
-	(&API{}).registerProofs(group)
-	if len(router.Routes()) != len(editingPolicies)+1 {
-		t.Fatal("editing registration and authorization inventories differ")
-	}
+	group := router.Group("/api", func(c *gin.Context) { c.Set("actor", biziam.Account{ID: 7}) })
+	a.registerEditing(group)
+	a.registerProofs(group)
 	for _, route := range router.Routes() {
-		if route.Method == "POST" && route.Path == "/api/projects/:id/edits" {
-			continue
-		} // Body-dependent source/translation capabilities share one snapshot.
-		if _, ok := editingPolicies[route.Method+" "+route.Path]; !ok {
-			t.Errorf("registered editing route has no entry policy: %s %s", route.Method, route.Path)
-		}
-	}
-	for route, policy := range editingPolicies {
-		if policy.permission == "" || policy.resource == "" {
-			t.Errorf("migrated route has no entry permission: %s", route)
-		}
+		t.Run(route.Method+route.Path, func(t *testing.T) {
+			before := fixture.reads
+			path := strings.ReplaceAll(strings.ReplaceAll(route.Path, ":id", "43"), ":recordId", "47")
+			request := httptest.NewRequest(route.Method, path, strings.NewReader(`{"pages":[]}`))
+			request.Header.Set("Content-Type", "application/json")
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, request)
+			if response.Code != 403 || fixture.reads != before+1 {
+				t.Fatalf("unprotected editing endpoint: %d %s", response.Code, response.Body.String())
+			}
+		})
 	}
 }

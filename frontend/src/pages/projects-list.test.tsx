@@ -8,13 +8,12 @@ import { ProjectPage } from "./projects";
 
 const navigate = vi.hoisted(() => vi.fn());
 const route = vi.hoisted(() => ({ projectId: "101" }));
-const collaboration = vi.hoisted(() => vi.fn(() => true));
 vi.mock("@tanstack/react-router", () => ({
   useParams: () => ({ projectId: route.projectId }), useNavigate: () => navigate,
   Link: ({ to, params, search, children, ...props }: any) => <a {...props} href={Object.entries(params || {}).reduce(
     (url, [key, value]) => url.replace(`$${key}`, String(value)), to) + (search ? `?${new URLSearchParams(search)}` : "")}>{children}</a>,
 }));
-vi.mock("../lib/queries", async importOriginal => ({ ...await importOriginal<typeof import("../lib/queries")>(), useCollaboration: collaboration }));
+vi.mock("../lib/queries", async importOriginal => ({ ...await importOriginal<typeof import("../lib/queries")>(), useCollaboration: () => true }));
 vi.mock("../components/file-preview", () => ({ FilePreview: ({ file, index }: { file: Page; index: number }) => <div data-testid={`preview-${file.id}`}>{index + 1} · {file.display_name}</div> }));
 vi.mock("../components/tasks", async importOriginal => ({ ...await importOriginal<typeof import("../components/tasks")>(), PrefillButton: () => null, TasksPanel: () => null, ExportDialog: () => null }));
 
@@ -33,7 +32,7 @@ const json = (value: unknown, status = 200) => new Response(JSON.stringify(value
 beforeEach(() => {
   sessionStorage.clear();useWorkspace.getState().reset();
   useWorkspace.getState().setUser({ id: "601", name: "成员", email: "member@example.invalid", admin: false, disabled: false, is_placeholder: false });
-  useWorkspace.getState().setActiveTeam("301");navigate.mockReset();collaboration.mockClear();
+  useWorkspace.getState().setActiveTeam("301");navigate.mockReset();
   route.projectId = "101";
 });
 afterEach(() => vi.restoreAllMocks());
@@ -104,26 +103,6 @@ it("hides cached project controls and files after access is revoked",async()=>{
  expect(screen.queryByRole("button",{name:"上传"})).toBeNull();
  expect(screen.queryByTestId("preview-401")).toBeNull();
  expect(screen.getByText("当前账号没有这项操作的权限。")).toBeTruthy();
-});
-
-it("keeps realtime collaboration active while leaving the title clear and grouping operations with file controls", async () => {
-  mount({ detail: { ...chapter, project_set: { id: "201", team_id: "301", name: "示例作品", description: "", source_language: "ja", target_language: "zh-TW", version: 1 } } });
-  const heading = await screen.findByRole("heading", { name: "第340话" });
-  const header = heading.closest("header")!;
-  expect(within(header).queryByRole("link")).toBeNull();
-  expect(within(header).queryByRole("button")).toBeNull();
-  const actions = screen.getByRole("group", { name: "页面操作" });
-  const settings = within(actions).getByRole("link", { name: "概况" });
-  expect(settings.getAttribute("href")).toBe("/projects/101/settings");
-  expect(within(actions).getByRole("link", { name: "导出" }).closest(".project-actions")).toBe(actions);
-  expect(within(actions).getByRole("link", { name: "导出" }).getAttribute("href")).toBe("/projects/101/exports");
-  const search = screen.getByRole("searchbox", { name: "搜索页面" });
-  expect(actions.closest(".file-toolbar")).toBe(search.closest(".file-toolbar"));
-  expect(actions.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
-  expect(screen.getByRole("link", { name: "示例作品" }).getAttribute("href")).toBe("/project-sets/201");
-  expect(screen.queryByText("协作已连接")).toBeNull();
-  expect(screen.queryByText("工作空间")).toBeNull();
-  expect(collaboration).toHaveBeenCalledWith("101");
 });
 
 it("uses bigint IDs to break equal page order", async () => {

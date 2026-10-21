@@ -87,7 +87,7 @@ func termFixture(t *testing.T) *applyFixture {
 }
 
 func frozenService(model TermExtractor) *TermTaskService {
-	return &TermTaskService{extraction: &TermExtractionService{extractor: model}}
+	return &TermTaskService{extractor: model}
 }
 
 func TestTermExtractionFailureReasonsKeepFormalTermsUntouched(t *testing.T) {
@@ -237,11 +237,16 @@ func TestTermExtractionExcludesAllKnownTermsWithoutChangingReferences(t *testing
 
 func TestExtractedTerminologyOnlyWritesAfterExplicitApply(t *testing.T) {
 	fixture := termFixture(t)
-	service, err := NewTermExtractionService(fixture, nil)
+	service, err := NewTermExtractionService(fixture)
 	if err != nil {
 		t.Fatal(err)
 	}
 	proposals := []ProposedTerm{{Source: "Tokyo", Target: "东京", Type: terminology.TypePlace}}
+	_, err = service.ApplyTerms(context.Background(), biz.Actor{}, 2, fixture.base.ID, proposals)
+	var failure *biz.Error
+	if !errors.As(err, &failure) || failure.Code != biz.CodeInvalid || failure.Message != "Term author required" || fixture.writes != 0 {
+		t.Fatal("reviewed terminology accepted a missing confirming author", err)
+	}
 	applied, err := service.ApplyTerms(context.Background(), biz.Actor{ID: 9}, 2, fixture.base.ID, proposals)
 	if err != nil || applied.Added.Count != 1 || applied.Added.Terms[0].Type != terminology.TypePlace || fixture.writes != 1 || applied.Added.Terms[0].SourceProjectName != "chapter two" {
 		t.Fatal("reviewed terminology was not explicitly saved", applied, err)
@@ -257,7 +262,7 @@ func TestExtractedTerminologyOnlyWritesAfterExplicitApply(t *testing.T) {
 
 func TestEmptyTerminologyProposalIsSuccessfulWithoutFormalWrites(t *testing.T) {
 	fixture := termFixture(t)
-	service, err := NewTermExtractionService(fixture, nil)
+	service, err := NewTermExtractionService(fixture)
 	if err != nil {
 		t.Fatal(err)
 	}

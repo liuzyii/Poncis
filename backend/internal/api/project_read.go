@@ -89,12 +89,12 @@ func chapterView(value project.Chapter) chapterResponse {
 
 // registerProjectReads owns the read endpoints of works, chapters and recent edits.
 func (a *API) registerProjectReads(g *gin.RouterGroup) {
-	g.GET("/project-sets", a.respond(200, a.listWorks))
-	g.GET("/project-sets/:id", a.respond(200, a.readWork))
-	g.GET("/projects", a.respond(200, a.listChapters))
-	g.GET("/projects/:id", a.respond(200, a.readChapter))
-	g.GET("/projects/:id/statistics", a.respond(200, a.readProjectStatistics))
-	g.GET("/me/recent-projects", a.respond(200, a.listRecentChapters))
+	g.GET("/project-sets", a.respond(200, a.authorizeProjectFilter(false), a.listWorks))
+	g.GET("/project-sets/:id", a.respond(200, a.authorizeProjectDetails(iam.ResourceProjectSet), a.readWork))
+	g.GET("/projects", a.respond(200, a.authorizeProjectFilter(false), a.listChapters))
+	g.GET("/projects/:id", a.respond(200, a.authorizeProjectDetails(iam.ResourceProject), a.readChapter))
+	g.GET("/projects/:id/statistics", a.respond(200, a.requirePermission(iam.ResourceProject, iam.ReadProject), a.readProjectStatistics))
+	g.GET("/me/recent-projects", a.respond(200, a.authorizeProjectFilter(true), a.listRecentChapters))
 }
 
 // listWorks pages the works the entry authorized; the bound filter is empty without a team.
@@ -168,76 +168,39 @@ func (a *API) listRecentChapters(c *gin.Context) (any, error) {
 	return out, nil
 }
 
-// authorizeProjectReads declares the entry policy of the migrated project reads. A list may narrow
-// to one team, which needs the caller's own active relation; one work and one chapter need project
-// reading, and the chapter also publishes the capabilities the entry decided with. Identity always
-// comes from the session, so a client cannot name the viewer.
-func (a *API) authorizeProjectReads(c *gin.Context) (bool, error) {
-	route := c.Request.Method + " " + c.FullPath()
-	actor := serverActor(c)
-	ctx := c.Request.Context()
-	switch route {
-	case "GET /api/project-sets", "GET /api/projects":
+func (a *API) authorizeProjectFilter(required bool) authorization {
+	return func(c *gin.Context) error {
 		teamID := requestID(c.Query("team_id"))
-		if teamID == 0 {
+		if teamID == 0 && !required {
 			c.Set("projectTeamFilter", int64(0))
-			return true, nil
+			return nil
 		}
 		if err := requireID(teamID); err != nil {
-			return true, err
+			return err
 		}
-		scope, err := a.Access.Resolve(ctx, iam.Resource{Kind: iam.ResourceTeam, ID: teamID})
+		scope, err := a.Access.Resolve(c.Request.Context(), iam.Resource{Kind: iam.ResourceTeam, ID: teamID})
 		if err != nil {
-			return true, err
+			return err
 		}
-		if err := a.Access.RequireTeamMember(ctx, actor, scope, ""); err != nil {
-			return true, err
+		if err = a.Access.RequireTeamMember(c.Request.Context(), serverActor(c), scope, ""); err != nil {
+			return err
 		}
 		c.Set("projectTeamFilter", teamID)
-		return true, nil
-	case "GET /api/me/recent-projects":
-		// Recent edits are always scoped to one explicit team the caller belongs to.
-		teamID := requestID(c.Query("team_id"))
-		if err := requireID(teamID); err != nil {
-			return true, err
-		}
-		scope, err := a.Access.Resolve(ctx, iam.Resource{Kind: iam.ResourceTeam, ID: teamID})
-		if err != nil {
-			return true, err
-		}
-		if err := a.Access.RequireTeamMember(ctx, actor, scope, ""); err != nil {
-			return true, err
-		}
-		c.Set("projectTeamFilter", teamID)
-		return true, nil
-	case "GET /api/project-sets/:id":
-		scope, err := a.Access.Resolve(ctx, iam.Resource{Kind: iam.ResourceProjectSet, ID: requestID(c.Param("id"))})
-		if err != nil {
-			return true, err
-		}
-		capabilities, err := a.Access.Capability(ctx, actor, scope, iam.ReadProject)
-		if err != nil {
-			return true, err
-		}
-		c.Set("projectCapabilities", capabilities)
-		return true, nil
-	case "GET /api/projects/:id":
-		scope, err := a.Access.Resolve(ctx, iam.Resource{Kind: iam.ResourceProject, ID: requestID(c.Param("id"))})
-		if err != nil {
-			return true, err
-		}
-		capabilities, err := a.Access.Capability(ctx, actor, scope, iam.ReadProject)
-		if err != nil {
-			return true, err
-		}
-		c.Set("projectCapabilities", capabilities)
-		return true, nil
-	case "GET /api/projects/:id/statistics":
-		scope, err := a.Access.Resolve(ctx, iam.Resource{Kind: iam.ResourceProject, ID: requestID(c.Param("id"))})
-		if err != nil {
-			return true, err
-		}
-		return true, a.Access.Authorize(ctx, actor, scope, iam.ReadProject)
+		return nil
 	}
-	return false, nil
+}
+
+func (a *API) authorizeProjectDetails(kind iam.ResourceKind) authorization {
+	return func(c *gin.Context) error {
+		scope, err := a.Access.Resolve(c.Request.Context(), iam.Resource{Kind: kind, ID: requestID(c.Param("id"))})
+		if err != nil {
+			return err
+		}
+		capabilities, err := a.Access.Capability(c.Request.Context(), serverActor(c), scope, iam.ReadProject)
+		if err != nil {
+			return err
+		}
+		c.Set("projectCapabilities", capabilities)
+		return nil
+	}
 }

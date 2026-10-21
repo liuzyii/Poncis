@@ -21,10 +21,10 @@ type requestDecisionRequest struct {
 
 // registerRequestWrites owns the join policy, the invitations, the applications and the decisions.
 func (a *API) registerRequestWrites(g *gin.RouterGroup) {
-	g.PUT("/teams/:id/join-settings", a.respond(200, a.updateJoinSettings))
-	g.POST("/teams/:id/invitations", a.respond(201, a.createInvitation))
-	g.POST("/teams/:id/applications", a.respond(201, a.createApplication))
-	g.POST("/membership-requests/:id/decision", a.respond(200, a.decideMembershipRequest))
+	g.PUT("/teams/:id/join-settings", a.respond(200, a.authorizeRequestScope(iam.ManageProject, false), a.updateJoinSettings))
+	g.POST("/teams/:id/invitations", a.respond(201, a.authorizeRequestScope(iam.ManageMembers, true), a.createInvitation))
+	g.POST("/teams/:id/applications", a.respond(201, a.authorizeRequestScope("", false), a.createApplication))
+	g.POST("/membership-requests/:id/decision", a.respond(200, a.authorizeRequestDecision, a.decideMembershipRequest))
 }
 
 // updateJoinSettings writes the policy of the scope the entry authorized; zero is only valid for
@@ -94,83 +94,32 @@ func (a *API) decideMembershipRequest(c *gin.Context) (any, error) {
 	return requestView(request), nil
 }
 
-// authorizeRequestWrites declares the entry policy of the request writes. Settings need project
-// management and invitations need member management, both decided once from the host's real scope.
-// An application needs only a signed-in identity and a real host, because the host's own policy
-// decides. A decision reads the real request first: its scope and whether this action needs member
-// management follow from the record itself. Recipient actions and an applicant's withdrawal need
-// no role read; withdrawing any outgoing invitation needs member management once at entry.
-func (a *API) authorizeRequestWrites(c *gin.Context) (bool, error) {
-	route := c.Request.Method + " " + c.FullPath()
-	actor := serverActor(c)
-	ctx := c.Request.Context()
-	kind := ""
-	action := ""
-	switch route {
-	case "PUT /api/teams/:id/join-settings":
-		kind, action = "team", "settings"
-	case "POST /api/teams/:id/invitations":
-		kind, action = "team", "invite"
-	case "POST /api/teams/:id/applications":
-		kind, action = "team", "apply"
-	case "POST /api/membership-requests/:id/decision":
-		action = "decide"
-	default:
-		return false, nil
-	}
-	if action == "decide" {
-		in, err := decode[requestDecisionRequest](c)
-		if err != nil {
-			return true, err
-		}
-		expected, err := requiredVersion(in.ExpectedVersion, false)
-		if err != nil {
-			return true, err
-		}
-		current, err := a.Requests.Request(ctx, requestID(c.Param("id")))
-		if err != nil {
-			return true, err
-		}
-		needsManagement, err := iam.DecisionNeedsManagement(actor, current, in.Decision)
-		if err != nil {
-			return true, err
-		}
-		capabilities := iam.Capabilities{}
-		if needsManagement {
-			capabilities, err = a.Access.Capability(ctx, actor, current.Scope, iam.ManageMembers)
-			if err != nil {
-				return true, err
-			}
-		}
-		c.Set("requestScope", current.Scope)
-		c.Set("requestCapabilities", capabilities)
-		// A decision never accepts a client-supplied role: strict decoding rejects the field
-		// before any business action, so no extra capability lookup is required.
-		c.Set("requestDecision", iam.RequestDecision{
-			ID:              requestID(c.Param("id")),
-			Decision:        in.Decision,
-			ExpectedVersion: expected,
-		})
-		return true, nil
-	}
-	scope := iam.Scope{Kind: kind, ID: requestID(c.Param("id"))}
-	resource := iam.Resource{Kind: iam.ResourceTeam, ID: scope.ID}
-	resolved, err := a.Access.Resolve(ctx, resource)
+func (a *API) authorizeRequestDecision(c *gin.Context) error {
+	in, err := decode[requestDecisionRequest](c)
 	if err != nil {
-		return true, err
+		return err
 	}
-	switch action {
-	case "settings":
-		if err = a.Access.Authorize(ctx, actor, resolved, iam.ManageProject); err != nil {
-			return true, err
-		}
-	case "invite":
-		capabilities, err := a.Access.Capability(ctx, actor, resolved, iam.ManageMembers)
+	expected, err := requiredVersion(in.ExpectedVersion, false)
+	if err != nil {
+		return err
+	}
+	current, err := a.Requests.Request(c.Request.Context(), requestID(c.Param("id")))
+	if err != nil {
+		return err
+	}
+	capabilities := iam.Capabilities{}
+	needsManagement, err := iam.DecisionNeedsManagement(serverActor(c), current, in.Decision)
+	if err != nil {
+		return err
+	}
+	if needsManagement {
+		capabilities, err = a.Access.Capability(c.Request.Context(), serverActor(c), current.Scope, iam.ManageMembers)
 		if err != nil {
-			return true, err
+			return err
 		}
-		c.Set("requestCapabilities", capabilities)
 	}
-	c.Set("requestScope", scope)
-	return true, nil
+	c.Set("requestScope", current.Scope)
+	c.Set("requestCapabilities", capabilities)
+	c.Set("requestDecision", iam.RequestDecision{ID: requestID(c.Param("id")), Decision: in.Decision, ExpectedVersion: expected})
+	return nil
 }

@@ -7,6 +7,27 @@ import (
 	"poncis/backend/internal/biz"
 )
 
+func TestRecordRequiresDistinctTargetsInItsAdmittedScope(t *testing.T) {
+	if err := (Record{Kind: KindExport, Scope: "project", ProjectID: 2, ActorID: 7,
+		Targets: []Target{{TaskID: 10, ProjectID: 2}}}).Validate(); err != nil {
+		t.Fatal("project export must not require a page target", err)
+	}
+	record := Record{Kind: KindAnalysis, Scope: "page", ProjectID: 2, PageID: 3, ActorID: 7,
+		Targets: []Target{{TaskID: 10, ProjectID: 2, PageID: 3}}}
+	if err := record.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	record.Targets = append(record.Targets, record.Targets[0])
+	if err := record.Validate(); err == nil {
+		t.Fatal("one receipt was admitted twice")
+	}
+	record.Targets = record.Targets[:1]
+	record.Targets[0].PageID = 4
+	if err := record.Validate(); err == nil {
+		t.Fatal("target escaped its admitted page")
+	}
+}
+
 func TestTaskCommandsUseCurrentOwnerAndLifecycle(t *testing.T) {
 	owner, other := biz.Actor{ID: 7}, biz.Actor{ID: 8}
 	for _, state := range []string{StatusQueued, StatusRunning, StatusSucceeded, StatusFailed, StatusCancelled} {
@@ -63,16 +84,5 @@ func TestGroupActionsUseCompleteScopeAndSeparateExecutionFromCancellation(t *tes
 	actions, _ = GroupActions(factory, access, group, facts)
 	if actions.CanCancel || !actions.CanDelete {
 		t.Fatal("queued group cancellation or deletion changed", actions)
-	}
-}
-
-func TestTaskViewActionsAreRecomputedFromCurrentFacts(t *testing.T) {
-	base := Base{InitiatedBy: 7, Status: StatusRunning}
-	ctx := ActionContext{Access: Access{Actor: biz.Actor{ID: 7}}, TargetExists: true}
-	before := base.Evaluate(ctx, true, true)
-	base.Status = StatusSucceeded
-	after := base.Evaluate(ctx, true, true)
-	if !before.CanCancel || after.CanCancel || !after.CanDelete {
-		t.Fatal("actions leaked across lifecycle snapshots", before, after)
 	}
 }

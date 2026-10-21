@@ -1,6 +1,8 @@
 package llm
 
-import "time"
+import (
+	"time"
+)
 
 type Config struct {
 	LLMBaseURL      string

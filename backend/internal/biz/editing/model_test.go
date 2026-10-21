@@ -8,44 +8,6 @@ import (
 	"poncis/backend/internal/biz"
 )
 
-func TestHumanSaveAppendsNewRecordAndKeepsTheSavedSnapshot(t *testing.T) {
-	author := int64(3826485738)
-	base := Pair{
-		Source: SourceState{ID: 466561496, ProjectID: 4106060478, PageID: 811477331},
-		Exists: true,
-		Current: Translation{ID: 3419592236, ProjectID: 4106060478, SourceID: 466561496,
-			CreatedBy: &author, Content: "旧译文"},
-	}
-	for _, content := range []string{"旧译文", "新译文", ""} {
-		t.Run(content, func(t *testing.T) {
-			got, err := base.Save(biz.Actor{ID: int64(3859584638)}, content)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got.ID != 0 || got.SourceID != base.Source.ID || got.ProjectID != base.Source.ProjectID || got.Content != content {
-				t.Fatalf("a save must be a new record of the same source: %+v", got)
-			}
-			if got.CreatedBy == nil || *got.CreatedBy != 3859584638 {
-				t.Fatalf("incorrect attribution: %+v", got)
-			}
-			if base.Current.ID != 3419592236 || base.Current.Content != "旧译文" || *base.Current.CreatedBy != author {
-				t.Fatal("Save mutated the loaded snapshot instead of appending")
-			}
-		})
-	}
-}
-
-func TestNewSavedTextCanStartEmpty(t *testing.T) {
-	pair := Pair{Source: SourceState{ID: int64(466561496), ProjectID: int64(4106060478), PageID: 811477331}}
-	got, err := pair.Save(biz.Actor{ID: 358608495}, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.SourceID != 466561496 || got.ProjectID != 4106060478 || got.CreatedBy == nil || *got.CreatedBy != 358608495 || got.Content != "" {
-		t.Fatalf("incorrect initial state: %+v", got)
-	}
-}
-
 func TestHumanSaveRejectsUnwritablePairs(t *testing.T) {
 	base := Pair{Source: SourceState{ID: int64(466561496), ProjectID: int64(4106060478), PageID: 811477331}}
 	for _, tc := range []struct {

@@ -10,6 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"poncis/backend/internal/biz"
+	biziam "poncis/backend/internal/biz/iam"
 	"poncis/backend/internal/biz/terminology"
 )
 
@@ -83,14 +84,14 @@ func termContextView(value terminology.TermContext) termContextResponse {
 
 // registerTerminology owns the shared work terminology routes.
 func (a *API) registerTerminology(g *gin.RouterGroup) {
-	g.GET("/term-bases", a.respond(200, a.listTermBases))
-	g.GET("/project-sets/:id/term-base", a.respond(200, a.workTermBase))
-	g.GET("/term-bases/:id/terms", a.respond(200, a.listTerms))
-	g.POST("/term-bases/:id/terms", a.respond(201, a.addTerm))
-	g.PATCH("/terms/:id", a.respond(200, a.editTerm))
-	g.DELETE("/terms/:id", a.respond(200, a.editTerm))
-	g.GET("/terms/:id/history", a.respond(200, a.termHistory))
-	g.GET("/projects/:id/terms", a.respond(200, a.projectTerms))
+	g.GET("/term-bases", a.respond(200, a.authorizeTermBaseFilter, a.listTermBases))
+	g.GET("/project-sets/:id/term-base", a.respond(200, a.requirePermission(biziam.ResourceProjectSet, biziam.ReadProject), a.workTermBase))
+	g.GET("/term-bases/:id/terms", a.respond(200, a.requireMember(biziam.ResourceTermBase), a.listTerms))
+	g.POST("/term-bases/:id/terms", a.respond(201, a.requireMember(biziam.ResourceTermBase), a.addTerm))
+	g.PATCH("/terms/:id", a.respond(200, a.requireMember(biziam.ResourceTerm), a.editTerm))
+	g.DELETE("/terms/:id", a.respond(200, a.requireMember(biziam.ResourceTerm), a.editTerm))
+	g.GET("/terms/:id/history", a.respond(200, a.requireMember(biziam.ResourceTerm), a.termHistory))
+	g.GET("/projects/:id/terms", a.respond(200, a.authorizeProjectTerms, a.projectTerms))
 }
 
 // listTermBases pages the shared banks the actor may see; a narrowed team was already authorized.

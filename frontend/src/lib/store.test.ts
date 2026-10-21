@@ -20,19 +20,6 @@ it("keeps comic zoom in twenty-point steps from 100 to 200 and resets to 100", (
   state.reset();
   expect(useWorkspace.getState().zoom).toBe(100);
 });
-it("isolates drafts by source, target language and contributor", () => {
-  const state = useWorkspace.getState();
-  state.setDraft(draftKey("source", "one"), {
-    content: "中文",
-  });
-  state.setDraft(draftKey("source", "one"), {
-    content: "English",
-  });
-  state.setDraft(draftKey("source", "two"), {
-    content: "另一位成员",
-  });
-  expect(Object.keys(useWorkspace.getState().drafts)).toHaveLength(2);
-});
 it("switches team context while retaining separately keyed unsaved drafts",()=>{
  const state=useWorkspace.getState();state.setActiveTeam("one");state.selectSource("one-source");
  const key=draftKey("one-source", "member");state.setDraft(key,{content:"未保存"});

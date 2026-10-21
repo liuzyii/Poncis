@@ -53,7 +53,7 @@ func TestManagementHTTPPublishesCapabilitiesWithoutSecondAuthorization(t *testin
 	}
 	a := &API{Dependencies: Dependencies{Management: service, Access: access}}
 	router := gin.New()
-	group := router.Group("/api", func(c *gin.Context) { c.Set("actor", iam.Account{ID: scopeID}); c.Next() }, a.authorize())
+	group := router.Group("/api", func(c *gin.Context) { c.Set("actor", iam.Account{ID: scopeID}); c.Next() })
 	a.registerManagementReads(group)
 	request := func(path string) *httptest.ResponseRecorder {
 		t.Helper()

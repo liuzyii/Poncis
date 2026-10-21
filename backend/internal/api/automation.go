@@ -64,20 +64,19 @@ type extractionResponse struct {
 	Filtered  int                          `json:"filtered"`
 }
 
-// registerAutomation exposes existing editing assistance as business actions, without a tool registry.
 func (a *API) registerAutomation(g *gin.RouterGroup) {
-	g.POST("/pages/:id/analysis", a.respond(200, a.startAnalysis))
-	g.POST("/projects/:id/analysis", a.respond(202, a.startProjectAnalysis))
-	g.GET("/analysis-tasks/:id", a.respond(200, a.readAnalysis))
-	g.POST("/analysis-tasks/:id/cancel", a.respond(200, a.changeAnalysis))
-	g.POST("/analysis-tasks/:id/retry", a.respond(202, a.changeAnalysis))
-	g.POST("/pages/:id/prefill", a.respond(200, a.startPrefill))
-	g.POST("/projects/:id/prefill", a.respond(202, a.startPrefill))
-	g.GET("/prefill-tasks/:id", a.respond(200, a.readPrefill))
-	g.POST("/prefill-tasks/:id/cancel", a.respond(200, a.changePrefill))
-	g.POST("/prefill-tasks/:id/retry", a.respond(202, a.changePrefill))
-	g.POST("/projects/:id/extract-terms", a.respond(202, a.extractProjectTerms))
-	g.POST("/projects/:id/extracted-terms/apply", a.respond(200, a.applyProjectTerms))
+	g.POST("/pages/:id/analysis", a.respond(200, a.authorizeAutomationEntry(iam.ResourcePage, iam.Prefill, iam.EditSource), a.startAnalysis))
+	g.POST("/projects/:id/analysis", a.respond(202, a.authorizeAutomationEntry(iam.ResourceProject, iam.Prefill, iam.EditSource), a.startProjectAnalysis))
+	g.GET("/analysis-tasks/:id", a.respond(200, a.authorizeAnalysisTask(iam.ReadPage), a.readAnalysis))
+	g.POST("/analysis-tasks/:id/cancel", a.respond(200, a.authorizeAnalysisTask(iam.Prefill, iam.ReadPage), a.changeAnalysis))
+	g.POST("/analysis-tasks/:id/retry", a.respond(202, a.authorizeAnalysisTask(iam.Prefill, iam.ReadPage, iam.EditSource), a.changeAnalysis))
+	g.POST("/pages/:id/prefill", a.respond(200, a.authorizeAutomationEntry(iam.ResourcePage, iam.Prefill, iam.EditTranslation), a.startPrefill))
+	g.POST("/projects/:id/prefill", a.respond(202, a.authorizeAutomationEntry(iam.ResourceProject, iam.Prefill, iam.EditTranslation), a.startPrefill))
+	g.GET("/prefill-tasks/:id", a.respond(200, a.authorizePrefillTask(iam.ReadPage), a.readPrefill))
+	g.POST("/prefill-tasks/:id/cancel", a.respond(200, a.authorizePrefillTask(iam.Prefill, iam.ReadPage), a.changePrefill))
+	g.POST("/prefill-tasks/:id/retry", a.respond(202, a.authorizePrefillTask(iam.Prefill, iam.ReadPage, iam.EditTranslation), a.changePrefill))
+	g.POST("/projects/:id/extract-terms", a.respond(202, a.authorizeAutomationEntry(iam.ResourceProject, iam.ManageProject, ""), a.extractProjectTerms))
+	g.POST("/projects/:id/extracted-terms/apply", a.respond(200, a.authorizeAutomationEntry(iam.ResourceProject, iam.ManageProject, ""), a.applyProjectTerms))
 }
 
 // analysisDTO exposes the review result and the execution-time source baseline without private model
@@ -138,136 +137,62 @@ func extractionDTO(value automation.TermExtractionResult) extractionResponse {
 	return out
 }
 
-// authorizeAutomation declares the entry policy of the automation routes. A file path is resolved to
-// its real chapter, one capability snapshot decides both the permission and the admission flags, and
-// the resolved entry is bound for the handler so nothing is re-read below.
-func (a *API) authorizeAutomation(c *gin.Context) (bool, error) {
-	route := c.Request.Method + " " + c.FullPath()
-	ctx := c.Request.Context()
-	actor := serverActor(c)
-	switch route {
-	case "POST /api/pages/:id/analysis", "POST /api/pages/:id/prefill",
-		"POST /api/projects/:id/analysis", "POST /api/projects/:id/prefill", "POST /api/projects/:id/extract-terms", "POST /api/projects/:id/extracted-terms/apply":
-		entry := automationEntry{}
-		if route == "POST /api/pages/:id/analysis" || route == "POST /api/pages/:id/prefill" {
-			scope, err := a.Access.Resolve(ctx, iam.Resource{Kind: iam.ResourcePage, ID: requestID(c.Param("id"))})
-			if err != nil {
-				return true, err
-			}
-			pageID := requestID(c.Param("id"))
-			entry.PageID = &pageID
-			entry.ProjectID = scope.ID
-			if err = a.authorizeEntry(ctx, actor, scope, &entry, route); err != nil {
-				return true, err
-			}
-		} else {
-			scope, err := a.Access.Resolve(ctx, iam.Resource{Kind: iam.ResourceProject, ID: requestID(c.Param("id"))})
-			if err != nil {
-				return true, err
-			}
-			entry.ProjectID = requestID(c.Param("id"))
-			if route == "POST /api/projects/:id/extract-terms" || route == "POST /api/projects/:id/extracted-terms/apply" {
-				// Term extraction needs chapter management, and reading the chapter is judged inside that
-				// same capability snapshot instead of being asked again.
-				capabilities, err := a.Access.Capability(ctx, actor, scope, iam.ManageProject)
-				if err != nil {
-					return true, err
-				}
-				if !slices.Contains(capabilities.Permissions, iam.ReadPage) {
-					return true, &biz.Error{Code: biz.CodeForbidden, Message: "Permission denied"}
-				}
-				entry.Admission = automation.Admission{Actor: actor, CanEditSource: slices.Contains(capabilities.Permissions, iam.EditSource), CanEditTranslation: slices.Contains(capabilities.Permissions, iam.EditTranslation)}
-			} else if err = a.authorizeEntry(ctx, actor, scope, &entry, route); err != nil {
-				return true, err
-			}
+// authorizeAutomationEntry fixes the owning project and admission from one capability snapshot.
+func (a *API) authorizeAutomationEntry(kind iam.ResourceKind, permission, edit string) authorization {
+	return func(c *gin.Context) error {
+		ctx := c.Request.Context()
+		scope, err := a.Access.Resolve(ctx, iam.Resource{Kind: kind, ID: requestID(c.Param("id"))})
+		if err != nil {
+			return err
 		}
-		entry.Admission.Actor = actor
+		actor := serverActor(c)
+		capabilities, err := a.Access.Capability(ctx, actor, scope, permission)
+		if err != nil {
+			return err
+		}
+		if !slices.Contains(capabilities.Permissions, iam.ReadPage) || (edit != "" && !slices.Contains(capabilities.Permissions, edit)) {
+			return forbidden()
+		}
+		entry := automationEntry{ProjectID: scope.ID, Admission: automation.Admission{
+			Actor:              actor,
+			CanEditSource:      slices.Contains(capabilities.Permissions, iam.EditSource),
+			CanEditTranslation: slices.Contains(capabilities.Permissions, iam.EditTranslation),
+		}}
+		if kind == iam.ResourcePage {
+			id := requestID(c.Param("id"))
+			entry.PageID = &id
+		}
 		c.Set("automationEntry", entry)
-		return true, nil
-	case "GET /api/analysis-tasks/:id":
-		value, err := a.Automation.GetAnalysis(ctx, requestID(c.Param("id")))
-		if err != nil {
-			return true, err
-		}
-		if err = a.authorizeTaskProject(ctx, actor, value.ProjectID, iam.ReadPage); err != nil {
-			return true, err
-		}
-		c.Set("automationAnalysis", value)
-		return true, nil
-	case "POST /api/analysis-tasks/:id/cancel", "POST /api/analysis-tasks/:id/retry":
-		value, err := a.Automation.GetAnalysis(ctx, requestID(c.Param("id")))
-		if err != nil {
-			return true, err
-		}
-		required := []string{iam.ReadPage}
-		permission := iam.Prefill
-		if strings.HasSuffix(route, "/retry") {
-			// Retrying is a new admission to read and change originals. Cancellation does not write them.
-			required = []string{iam.ReadPage, iam.EditSource}
-		}
-		if err = a.authorizeTaskProject(ctx, actor, value.ProjectID, permission, required...); err != nil {
-			return true, err
-		}
-		c.Set("automationAnalysis", value)
-		return true, nil
-	case "GET /api/prefill-tasks/:id":
-		value, err := a.Automation.Get(ctx, requestID(c.Param("id")))
-		if err != nil {
-			return true, err
-		}
-		if err = a.authorizeTaskProject(ctx, actor, value.ProjectID, iam.ReadPage); err != nil {
-			return true, err
-		}
-		c.Set("automationPrefill", value)
-		return true, nil
-	case "POST /api/prefill-tasks/:id/cancel", "POST /api/prefill-tasks/:id/retry":
-		value, err := a.Automation.Get(ctx, requestID(c.Param("id")))
-		if err != nil {
-			return true, err
-		}
-		required := []string{iam.ReadPage}
-		permission := iam.Prefill
-		if strings.HasSuffix(route, "/retry") {
-			required = []string{iam.ReadPage, iam.EditTranslation}
-		}
-		if err = a.authorizeTaskProject(ctx, actor, value.ProjectID, permission, required...); err != nil {
-			return true, err
-		}
-		c.Set("automationPrefill", value)
-		return true, nil
+		return nil
 	}
-	return false, nil
 }
 
-// authorizeEntry decides the entry permission once and derives the admission flags from that same
-// capability snapshot; the caller's roles are never read again below.
-func (a *API) authorizeEntry(ctx context.Context, actor biz.Actor, scope iam.Scope, entry *automationEntry, route string) error {
-	capabilities, err := a.Access.Capability(ctx, actor, scope, iam.Prefill)
-	if err != nil {
-		return err
-	}
-	if !slices.Contains(capabilities.Permissions, iam.ReadPage) {
-		// Every automation entry reads the page it works on.
-		return &biz.Error{Code: biz.CodeForbidden, Message: "Permission denied"}
-	}
-	switch route {
-	case "POST /api/pages/:id/analysis", "POST /api/projects/:id/analysis":
-		// Recognition writes original text and markers, never a translation.
-		if !slices.Contains(capabilities.Permissions, iam.EditSource) {
-			return &biz.Error{Code: biz.CodeForbidden, Message: "Permission denied"}
+func (a *API) authorizeAnalysisTask(permission string, required ...string) authorization {
+	return func(c *gin.Context) error {
+		value, err := a.Automation.GetAnalysis(c.Request.Context(), requestID(c.Param("id")))
+		if err != nil {
+			return err
 		}
-	case "POST /api/pages/:id/prefill", "POST /api/projects/:id/prefill":
-		// A prefill translates saved originals; recognition has a separate entry.
-		if !slices.Contains(capabilities.Permissions, iam.EditTranslation) {
-			return &biz.Error{Code: biz.CodeForbidden, Message: "Permission denied"}
+		if err = a.authorizeTaskProject(c.Request.Context(), serverActor(c), value.ProjectID, permission, required...); err != nil {
+			return err
 		}
+		c.Set("automationAnalysis", value)
+		return nil
 	}
-	entry.Admission = automation.Admission{
-		Actor:              actor,
-		CanEditSource:      slices.Contains(capabilities.Permissions, iam.EditSource),
-		CanEditTranslation: slices.Contains(capabilities.Permissions, iam.EditTranslation),
+}
+
+func (a *API) authorizePrefillTask(permission string, required ...string) authorization {
+	return func(c *gin.Context) error {
+		value, err := a.Automation.Get(c.Request.Context(), requestID(c.Param("id")))
+		if err != nil {
+			return err
+		}
+		if err = a.authorizeTaskProject(c.Request.Context(), serverActor(c), value.ProjectID, permission, required...); err != nil {
+			return err
+		}
+		c.Set("automationPrefill", value)
+		return nil
 	}
-	return nil
 }
 
 // authorizeTaskProject decides once on the chapter that owns an already read task.
@@ -331,7 +256,7 @@ func (a *API) readAnalysis(c *gin.Context) (any, error) {
 	value := c.MustGet("automationAnalysis").(automation.AnalysisTask)
 	value.Snapshot, value.Result = automation.AnalysisSnapshot{}, nil
 	if value.Status == tasks.StatusSucceeded && value.InitiatedBy == actor(c).ID && a.AnalysisResults != nil {
-		result, ok, err := a.AnalysisResults.Result(c.Request.Context(), value.ID, value.InitiatedBy)
+		result, ok, err := a.AnalysisResults.Result(c.Request.Context(), value.Metadata())
 		if err != nil {
 			return nil, resultUnavailable()
 		}
@@ -404,7 +329,7 @@ func (a *API) readPrefill(c *gin.Context) (any, error) {
 	value := c.MustGet("automationPrefill").(automation.PrefillTask)
 	value.Input, value.Result = automation.Input{}, nil
 	if value.Status == tasks.StatusSucceeded && value.InitiatedBy == actor(c).ID && a.PrefillResults != nil {
-		result, ok, err := a.PrefillResults.Result(c.Request.Context(), value.ID, value.InitiatedBy)
+		result, ok, err := a.PrefillResults.Result(c.Request.Context(), value.Metadata())
 		if err != nil {
 			return nil, resultUnavailable()
 		}
@@ -525,7 +450,7 @@ func (a *API) waitAnalysis(ctx context.Context, id int64) (automation.AnalysisTa
 	if a.AnalysisResults == nil {
 		return value, resultUnavailable()
 	}
-	result, ok, err := a.AnalysisResults.Result(ctx, id, value.InitiatedBy)
+	result, ok, err := a.AnalysisResults.Result(ctx, value.Metadata())
 	if err != nil || !ok {
 		return value, resultUnavailable()
 	}
@@ -540,7 +465,7 @@ func (a *API) waitPrefill(ctx context.Context, id int64) (automation.PrefillTask
 	if a.PrefillResults == nil {
 		return value, resultUnavailable()
 	}
-	result, ok, err := a.PrefillResults.Result(ctx, id, value.InitiatedBy)
+	result, ok, err := a.PrefillResults.Result(ctx, value.Metadata())
 	if err != nil || !ok {
 		return value, resultUnavailable()
 	}

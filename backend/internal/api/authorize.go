@@ -1,33 +1,50 @@
 package api
 
 import (
-	"log/slog"
-
 	"github.com/gin-gonic/gin"
+
+	"poncis/backend/internal/biz/iam"
 )
 
-// authorize dispatches each declared route to exactly one owning entry policy.
-// No fallback can query a database or silently admit an undeclared route.
-func (a *API) authorize() gin.HandlerFunc {
-	policies := []func(*gin.Context) (bool, error){
-		a.authorizeIdentity, a.authorizeEditing, a.authorizeDocuments, a.authorizeTerminology,
-		a.authorizeTeams, a.authorizeManagement, a.authorizeProjectReads, a.authorizeProjectConfig,
-		a.authorizeProjectCreation, a.authorizeRequestReads, a.authorizeRequestWrites,
-		a.authorizeDeliveryDomain, a.authorizeAutomation, a.authorizeTextChecks, a.authorizeTasks,
+// An authorization is bound beside its endpoint. A missing rule always denies entry.
+type authorization func(*gin.Context) error
+
+func signedIn(c *gin.Context) error {
+	value, ok := c.Get("actor")
+	account, valid := value.(iam.Account)
+	if !ok || !valid || account.ID <= 0 {
+		return unauthorized()
 	}
-	return func(c *gin.Context) {
-		for _, policy := range policies {
-			handled, err := policy(c)
-			if err != nil {
-				a.fail(c, err)
-				return
-			}
-			if handled {
-				c.Next()
-				return
-			}
+	return nil
+}
+
+func administrator(c *gin.Context) error {
+	if err := signedIn(c); err != nil {
+		return err
+	}
+	if !actor(c).Admin {
+		return forbidden()
+	}
+	return nil
+}
+
+// requirePermission resolves the actual owner of the resource named by :id.
+func (a *API) requirePermission(kind iam.ResourceKind, permission string) authorization {
+	return func(c *gin.Context) error {
+		scope, err := a.Access.Resolve(c.Request.Context(), iam.Resource{Kind: kind, ID: requestID(c.Param("id"))})
+		if err != nil {
+			return err
 		}
-		slog.Error("route without an entry policy", "route", c.Request.Method+" "+c.FullPath())
-		a.fail(c, forbidden())
+		return a.Access.Authorize(c.Request.Context(), serverActor(c), scope, permission)
+	}
+}
+
+func (a *API) requireMember(kind iam.ResourceKind) authorization {
+	return func(c *gin.Context) error {
+		scope, err := a.Access.Resolve(c.Request.Context(), iam.Resource{Kind: kind, ID: requestID(c.Param("id"))})
+		if err != nil {
+			return err
+		}
+		return a.Access.RequireTeamMember(c.Request.Context(), serverActor(c), scope, "")
 	}
 }

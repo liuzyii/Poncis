@@ -7,9 +7,9 @@ import (
 	"sync"
 	"time"
 
-	"poncis/backend/internal/biz"
-
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"poncis/backend/internal/biz"
 )
 
 // Event is one project-scoped invalidation delivered to connected clients.

@@ -5,13 +5,14 @@ import (
 
 	"poncis/backend/internal/biz"
 	"poncis/backend/internal/biz/editing"
+	"poncis/backend/internal/biz/iam"
 )
 
 // registerProofs exposes the retained proofreading records of one source. Its routes share the
 // ordinary source entry policy; a saved record is named by its source and its own identity.
 func (a *API) registerProofs(g *gin.RouterGroup) {
-	g.GET("/sources/:id/proofs", a.respond(200, a.listSourceProofs))
-	g.POST("/sources/:id/proofs/:recordId/restore", a.respond(200, a.restoreProof))
+	g.GET("/sources/:id/proofs", a.respond(200, a.requirePermission(iam.ResourceSource, iam.ReadPage), a.listSourceProofs))
+	g.POST("/sources/:id/proofs/:recordId/restore", a.respond(200, a.requirePermission(iam.ResourceSource, iam.Select), a.restoreProof))
 }
 
 // listSourceProofs lists the retained saved proofreading texts of one source, newest first.

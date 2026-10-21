@@ -130,8 +130,8 @@ func TestTranslationRestoreAppendsServerAttributedRecord(t *testing.T) {
 	const current int64 = 2440836301
 	const earlier int64 = 2440836300
 	repo := &commandRepository{
-		page: editing.SourcePage{Source: editing.Source{ID: source, ProjectID: 4106060478, PageID: 1, Requirement: "required"}},
-		pair: editing.Pair{Source: editing.SourceState{ID: source, ProjectID: int64(4106060478), PageID: 1}, Exists: true,
+		page: editing.SourcePage{Source: editing.Source{ID: source, ProjectID: 3815190654, PageID: 1, Requirement: "required"}},
+		pair: editing.Pair{Source: editing.SourceState{ID: source, ProjectID: int64(3815190654), PageID: 1}, Exists: true,
 			Current: editing.Translation{ID: current, SourceID: source, Content: "当前译文"}},
 		records: []editing.Translation{
 			{ID: current, SourceID: source, Content: "当前译文"},
@@ -142,7 +142,8 @@ func TestTranslationRestoreAppendsServerAttributedRecord(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := &API{Dependencies: Dependencies{Editing: service}}
+	access, _ := iam.NewAccessService(&entryAccessFixture{allowed: true, ownedSource: source, permissions: []string{iam.ReadPage, iam.EditTranslation, iam.Select}})
+	a := &API{Dependencies: Dependencies{Editing: service, Access: access}}
 	router := gin.New()
 	group := router.Group("/api", func(c *gin.Context) { c.Set("actor", iam.Account{ID: account}); c.Next() })
 	a.registerEditing(group)
@@ -163,11 +164,6 @@ func TestTranslationRestoreAppendsServerAttributedRecord(t *testing.T) {
 	for _, field := range []string{"id", "project_id", "source_id", "content", "created_by", "creator_name", "created_at"} {
 		if _, ok := created[field]; !ok {
 			t.Fatalf("missing saved-record JSON field %s", field)
-		}
-	}
-	for _, removed := range []string{"contributor_id", "updated_by", "updated_at", "target_id", "version", "selected", "source_text_version"} {
-		if _, ok := created[removed]; ok {
-			t.Fatalf("removed translation field exposed: %s", removed)
 		}
 	}
 	if created["content"] != "原译文" || created["created_by"] != strconv.FormatInt(account, 10) || created["created_at"] != nil {

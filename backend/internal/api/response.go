@@ -73,7 +73,26 @@ func (a *API) fail(c *gin.Context, err error) {
 	slog.Error("HTTP request failed", "method", c.Request.Method, "path", c.FullPath(), "error", err)
 	c.AbortWithStatusJSON(500, gin.H{"error": gin.H{"code": "internal_error", "message": "Internal server error"}})
 }
-func (a *API) respond(status int, fn endpoint) gin.HandlerFunc {
+func (a *API) respond(status int, authorize authorization, fn endpoint) gin.HandlerFunc {
+	response := a.publicResponse(status, fn)
+	return func(c *gin.Context) {
+		if authorize == nil {
+			a.fail(c, forbidden())
+			return
+		}
+		if err := signedIn(c); err != nil {
+			a.fail(c, err)
+			return
+		}
+		if err := authorize(c); err != nil {
+			a.fail(c, err)
+			return
+		}
+		response(c)
+	}
+}
+
+func (a *API) publicResponse(status int, fn endpoint) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		v, err := fn(c)
 		if err != nil {

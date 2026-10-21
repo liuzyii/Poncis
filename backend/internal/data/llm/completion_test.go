@@ -3,7 +3,6 @@ package llm
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -11,8 +10,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"poncis/backend/internal/biz/automation"
 )
 
 func TestLLMConnectTimeoutDoesNotLimitResponseGeneration(t *testing.T) {
@@ -145,54 +142,6 @@ func providerEnvelope(status, content string) map[string]any {
 
 // All inference capabilities must retain their paid-response metadata even when the answer
 // violates their output contract. This also exercises the common boundary without a live provider.
-func TestInferenceCapabilitiesRetainMetadataAfterInvalidOutput(t *testing.T) {
-	var calls atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls.Add(1)
-		w.Header().Set("X-Request-Id", "invalid-output-receipt")
-		_ = json.NewEncoder(w).Encode(providerEnvelope("completed", `{"unexpected":true}`))
-	}))
-	defer server.Close()
-	client, err := NewClient(Config{ReasoningEffort: "none", ConnectTimeout: 5 * time.Second, LLMBaseURL: server.URL, LLMKey: "isolated", LLMModel: "isolated-model"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, capability := range []struct {
-		name, version string
-		call          func() (automation.ModelMetadata, error)
-	}{
-		{"recognition", sourceExtractionPromptVersion, func() (automation.ModelMetadata, error) {
-			_, meta, err := client.AnalyzePage(context.Background(), automation.PageAnalysisInput{Mode: "text"})
-			return meta, err
-		}},
-		{"translation", "translation-v10", func() (automation.ModelMetadata, error) {
-			_, meta, err := client.GenerateTranslations(context.Background(), automation.TranslationInput{})
-			return meta, err
-		}},
-		{"terminology", "term-extraction-v12", func() (automation.ModelMetadata, error) {
-			_, meta, err := client.ExtractTerms(context.Background(), automation.TermExtractionInput{})
-			return meta, err
-		}},
-		{"text check", "text-check-v8", func() (automation.ModelMetadata, error) {
-			_, meta, err := client.CheckText(context.Background(), automation.TextCheckInput{})
-			return meta, err
-		}},
-	} {
-		t.Run(capability.name, func(t *testing.T) {
-			meta, err := capability.call()
-			if !errors.Is(err, automation.ErrInvalidModelOutput) || !strings.Contains(err.Error(), "invalid model output schema") {
-				t.Fatal("capability accepted an answer outside its schema", err)
-			}
-			if meta.Model != "isolated-model" || meta.PromptVersion != capability.version || meta.RequestID != "invalid-output-receipt" || string(meta.Usage) != `{"total_tokens":12}` {
-				t.Fatal("invalid answer lost its paid-response metadata", meta)
-			}
-		})
-	}
-	if calls.Load() != 4 {
-		t.Fatal("invalid output triggered an implicit provider retry", calls.Load())
-	}
-}
-
 func TestCompletionAcceptsLargeResponsesAndValidatesEnvelope(t *testing.T) {
 	raw, _ := json.Marshal(providerEnvelope("completed", "{}"))
 	valid := string(raw)

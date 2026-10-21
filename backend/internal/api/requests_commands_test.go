@@ -127,7 +127,7 @@ func TestRequestWritesHTTPUsesDecisionOwnershipAndPreservesReasonCodes(t *testin
 	}
 	a := &API{Dependencies: Dependencies{Requests: reads, RequestCommands: commands, Access: access}}
 	router := gin.New()
-	group := router.Group("/api", func(c *gin.Context) { c.Set("actor", iam.Account{ID: viewer}); c.Next() }, a.authorize())
+	group := router.Group("/api", func(c *gin.Context) { c.Set("actor", iam.Account{ID: viewer}); c.Next() })
 	a.registerRequestWrites(group)
 	request := func(method string, path string, body string) *httptest.ResponseRecorder {
 		t.Helper()
@@ -178,17 +178,6 @@ func TestRequestWritesHTTPUsesDecisionOwnershipAndPreservesReasonCodes(t *testin
 	if closed.Code != 409 || json.Unmarshal(closed.Body.Bytes(), &failure) != nil || failure.Error.Code != "join_closed" || grants.grants != 1 {
 		t.Fatal("closed application lost reason or added management gate", closed.Code, closed.Body.String())
 	}
-	before, beforeGrants, beforeReads := repo.calls, grants.grants, r.requests
-	for _, route := range []struct{ method, path string }{
-		{"PUT", "/api/projects/10/join-settings"},
-		{"POST", "/api/projects/10/invitations"},
-		{"POST", "/api/projects/10/applications"},
-	} {
-		out := request(route.method, route.path, `{}`)
-		if out.Code != 404 || repo.calls != before || grants.grants != beforeGrants || r.requests != beforeReads {
-			t.Fatal("removed project join route reached authorization or storage", route, out.Code)
-		}
-	}
 }
 
 func TestRequestDecisionHTTPDistinguishesManagementAndRecipientActions(t *testing.T) {
@@ -234,7 +223,7 @@ func TestRequestDecisionHTTPDistinguishesManagementAndRecipientActions(t *testin
 			}
 			a := &API{Dependencies: Dependencies{Requests: reads, RequestCommands: commands, Access: access}}
 			router := gin.New()
-			group := router.Group("/api", func(c *gin.Context) { c.Set("actor", iam.Account{ID: test.actor}); c.Next() }, a.authorize())
+			group := router.Group("/api", func(c *gin.Context) { c.Set("actor", iam.Account{ID: test.actor}); c.Next() })
 			a.registerRequestWrites(group)
 			out := httptest.NewRecorder()
 			req := httptest.NewRequest("POST", "/api/membership-requests/12/decision", strings.NewReader(`{"decision":"`+test.decision+`","expected_version":1`+test.extra+`}`))
@@ -271,7 +260,7 @@ func TestJoinResultAndOpenPolicyHTTP(t *testing.T) {
 		}
 		a := &API{Dependencies: Dependencies{RequestCommands: commands, Access: access}}
 		router := gin.New()
-		group := router.Group("/api", func(c *gin.Context) { c.Set("actor", iam.Account{ID: viewer}); c.Next() }, a.authorize())
+		group := router.Group("/api", func(c *gin.Context) { c.Set("actor", iam.Account{ID: viewer}); c.Next() })
 		a.registerRequestWrites(group)
 		return router, repo
 	}

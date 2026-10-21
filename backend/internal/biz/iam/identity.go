@@ -328,8 +328,8 @@ func (s *IdentityService) EditProfile(ctx context.Context, actor biz.Actor, in P
 	return updated, nil
 }
 
-// ChangePassword replaces the caller's own credentials. The users trigger revokes every session of
-// the account, so no session bookkeeping belongs here.
+// ChangePassword replaces the caller's credentials. StoreAccount revokes the account's Redis
+// sessions before committing the new password.
 func (s *IdentityService) ChangePassword(ctx context.Context, actor biz.Actor, in PasswordCommand) error {
 	if err := ValidatePassword(in.Password); err != nil {
 		return err

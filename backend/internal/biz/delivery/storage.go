@@ -6,12 +6,21 @@ import (
 	"crypto/rand"
 	"errors"
 	"io"
+	"path"
+	"strings"
 	"time"
 )
 
 type ObjectRef struct {
 	// Path is relative to the storage root selected by the process configuration.
 	Path string `json:"path"`
+}
+
+// Valid requires a canonical path relative to the configured storage root.
+func (r ObjectRef) Valid() bool {
+	value := r.Path
+	return value != "" && value != "." && value != ".." && !path.IsAbs(value) &&
+		!strings.HasPrefix(value, "../") && !strings.ContainsAny(value, "\\\x00") && path.Clean(value) == value
 }
 
 // NewObjectRef allocates an immutable storage path independently of database identifiers.

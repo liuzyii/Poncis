@@ -9,7 +9,6 @@ import (
 	"io"
 	"os"
 	"path"
-	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -18,6 +17,29 @@ import (
 	"poncis/backend/internal/biz"
 	"poncis/backend/internal/biz/tasks"
 )
+
+func TestExportCleanupAcceptsOnlyRelativeStoragePaths(t *testing.T) {
+	for _, test := range []struct {
+		path  string
+		valid bool
+	}{
+		{"outputs/123.zip", true},
+		{"outputs/中文.txt", true},
+		{"", false},
+		{".", false},
+		{"..", false},
+		{"../123.zip", false},
+		{"/outputs/123.zip", false},
+		{"outputs/../123.zip", false},
+		{"outputs//123.zip", false},
+		{"outputs\\123.zip", false},
+		{"outputs/123\x00.zip", false},
+	} {
+		if got := (ObjectRef{Path: test.path}).Valid(); got != test.valid {
+			t.Errorf("cleanup path %q: got %t, want %t", test.path, got, test.valid)
+		}
+	}
+}
 
 func exportTestBuffer(t *testing.T) ArtifactBufferFactory {
 	t.Helper()
@@ -150,7 +172,7 @@ func (s *exportReceiptStore) Put(_ context.Context, ref ObjectRef, body io.Reade
 func exportReceiptTestFixture() *exportReceiptFixture {
 	output := ObjectRef{Path: "outputs/12.txt"}
 	return &exportReceiptFixture{record: ExportRecord{Task: ExportTask{Base: tasks.Base{ID: 12, ProjectID: 10, InitiatedBy: 11, Status: "queued"},
-		Format: "labelplus"}, Snapshot: Snapshot{Output: &output}}}
+		Format: "labelplus"}, Output: output}}
 }
 
 type trackedExportBuffer struct {
@@ -247,38 +269,14 @@ func TestExportBufferFailureProducesNoPublishedArtifact(t *testing.T) {
 	}
 }
 
-func TestSnapshotStoresOnlyProviderNeutralPaths(t *testing.T) {
-	snapshot := Snapshot{
-		Pages:  []ExportPage{{Path: "page.jpg", ObjectRef: &ObjectRef{Path: "files/7.jpg"}}},
-		Output: &ObjectRef{Path: "outputs/12.zip"},
-	}
-	body, err := json.Marshal(snapshot)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var stored struct {
-		Pages []struct {
-			ObjectRef map[string]string `json:"object_ref"`
-		} `json:"pages"`
-		Output map[string]string `json:"output"`
-	}
-	if err := json.Unmarshal(body, &stored); err != nil {
-		t.Fatal(err)
-	}
-	if len(stored.Pages) != 1 || len(stored.Pages[0].ObjectRef) != 1 || stored.Pages[0].ObjectRef["path"] != "files/7.jpg" || len(stored.Output) != 1 || stored.Output["path"] != "outputs/12.zip" {
-		t.Fatal("snapshot contains a provider-specific storage reference", string(body))
-	}
-}
-
 func TestObjectPathsAreIndependentAndKeepAcceptedExportPath(t *testing.T) {
-	service, _ := NewExportService(&exportReceiptFixture{}, &exportReceiptStore{}, exportTestBuffer(t), AssetOptions{OutputPrefix: "changed-output/"})
 	for _, extension := range []string{".png", ".zip", ".txt"} {
 		first, second := NewObjectRef("accepted/", extension), NewObjectRef("accepted/", extension)
 		if first == second || !strings.HasPrefix(first.Path, "accepted/") || !strings.HasSuffix(first.Path, extension) || !safePath(first.Path) {
 			t.Fatal("new objects did not receive independent relative paths", first, second)
 		}
-		record := ExportRecord{Task: ExportTask{Base: tasks.Base{ID: 12}}, Snapshot: Snapshot{Output: &first}}
-		got, err := service.outputLocation(record)
+		record := ExportRecord{Task: ExportTask{Base: tasks.Base{ID: 12}}, Output: first}
+		got, err := record.outputLocation()
 		if err != nil || got != first {
 			t.Fatal("runtime prefix or task identity replaced the accepted export path", got, err)
 		}
@@ -286,16 +284,14 @@ func TestObjectPathsAreIndependentAndKeepAcceptedExportPath(t *testing.T) {
 }
 
 func TestExportWithoutAcceptedOutputPathFailsBeforeStorageIO(t *testing.T) {
-	for _, output := range []*ObjectRef{nil, {}} {
-		repository := exportReceiptTestFixture()
-		repository.record.Snapshot.Output = output
-		store := &exportReceiptStore{}
-		service, _ := NewExportService(repository, store, exportTestBuffer(t), AssetOptions{OutputPrefix: "must-not-fallback/"})
-		err := service.Run(context.Background(), repository.record.Task.ID)
-		exportErrorMessage(t, err, biz.CodeConflict, "缺少已冻结的文件路径", "重新创建导出")
-		if repository.record.Task.Status != "failed" || repository.cleanupCount != 0 || len(store.refs) != 0 {
-			t.Fatal("invalid snapshot accessed storage or did not persist a clear failure", repository.record, store.refs)
-		}
+	repository := exportReceiptTestFixture()
+	repository.record.Output = ObjectRef{}
+	store := &exportReceiptStore{}
+	service, _ := NewExportService(repository, store, exportTestBuffer(t), AssetOptions{OutputPrefix: "must-not-fallback/"})
+	err := service.Run(context.Background(), repository.record.Task.ID)
+	exportErrorMessage(t, err, biz.CodeConflict, "缺少已冻结的文件路径", "重新创建导出")
+	if repository.record.Task.Status != "failed" || repository.cleanupCount != 0 || len(store.refs) != 0 {
+		t.Fatal("invalid snapshot accessed storage or did not persist a clear failure", repository.record, store.refs)
 	}
 }
 
@@ -321,7 +317,7 @@ func TestExportFailureReceiptSurvivesWorkerCancellation(t *testing.T) {
 func TestExportClosedReceiptConnectionRemainsRecoverableWithoutAnotherPut(t *testing.T) {
 	repository := exportReceiptTestFixture()
 	accepted := NewObjectRef("accepted/", ".txt")
-	repository.record.Snapshot.Output = &accepted
+	repository.record.Output = accepted
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	store := &exportReceiptStore{afterPut: func() error {
@@ -535,27 +531,6 @@ func TestZIPStreamsPastFormerImageAndTotalContentLimits(t *testing.T) {
 	}
 	if images != 9 || total <= 256*1024*1024 {
 		t.Fatal("the archive did not pass the former aggregate content limit", images, total)
-	}
-}
-
-type exportByteCounter int64
-
-func (w *exportByteCounter) Write(value []byte) (int, error) {
-	*w += exportByteCounter(len(value))
-	return len(value), nil
-}
-
-func TestExportWriterHasNoFixedTotalSizeLimit(t *testing.T) {
-	var total exportByteCounter
-	writer := &exportWriter{ctx: context.Background(), dst: &total}
-	chunk := make([]byte, 64*1024)
-	for i := 0; i <= 4096; i++ {
-		if _, err := writer.Write(chunk); err != nil {
-			t.Fatal("export output hit the removed 256 MiB limit", err)
-		}
-	}
-	if total <= 256*1024*1024 {
-		t.Fatal("the output did not pass the former total size limit", total)
 	}
 }
 
@@ -863,87 +838,4 @@ func TestExportOptionsAndMissingStoreExplainHowToProceed(t *testing.T) {
 	exportErrorMessage(t, err, biz.CodeUnavailable, "存储服务尚未配置", "联系管理员")
 	exportErrorMessage(t, service.Run(context.Background(), 12), biz.CodeUnavailable, "存储服务尚未配置", "联系管理员")
 	exportErrorMessage(t, service.Cleanup(context.Background(), 12, ObjectRef{}), biz.CodeUnavailable, "存储服务尚未配置", "联系管理员")
-}
-
-type retryExportFixture struct {
-	*exportReceiptFixture
-	successors    map[string]ExportRecord
-	groups        map[string]int64
-	records       []tasks.Record
-	queued        int
-	current       Snapshot
-	retryInput    Snapshot
-	freezeInput   ExportInput
-	freezeProject int64
-	freezeCalls   int
-	freezeErr     error
-}
-
-func (r *retryExportFixture) Freeze(_ context.Context, projectID int64, input ExportInput) (Snapshot, error) {
-	r.freezeCalls++
-	r.freezeProject, r.freezeInput = projectID, input
-	return r.current, r.freezeErr
-}
-
-func (r *retryExportFixture) RetryExport(_ context.Context, original ExportRecord, actorID int64, snapshot Snapshot) (ExportTask, error) {
-	task := original.Task
-	task.ID = int64(13 + len(r.successors))
-	task.InitiatedBy = actorID
-	task.Status = "queued"
-	task.RetryCount++
-	task.ArtifactAssetID = nil
-	task.StorageBytes = 0
-	key := strconv.FormatInt(task.ID, 10)
-	r.retryInput = snapshot
-	r.successors[key] = ExportRecord{Task: task, Snapshot: Snapshot{Output: snapshot.Output}}
-	r.queued++
-	return task, nil
-}
-func (r *retryExportFixture) WithinExport(ctx context.Context, _ int64, run func(ExportWriter) error) error {
-	return run(r)
-}
-
-func TestExportRetryCreatesIndependentTaskFromCurrentSavedContent(t *testing.T) {
-	f := &retryExportFixture{exportReceiptFixture: exportReceiptTestFixture(), successors: map[string]ExportRecord{}, groups: map[string]int64{}}
-	f.record.Task.Status = "failed"
-	f.current = Snapshot{Project: SnapshotProject{ID: 10, Name: "current title"}, Pages: []ExportPage{{PageID: 18, Path: "page.png", Sources: []ExportSource{{SourceID: 21, Content: "current saved text"}}}}}
-	f.record.Snapshot.Project = SnapshotProject{ID: 10, Name: "accepted title"}
-	f.record.Snapshot.Pages = []ExportPage{{PageID: 18, Path: "page.png", Sources: []ExportSource{{SourceID: 21, Content: "accepted text"}}}}
-	before, _ := json.Marshal(f.record)
-	service, err := NewExportService(f, &exportReceiptStore{}, exportTestBuffer(t), AssetOptions{OutputPrefix: "new-output/"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = service.Retry(context.Background(), biz.Actor{ID: 99}, 12); err == nil || f.queued != 0 || f.freezeCalls != 0 {
-		t.Fatal("unauthorized retry read content or admitted a task", err)
-	}
-	successor, err := service.Retry(context.Background(), biz.Actor{ID: 11}, 12)
-	if err != nil || successor.ID == 12 || successor.RetryCount != 1 || successor.Status != "queued" || f.queued != 1 {
-		t.Fatal("retry did not admit its own task", successor, err)
-	}
-	saved := f.successors[strconv.FormatInt(successor.ID, 10)]
-	oldAfter, _ := json.Marshal(f.record)
-	if !bytes.Equal(before, oldAfter) || saved.Snapshot.Output == nil || saved.Snapshot.Output.Path == f.record.Snapshot.Output.Path || !strings.HasPrefix(saved.Snapshot.Output.Path, "new-output/") || len(saved.Snapshot.Pages) != 0 || saved.Snapshot.Project.ID != 0 {
-		t.Fatal("retry mutated prior task, persisted body, or reused the prior output", saved)
-	}
-	if f.freezeCalls != 1 || f.freezeProject != f.record.Task.ProjectID || f.freezeInput.Mode != f.record.Task.Mode || f.freezeInput.Format != f.record.Task.Format || !reflect.DeepEqual(f.freezeInput.ScopePageID, f.record.Task.ScopePageID) || !reflect.DeepEqual(f.retryInput.Pages, f.current.Pages) || !reflect.DeepEqual(f.retryInput.Project, f.current.Project) {
-		t.Fatal("retry did not read current saved content for its original operation and target", f.freezeInput, f.retryInput)
-	}
-	if again, err := service.Retry(context.Background(), biz.Actor{ID: 11}, 12); err != nil || again.ID == successor.ID || f.queued != 2 {
-		t.Fatal("repeated request did not create independent retry", again, err)
-	}
-	another, err := service.Retry(context.Background(), biz.Actor{ID: 11}, 12)
-	if err != nil || another.ID == successor.ID || another.RetryCount != 1 || f.queued != 3 || f.successors[strconv.FormatInt(another.ID, 10)].Snapshot.Output.Path == saved.Snapshot.Output.Path {
-		t.Fatal("separate retry reused task or artifact identity", another, err)
-	}
-	f.record = f.successors[strconv.FormatInt(another.ID, 10)]
-	f.record.Task.Status = "failed"
-	third, err := service.Retry(context.Background(), biz.Actor{ID: 11}, another.ID)
-	if err != nil || third.RetryCount != 2 || third.ID == another.ID {
-		t.Fatal("retry count did not follow the copied input", third, err)
-	}
-	f.record.Task.Status = "succeeded"
-	if _, err = service.Retry(context.Background(), biz.Actor{ID: 11}, another.ID); err == nil {
-		t.Fatal("completed export admitted retry")
-	}
 }

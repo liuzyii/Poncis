@@ -63,7 +63,7 @@ func TestContributorsHTTPUsesProjectReadAndPublicLedgerShape(t *testing.T) {
 	}
 	a := &API{Dependencies: Dependencies{Management: service, Access: access}}
 	router := gin.New()
-	group := router.Group("/api", func(c *gin.Context) { c.Set("actor", iam.Account{ID: userID}); c.Next() }, a.authorize())
+	group := router.Group("/api", func(c *gin.Context) { c.Set("actor", iam.Account{ID: userID}); c.Next() })
 	a.registerManagementReads(group)
 	request := func(id int64) *httptest.ResponseRecorder {
 		t.Helper()

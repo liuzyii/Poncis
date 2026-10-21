@@ -31,7 +31,7 @@ func (f *executionFixture) ClaimTask(context.Context, int64) (PrefillTask, bool,
 	f.task.Status = "running"
 	return f.task, true, nil
 }
-func (f *executionFixture) Within(ctx context.Context, _ int64, run func(Writer) error) error {
+func (f *executionFixture) Within(ctx context.Context, run func(Writer) error) error {
 	before, finishes := f.task, f.finishes
 	err := run(f)
 	if err != nil {
@@ -65,7 +65,7 @@ func (f *executionFixture) FailTask(ctx context.Context, _ int64) (bool, error) 
 func newExecutionFixture(t *testing.T) *executionFixture {
 	return &executionFixture{t: t, key: new(int), workflowFixture: &workflowFixture{page: admittedPage(),
 		sources: []editing.Source{{ID: 6, Raw: "saved original", Requirement: "required"}},
-		task: PrefillTask{Base: tasks.Base{ID: 30, ProjectID: 2, InitiatedBy: 9, Status: "queued"},
+		task: PrefillTask{Base: tasks.Base{ID: 30, ProjectID: 2, InitiatedBy: 9, Status: "queued", QueuedAt: time.UnixMilli(1)},
 			PageID: 1}}}
 }
 
@@ -128,12 +128,14 @@ func TestExecutionReadsCurrentInputAndOnlyReturnsOutputInMemory(t *testing.T) {
 	}
 }
 func TestExecutionCancellationAndStructuralChangesFenceLateOutput(t *testing.T) {
-	for _, change := range []string{"cancel", "structure", "image"} {
+	for _, change := range []string{"cancel", "new generation", "structure", "image"} {
 		f := newExecutionFixture(t)
 		ctx := context.WithValue(context.Background(), f.key, "request value")
 		s, _ := NewService(f, nil, nil, translationModel(func(context.Context, TranslationInput) (ModelResult, ModelMetadata, error) {
 			if change == "cancel" {
 				f.task.Status = "cancelled"
+			} else if change == "new generation" {
+				f.task.QueuedAt = f.task.QueuedAt.Add(time.Millisecond)
 			} else if change == "image" {
 				f.page.Page.AssetID = new(int64(88))
 			} else {
@@ -145,6 +147,10 @@ func TestExecutionCancellationAndStructuralChangesFenceLateOutput(t *testing.T) 
 		if change == "cancel" {
 			if err != nil || task.Status != "cancelled" || task.Result != nil {
 				t.Fatal(task, err)
+			}
+		} else if change == "new generation" {
+			if err != nil || task.Status != "running" || task.Result != nil || f.failCount != 0 || !task.QueuedAt.Equal(f.task.QueuedAt) {
+				t.Fatal("an old execution changed or answered for the new task", task, f.task, err)
 			}
 		} else {
 			var failure *biz.Error

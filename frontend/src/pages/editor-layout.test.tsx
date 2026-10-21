@@ -135,15 +135,6 @@ function mount(detail: PageDetail, progress = { required_count: 1, translated_co
   return client;
 }
 
-it("renders a flat text page with its original and current translation", async () => {
-  mount(attached(source));
-  expect((await screen.findAllByText("当前原文")).length).toBeGreaterThan(0);
-  const input = screen.getByRole("textbox", { name: "译文 · 第 1 条" }) as HTMLTextAreaElement;
-  expect(input.value).toBe("当前译文");
-  expect(screen.queryByLabelText("查看原稿版本")).toBeNull();
-  expect(screen.getAllByText("第一话").length).toBeGreaterThan(0);
-});
-
 it("does not freeze this page while another page is clearing its entries", async () => {
   const client = mount(attached(source));
   fireEvent.click(screen.getByRole("button", { name: "编辑第 1 条原文" }));

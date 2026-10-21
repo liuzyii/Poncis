@@ -41,6 +41,14 @@ func (b Base) Evaluate(ctx ActionContext, execute, cancel bool) Actions {
 	}
 }
 
+// SameIdentity binds a disposable result to its current durable task. IDs can
+// be reused after a rebuild; queued_at distinguishes those execution generations.
+func (b Base) SameIdentity(other Metadata) bool {
+	return b.ID > 0 && b.ProjectID > 0 && b.InitiatedBy > 0 && b.Kind != "" && !b.QueuedAt.IsZero() &&
+		b.ID == other.ID && b.Kind == other.Kind && b.ProjectID == other.ProjectID &&
+		b.InitiatedBy == other.InitiatedBy && b.QueuedAt.Equal(other.QueuedAt)
+}
+
 func (b Base) OwnedBy(actor biz.Actor) bool {
 	return actor.Admin || actor.ID == b.InitiatedBy
 }

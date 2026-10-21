@@ -23,8 +23,8 @@ type chapterCreateInput struct {
 }
 
 func (a *API) registerProjectCreation(g *gin.RouterGroup) {
-	g.POST("/project-sets", a.respond(201, a.createWork))
-	g.POST("/projects", a.respond(201, a.createChapter))
+	g.POST("/project-sets", a.respond(201, a.authorizeWorkCreation, a.createWork))
+	g.POST("/projects", a.respond(201, a.authorizeChapterCreation, a.createChapter))
 }
 
 // createWork stores one work from the input the entry already validated.
@@ -60,52 +60,43 @@ func (a *API) createChapter(c *gin.Context) (any, error) {
 	return chapterView(chapter), nil
 }
 
-// authorizeProjectCreation declares the entry policy of the creation routes. A work is created in a
-// real team; a chapter is created in a real work, whose ownership the server resolves and the data
-// layer then checks against the declared team. Either way one capability decides once.
-func (a *API) authorizeProjectCreation(c *gin.Context) (bool, error) {
-	route := c.Request.Method + " " + c.FullPath()
-	ctx := c.Request.Context()
-	actor := serverActor(c)
-	switch route {
-	case "POST /api/project-sets":
-		in, err := decode[workCreateInput](c)
-		if err != nil {
-			return true, err
-		}
-		if err = requireID(in.TeamID); err != nil {
-			return true, err
-		}
-		scope, err := a.Access.Resolve(ctx, iam.Resource{Kind: iam.ResourceTeam, ID: in.TeamID})
-		if err != nil {
-			return true, err
-		}
-		if err = a.Access.Authorize(ctx, actor, scope, iam.CreateProject); err != nil {
-			return true, err
-		}
-		c.Set("workCreateInput", in)
-		return true, nil
-	case "POST /api/projects":
-		in, err := decode[chapterCreateInput](c)
-		if err != nil {
-			return true, err
-		}
-		if err = requireID(in.TeamID); err != nil {
-			return true, err
-		}
-		if err = requireID(in.ProjectSetID); err != nil {
-			return true, err
-		}
-		// The work decides the ownership; the declared team is only checked against it later.
-		scope, err := a.Access.Resolve(ctx, iam.Resource{Kind: iam.ResourceProjectSet, ID: in.ProjectSetID})
-		if err != nil {
-			return true, err
-		}
-		if err = a.Access.Authorize(ctx, actor, scope, iam.CreateProject); err != nil {
-			return true, err
-		}
-		c.Set("chapterCreateInput", in)
-		return true, nil
+func (a *API) authorizeWorkCreation(c *gin.Context) error {
+	in, err := decode[workCreateInput](c)
+	if err != nil {
+		return err
 	}
-	return false, nil
+	if err = requireID(in.TeamID); err != nil {
+		return err
+	}
+	scope, err := a.Access.Resolve(c.Request.Context(), iam.Resource{Kind: iam.ResourceTeam, ID: in.TeamID})
+	if err != nil {
+		return err
+	}
+	if err = a.Access.Authorize(c.Request.Context(), serverActor(c), scope, iam.CreateProject); err != nil {
+		return err
+	}
+	c.Set("workCreateInput", in)
+	return nil
+}
+
+func (a *API) authorizeChapterCreation(c *gin.Context) error {
+	in, err := decode[chapterCreateInput](c)
+	if err != nil {
+		return err
+	}
+	if err = requireID(in.TeamID); err != nil {
+		return err
+	}
+	if err = requireID(in.ProjectSetID); err != nil {
+		return err
+	}
+	scope, err := a.Access.Resolve(c.Request.Context(), iam.Resource{Kind: iam.ResourceProjectSet, ID: in.ProjectSetID})
+	if err != nil {
+		return err
+	}
+	if err = a.Access.Authorize(c.Request.Context(), serverActor(c), scope, iam.CreateProject); err != nil {
+		return err
+	}
+	c.Set("chapterCreateInput", in)
+	return nil
 }
