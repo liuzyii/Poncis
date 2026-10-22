@@ -29,13 +29,21 @@ const pages: Page[] = [
   page,
 ];
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
+const intersections = new Set<(entries: { isIntersecting: boolean }[]) => void>();
 beforeEach(() => {
+  // jsdom has no layout observer; each test explicitly brings list rows into view.
+  intersections.clear();
+  vi.stubGlobal("IntersectionObserver", class {
+    constructor(private callback: (entries: { isIntersecting: boolean }[]) => void) {}
+    observe() { intersections.add(this.callback); }
+    disconnect() { intersections.delete(this.callback); }
+  });
   sessionStorage.clear();useWorkspace.getState().reset();
   useWorkspace.getState().setUser({ id: "601", name: "成员", email: "member@example.invalid", admin: false, disabled: false, is_placeholder: false });
   useWorkspace.getState().setActiveTeam("301");navigate.mockReset();
   route.projectId = "101";
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 function mount({ detail = chapter, files = pages, fileProgress = () => Promise.resolve(json({ required_count: 0, translated_count: 0, proofread_count: 0 })) }: {
   detail?: ProjectDetail;
@@ -59,6 +67,7 @@ function mount({ detail = chapter, files = pages, fileProgress = () => Promise.r
 async function openList() {
   const button = await screen.findByRole("button", { name: "文件列表" });
   fireEvent.click(button);
+  act(() => intersections.forEach(callback => callback([{ isIntersecting: true }])));
   return screen.getByRole("table", { name: "项目页面" });
 }
 it("closes the previous project's file dialog when the project route changes", async () => {

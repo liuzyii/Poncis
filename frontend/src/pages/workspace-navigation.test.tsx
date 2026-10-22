@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ProjectSetsPage, ProjectSetPage } from "./project-sets";
 import { TermTablesPage } from "./term-tables";
 
@@ -14,7 +14,12 @@ vi.mock("@tanstack/react-router",()=>({useParams:()=>({projectSetId:"work"}),use
 vi.mock("../lib/term-queries",()=>({useTermBase:()=>({isSuccess:true,data:{id:"series",project_set_id:"work",source_language:"ja",target_language:"zh-TW"}}),refreshTermQueries:vi.fn()}));
 vi.mock("../lib/api",()=>({listAll:async()=>[],api:vi.fn()}));
 function mount(content:React.ReactNode){render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}>{content}</QueryClientProvider>)}
-beforeEach(() => { fixtures.permissions = []; });
+beforeEach(() => {
+ fixtures.permissions = [];
+ // Navigation assertions do not bring lazy progress rows into view.
+ vi.stubGlobal("IntersectionObserver", class { observe() {} disconnect() {} });
+});
+afterEach(() => vi.unstubAllGlobals());
 
 it("opens chapters under their work and finds a chapter inside a collapsed work",()=>{
  mount(<ProjectSetsPage/>);
