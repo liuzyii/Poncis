@@ -156,6 +156,12 @@ func (e prefillExecution) Infer(ctx context.Context, call PrefillTask) (pageAnsw
 		}
 		return pageAnswer{}, &phaseFailure{phase: phase, cause: err, metadata: &metadata}
 	}
+	result, repairs := repairTranslationResult(call.Input, result)
+	if repairs.Any() {
+		slog.InfoContext(ctx, "Prefill repair", "task_id", call.ID, "dropped_unknown", repairs.DroppedUnknown,
+			"dropped_duplicate", repairs.DroppedDuplicate, "dropped_blank", repairs.DroppedBlank,
+			"stripped_fields", repairs.StrippedFields, "regenerated_keys", repairs.RegeneratedKeys)
+	}
 	slog.InfoContext(ctx, "Prefill inference completed", "task_id", call.ID, "model", metadata.Model, "prompt_version", metadata.PromptVersion, "request_id", metadata.RequestID, "item_count", len(result.Items))
 	if err = validateResult(call.Input, result); err != nil {
 		return pageAnswer{}, &phaseFailure{phase: "invalid_model_output", cause: err, metadata: &metadata}

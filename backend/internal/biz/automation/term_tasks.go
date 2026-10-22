@@ -376,6 +376,14 @@ func (s *TermTaskService) extractFrozen(ctx context.Context, input TermExtractio
 	modelCtx, cancel := context.WithTimeout(ctx, termExtractionTimeout)
 	defer cancel()
 	proposed, _, err := s.extractor.ExtractTerms(modelCtx, cloneTermTaskInput(input))
+	if err == nil && len(proposed) <= MaxProposedTerms {
+		var repairs termRepairStats
+		proposed, repairs = repairProposedTerms(proposed)
+		if repairs.Any() {
+			slog.InfoContext(ctx, "Term extraction repair", "dropped_blank", repairs.DroppedBlank,
+				"dropped_duplicate", repairs.DroppedDuplicate, "dropped_invalid", repairs.DroppedInvalid)
+		}
+	}
 	if err != nil {
 		reason := biz.ReasonTermExtractionFailed
 		if errors.Is(err, context.DeadlineExceeded) {

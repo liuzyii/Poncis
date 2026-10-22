@@ -3,6 +3,7 @@ package automation
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 	"unicode/utf8"
 
@@ -183,6 +184,11 @@ func (s *CheckService) Check(ctx context.Context, in CheckRequest) (CheckReport,
 		return CheckReport{}, &biz.Error{Code: biz.CodeUnavailable, Message: "Text check failed; retry explicitly", Cause: err}
 	}
 	result.Metadata = metadata
+	findings, repairs := repairCheckFindings(effective, findings)
+	if repairs.Any() {
+		slog.InfoContext(ctx, "Text check repair", "dropped_unknown", repairs.DroppedUnknown,
+			"dropped_invalid", repairs.DroppedInvalid, "dropped_duplicate", repairs.DroppedDuplicate, "dropped_overflow", repairs.DroppedOverflow)
+	}
 	result.Findings, result.Filtered, err = checkFindings(findings, effective, snapshot.Terms)
 	if err != nil {
 		return CheckReport{}, &biz.Error{Code: biz.CodeUnavailable, Message: "Invalid text check result", Cause: err}
