@@ -22,6 +22,10 @@ import (
 	"poncis/backend/internal/conf"
 )
 
+// The packaging command injects these values with -ldflags; runtime environment cannot override them.
+var version = "dev"
+var revision = "unknown"
+
 func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -35,6 +39,12 @@ func flags(name string) *flag.FlagSet { return flag.NewFlagSet(name, flag.Contin
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
 		args = []string{"server"}
+	}
+	if args[0] == "version" {
+		if len(args) != 1 {
+			return errors.New("version takes no arguments")
+		}
+		return json.NewEncoder(os.Stdout).Encode(map[string]string{"version": version, "revision": revision})
 	}
 	cfg, err := conf.Load()
 	if err != nil {
@@ -184,6 +194,7 @@ func createUser(ctx context.Context, cfg conf.Config, args []string) error {
 }
 
 func runRuntime(ctx context.Context, cfg conf.Config, worker bool, listen string) error {
+	slog.Info("application starting", "version", version, "revision", revision, "worker", worker)
 	runtime, close, err := bootstrap.OpenRuntime(ctx, cfg, worker)
 	if err != nil {
 		return err
@@ -196,7 +207,7 @@ func runRuntime(ctx context.Context, cfg conf.Config, worker bool, listen string
 }
 
 func serveHTTP(ctx context.Context, runtime *bootstrap.Runtime, listen string) error {
-	httpAPI, err := runtime.API()
+	httpAPI, err := runtime.API(version, revision)
 	if err != nil {
 		return err
 	}

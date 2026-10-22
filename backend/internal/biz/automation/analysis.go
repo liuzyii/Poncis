@@ -2,8 +2,8 @@ package automation
 
 import (
 	"context"
+	"errors"
 	"log/slog"
-	"sort"
 	"strings"
 
 	"poncis/backend/internal/biz"
@@ -150,7 +150,7 @@ func (e analysisExecution) Capture(ctx context.Context, w Writer, call AnalysisT
 		return current, nil
 	}
 	if e.analyzer == nil || e.store == nil {
-		return AnalysisTask{}, &phaseFailure{"model_unavailable", &biz.Error{Code: biz.CodeUnavailable, Message: "Page analysis model is not configured"}}
+		return AnalysisTask{}, &phaseFailure{phase: "model_unavailable", cause: &biz.Error{Code: biz.CodeUnavailable, Message: "Page analysis model is not configured"}}
 	}
 	current.Mode = "text"
 	current.Snapshot, err = captureCurrentAnalysis(ctx, w, current)
@@ -159,15 +159,19 @@ func (e analysisExecution) Capture(ctx context.Context, w Writer, call AnalysisT
 func (e analysisExecution) Infer(ctx context.Context, call AnalysisTask) (pageAnswer, error) {
 	image, contentType, err := e.loadAnalysisImage(ctx, call)
 	if err != nil {
-		return pageAnswer{}, &phaseFailure{"image_unavailable", err}
+		return pageAnswer{}, &phaseFailure{phase: "image_unavailable", cause: err}
 	}
 	raw, metadata, err := e.analyzer.AnalyzePage(ctx, PageAnalysisInput{Image: image, ContentType: contentType, SourceLanguage: call.Snapshot.SourceLanguage, Sources: providerSources(call.Snapshot.Sources), InitialPage: call.Snapshot.InitialPage, Mode: call.Mode})
 	if err != nil {
-		return pageAnswer{}, &phaseFailure{"model_failed", err}
+		phase := "model_failed"
+		if errors.Is(err, ErrInvalidModelOutput) {
+			phase = "invalid_model_output"
+		}
+		return pageAnswer{}, &phaseFailure{phase: phase, cause: err, metadata: &metadata}
 	}
 	result, err := prepareAnalysisResult(call, raw)
 	if err != nil {
-		return pageAnswer{}, &phaseFailure{"invalid_model_output", err}
+		return pageAnswer{}, &phaseFailure{phase: "invalid_model_output", cause: err, metadata: &metadata}
 	}
 	return pageAnswer{result: result, metadata: metadata, imageBytes: len(image)}, nil
 }
@@ -271,8 +275,5 @@ func prepareAnalysisResult(call AnalysisTask, raw ModelResult) (ModelResult, err
 		result.Items[i].X = editing.RoundSourceCoordinatePointer(result.Items[i].X)
 		result.Items[i].Y = editing.RoundSourceCoordinatePointer(result.Items[i].Y)
 	}
-	sort.Slice(result.Items, func(i, j int) bool {
-		return *result.Items[i].Order < *result.Items[j].Order
-	})
 	return result, nil
 }

@@ -5,77 +5,92 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+	"time"
 
 	"poncis/backend/internal/biz"
 )
 
 type availabilityProbe struct {
-	calls int
-	ids   []int64
-	actor int64
-	value map[int64]bool
-	err   error
+	calls    int
+	metadata []Metadata
+	value    map[int64]bool
+	err      error
 }
 
 func (p *availabilityProbe) AvailableMany(_ context.Context, identities []Metadata) (map[int64]bool, error) {
 	p.calls++
-	p.ids = nil
-	for _, meta := range identities {
-		p.ids = append(p.ids, meta.ID)
-		p.actor = meta.InitiatedBy
-	}
+	p.metadata = append([]Metadata{}, identities...)
 	return p.value, p.err
 }
 
 func TestTaskResultAvailabilityBatchesEligiblePrivateResults(t *testing.T) {
-	analysis := &availabilityProbe{value: map[int64]bool{1: true, 2: false, 3: true}}
-	prefill := &availabilityProbe{value: map[int64]bool{5: true}}
-	terms := &availabilityProbe{value: map[int64]bool{6: true}}
-	service := &Service{results: map[string]ResultAvailability{KindAnalysis: analysis, KindPrefill: prefill, KindTerms: terms}}
-	detail := Detail{Group: Group{InitiatedBy: 7}, Items: []Item{
-		{Target: Target{TaskID: 1}, Kind: KindAnalysis, Status: StatusSucceeded, Available: true},
-		{Target: Target{TaskID: 2}, Kind: KindAnalysis, Status: StatusSucceeded, Available: true},
-		{Target: Target{TaskID: 3}, Kind: KindAnalysis, Status: StatusSucceeded},
-		{Target: Target{TaskID: 4}, Kind: KindAnalysis, Status: StatusRunning, Available: true},
-		{Target: Target{TaskID: 5}, Kind: KindPrefill, Status: StatusSucceeded, Available: true},
-		{Target: Target{TaskID: 6}, Kind: KindTerms, Status: StatusSucceeded, Available: true},
-		{Target: Target{TaskID: 8}, Kind: KindExport, Status: StatusSucceeded, Available: true},
-	}}
-	err := service.attachResultAvailability(context.Background(), Access{Actor: biz.Actor{ID: 7}}, &detail)
-	if err != nil {
-		t.Fatal(err)
+	for _, kind := range []string{KindAnalysis, KindPrefill, KindTerms} {
+		t.Run(kind, func(t *testing.T) {
+			probe := &availabilityProbe{value: map[int64]bool{1: true, 2: false, 3: true}}
+			service := &Service{results: map[string]ResultAvailability{kind: probe}}
+			queuedAt := time.UnixMilli(1234)
+			detail := Detail{Group: Group{Kind: kind, InitiatedBy: 7}, Items: []Item{
+				{Target: Target{TaskID: 1, ProjectID: 2}, Kind: kind, Status: StatusSucceeded, QueuedAt: queuedAt, Available: true},
+				{Target: Target{TaskID: 2, ProjectID: 3}, Kind: kind, Status: StatusSucceeded, QueuedAt: queuedAt.Add(time.Millisecond), Available: true},
+				{Target: Target{TaskID: 3}, Kind: kind, Status: StatusSucceeded},
+				{Target: Target{TaskID: 4}, Kind: kind, Status: StatusRunning, Available: true},
+			}}
+			if err := service.attachResultAvailability(context.Background(), Access{Actor: biz.Actor{ID: 7}}, &detail); err != nil {
+				t.Fatal(err)
+			}
+			want := []Metadata{
+				{ID: 1, Kind: kind, ProjectID: 2, InitiatedBy: 7, QueuedAt: queuedAt},
+				{ID: 2, Kind: kind, ProjectID: 3, InitiatedBy: 7, QueuedAt: queuedAt.Add(time.Millisecond)},
+			}
+			if probe.calls != 1 || !reflect.DeepEqual(probe.metadata, want) {
+				t.Fatal("durable eligibility or owner batching was bypassed", probe)
+			}
+			for i, want := range []bool{true, false, false, false} {
+				if detail.Items[i].Available != want {
+					t.Fatalf("item %d availability=%v, want %v", i, detail.Items[i].Available, want)
+				}
+			}
+			if detail.Items[3].Status != StatusRunning {
+				t.Fatal("result availability changed durable task state")
+			}
+		})
 	}
-	for _, probe := range []*availabilityProbe{analysis, prefill, terms} {
-		if probe.calls != 1 || probe.actor != 7 {
-			t.Fatalf("availability was not batched for its owner: %+v", probe)
+}
+
+func TestResultSourcesRejectInvalidTransportConfiguration(t *testing.T) {
+	probe := &availabilityProbe{}
+	for _, sources := range [][]ResultSource{
+		{{Kind: KindExport, Availability: probe}},
+		{{Kind: KindAnalysis}},
+		{{Kind: KindTerms, Availability: probe}, {Kind: KindTerms, Availability: probe}},
+	} {
+		if _, err := resultSources(sources); err == nil {
+			t.Fatal("invalid temporary result source accepted", sources)
 		}
 	}
-	if !reflect.DeepEqual(analysis.ids, []int64{1, 2}) || !reflect.DeepEqual(prefill.ids, []int64{5}) || !reflect.DeepEqual(terms.ids, []int64{6}) {
-		t.Fatal("durable eligibility or success gate was bypassed", analysis.ids, prefill.ids, terms.ids)
-	}
-	want := []bool{true, false, false, false, true, true, true}
-	for i, item := range detail.Items {
-		if item.Available != want[i] {
-			t.Fatalf("item %d availability=%v, want %v", i, item.Available, want[i])
-		}
-		if i == 3 && item.Status != StatusRunning {
-			t.Fatal("result availability changed durable task state")
-		}
+	sources, err := resultSources([]ResultSource{{Kind: KindAnalysis, Availability: probe}, {Kind: KindPrefill, Availability: probe}, {Kind: KindTerms, Availability: probe}})
+	if err != nil || len(sources) != 3 {
+		t.Fatal("valid independent result kinds were refused", sources, err)
 	}
 }
 
 func TestTaskResultAvailabilityNeverProbesAnotherUsersOutput(t *testing.T) {
 	probe := &availabilityProbe{value: map[int64]bool{1: true}}
 	service := &Service{results: map[string]ResultAvailability{KindTerms: probe}}
-	detail := Detail{Group: Group{InitiatedBy: 7}, Items: []Item{
+	detail := Detail{Group: Group{Kind: KindTerms, InitiatedBy: 7}, Items: []Item{
 		{Target: Target{TaskID: 1}, Kind: KindTerms, Status: StatusSucceeded, Available: true},
-		{Target: Target{TaskID: 2}, Kind: KindExport, Status: StatusSucceeded, Available: true},
 	}}
 	if err := service.attachResultAvailability(context.Background(), Access{Actor: biz.Actor{ID: 8, Admin: true}}, &detail); err != nil {
 		t.Fatal(err)
 	}
-	if probe.calls != 0 || detail.Items[0].Available || !detail.Items[1].Available {
-		t.Fatal("private proposal ownership or shared export access changed", probe.calls, detail.Items)
+	if probe.calls != 0 || detail.Items[0].Available {
+		t.Fatal("private proposal ownership changed", probe.calls, detail.Items)
+	}
+	detail = Detail{Group: Group{Kind: KindExport, InitiatedBy: 7}, Items: []Item{
+		{Target: Target{TaskID: 2}, Kind: KindExport, Status: StatusSucceeded, Available: true},
+	}}
+	if err := service.attachResultAvailability(context.Background(), Access{Actor: biz.Actor{ID: 8}}, &detail); err != nil || !detail.Items[0].Available {
+		t.Fatal("shared export access changed", detail.Items, err)
 	}
 }
 
@@ -84,7 +99,7 @@ func TestTaskResultAvailabilityStoreFailureRemainsServiceError(t *testing.T) {
 	for _, kind := range []string{KindAnalysis, KindPrefill, KindTerms} {
 		t.Run(kind, func(t *testing.T) {
 			service := &Service{results: map[string]ResultAvailability{kind: &availabilityProbe{err: failed}}}
-			detail := Detail{Group: Group{InitiatedBy: 7}, Items: []Item{{Kind: kind, Status: StatusSucceeded, Available: true}}}
+			detail := Detail{Group: Group{Kind: kind, InitiatedBy: 7}, Items: []Item{{Kind: kind, Status: StatusSucceeded, Available: true}}}
 			err := service.attachResultAvailability(context.Background(), Access{Actor: biz.Actor{ID: 7}}, &detail)
 			var problem *biz.Error
 			if !errors.As(err, &problem) || problem.Code != biz.CodeUnavailable || !errors.Is(err, failed) {

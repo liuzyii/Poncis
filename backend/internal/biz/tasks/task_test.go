@@ -3,9 +3,45 @@ package tasks
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"poncis/backend/internal/biz"
 )
+
+func TestResultIdentityRejectsReusedTasksAndCrossAccountDelivery(t *testing.T) {
+	base := Base{ID: 31, Kind: KindAnalysis, ProjectID: 2, InitiatedBy: 7, QueuedAt: time.UnixMilli(1234)}
+	for _, test := range []struct {
+		name   string
+		change func(*Metadata)
+	}{
+		{"task", func(value *Metadata) { value.ID++ }},
+		{"kind", func(value *Metadata) { value.Kind = KindPrefill }},
+		{"project", func(value *Metadata) { value.ProjectID++ }},
+		{"initiator", func(value *Metadata) { value.InitiatedBy++ }},
+		{"reused id after rebuild", func(value *Metadata) { value.QueuedAt = value.QueuedAt.Add(time.Millisecond) }},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			other := base
+			test.change(&other)
+			if base.SameIdentity(other) || other.SameIdentity(base) {
+				t.Fatal("different execution identities were accepted", base, other)
+			}
+		})
+	}
+	for _, incomplete := range []Base{
+		{}, {ID: base.ID}, {ID: base.ID, Kind: base.Kind, ProjectID: base.ProjectID, InitiatedBy: base.InitiatedBy},
+	} {
+		if incomplete.SameIdentity(incomplete) {
+			t.Fatal("incomplete execution identity accepted itself", incomplete)
+		}
+	}
+	other := base
+	other.QueuedAt = base.QueuedAt.In(time.FixedZone("test offset", 8*60*60))
+	other.Status = StatusSucceeded
+	if !base.SameIdentity(other) {
+		t.Fatal("a lifecycle change or equivalent timestamp changed task identity")
+	}
+}
 
 func TestAdmissionChecksScopeAndInitialState(t *testing.T) {
 	if err := (Admission{Kind: KindExport, Scope: "project", ProjectID: 2, ActorID: 7,

@@ -4,12 +4,12 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"poncis/backend/internal/biz"
+	"poncis/backend/internal/biz/tasks"
 	"reflect"
 	"slices"
 	"testing"
-
-	"poncis/backend/internal/biz"
-	"poncis/backend/internal/biz/tasks"
+	"time"
 )
 
 // One fixture exercises frozen task input without any live extraction cache or session lease.
@@ -249,20 +249,22 @@ func TestTermTaskExecutionReadsCurrentDataAndContinuesPaidFailure(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.children[0].Status, f.children[0].Result = "succeeded", &TermExtractionResult{Proposals: []ProposedTerm{{Source: "Tokyo", Type: 999}}}
 	f.model = func(input TermExtractionInput) ([]ProposedTerm, error) {
+		if input.ProjectID == 2 {
+			return []ProposedTerm{{Source: "Tokyo", Target: "东京", Type: 999}}, nil
+		}
 		if len(input.ContextTerms) != 1 || input.ContextTerms[0].Source != "Tokyo" {
 			t.Fatal("later chapters must reuse this group's earlier successes", input.ContextTerms)
 		}
 		if input.ProjectID == 6 {
 			return nil, errors.New("model failed")
 		}
-		return []ProposedTerm{{Source: "Kyoto", Type: 999}}, nil
+		return []ProposedTerm{{Source: "Kyoto", Target: "京都", Type: 999}}, nil
 	}
-	if err = service.Run(context.Background(), 15); err != nil || len(f.paid) != 2 || f.children[1].Status != "failed" || f.children[2].Status != "succeeded" {
+	if err = service.Run(context.Background(), 15); err != nil || len(f.paid) != 3 || f.children[0].Status != "succeeded" || f.children[1].Status != "failed" || f.children[2].Status != "succeeded" {
 		t.Fatal("a paid failure stopped later chapters or lost completion", err, f)
 	}
-	if err = service.Run(context.Background(), 15); err != nil || len(f.paid) != 2 {
+	if err = service.Run(context.Background(), 15); err != nil || len(f.paid) != 3 {
 		t.Fatal("recovery repaid terminal chapters", err, len(f.paid))
 	}
 }
@@ -302,12 +304,10 @@ func TestTermTaskCancelledLateAnswerNeverBecomesDedupContext(t *testing.T) {
 			if _, err := service.Change(context.Background(), biz.Actor{ID: 9}, f.children[0].ID, false); err != nil {
 				t.Fatal(err)
 			}
-			return []ProposedTerm{{Source: "late-cancelled", Type: 999}}, nil
-		}
-		if slices.ContainsFunc(input.ContextTerms, func(term ProposedTerm) bool { return term.Source == "late-cancelled" }) {
+		} else if len(input.ContextTerms) != 0 {
 			t.Fatal("cancelled page proposals leaked into the next chapter context")
 		}
-		return []ProposedTerm{{Source: input.Pairs[0].Source, Type: 999}}, nil
+		return []ProposedTerm{{Source: input.Pairs[0].Source, Target: "译名", Type: 999}}, nil
 	}
 	if err = service.Run(context.Background(), groupID); err != nil || f.children[0].Status != "cancelled" || f.children[0].Result != nil || f.children[1].Status != "succeeded" || len(f.paid) != 2 {
 		t.Fatal("cancelled late answer changed the receipt or stopped the next chapter", err, f.children)
@@ -409,7 +409,7 @@ func TestTermTaskRolledBackFailureDoesNotLog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	commitErr := errors.New("synthetic receipt commit failure")
+	commitErr := &biz.Error{Code: biz.CodeNotFound, Message: "synthetic receipt resource missing"}
 	f.model = func(TermExtractionInput) ([]ProposedTerm, error) {
 		f.commitError = commitErr
 		return nil, errors.New("synthetic model failure")
@@ -517,5 +517,52 @@ func TestTermGroupInfrastructureFailureRemainsRetryable(t *testing.T) {
 	delete(f.groups, id)
 	if err = service.Run(context.Background(), id); err != nil {
 		t.Fatal("removed whole group still retried", err)
+	}
+}
+
+func TestTermGroupProcessesAfterSkippedFirstChapter(t *testing.T) {
+	for _, phase := range []string{"admission", "execution"} {
+		t.Run(phase, func(t *testing.T) {
+			f, service := newTermTasksFixture(t)
+			if phase == "admission" {
+				f.input[6] = TermExtractionInput{ProjectID: 6}
+			}
+			groupID, err := service.Start(context.Background(), biz.Actor{ID: 9}, 8,
+				[]TermTaskProject{{ID: 6, SkipEmpty: true}, {ID: 2, SkipEmpty: true}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.input[6] = TermExtractionInput{ProjectID: 6}
+			if err := service.Run(context.Background(), groupID); err != nil {
+				t.Fatal(err)
+			}
+			if len(f.paid) != 1 || f.paid[0].ProjectID != 2 || len(f.paid[0].ContextTerms) != 0 ||
+				f.children[0].Status != tasks.StatusSucceeded || f.children[0].SkippedReason != biz.ReasonNoSavedOriginalText || f.children[1].Status != tasks.StatusSucceeded {
+				t.Fatal("skipped first chapter stranded remaining work", f.children, f.paid)
+			}
+		})
+	}
+}
+
+func TestTermGroupResumesYieldWithSuccessfulFirstChapter(t *testing.T) {
+	f, service := newTermTasksFixture(t)
+	groupID, err := service.Start(context.Background(), biz.Actor{ID: 9}, 8,
+		[]TermTaskProject{{ID: 2}, {ID: 6}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstResult := &TermExtractionResult{Proposals: []ProposedTerm{{Source: "Tokyo", Target: "东京", Type: 2}}}
+	f.children[0].Status, f.children[0].Result = tasks.StatusSucceeded, firstResult
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if err := service.Run(ctx, groupID); !errors.Is(err, ErrTermTaskYield) || len(f.paid) != 0 {
+		t.Fatal("slice did not yield before another paid call", err, f.paid)
+	}
+	if err := service.Run(context.Background(), groupID); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.paid) != 1 || f.paid[0].ProjectID != 6 || f.children[0].Result != firstResult ||
+		len(f.paid[0].ContextTerms) != 1 || f.paid[0].ContextTerms[0].Source != "Tokyo" || f.children[1].Status != tasks.StatusSucceeded {
+		t.Fatal("resuming repeated completed work or lost context", f.children, f.paid)
 	}
 }

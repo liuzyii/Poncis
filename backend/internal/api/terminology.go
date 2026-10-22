@@ -10,7 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"poncis/backend/internal/biz"
-	biziam "poncis/backend/internal/biz/iam"
+	"poncis/backend/internal/biz/iam"
 	"poncis/backend/internal/biz/terminology"
 )
 
@@ -21,6 +21,7 @@ type termBaseResponse struct {
 	TargetLanguage string `json:"target_language"`
 	Version        int64  `json:"version"`
 }
+
 type termResponse struct {
 	ID                int64     `json:"id,string"`
 	TermBaseID        int64     `json:"term_base_id,string"`
@@ -33,10 +34,12 @@ type termResponse struct {
 	CreatorName       string    `json:"creator_name"`
 	CreatedAt         time.Time `json:"created_at"`
 }
+
 type termContextResponse struct {
 	Base  termBaseResponse `json:"base"`
 	Terms []termResponse   `json:"terms"`
 }
+
 type termRequest struct {
 	Source string `json:"source"`
 	Target string `json:"target"`
@@ -45,37 +48,13 @@ type termRequest struct {
 }
 
 type termCreateRequest struct {
-	Source          string `json:"source"`
-	Target          string `json:"target"`
-	Tip             string `json:"tip"`
-	Type            int    `json:"type"`
+	termRequest
 	SourceProjectID string `json:"source_project_id"`
 }
 
-func termBaseView(value terminology.Base) termBaseResponse {
-	return termBaseResponse{
-		ID:             value.ID,
-		ProjectSetID:   value.ProjectSetID,
-		SourceLanguage: value.SourceLanguage,
-		TargetLanguage: value.TargetLanguage,
-		Version:        value.Version,
-	}
-}
+func termBaseView(value terminology.Base) termBaseResponse { return termBaseResponse(value) }
 
-func termView(value terminology.Term) termResponse {
-	return termResponse{
-		ID:                value.ID,
-		TermBaseID:        value.TermBaseID,
-		Source:            value.Source,
-		Target:            value.Target,
-		Tip:               value.Tip,
-		Type:              value.Type,
-		SourceProjectName: value.SourceProjectName,
-		CreatedBy:         value.CreatedBy,
-		CreatorName:       value.CreatorName,
-		CreatedAt:         value.CreatedAt,
-	}
-}
+func termView(value terminology.Term) termResponse { return termResponse(value) }
 
 // termContextView publishes the work's single bank with a non-nil term array.
 func termContextView(value terminology.TermContext) termContextResponse {
@@ -84,13 +63,13 @@ func termContextView(value terminology.TermContext) termContextResponse {
 
 // registerTerminology owns the shared work terminology routes.
 func (a *API) registerTerminology(g *gin.RouterGroup) {
-	g.GET("/term-bases", a.respond(200, a.authorizeTermBaseFilter, a.listTermBases))
-	g.GET("/project-sets/:id/term-base", a.respond(200, a.requirePermission(biziam.ResourceProjectSet, biziam.ReadProject), a.workTermBase))
-	g.GET("/term-bases/:id/terms", a.respond(200, a.requireMember(biziam.ResourceTermBase), a.listTerms))
-	g.POST("/term-bases/:id/terms", a.respond(201, a.requireMember(biziam.ResourceTermBase), a.addTerm))
-	g.PATCH("/terms/:id", a.respond(200, a.requireMember(biziam.ResourceTerm), a.editTerm))
-	g.DELETE("/terms/:id", a.respond(200, a.requireMember(biziam.ResourceTerm), a.editTerm))
-	g.GET("/terms/:id/history", a.respond(200, a.requireMember(biziam.ResourceTerm), a.termHistory))
+	g.GET("/term-bases", a.respond(200, a.authorizeTeamFilter(false), a.listTermBases))
+	g.GET("/project-sets/:id/term-base", a.respond(200, a.requirePermission(iam.ResourceProjectSet, iam.ReadProject), a.workTermBase))
+	g.GET("/term-bases/:id/terms", a.respond(200, a.requireMember(iam.ResourceTermBase), a.listTerms))
+	g.POST("/term-bases/:id/terms", a.respond(201, a.requireMember(iam.ResourceTermBase), a.addTerm))
+	g.PATCH("/terms/:id", a.respond(200, a.requireMember(iam.ResourceTerm), a.editTerm))
+	g.DELETE("/terms/:id", a.respond(200, a.requireMember(iam.ResourceTerm), a.editTerm))
+	g.GET("/terms/:id/history", a.respond(200, a.requireMember(iam.ResourceTerm), a.termHistory))
 	g.GET("/projects/:id/terms", a.respond(200, a.authorizeProjectTerms, a.projectTerms))
 }
 
@@ -155,7 +134,7 @@ func (a *API) addTerm(c *gin.Context) (any, error) {
 	term, err := a.Terms.Add(c.Request.Context(), serverActor(c), terminology.AddCommand{
 		BaseID:          requestID(c.Param("id")),
 		SourceProjectID: requestID(in.SourceProjectID),
-		Draft:           terminology.Draft{Source: in.Source, Target: in.Target, Tip: in.Tip, Type: in.Type},
+		Draft:           terminology.Draft(in.termRequest),
 	})
 	if err != nil {
 		return nil, err
@@ -177,7 +156,7 @@ func (a *API) editTerm(c *gin.Context) (any, error) {
 	}
 	term, err := a.Terms.Edit(c.Request.Context(), serverActor(c), terminology.EditCommand{
 		ID:     requestID(c.Param("id")),
-		Draft:  terminology.Draft{Source: in.Source, Target: in.Target, Tip: in.Tip, Type: in.Type},
+		Draft:  terminology.Draft(in),
 		Remove: c.Request.Method == http.MethodDelete,
 	})
 	if err != nil {
@@ -193,4 +172,26 @@ func (a *API) projectTerms(c *gin.Context) (any, error) {
 		return nil, err
 	}
 	return termContextView(context), nil
+}
+
+func (a *API) authorizeProjectTerms(c *gin.Context) error {
+	scope, err := a.Access.Resolve(c.Request.Context(), iam.Resource{Kind: iam.ResourceProject, ID: requestID(c.Param("id"))})
+	if err != nil {
+		return err
+	}
+	permission := ""
+	if requestID(c.Query("page_id")) != 0 {
+		permission = iam.ReadPage
+	}
+	return a.Access.RequireTeamMember(c.Request.Context(), serverActor(c), scope, permission)
+}
+
+// termHistory lists every retained record of the term's natural group, oldest first. History is
+// the same Term record shape as the current list; there is no separate snapshot DTO.
+func (a *API) termHistory(c *gin.Context) (any, error) {
+	rows, err := a.Terms.History(c.Request.Context(), requestID(c.Param("id")))
+	if err != nil {
+		return nil, err
+	}
+	return mapItems(rows, termView), nil
 }

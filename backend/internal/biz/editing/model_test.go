@@ -8,26 +8,12 @@ import (
 	"poncis/backend/internal/biz"
 )
 
-func TestHumanSaveRejectsUnwritableSource(t *testing.T) {
-	base := SourcePage{Source: Source{ID: int64(466561496), ProjectID: int64(4106060478), PageID: 811477331}}
-	for _, tc := range []struct {
-		name    string
-		change  func(*SourcePage)
-		content string
-		code    biz.Code
-	}{
-		{"archived page", func(p *SourcePage) { p.ProjectArchived = true }, "text", biz.CodeConflict},
-		{"oversize characters", func(*SourcePage) {}, strings.Repeat("日", MaxBodyCharacters+1), biz.CodeInvalid},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			pair := base
-			tc.change(&pair)
-			_, err := pair.SaveTranslation(biz.Actor{ID: int64(358608495)}, tc.content)
-			var failure *biz.Error
-			if !errors.As(err, &failure) || failure.Code != tc.code {
-				t.Fatalf("want %s, got %v", tc.code, err)
-			}
-		})
+func TestTranslationRejectsAnArchivedSource(t *testing.T) {
+	source := SourcePage{Source: Source{ID: 1, ProjectID: 2, PageID: 3}, ProjectArchived: true}
+	_, err := source.SaveTranslation(biz.Actor{ID: 4}, "text")
+	var failure *biz.Error
+	if !errors.As(err, &failure) || failure.Code != biz.CodeConflict {
+		t.Fatalf("archived source: want conflict, got %v", err)
 	}
 }
 

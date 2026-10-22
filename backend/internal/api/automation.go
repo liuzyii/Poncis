@@ -22,7 +22,7 @@ type automationEntry struct {
 	Admission automation.Admission
 }
 
-type analysisResponse struct {
+type pageTaskResponse struct {
 	taskResponseMeta
 	PageID          int64                   `json:"page_id,string"`
 	InitiatedBy     int64                   `json:"initiated_by,string"`
@@ -36,11 +36,7 @@ type capturedTranslationResponse struct {
 }
 
 type prefillResponse struct {
-	taskResponseMeta
-	PageID               int64                                   `json:"page_id,string"`
-	InitiatedBy          int64                                   `json:"initiated_by,string"`
-	Result               *automation.ModelResult                 `json:"result"`
-	CapturedSources      []sourceResponse                        `json:"captured_sources"`
+	pageTaskResponse
 	CapturedTranslations map[string]*capturedTranslationResponse `json:"captured_translations"`
 }
 
@@ -66,14 +62,14 @@ type extractionResponse struct {
 func (a *API) registerAutomation(g *gin.RouterGroup) {
 	g.POST("/pages/:id/analysis", a.respond(200, a.authorizeAutomationEntry(iam.ResourcePage, iam.Prefill, iam.EditSource), a.startAnalysis))
 	g.POST("/projects/:id/analysis", a.respond(202, a.authorizeAutomationEntry(iam.ResourceProject, iam.Prefill, iam.EditSource), a.startProjectAnalysis))
-	g.GET("/analysis-tasks/:id", a.respond(200, a.authorizeAnalysisTask(iam.ReadPage), a.readAnalysis))
-	g.POST("/analysis-tasks/:id/cancel", a.respond(200, a.authorizeAnalysisTask(iam.Prefill, iam.ReadPage), a.changeAnalysis(false)))
-	g.POST("/analysis-tasks/:id/retry", a.respond(202, a.authorizeAnalysisTask(iam.Prefill, iam.ReadPage, iam.EditSource), a.changeAnalysis(true)))
+	g.GET("/analysis-tasks/:id", a.respond(200, authorizeTask(a, a.Automation.GetAnalysis, iam.ReadPage), a.readAnalysis))
+	g.POST("/analysis-tasks/:id/cancel", a.respond(200, authorizeTask(a, a.Automation.GetAnalysis, iam.Prefill, iam.ReadPage), a.changeAnalysis(false)))
+	g.POST("/analysis-tasks/:id/retry", a.respond(202, authorizeTask(a, a.Automation.GetAnalysis, iam.Prefill, iam.ReadPage, iam.EditSource), a.changeAnalysis(true)))
 	g.POST("/pages/:id/prefill", a.respond(200, a.authorizeAutomationEntry(iam.ResourcePage, iam.Prefill, iam.EditTranslation), a.startPrefill))
 	g.POST("/projects/:id/prefill", a.respond(202, a.authorizeAutomationEntry(iam.ResourceProject, iam.Prefill, iam.EditTranslation), a.startPrefill))
-	g.GET("/prefill-tasks/:id", a.respond(200, a.authorizePrefillTask(iam.ReadPage), a.readPrefill))
-	g.POST("/prefill-tasks/:id/cancel", a.respond(200, a.authorizePrefillTask(iam.Prefill, iam.ReadPage), a.changePrefill(false)))
-	g.POST("/prefill-tasks/:id/retry", a.respond(202, a.authorizePrefillTask(iam.Prefill, iam.ReadPage, iam.EditTranslation), a.changePrefill(true)))
+	g.GET("/prefill-tasks/:id", a.respond(200, authorizeTask(a, a.Automation.Get, iam.ReadPage), a.readPrefill))
+	g.POST("/prefill-tasks/:id/cancel", a.respond(200, authorizeTask(a, a.Automation.Get, iam.Prefill, iam.ReadPage), a.changePrefill(false)))
+	g.POST("/prefill-tasks/:id/retry", a.respond(202, authorizeTask(a, a.Automation.Get, iam.Prefill, iam.ReadPage, iam.EditTranslation), a.changePrefill(true)))
 	g.POST("/projects/:id/extract-terms", a.respond(202, a.authorizeAutomationEntry(iam.ResourceProject, iam.ManageProject, ""), a.extractProjectTerms))
 	g.POST("/projects/:id/extracted-terms/apply", a.respond(200, a.authorizeAutomationEntry(iam.ResourceProject, iam.ManageProject, ""), a.applyProjectTerms))
 }
@@ -81,8 +77,8 @@ func (a *API) registerAutomation(g *gin.RouterGroup) {
 // analysisDTO exposes the review result and the execution-time source baseline without private model
 // input. The page identity comes from the durable task; captured lines come from the in-memory
 // snapshot, so a delivered result always carries the exact baseline it was produced against.
-func analysisDTO(value automation.AnalysisTask) analysisResponse {
-	return analysisResponse{
+func analysisDTO(value automation.AnalysisTask) pageTaskResponse {
+	return pageTaskResponse{
 		taskResponseMeta: publicTaskMeta(value.Metadata()),
 		PageID:           value.PageID,
 		InitiatedBy:      value.InitiatedBy,
@@ -94,11 +90,10 @@ func analysisDTO(value automation.AnalysisTask) analysisResponse {
 // prefillDTO exposes review baselines without the private model input or request metadata.
 func prefillDTO(value automation.PrefillTask) prefillResponse {
 	out := prefillResponse{
-		taskResponseMeta:     publicTaskMeta(value.Metadata()),
-		PageID:               value.PageID,
-		InitiatedBy:          value.InitiatedBy,
-		Result:               value.Result,
-		CapturedSources:      []sourceResponse{},
+		pageTaskResponse: pageTaskResponse{
+			taskResponseMeta: publicTaskMeta(value.Metadata()), PageID: value.PageID,
+			InitiatedBy: value.InitiatedBy, Result: value.Result, CapturedSources: []sourceResponse{},
+		},
 		CapturedTranslations: map[string]*capturedTranslationResponse{},
 	}
 	for _, source := range value.Input.Sources {
@@ -138,21 +133,18 @@ func extractionDTO(value automation.TermExtractionResult) extractionResponse {
 
 // authorizeAutomationEntry fixes the owning project and admission from one capability snapshot.
 func (a *API) authorizeAutomationEntry(kind iam.ResourceKind, permission, edit string) authorization {
+	required := []string{iam.ReadPage}
+	if edit != "" {
+		required = append(required, edit)
+	}
+	authorize := a.requirePermission(kind, permission, required...)
 	return func(c *gin.Context) error {
-		ctx := c.Request.Context()
-		scope, err := a.Access.Resolve(ctx, iam.Resource{Kind: kind, ID: requestID(c.Param("id"))})
-		if err != nil {
+		if err := authorize(c); err != nil {
 			return err
 		}
+		capabilities := authorizedScope(c).Capabilities
 		actor := serverActor(c)
-		capabilities, err := a.Access.Capability(ctx, actor, scope, permission)
-		if err != nil {
-			return err
-		}
-		if !slices.Contains(capabilities.Permissions, iam.ReadPage) || (edit != "" && !slices.Contains(capabilities.Permissions, edit)) {
-			return forbidden()
-		}
-		entry := automationEntry{ProjectID: scope.ID, Admission: automation.Admission{
+		entry := automationEntry{ProjectID: authorizedScope(c).Scope.ID, Admission: automation.Admission{
 			Actor:              actor,
 			CanEditSource:      slices.Contains(capabilities.Permissions, iam.EditSource),
 			CanEditTranslation: slices.Contains(capabilities.Permissions, iam.EditTranslation),
@@ -166,50 +158,24 @@ func (a *API) authorizeAutomationEntry(kind iam.ResourceKind, permission, edit s
 	}
 }
 
-func (a *API) authorizeAnalysisTask(permission string, required ...string) authorization {
+// authorizeTask reads one concrete task and binds it only after checking its actual project.
+func authorizeTask[T tasks.Task](a *API, read func(context.Context, int64) (T, error), permission string, required ...string) authorization {
 	return func(c *gin.Context) error {
-		value, err := a.Automation.GetAnalysis(c.Request.Context(), requestID(c.Param("id")))
+		ctx := c.Request.Context()
+		value, err := read(ctx, requestID(c.Param("id")))
 		if err != nil {
 			return err
 		}
-		if err = a.authorizeTaskProject(c.Request.Context(), serverActor(c), value.ProjectID, permission, required...); err != nil {
-			return err
-		}
-		c.Set("automationAnalysis", value)
-		return nil
-	}
-}
-
-func (a *API) authorizePrefillTask(permission string, required ...string) authorization {
-	return func(c *gin.Context) error {
-		value, err := a.Automation.Get(c.Request.Context(), requestID(c.Param("id")))
+		scope, err := a.Access.Resolve(ctx, iam.Resource{Kind: iam.ResourceProject, ID: value.Metadata().ProjectID})
 		if err != nil {
 			return err
 		}
-		if err = a.authorizeTaskProject(c.Request.Context(), serverActor(c), value.ProjectID, permission, required...); err != nil {
+		if err = a.authorizeScope(c, scope, permission, required...); err != nil {
 			return err
 		}
-		c.Set("automationPrefill", value)
+		c.Set("automationTask", value)
 		return nil
 	}
-}
-
-// authorizeTaskProject decides once on the chapter that owns an already read task.
-func (a *API) authorizeTaskProject(ctx context.Context, actor biz.Actor, projectID int64, permission string, required ...string) error {
-	scope, err := a.Access.Resolve(ctx, iam.Resource{Kind: iam.ResourceProject, ID: projectID})
-	if err != nil {
-		return err
-	}
-	capabilities, err := a.Access.Capability(ctx, actor, scope, permission)
-	if err != nil {
-		return err
-	}
-	for _, permission := range required {
-		if !slices.Contains(capabilities.Permissions, permission) {
-			return forbidden()
-		}
-	}
-	return nil
 }
 
 // startAnalysis admits one page recognition call for the resolved file.
@@ -252,7 +218,7 @@ func (a *API) startProjectAnalysis(c *gin.Context) (any, error) {
 // readAnalysis supplements the committed receipt with a still-available in-memory result. A batch page
 // result is not durable; only its owner sees it during the short Redis delivery lifetime.
 func (a *API) readAnalysis(c *gin.Context) (any, error) {
-	value := c.MustGet("automationAnalysis").(automation.AnalysisTask)
+	value := c.MustGet("automationTask").(automation.AnalysisTask)
 	value.Snapshot, value.Result = automation.AnalysisSnapshot{}, nil
 	if value.Status == tasks.StatusSucceeded && value.InitiatedBy == actor(c).ID && a.AnalysisResults != nil {
 		result, ok, err := a.AnalysisResults.Result(c.Request.Context(), value.Metadata())
@@ -275,7 +241,7 @@ func (a *API) changeAnalysis(retry bool) endpoint {
 		if err != nil {
 			return nil, err
 		}
-		scope := c.MustGet("automationAnalysis").(automation.AnalysisTask).Scope
+		scope := c.MustGet("automationTask").(automation.AnalysisTask).Scope
 		if retry && scope == "page" {
 			value, err = a.waitAnalysis(c.Request.Context(), value.ID)
 			if err != nil {
@@ -321,7 +287,7 @@ func (a *API) startPrefill(c *gin.Context) (any, error) {
 
 // readPrefill supplements committed metadata with a still-available in-memory result.
 func (a *API) readPrefill(c *gin.Context) (any, error) {
-	value := c.MustGet("automationPrefill").(automation.PrefillTask)
+	value := c.MustGet("automationTask").(automation.PrefillTask)
 	value.Input, value.Result = automation.Input{}, nil
 	if value.Status == tasks.StatusSucceeded && value.InitiatedBy == actor(c).ID && a.PrefillResults != nil {
 		result, ok, err := a.PrefillResults.Result(c.Request.Context(), value.Metadata())
@@ -338,23 +304,19 @@ func (a *API) readPrefill(c *gin.Context) (any, error) {
 // changePrefill retries a failed task or cancels one that is still admitted.
 func (a *API) changePrefill(retry bool) endpoint {
 	return func(c *gin.Context) (any, error) {
-		actor := serverActor(c)
+		change := a.Automation.Cancel
 		if retry {
-			value, err := a.Automation.Retry(c.Request.Context(), actor, requestID(c.Param("id")))
+			change = a.Automation.Retry
+		}
+		value, err := change(c.Request.Context(), serverActor(c), requestID(c.Param("id")))
+		if err != nil {
+			return nil, err
+		}
+		if retry && value.Scope == "page" {
+			value, err = a.waitPrefill(c.Request.Context(), value.ID)
 			if err != nil {
 				return nil, err
 			}
-			if value.Scope == "page" {
-				value, err = a.waitPrefill(c.Request.Context(), value.ID)
-				if err != nil {
-					return nil, err
-				}
-			}
-			return prefillDTO(value), nil
-		}
-		value, err := a.Automation.Cancel(c.Request.Context(), actor, requestID(c.Param("id")))
-		if err != nil {
-			return nil, err
 		}
 		return prefillDTO(value), nil
 	}
@@ -403,12 +365,8 @@ func (a *API) applyProjectTerms(c *gin.Context) (any, error) {
 // queueing continues in the engine; subsequent typed reads recover its result.
 const inlineTaskWait = 5 * time.Second
 
-func waitTask[T any](ctx context.Context, read func(context.Context) (T, error), status func(T) string) (T, error) {
-	return waitTaskWithin(ctx, read, status, inlineTaskWait)
-}
-
-func waitTaskWithin[T any](ctx context.Context, read func(context.Context) (T, error), status func(T) string, budget time.Duration) (T, error) {
-	wait, cancel := context.WithTimeout(ctx, budget)
+func waitTask[T tasks.Task](ctx context.Context, read func(context.Context) (T, error)) (T, error) {
+	wait, cancel := context.WithTimeout(ctx, inlineTaskWait)
 	defer cancel()
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
@@ -425,7 +383,8 @@ func waitTaskWithin[T any](ctx context.Context, read func(context.Context) (T, e
 			}
 			return value, err
 		}
-		if status(value) != tasks.StatusQueued && status(value) != tasks.StatusRunning {
+		status := value.Metadata().Status
+		if status != tasks.StatusQueued && status != tasks.StatusRunning {
 			return value, err
 		}
 		latest, seen = value, true
@@ -440,7 +399,7 @@ func resultUnavailable() error {
 	return &biz.Error{Code: biz.CodeUnavailable, Message: "Task result service unavailable"}
 }
 func (a *API) waitAnalysis(ctx context.Context, id int64) (automation.AnalysisTask, error) {
-	value, err := waitTask(ctx, func(ctx context.Context) (automation.AnalysisTask, error) { return a.Automation.GetAnalysis(ctx, id) }, func(v automation.AnalysisTask) string { return v.Status })
+	value, err := waitTask(ctx, func(ctx context.Context) (automation.AnalysisTask, error) { return a.Automation.GetAnalysis(ctx, id) })
 	if err != nil || value.Status != tasks.StatusSucceeded {
 		return value, err
 	}
@@ -455,7 +414,7 @@ func (a *API) waitAnalysis(ctx context.Context, id int64) (automation.AnalysisTa
 	return value, nil
 }
 func (a *API) waitPrefill(ctx context.Context, id int64) (automation.PrefillTask, error) {
-	value, err := waitTask(ctx, func(ctx context.Context) (automation.PrefillTask, error) { return a.Automation.Get(ctx, id) }, func(v automation.PrefillTask) string { return v.Status })
+	value, err := waitTask(ctx, func(ctx context.Context) (automation.PrefillTask, error) { return a.Automation.Get(ctx, id) })
 	if err != nil || value.Status != tasks.StatusSucceeded {
 		return value, err
 	}

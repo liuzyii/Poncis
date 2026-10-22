@@ -3,7 +3,6 @@ package automation
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 	"unicode/utf8"
 
@@ -11,7 +10,7 @@ import (
 	"poncis/backend/internal/biz/editing"
 )
 
-const maxCheckFindings = 300
+const MaxCheckFindings = 300
 
 type CheckRequest struct {
 	PageID int64
@@ -160,7 +159,7 @@ func (s *CheckService) Check(ctx context.Context, in CheckRequest) (CheckReport,
 		return result, nil
 	}
 	// Checked prose is never silently truncated: the report describes the exact text inspected.
-	if len(result.Lines) > maxItems || size > MaxReferenceBytes {
+	if len(result.Lines) > MaxModelItems || size > MaxReferenceBytes {
 		return CheckReport{}, &biz.Error{Code: biz.CodeInvalid, Message: "Page text is too large for one check"}
 	}
 	if s.checker == nil {
@@ -195,7 +194,7 @@ func checkDrafts(values []CheckDraft, lines []CheckLine) (map[int64]CheckDraft, 
 	invalid := func(message string) (map[int64]CheckDraft, error) {
 		return nil, &biz.Error{Code: biz.CodeInvalid, Message: message}
 	}
-	if len(values) > maxItems {
+	if len(values) > MaxModelItems {
 		return invalid("Too many text check drafts")
 	}
 	known := make(map[int64]bool, len(lines))
@@ -241,8 +240,8 @@ func checkTerms(terms []TermReference, lines []CheckLine) ([]TermReference, bool
 }
 
 func checkFindings(findings []TextCheckFinding, lines []CheckLine, terms []TermReference) ([]CheckFinding, int, error) {
-	if len(findings) > maxCheckFindings {
-		return nil, 0, fmt.Errorf("too many text check findings")
+	if err := ResultLimit[TextCheckFinding](MaxCheckFindings).Validate(findings); err != nil {
+		return nil, 0, err
 	}
 	type checkText struct {
 		value string
@@ -267,25 +266,43 @@ func checkFindings(findings []TextCheckFinding, lines []CheckLine, terms []TermR
 	}
 	seen := map[identity]bool{}
 	filtered := 0
+	rules := ValidationRules[TextCheckFinding]{
+		ValidationRule[TextCheckFinding](func(finding TextCheckFinding) error {
+			line, known := texts[finding.SourceID]
+			if !known || (finding.Kind != "term" && finding.Kind != "typo") || finding.Before == "" || finding.Before == finding.After || !strings.Contains(line.value, finding.Before) {
+				return invalidResult("check_evidence", "", finding.SourceID, "A check must identify a supplied line, a supported kind and a changed fragment occurring in its translation")
+			}
+			return nil
+		}),
+		ValidationRule[TextCheckFinding](func(finding TextCheckFinding) error {
+			text := texts[finding.SourceID].value
+			if utf8.RuneCountInString(text)-utf8.RuneCountInString(finding.Before)+utf8.RuneCountInString(finding.After) > editing.MaxBodyCharacters {
+				return invalidResult("check_body", "", finding.SourceID, "The corrected translation exceeds the saved body limit")
+			}
+			return nil
+		}),
+		ValidationRule[TextCheckFinding](func(finding TextCheckFinding) error {
+			line := texts[finding.SourceID]
+			if !checkTermFinding(finding, line.value, line.terms) {
+				return invalidResult("check_terminology", "", finding.SourceID, "A correction must preserve approved terms and restore a matched term for terminology findings")
+			}
+			return nil
+		}),
+		ValidationRule[TextCheckFinding](func(finding TextCheckFinding) error {
+			if seen[identity{finding.SourceID, finding.Kind, finding.Before, finding.After}] {
+				return invalidResult("check_unique", "", finding.SourceID, "The same correction must occur only once")
+			}
+			return nil
+		}),
+	}
 	for _, finding := range findings {
-		line, known := texts[finding.SourceID]
-		text := line.value
-		key := identity{finding.SourceID, finding.Kind, finding.Before, finding.After}
-		if !known || (finding.Kind != "term" && finding.Kind != "typo") || strings.TrimSpace(finding.Before) == "" || strings.TrimSpace(finding.After) == "" || strings.TrimSpace(finding.Reason) == "" || finding.Before == finding.After || len(finding.Before) > 2000 || len(finding.After) > 2000 || len(finding.Reason) > 2000 || !strings.Contains(text, finding.Before) || seen[key] {
+		if err := rules.Validate(finding); err != nil {
 			filtered++
 			continue
 		}
-		// Model fragments retain their byte budget; the whole replacement follows the saved body contract.
-		if utf8.RuneCountInString(text)-utf8.RuneCountInString(finding.Before)+utf8.RuneCountInString(finding.After) > editing.MaxBodyCharacters {
-			filtered++
-			continue
-		}
-		if !checkTermFinding(finding, text, line.terms) {
-			filtered++
-			continue
-		}
-		seen[key] = true
+		seen[identity{finding.SourceID, finding.Kind, finding.Before, finding.After}] = true
 		value := CheckFinding{TextCheckFinding: finding}
+		text := texts[finding.SourceID].value
 		if strings.Count(text, finding.Before) == 1 {
 			value.Replacement = strings.Replace(text, finding.Before, finding.After, 1)
 		}
@@ -324,10 +341,6 @@ func restoresCheckTerm(text, before, after string, terms []TermReference) bool {
 		}
 		start := offset + found
 		for _, term := range terms {
-			if len(before)-prefix-suffix > len(term.Target) {
-				// Deleting a whole sentence into one approved name is not a term correction.
-				continue
-			}
 			left := max(0, start-len(term.Target)+1)
 			right := min(len(text), start+len(before)+len(term.Target)-1)
 			candidate := text[left:start] + after + text[start+len(before):right]

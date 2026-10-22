@@ -31,7 +31,7 @@ func (r *cancelledFinalRead) Read(buffer []byte) (int, error) {
 
 func TestLocalPutDoesNotPublishAfterFinalReadCancels(t *testing.T) {
 	directory := t.TempDir()
-	store, err := NewLocal(Config{LocalStorageDir: directory, PublicURL: "http://example.test", SessionSecret: strings.Repeat("s", 32)})
+	store, err := NewLocal(Config{LocalStorageDir: directory, LocalReadURL: "http://example.test/signed-object", SessionSecret: strings.Repeat("s", 32)})
 	if err != nil {
 		t.Fatal(err)
 	}

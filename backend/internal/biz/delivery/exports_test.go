@@ -9,13 +9,12 @@ import (
 	"io"
 	"os"
 	"path"
+	"poncis/backend/internal/biz"
+	"poncis/backend/internal/biz/tasks"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
-
-	"poncis/backend/internal/biz"
-	"poncis/backend/internal/biz/tasks"
 )
 
 func TestExportCleanupAcceptsOnlyRelativeStoragePaths(t *testing.T) {
@@ -606,7 +605,7 @@ func TestExportNamesAreSafeAndResolveRealNameCollisions(t *testing.T) {
 		{Path: "same (2).jpg", Kind: "image"},
 		{Path: "same.jpg", Kind: "image"},
 	}}
-	prepared, err := prepareSnapshot(original, "labelplus")
+	prepared, err := prepareSnapshot(original, exportFormats["labelplus"])
 	if err != nil {
 		t.Fatal("real-name collisions still prevent an export", err)
 	}
@@ -619,7 +618,7 @@ func TestExportNamesAreSafeAndResolveRealNameCollisions(t *testing.T) {
 		t.Fatal("export name resolution changed the original snapshot")
 	}
 	for _, name := range []string{"../bad.jpg", "/etc/page.jpg", "C:\\folder\\page.jpg", "folder//./../page.jpg", "bad\r\nname.jpg", "\x00", ""} {
-		prepared, err := prepareSnapshot(Snapshot{Pages: []ExportPage{{Path: name, Kind: "image"}}}, "labelplus")
+		prepared, err := prepareSnapshot(Snapshot{Pages: []ExportPage{{Path: name, Kind: "image"}}}, exportFormats["labelplus"])
 		if err != nil || !safePath(prepared.Pages[0].Path) || strings.Contains(prepared.Pages[0].Path, ":") {
 			t.Fatal("export output retained an unsafe name", name, prepared, err)
 		}
@@ -627,7 +626,7 @@ func TestExportNamesAreSafeAndResolveRealNameCollisions(t *testing.T) {
 	value, err := prepareSnapshot(Snapshot{Pages: []ExportPage{
 		{Path: "first.jpg", DisplayName: "同一个显示名称", Kind: "image"},
 		{Path: "second.jpg", DisplayName: "同一个显示名称", Kind: "image"},
-	}}, "labelplus")
+	}}, exportFormats["labelplus"])
 	if err != nil || len(value.Pages) != 2 || value.Pages[0].Path != "first.jpg" || value.Pages[1].Path != "second.jpg" {
 		t.Fatal("display-name collisions changed the actual export path rule", value, err)
 	}
@@ -644,7 +643,7 @@ func TestLabelplusIgnoresTextPagePathsAndKeepsOriginalEntryNumbers(t *testing.T)
 			{SourceID: 4, Content: "末尾", X: new(0.4), Y: new(0.5), PositionType: new("outside")},
 		}},
 	}}
-	prepared, err := prepareSnapshot(snapshot, "labelplus")
+	prepared, err := prepareSnapshot(snapshot, exportFormats["labelplus"])
 	if err != nil || len(prepared.Warnings) != 2 {
 		t.Fatal("unconsumed paths or empty unmarked translations blocked LabelPlus", prepared, err)
 	}
@@ -660,6 +659,7 @@ func TestLabelplusIgnoresTextPagePathsAndKeepsOriginalEntryNumbers(t *testing.T)
 
 func TestZIPUsesTheSameResolvedNamesForOriginalsAndLabelplus(t *testing.T) {
 	snapshot := Snapshot{Pages: []ExportPage{
+		{Path: "text.txt", Kind: "text", Sources: []ExportSource{{Content: "文本译文"}}},
 		{Path: "../same.jpg", Kind: "image", ObjectRef: &ObjectRef{Path: "original-one"}, Sources: []ExportSource{
 			{Content: "第一条", X: new(0.2), Y: new(0.3), PositionType: new("inside")},
 		}},
@@ -696,6 +696,9 @@ func TestZIPUsesTheSameResolvedNamesForOriginalsAndLabelplus(t *testing.T) {
 		}
 	}
 	labels := string(entries["translations.txt"])
+	if string(entries["translated/text.txt"]) != "文本译文" || strings.Contains(labels, "text.txt") {
+		t.Fatal("ZIP must retain translated text pages while LabelPlus contains only image entries", entries, labels)
+	}
 	for _, name := range []string{"same.jpg", "same (2).jpg"} {
 		if len(entries["images/"+name]) != 1 || !strings.Contains(labels, ">>>>>>>>["+name+"]<<<<<<<<") {
 			t.Fatal("LabelPlus refers to a different original name than the ZIP", name, labels)
@@ -708,13 +711,13 @@ func TestZIPUsesTheSameResolvedNamesForOriginalsAndLabelplus(t *testing.T) {
 
 func TestExportMissingOriginalExplainsZIPAndTXTChoice(t *testing.T) {
 	file := ExportPage{Path: "original.jpg", DisplayName: "扉页", Kind: "image"}
-	_, err := prepareSnapshot(Snapshot{Pages: []ExportPage{file}}, "zip")
+	_, err := prepareSnapshot(Snapshot{Pages: []ExportPage{file}}, exportFormats["zip"])
 	exportErrorMessage(t, err, biz.CodeConflict, "扉页", "原图存储位置", "zip", "核验原图", "更换图片", "txt（LabelPlus）")
 	var failure *biz.Error
 	if !errors.As(err, &failure) || failure.Reason != biz.ReasonExportOriginalUnavailable {
 		t.Fatal("missing original lacks a stable public reason", err)
 	}
-	if _, err := prepareSnapshot(Snapshot{Pages: []ExportPage{file}}, "labelplus"); err != nil {
+	if _, err := prepareSnapshot(Snapshot{Pages: []ExportPage{file}}, exportFormats["labelplus"]); err != nil {
 		t.Fatal("text-only export gained an original-image requirement", err)
 	}
 }
@@ -732,7 +735,7 @@ func TestExportMarkerErrorLocatesExportOrdinalAndMissingFields(t *testing.T) {
 		{"both", ExportSource{Content: "译文"}, []string{"标记坐标及框内/框外类型"}},
 	} {
 		t.Run(row.name, func(t *testing.T) {
-			_, err := prepareSnapshot(Snapshot{Pages: []ExportPage{{Path: "raw.jpg", DisplayName: "第十页", Kind: "image", Sources: []ExportSource{complete, row.source}}}}, "labelplus")
+			_, err := prepareSnapshot(Snapshot{Pages: []ExportPage{{Path: "raw.jpg", DisplayName: "第十页", Kind: "image", Sources: []ExportSource{complete, row.source}}}}, exportFormats["labelplus"])
 			parts := append([]string{"第十页", "第 2 个条目", "翻译工作台", "保存修改", "本地未保存的修改不会参与导出"}, row.parts...)
 			exportErrorMessage(t, err, biz.CodeConflict, parts...)
 			var failure *biz.Error
@@ -741,7 +744,7 @@ func TestExportMarkerErrorLocatesExportOrdinalAndMissingFields(t *testing.T) {
 			}
 		})
 	}
-	_, err := prepareSnapshot(Snapshot{Pages: []ExportPage{{Path: "chapters/1.page.JPG", Kind: "image", Sources: []ExportSource{{Content: "译文"}}}}}, "labelplus")
+	_, err := prepareSnapshot(Snapshot{Pages: []ExportPage{{Path: "chapters/1.page.JPG", Kind: "image", Sources: []ExportSource{{Content: "译文"}}}}}, exportFormats["labelplus"])
 	message := exportErrorMessage(t, err, biz.CodeConflict, "页面“1.page”", "第 1 个条目")
 	if strings.Contains(message, "1.page.JPG") || strings.Contains(message, "chapters/") {
 		t.Fatal("legacy snapshot fallback showed extension/path instead of the initial display label", message)
@@ -749,7 +752,7 @@ func TestExportMarkerErrorLocatesExportOrdinalAndMissingFields(t *testing.T) {
 	_, err = prepareSnapshot(Snapshot{Pages: []ExportPage{{Path: "raw.jpg", DisplayName: "工作台页", Kind: "image", Sources: []ExportSource{
 		{DisplayOrder: 2, Content: "译文", X: new(0.2), Y: new(0.3), PositionType: new("inside")},
 		{DisplayOrder: 7, Content: "缺少标记的译文"},
-	}}}}, "labelplus")
+	}}}}, exportFormats["labelplus"])
 	message = exportErrorMessage(t, err, biz.CodeConflict, "工作台页", "第 7 个条目")
 	if strings.Contains(message, "第 2 个条目") {
 		t.Fatal("filtered export ordinal replaced the actual workbench row number", message)
@@ -772,25 +775,25 @@ func TestExportOriginalFailureKeepsAssetAccessPolicyAndCause(t *testing.T) {
 	snapshot := Snapshot{Pages: []ExportPage{file}}
 	permission := &biz.Error{Code: biz.CodeForbidden, Reason: "asset_access_denied", Message: "Permission denied"}
 	reader := &exportOriginalReader{err: permission}
-	err := checkOriginalAccess(context.Background(), reader, snapshot, "zip")
+	err := checkOriginalAccess(context.Background(), reader, snapshot, exportFormats["zip"])
 	exportErrorMessage(t, err, biz.CodeForbidden, "正文页", "原图无法读取", "更换图片", "txt（LabelPlus）")
 	var failure *biz.Error
 	if !errors.Is(err, permission) || !errors.As(err, &failure) || failure.Reason != permission.Reason || reader.reads != 1 {
 		t.Fatal("export context changed the original permission result or lost its cause", err, reader.reads)
 	}
 	reader = &exportOriginalReader{asset: Asset{Status: "archived", AccessState: "open", Purpose: "source_image"}}
-	err = checkOriginalAccess(context.Background(), reader, snapshot, "zip")
+	err = checkOriginalAccess(context.Background(), reader, snapshot, exportFormats["zip"])
 	exportErrorMessage(t, err, biz.CodeConflict, "正文页", "原图已失效或不可访问", "重新创建导出")
 	reader = &exportOriginalReader{asset: Asset{Status: "ready", AccessState: "open", Purpose: "source_image"}}
-	if err := checkOriginalAccess(context.Background(), reader, snapshot, "zip"); err != nil || reader.reads != 1 {
+	if err := checkOriginalAccess(context.Background(), reader, snapshot, exportFormats["zip"]); err != nil || reader.reads != 1 {
 		t.Fatal("available original no longer passes the existing asset rule", err)
 	}
 	reader = &exportOriginalReader{err: permission}
-	if err := checkOriginalAccess(context.Background(), reader, snapshot, "labelplus"); err != nil || reader.reads != 0 {
+	if err := checkOriginalAccess(context.Background(), reader, snapshot, exportFormats["labelplus"]); err != nil || reader.reads != 0 {
 		t.Fatal("LabelPlus gained an original access check", err)
 	}
 	file.AssetID = nil
-	err = checkOriginalAccess(context.Background(), reader, Snapshot{Pages: []ExportPage{file}}, "zip")
+	err = checkOriginalAccess(context.Background(), reader, Snapshot{Pages: []ExportPage{file}}, exportFormats["zip"])
 	exportErrorMessage(t, err, biz.CodeConflict, "正文页", "缺少原图记录")
 	if reader.reads != 0 {
 		t.Fatal("missing original identity still attempted an asset read")
@@ -803,35 +806,43 @@ func TestExportIncludesEveryUploadedOriginalUnderTheSameAccessPolicy(t *testing.
 			_, purpose, label := exportOriginalKind(kind)
 			file := ExportPage{Path: "reference.dat", DisplayName: "参考资料", Kind: kind, AssetID: new(int64(7)), ObjectRef: &ObjectRef{Path: "files/7"}}
 			reader := &exportOriginalReader{asset: Asset{Status: "ready", AccessState: "open", Purpose: purpose}}
-			if err := checkOriginalAccess(context.Background(), reader, Snapshot{Pages: []ExportPage{file}}, "zip"); err != nil || reader.reads != 1 {
+			if err := checkOriginalAccess(context.Background(), reader, Snapshot{Pages: []ExportPage{file}}, exportFormats["zip"]); err != nil || reader.reads != 1 {
 				t.Fatal("uploaded non-image original was excluded from access validation", err, reader.reads)
 			}
 			reader.asset.AccessState = "restricted"
-			exportErrorMessage(t, checkOriginalAccess(context.Background(), reader, Snapshot{Pages: []ExportPage{file}}, "zip"), biz.CodeConflict, "参考资料", label, "不可访问", "重新上传")
+			exportErrorMessage(t, checkOriginalAccess(context.Background(), reader, Snapshot{Pages: []ExportPage{file}}, exportFormats["zip"]), biz.CodeConflict, "参考资料", label, "不可访问", "重新上传")
 			reader.reads = 0
-			if err := checkOriginalAccess(context.Background(), reader, Snapshot{Pages: []ExportPage{file}}, "labelplus"); err != nil || reader.reads != 0 {
+			if err := checkOriginalAccess(context.Background(), reader, Snapshot{Pages: []ExportPage{file}}, exportFormats["labelplus"]); err != nil || reader.reads != 0 {
 				t.Fatal("non-image originals restricted LabelPlus", err, reader.reads)
 			}
 			file.ObjectRef = nil
-			_, err := prepareSnapshot(Snapshot{Pages: []ExportPage{file}}, "zip")
+			_, err := prepareSnapshot(Snapshot{Pages: []ExportPage{file}}, exportFormats["zip"])
 			exportErrorMessage(t, err, biz.CodeConflict, "参考资料", label, "存储位置", "重新上传")
 		})
 	}
 	reader := &exportOriginalReader{}
 	manual := Snapshot{Pages: []ExportPage{{Path: "manual.txt", Kind: "text", Sources: []ExportSource{{Content: "译文"}}}}}
-	if err := checkOriginalAccess(context.Background(), reader, manual, "zip"); err != nil || reader.reads != 0 {
+	if err := checkOriginalAccess(context.Background(), reader, manual, exportFormats["zip"]); err != nil || reader.reads != 0 {
 		t.Fatal("manual text page gained an uploaded-original requirement", err, reader.reads)
 	}
 }
 
 func TestExportOptionsAndMissingStoreExplainHowToProceed(t *testing.T) {
-	_, err := normalizeExport(ExportInput{Mode: "unknown"})
+	_, _, err := normalizeExport(ExportInput{Mode: "unknown"})
 	exportErrorMessage(t, err, biz.CodeInvalid, "译文来源", "已保存", "已校对")
-	_, err = normalizeExport(ExportInput{Format: "unknown"})
+	_, _, err = normalizeExport(ExportInput{Format: "unknown"})
 	exportErrorMessage(t, err, biz.CodeInvalid, "导出格式", "zip", "txt（LabelPlus）")
-	defaults, err := normalizeExport(ExportInput{})
+	defaults, _, err := normalizeExport(ExportInput{})
 	if err != nil || defaults.Mode != "draft" || defaults.Format != "labelplus" {
 		t.Fatal("explaining options changed existing defaults", defaults, err)
+	}
+	for _, format := range []string{"", "unknown"} {
+		var output bytes.Buffer
+		_, err := (&ExportService{}).Build(context.Background(), Snapshot{}, format, &output)
+		exportErrorMessage(t, err, biz.CodeInvalid, "导出格式")
+		if output.Len() != 0 {
+			t.Fatal("invalid format silently produced a ZIP artifact")
+		}
 	}
 	service, err := NewExportService(exportReceiptTestFixture(), nil, exportTestBuffer(t), AssetOptions{})
 	if err != nil {
@@ -841,4 +852,35 @@ func TestExportOptionsAndMissingStoreExplainHowToProceed(t *testing.T) {
 	exportErrorMessage(t, err, biz.CodeUnavailable, "存储服务尚未配置", "联系管理员")
 	exportErrorMessage(t, service.Run(context.Background(), 12), biz.CodeUnavailable, "存储服务尚未配置", "联系管理员")
 	exportErrorMessage(t, service.Cleanup(context.Background(), 12, ObjectRef{}), biz.CodeUnavailable, "存储服务尚未配置", "联系管理员")
+}
+
+func TestExportTaskActionsRequireExportPermissionAndCurrentTarget(t *testing.T) {
+	task := ExportTask{Base: tasks.Base{ID: 1, ProjectID: 2, InitiatedBy: 9, Status: tasks.StatusFailed}}
+	ctx := tasks.ActionContext{Access: tasks.Access{Actor: biz.Actor{ID: 9}, Projects: map[int64]tasks.Permissions{2: {Read: true, Export: true}}}, TargetExists: true}
+	if !task.Actions(ctx).CanRetry {
+		t.Fatal("failed export must allow retry")
+	}
+	ctx.TargetExists = false
+	if task.Actions(ctx).CanRetry {
+		t.Fatal("deleted target cannot be retried")
+	}
+	ctx.TargetExists = true
+	for _, permission := range []tasks.Permissions{{Read: true}, {Export: true}, {Read: true, Source: true, Translation: true, Prefill: true, Manage: true}} {
+		ctx.Access.Projects[2] = permission
+		if task.Actions(ctx).CanRetry {
+			t.Fatal("export requires both read and export permission")
+		}
+		task.Status = tasks.StatusRunning
+		if task.Actions(ctx).CanCancel {
+			t.Fatal("export cancellation requires export permission")
+		}
+		task.Status = tasks.StatusFailed
+	}
+	ctx.Access.Projects[2] = tasks.Permissions{Read: true, Export: true}
+	for _, status := range []string{tasks.StatusQueued, tasks.StatusRunning, tasks.StatusSucceeded, tasks.StatusFailed, tasks.StatusCancelled} {
+		task.Status = status
+		if task.Actions(ctx).CanCancel != (status == tasks.StatusRunning) {
+			t.Fatalf("wrong cancellation for %s", status)
+		}
+	}
 }

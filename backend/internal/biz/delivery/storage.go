@@ -52,6 +52,20 @@ type SignedURL struct {
 
 var ErrObjectMissing = errors.New("object missing")
 
+// SignedObject contains an authorized read stream; the caller owns closing Body.
+type SignedObject struct {
+	Body         io.ReadSeekCloser
+	Name         string
+	DownloadName string
+	ContentType  string
+	ModifiedAt   time.Time
+}
+
+// SignedObjectReader is optional: remote stores serve their own signed URLs.
+type SignedObjectReader interface {
+	OpenSigned(context.Context, string) (SignedObject, error)
+}
+
 type ObjectStore interface {
 	// Put creates an immutable object at Path and must not overwrite existing content.
 	Put(context.Context, ObjectRef, io.Reader, PutMetadata) (ObjectMetadata, error)

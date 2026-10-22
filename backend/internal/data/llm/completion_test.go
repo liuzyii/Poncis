@@ -47,7 +47,7 @@ func TestLLMConnectTimeoutDoesNotLimitResponseGeneration(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	if _, _, err := client.completion(ctx, completionSpec{prompt: "prompt", outputSchema: checkOutputSchema()}, "data"); err != nil {
+	if _, _, err := client.completion(ctx, completionSpec{prompt: "prompt", outputSchema: checkOutputSchema(nil)}, "data"); err != nil {
 		t.Fatal("response generation was limited by the connection timeout", err)
 	}
 }
@@ -117,7 +117,7 @@ func TestLLMReasoningEffortUsesConfiguredValue(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer client.HTTP.CloseIdleConnections()
-			if _, _, err := client.completion(context.Background(), completionSpec{prompt: "prompt", outputSchema: checkOutputSchema()}, "data"); err != nil || captured != effort {
+			if _, _, err := client.completion(context.Background(), completionSpec{prompt: "prompt", outputSchema: checkOutputSchema(nil)}, "data"); err != nil || captured != effort {
 				t.Fatal("configured reasoning effort was changed", captured, err)
 			}
 		})
@@ -172,7 +172,7 @@ func TestCompletionAcceptsLargeResponsesAndValidatesEnvelope(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			content, meta, err := client.completion(context.Background(), completionSpec{prompt: "prompt", outputSchema: checkOutputSchema()}, "data")
+			content, meta, err := client.completion(context.Background(), completionSpec{prompt: "prompt", outputSchema: checkOutputSchema(nil)}, "data")
 			if tc.wantError == "" {
 				if err != nil || content != "{}" {
 					t.Fatalf("valid completion: %q, %v", content, err)

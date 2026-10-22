@@ -20,6 +20,7 @@ cleanup(){
 }
 trap cleanup EXIT
 mkdir -p "$audit_root/state" "$audit_root/pids" "$audit_root/repo/backend" "$audit_root/repo/frontend" "$audit_root/bin"
+printf '0.17\n' > "$audit_root/repo/VERSION"
 cp -L "$(command -v python3)" "$audit_root/state/poncis"
 cat > "$audit_root/repo/server" <<'PY'
 import os, time
@@ -30,7 +31,8 @@ PY
 cp "$audit_root/repo/server" "$audit_root/repo/worker"
 printf 'pass\n' > "$audit_root/storage"
 printf '#!/bin/sh\nexit 0\n' > "$audit_root/bin/go"
-chmod 700 "$audit_root/bin/go"
+printf '#!/bin/sh\nif [ "$3" = rev-parse ];then printf "%%040d\\n" 0;fi\n' > "$audit_root/bin/git"
+chmod 700 "$audit_root/bin/go" "$audit_root/bin/git"
 cat > "$audit_root/fixture.sh" <<'BASH'
 source "$run_script"
 state_dir="$audit_root/state";repo_dir="$audit_root/repo"

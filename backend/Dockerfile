@@ -9,8 +9,13 @@ RUN --mount=type=secret,id=proxy_ca \
     if [ -f /run/secrets/proxy_ca ]; then export SSL_CERT_FILE=/run/secrets/proxy_ca; fi; \
     go mod download
 COPY . .
+ARG APP_VERSION
+ARG PONCIS_REVISION
 RUN --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 go build -tags=nomsgpack -trimpath -ldflags='-s -w' -o /out/poncis ./cmd
+    printf '%s' "$APP_VERSION" | grep -Eq '^[0-9]+\.[0-9]+(\.[0-9]+)?$' \
+    && printf '%s' "$PONCIS_REVISION" | grep -Eq '^[0-9a-f]{40}$' \
+    && CGO_ENABLED=0 go build -tags=nomsgpack -trimpath \
+       -ldflags="-s -w -X main.version=$APP_VERSION -X main.revision=$PONCIS_REVISION" -o /out/poncis ./cmd
 
 FROM ${ALPINE_IMAGE}
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt

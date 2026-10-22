@@ -8,7 +8,7 @@ import (
 type Config struct {
 	StorageProvider string
 	LocalStorageDir string
-	PublicURL       string
+	LocalReadURL    string
 	SessionSecret   string
 	OSSRegion       string
 	OSSEndpoint     string

@@ -5,7 +5,8 @@ import { api, ApiError, errorMessage } from "../lib/api";
 import { AutomationHelp } from "./automation-help";
 import { useCommandContext } from "../lib/command-context";
 import { draftKey, sourceDraftKey, useWorkspace } from "../lib/store";
-import type { PageDetail, ProjectDetail, Source, TermBase, TextCheckFinding, TextCheckReport } from "../lib/types";
+import type { Page, PageDetail, ProjectDetail, Source, TermBase, TextCheckFinding, TextCheckReport } from "../lib/types";
+import { sourceRequirement } from "../lib/text";
 import { Button, ErrorNotice, IconButton, Tooltip, useNotice } from "./ui";
 import "./text-check.css";
 
@@ -20,6 +21,7 @@ type TextCheckProps = {
   projectId: string;
   projectSetId: string;
   pageId: string;
+  pageKind: Page["kind"];
   sources: readonly Source[];
   visibleSources?: readonly Source[];
   editable: boolean;
@@ -42,7 +44,7 @@ type CheckContext = {
 };
 const TextCheckContext = createContext<CheckContext | null>(null);
 
-export function TextCheckProvider({ projectId, projectSetId, pageId, sources, visibleSources = sources, editable, onLocate, children }: TextCheckProps) {
+export function TextCheckProvider({ projectId, projectSetId, pageId, pageKind, sources, visibleSources = sources, editable, onLocate, children }: TextCheckProps) {
   const client = useQueryClient(), notice=useNotice(),
     { context } = useCommandContext([projectId, projectSetId, pageId]),
     userId = context.actorId || "",
@@ -93,7 +95,7 @@ export function TextCheckProvider({ projectId, projectSetId, pageId, sources, vi
     else useWorkspace.getState().selectSource(sourceId);
   };
   const validSource = (source: Source | undefined, line: TextCheckReport["lines"][number]): source is Source =>
-    !!source && !!source.raw.trim() && source.page_id === pageId &&
+    !!source && sourceRequirement(source.raw, pageKind) === "required" && source.page_id === pageId &&
     source.raw === line.source;
   const validTranslation = (translation: Source["translation"], line: TextCheckReport["lines"][number]) =>
     line.translation_id === "0" ? translation === undefined :
@@ -124,7 +126,7 @@ export function TextCheckProvider({ projectId, projectSetId, pageId, sources, vi
     setResolved({});
     setError(null);
     const ownDrafts = useWorkspace.getState().drafts, captured: Record<string, CheckedDrafts> = {};
-    const overrides = current.current.sources.filter(source => !!source.raw.trim()).flatMap(source => {
+    const overrides = current.current.sources.filter(source => sourceRequirement(source.raw, pageKind) === "required").flatMap(source => {
       const original = copyDraft(ownDrafts[sourceDraftKey(source.id, userId)]),
         translation = copyDraft(ownDrafts[draftKey(source.id, userId)]),
         sourceContent = original?.content ?? current.current.visibleSources.find(visible => visible.id === source.id)?.raw ?? source.raw,

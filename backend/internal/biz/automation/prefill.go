@@ -2,6 +2,7 @@ package automation
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"strings"
 
@@ -54,10 +55,7 @@ func (s *Service) Start(ctx context.Context, admission Admission, projectID int6
 			}
 			eligible := false
 			for _, source := range sources {
-				if source.Requirement == "separator" {
-					continue
-				}
-				if strings.TrimSpace(source.Raw) == "" {
+				if source.Requirement == "separator" || strings.TrimSpace(source.Raw) == "" {
 					continue
 				}
 				if !admission.CanEditTranslation {
@@ -134,7 +132,7 @@ func (e prefillExecution) Capture(ctx context.Context, w Writer, call PrefillTas
 		return current, nil
 	}
 	if e.generator == nil {
-		return PrefillTask{}, &phaseFailure{"model_unavailable", &biz.Error{Code: biz.CodeUnavailable, Message: "Translation model is not configured"}}
+		return PrefillTask{}, &phaseFailure{phase: "model_unavailable", cause: &biz.Error{Code: biz.CodeUnavailable, Message: "Translation model is not configured"}}
 	}
 	current.Input, err = loadPrefillInput(ctx, w, current)
 	return current, err
@@ -147,16 +145,20 @@ func (e prefillExecution) Infer(ctx context.Context, call PrefillTask) (pageAnsw
 	if call.Input.AssetID != 0 {
 		image, contentType, err = e.loadTaskImage(ctx, call)
 		if err != nil {
-			return pageAnswer{}, &phaseFailure{"image_unavailable", err}
+			return pageAnswer{}, &phaseFailure{phase: "image_unavailable", cause: err}
 		}
 	}
 	result, metadata, err := e.generator.GenerateTranslations(ctx, modelInput(call.Input, image, contentType))
 	if err != nil {
-		return pageAnswer{}, &phaseFailure{"model_failed", err}
+		phase := "model_failed"
+		if errors.Is(err, ErrInvalidModelOutput) {
+			phase = "invalid_model_output"
+		}
+		return pageAnswer{}, &phaseFailure{phase: phase, cause: err, metadata: &metadata}
 	}
 	slog.InfoContext(ctx, "Prefill inference completed", "task_id", call.ID, "model", metadata.Model, "prompt_version", metadata.PromptVersion, "request_id", metadata.RequestID, "item_count", len(result.Items))
 	if err = validateResult(call.Input, result); err != nil {
-		return pageAnswer{}, &phaseFailure{"invalid_model_output", err}
+		return pageAnswer{}, &phaseFailure{phase: "invalid_model_output", cause: err, metadata: &metadata}
 	}
 	return pageAnswer{result: result, metadata: metadata, imageBytes: len(image)}, nil
 }
@@ -206,7 +208,7 @@ func loadPrefillInput(ctx context.Context, w Writer, task PrefillTask) (Input, e
 	}
 	selected := make([]SourceInput, 0, len(sources))
 	for _, source := range sources {
-		if source.Requirement == "separator" {
+		if source.Requirement == "separator" || strings.TrimSpace(source.Raw) == "" {
 			continue
 		}
 		// The page read already mounts each line's newest saved translation, so the captured

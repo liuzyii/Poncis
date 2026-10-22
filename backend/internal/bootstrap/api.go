@@ -1,9 +1,8 @@
 package bootstrap
 
 import (
-	"net/http"
-
 	"poncis/backend/internal/api"
+	"poncis/backend/internal/biz/delivery"
 	"poncis/backend/internal/biz/editing"
 	biziam "poncis/backend/internal/biz/iam"
 	bizproject "poncis/backend/internal/biz/project"
@@ -14,7 +13,7 @@ import (
 	terminologydata "poncis/backend/internal/data/postgres/terminology"
 )
 
-func (r *Runtime) API() (*api.API, error) {
+func (r *Runtime) API(version, revision string) (*api.API, error) {
 	// The editing use case is assembled from its repository once, here at the composition root.
 	edits, err := editingdata.NewEditingRepository(r.db)
 	if err != nil {
@@ -100,11 +99,8 @@ func (r *Runtime) API() (*api.API, error) {
 	if err != nil {
 		return nil, err
 	}
-	localReader := http.NotFoundHandler()
-	if handler, ok := r.store.(http.Handler); ok {
-		localReader = handler
-	}
-	return api.New(api.Config{PublicURL: r.config.PublicURL, UploadLimit: r.config.UploadLimit}, api.Dependencies{
+	localReader, _ := r.store.(delivery.SignedObjectReader)
+	return api.New(api.Config{PublicURL: r.config.PublicURL, UploadLimit: r.config.UploadLimit, Version: version, Revision: revision}, api.Dependencies{
 		Automation: r.automation, TermExtraction: r.termExtraction, TermTasks: r.termTasks, Tasks: r.tasks, TextChecks: r.textChecks, DeliveryAssets: r.assets, DeliveryExports: r.exports, Events: r.events, PrefillResults: r.prefillResults, AnalysisResults: r.analysisResults,
 		Ready: r.Ready, LocalRead: localReader,
 		Editing: editingService, Access: accessService, Identity: identity, Terms: termService, Teams: teamService, Management: managementService, ManagementCommands: managementCommands, Projects: projectService, ProjectConfig: projectConfig, ProjectCreation: projectCreation, Requests: requestService, RequestCommands: requestCommands,

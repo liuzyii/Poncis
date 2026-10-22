@@ -261,6 +261,9 @@ func (w *termTaskWriter) ClaimTermTask(ctx context.Context, value automation.Ter
 // Readers require that receipt, so a rolled-back or cancelled write never exposes the body.
 func (w *termTaskWriter) FinishTermTask(ctx context.Context, value automation.TermTask, result *automation.TermExtractionResult, failure string) (bool, error) {
 	parent, err := w.LockGroup(ctx, value.GroupID)
+	if postgres.NoRows(err) {
+		return false, nil
+	}
 	if err != nil {
 		return false, err
 	}
@@ -268,6 +271,9 @@ func (w *termTaskWriter) FinishTermTask(ctx context.Context, value automation.Te
 		return false, nil
 	}
 	current, err := readTermTask(ctx, w.tx, value.ID, true)
+	if postgres.NoRows(err) {
+		return false, nil
+	}
 	if err != nil {
 		return false, err
 	}

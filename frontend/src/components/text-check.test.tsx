@@ -119,6 +119,7 @@ function mount(onLocate?: (sourceId: string) => void) {
     projectId: "101",
     projectSetId: "102",
     pageId: "201",
+    pageKind: "image" as Page["kind"],
     sources: [separator, source],
     visibleSources: undefined as readonly Source[] | undefined,
     editable: true,
@@ -231,6 +232,30 @@ it("checks visible original and translation drafts without saving them", async (
     drafts: [{ source_id: "501", source: "原文草稿の東京", target: "人工前缀抵達东经。" }],
   });
   expect(useWorkspace.getState().drafts[originalKey].content).toBe("原文草稿の東京");
+});
+
+it.each([false, true])("checks an image entry with a blank saved original, using its translation draft when present (%s)", async withDraft => {
+  const blank = { ...source, raw: "" }, blankFile = { ...file, sources: [blank] };
+  if (withDraft) useWorkspace.getState().setDraft(key, { content: "人工前缀抵達东经。" });
+  const checkedTarget = withDraft ? "人工前缀抵達东经。" : translation.content;
+  mockRequests({ file: blankFile }, {
+    ...report,
+    lines: [{ ...report.lines[0], source: "", ...(withDraft ? { checked_target: checkedTarget } : {}) }],
+    findings: [{ ...report.findings[0], kind: "typo", replacement: checkedTarget.replace("东经", "東京") }],
+  });
+  mount().rerender({ sources: [blank] });
+  fireEvent.click(await check());
+  await waitFor(() => expect(useWorkspace.getState().drafts[key]?.content).toBe(checkedTarget.replace("东经", "東京")));
+  expect(blank.raw).toBe("");
+});
+
+it("excludes text separators even when an obsolete translation draft remains", async () => {
+  useWorkspace.getState().setDraft(draftKey(separator.id, user.id), { content: "过时的分隔行草稿" });
+  const fetch = mockRequests();
+  mount().rerender({ pageKind: "text" });
+  await check();
+  expect(JSON.parse(fetch.mock.calls[0][1]!.body as string)).toEqual({ page_id: "201" });
+  expect(useWorkspace.getState().drafts[draftKey(separator.id, user.id)]?.content).toBe("过时的分隔行草稿");
 });
 
 it("marks a suggestion stale when the visible original changes before adoption", async () => {

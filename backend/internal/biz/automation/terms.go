@@ -3,7 +3,6 @@ package automation
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 
@@ -94,12 +93,12 @@ type validatedTerms struct {
 // Earlier chapter candidates prevent repeats in this batch without becoming approved standards.
 func ValidateProposedTerms(values []ProposedTerm, input TermExtractionInput) (validatedTerms, error) {
 	out := validatedTerms{Proposals: []ProposedTerm{}}
-	if len(values) > MaxProposedTerms {
-		return out, fmt.Errorf("too many extracted terms")
+	if err := ResultLimit[ProposedTerm](MaxProposedTerms).Validate(values); err != nil {
+		return out, err
 	}
 	for _, term := range values {
 		if strings.TrimSpace(term.Source) == "" {
-			return out, fmt.Errorf("invalid term output structure")
+			return out, invalidResult("term_source", "", 0, "Term original must not be blank")
 		}
 	}
 	seen := map[string]bool{}
@@ -110,10 +109,33 @@ func ValidateProposedTerms(values []ProposedTerm, input TermExtractionInput) (va
 	for _, term := range input.Existing.Terms {
 		known[term.Source] = true
 	}
-	for _, term := range values {
+	evidence := ValidationRule[ProposedTerm](func(term ProposedTerm) error {
 		if !slices.ContainsFunc(input.Pairs, func(pair TermPair) bool {
 			return strings.Contains(pair.Source, term.Source)
 		}) {
+			return invalidResult("term_evidence", term.Source, 0, "Term original must occur in the supplied originals")
+		}
+		return nil
+	})
+	candidate := ValidationRules[ProposedTerm]{
+		ValidationRule[ProposedTerm](func(term ProposedTerm) error {
+			if strings.TrimSpace(term.Target) == "" {
+				return invalidResult("term_translation", term.Source, 0, "Extracted terms require a translation")
+			}
+			if err := (terminology.Draft{Source: term.Source, Target: term.Target, Tip: term.Tip, Type: term.Type}).Validate(); err != nil {
+				return invalidResult("term_fields", term.Source, 0, err.Error())
+			}
+			return nil
+		}),
+		ValidationRule[ProposedTerm](func(term ProposedTerm) error {
+			if seen[term.Source] {
+				return invalidResult("term_unique", term.Source, 0, "Term original must occur only once")
+			}
+			return nil
+		}),
+	}
+	for _, term := range values {
+		if err := evidence.Validate(term); err != nil {
 			out.Filtered++
 			continue
 		}
@@ -123,8 +145,7 @@ func ValidateProposedTerms(values []ProposedTerm, input TermExtractionInput) (va
 			out.Existed++
 			continue
 		}
-		draft := terminology.Draft{Source: term.Source, Target: term.Target, Tip: term.Tip, Type: term.Type}
-		if strings.TrimSpace(term.Target) == "" || draft.Validate() != nil || seen[term.Source] {
+		if err := candidate.Validate(term); err != nil {
 			out.Filtered++
 			continue
 		}

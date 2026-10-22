@@ -163,13 +163,13 @@ func (s *ExportService) Create(ctx context.Context, actor biz.Actor, projectID i
 	if s.store == nil {
 		return 0, &biz.Error{Code: biz.CodeUnavailable, Message: exportStorageUnavailable}
 	}
-	normalized, err := normalizeExport(in)
+	normalized, format, err := normalizeExport(in)
 	if err != nil {
 		return 0, err
 	}
 	var taskID int64
 	err = s.repository.WithinExport(ctx, actor.ID, func(w ExportWriter) error {
-		task, err := w.CreateExport(ctx, projectID, actor.ID, normalized, s.newOutput(normalized.Format), 0)
+		task, err := w.CreateExport(ctx, projectID, actor.ID, normalized, NewObjectRef(s.options.OutputPrefix, format.extension), 0)
 		if err != nil {
 			return err
 		}
@@ -203,21 +203,17 @@ func (s *ExportService) Retry(ctx context.Context, actor biz.Actor, id int64) (E
 			return err
 		}
 		in := ExportInput{ScopePageID: original.Task.ScopePageID, Mode: original.Task.Mode, Format: original.Task.Format}
-		value, err = w.CreateExport(ctx, original.Task.ProjectID, actor.ID, in, s.newOutput(in.Format), original.Task.RetryCount+1)
+		in, format, err := normalizeExport(in)
+		if err != nil {
+			return err
+		}
+		value, err = w.CreateExport(ctx, original.Task.ProjectID, actor.ID, in, NewObjectRef(s.options.OutputPrefix, format.extension), original.Task.RetryCount+1)
 		if err != nil {
 			return err
 		}
 		return w.EnqueueExport(ctx, value.ID)
 	})
 	return value, err
-}
-
-func (s *ExportService) newOutput(format string) ObjectRef {
-	extension := ".txt"
-	if format == "zip" {
-		extension = ".zip"
-	}
-	return NewObjectRef(s.options.OutputPrefix, extension)
 }
 
 func (s *ExportService) List(ctx context.Context, query ExportListQuery) (biz.PageResult[ExportListItem], error) {
@@ -299,12 +295,16 @@ func (s *ExportService) run(ctx context.Context, id int64) error {
 	if locationErr != nil {
 		return fail("snapshot_invalid", locationErr)
 	}
-	// The in-memory snapshot was read when execution started; it is never stored in PG.
-	snapshot, err = prepareSnapshot(snapshot, task.Format)
+	format, err := exportFormatNamed(task.Format)
 	if err != nil {
 		return fail("input_invalid", err)
 	}
-	if err := checkOriginalAccess(ctx, s.repository, snapshot, task.Format); err != nil {
+	// The in-memory snapshot was read when execution started; it is never stored in PG.
+	snapshot, err = prepareSnapshot(snapshot, format)
+	if err != nil {
+		return fail("input_invalid", err)
+	}
+	if err := checkOriginalAccess(ctx, s.repository, snapshot, format); err != nil {
 		return fail("image_unavailable", err)
 	}
 	file, err := s.buffer()
@@ -313,7 +313,7 @@ func (s *ExportService) run(ctx context.Context, id int64) error {
 	}
 	defer func() { _ = file.Close() }()
 	hash := sha256.New()
-	contentType, err := s.build(ctx, snapshot, task.Format, io.MultiWriter(file, hash))
+	contentType, err := s.build(ctx, snapshot, format, io.MultiWriter(file, hash))
 	if err != nil {
 		return fail("build_failed", err)
 	}
@@ -325,10 +325,6 @@ func (s *ExportService) run(ctx context.Context, id int64) error {
 		return fail("build_failed", err)
 	}
 	checksum := hex.EncodeToString(hash.Sum(nil))
-	ext := ".txt"
-	if task.Format == "zip" {
-		ext = ".zip"
-	}
 	meta, probe := s.store.Stat(ctx, location)
 	switch {
 	case probe == nil:
@@ -349,7 +345,7 @@ func (s *ExportService) run(ctx context.Context, id int64) error {
 	default:
 		return fail("storage_failed", probe)
 	}
-	name := exportFileName(snapshot.Project, ext)
+	name := exportFileName(snapshot.Project, format.extension)
 	artifact := Artifact{
 		Name:        name,
 		ContentType: contentType,
@@ -372,7 +368,7 @@ func (s *ExportService) run(ctx context.Context, id int64) error {
 		if current.Task.Status == tasks.StatusCancelled || current.Task.Status == tasks.StatusFailed {
 			return w.EnqueueExportCleanup(ctx, id, location)
 		}
-		if err = checkOriginalAccess(ctx, w, snapshot, task.Format); err != nil {
+		if err = checkOriginalAccess(ctx, w, snapshot, format); err != nil {
 			return err
 		}
 		if _, err = w.CompleteExport(ctx, current.Task, artifact); err != nil {
@@ -408,23 +404,24 @@ func (s *ExportService) Cleanup(ctx context.Context, id int64, location ObjectRe
 		if err != nil && (!errors.As(err, &missing) || missing.Code != biz.CodeNotFound) {
 			return err
 		}
-		if err == nil {
-			if record.Task.Status == tasks.StatusQueued || record.Task.Status == tasks.StatusRunning {
+		if err != nil {
+			return s.store.Delete(ctx, location)
+		}
+		switch record.Task.Status {
+		case tasks.StatusQueued, tasks.StatusRunning:
+			return nil
+		case tasks.StatusSucceeded:
+			if record.Task.ArtifactAssetID == nil {
 				return nil
 			}
-			if record.Task.Status == tasks.StatusSucceeded {
-				if record.Task.ArtifactAssetID == nil {
-					return nil
-				}
-				artifact, err := repository.Asset(ctx, *record.Task.ArtifactAssetID)
-				if err != nil {
-					return err
-				}
-				if artifact.Status != "archived" {
-					return nil
-				}
-				location = artifact.Location
+			artifact, err := repository.Asset(ctx, *record.Task.ArtifactAssetID)
+			if err != nil {
+				return err
 			}
+			if artifact.Status != "archived" {
+				return nil
+			}
+			location = artifact.Location
 		}
 		return s.store.Delete(ctx, location)
 	})
@@ -433,19 +430,24 @@ func (s *ExportService) Cleanup(ctx context.Context, id int64, location ObjectRe
 // Build prepares an independent snapshot before writing it. The worker prepares
 // its execution snapshot once and then writes it through build.
 func (s *ExportService) Build(ctx context.Context, snapshot Snapshot, format string, dst io.Writer) (string, error) {
-	prepared, err := prepareSnapshot(snapshot, format)
+	selected, err := exportFormatNamed(format)
 	if err != nil {
 		return "", err
 	}
-	return s.build(ctx, prepared, format, dst)
+	prepared, err := prepareSnapshot(snapshot, selected)
+	if err != nil {
+		return "", err
+	}
+	return s.build(ctx, prepared, selected, dst)
 }
 
-func (s *ExportService) build(ctx context.Context, snapshot Snapshot, format string, dst io.Writer) (string, error) {
+func (s *ExportService) build(ctx context.Context, snapshot Snapshot, format exportFormat, dst io.Writer) (string, error) {
 	writer := &exportWriter{ctx: ctx, dst: dst}
-	if format == "labelplus" {
-		return "text/plain; charset=utf-8", WriteLabelplus(writer, snapshot)
-	}
-	archive := zip.NewWriter(writer)
+	return format.contentType, format.write(s, ctx, snapshot, writer)
+}
+
+func (s *ExportService) writeZIP(ctx context.Context, snapshot Snapshot, dst io.Writer) error {
+	archive := zip.NewWriter(dst)
 	create := func(name string) (io.Writer, error) {
 		writer, err := archive.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Deflate})
 		if err != nil {
@@ -464,30 +466,30 @@ func (s *ExportService) build(ctx context.Context, snapshot Snapshot, format str
 	// translations.txt keeps the entry name and bytes that the Photoshop Labelplus workflow expects.
 	labelWriter, err := create("translations.txt")
 	if err != nil {
-		return "", err
+		return err
 	}
 	if err = WriteLabelplus(labelWriter, snapshot); err != nil {
-		return "", err
+		return err
 	}
-	meta, err := projectJSON(snapshot, format)
+	meta, err := projectJSON(snapshot, "zip")
 	if err != nil {
-		return "", err
+		return err
 	}
 	if err = writeBytes("project.json", meta); err != nil {
-		return "", err
+		return err
 	}
 	for _, file := range snapshot.Pages {
 		if err = ctx.Err(); err != nil {
-			return "", err
+			return err
 		}
 		if file.Kind == "text" {
 			writer, err := create("translated/" + file.Path)
 			if err != nil {
-				return "", err
+				return err
 			}
 			for _, src := range file.Sources {
 				if _, err := io.WriteString(writer, src.Content); err != nil {
-					return "", err
+					return err
 				}
 			}
 		}
@@ -497,34 +499,34 @@ func (s *ExportService) build(ctx context.Context, snapshot Snapshot, format str
 		directory, _, _ := exportOriginalKind(file.Kind)
 		writer, err := create(directory + "/" + file.Path)
 		if err != nil {
-			return "", err
+			return err
 		}
 		body, err := s.store.Open(ctx, *file.ObjectRef)
 		if err != nil {
-			return "", err
+			return err
 		}
 		err = addOriginal(ctx, writer, body)
 		closeErr := body.Close()
 		if err != nil {
-			return "", err
+			return err
 		}
 		if closeErr != nil {
-			return "", closeErr
+			return closeErr
 		}
 	}
 	// The missing-translation list is part of the artifact so the download is self-contained.
 	if report := exportErrors(snapshot); len(report) > 0 {
 		if err = writeBytes("errors.txt", report); err != nil {
-			return "", err
+			return err
 		}
 	}
-	return "application/zip", archive.Close()
+	return archive.Close()
 }
 
 // checkOriginalAccess re-reads every original a ZIP needs through the given reader, which locks the
 // asset row while the caller's transaction derives its result from it.
-func checkOriginalAccess(ctx context.Context, reader AssetReader, snapshot Snapshot, format string) error {
-	if format != "zip" {
+func checkOriginalAccess(ctx context.Context, reader AssetReader, snapshot Snapshot, format exportFormat) error {
+	if !format.originals {
 		return nil
 	}
 	for _, file := range snapshot.Pages {
@@ -566,7 +568,7 @@ func checkOriginalAccess(ctx context.Context, reader AssetReader, snapshot Snaps
 
 // prepareSnapshot creates safe, unique output names and validates only facts the format consumes.
 // Renaming an export entry never changes its stored filename or physical storage path.
-func prepareSnapshot(snapshot Snapshot, format string) (Snapshot, error) {
+func prepareSnapshot(snapshot Snapshot, format exportFormat) (Snapshot, error) {
 	if snapshot.Warnings == nil {
 		snapshot.Warnings = []Warning{}
 	}
@@ -574,7 +576,7 @@ func prepareSnapshot(snapshot Snapshot, format string) (Snapshot, error) {
 	reserved := map[string]bool{}
 	for i := range snapshot.Pages {
 		file := &snapshot.Pages[i]
-		if format == "labelplus" && file.Kind != "image" {
+		if format.imagesOnly && file.Kind != "image" {
 			continue
 		}
 		file.Path = exportPath(file.Path)
@@ -583,7 +585,7 @@ func prepareSnapshot(snapshot Snapshot, format string) (Snapshot, error) {
 	used := map[string]bool{}
 	for i := range snapshot.Pages {
 		file := &snapshot.Pages[i]
-		if format == "labelplus" && file.Kind != "image" {
+		if format.imagesOnly && file.Kind != "image" {
 			continue
 		}
 		if used[file.Path] {
@@ -598,7 +600,7 @@ func prepareSnapshot(snapshot Snapshot, format string) (Snapshot, error) {
 			}
 		}
 		used[file.Path] = true
-		if format == "zip" && file.ObjectRef == nil && (file.Kind == "image" || file.AssetID != nil) {
+		if format.originals && file.ObjectRef == nil && (file.Kind == "image" || file.AssetID != nil) {
 			return Snapshot{}, &biz.Error{Code: biz.CodeConflict, Reason: biz.ReasonExportOriginalUnavailable, Message: missingExportOriginal(*file)}
 		}
 		for sourceIndex, source := range file.Sources {
@@ -672,7 +674,7 @@ func missingExportOriginal(file ExportPage) string {
 }
 
 // normalizeExport applies the documented defaults and refuses unknown modes and formats.
-func normalizeExport(in ExportInput) (ExportInput, error) {
+func normalizeExport(in ExportInput) (ExportInput, exportFormat, error) {
 	if in.Mode == "" {
 		in.Mode = "draft"
 	}
@@ -680,12 +682,10 @@ func normalizeExport(in ExportInput) (ExportInput, error) {
 		in.Format = "labelplus"
 	}
 	if in.Mode != "draft" && in.Mode != "proofread_only" {
-		return ExportInput{}, &biz.Error{Code: biz.CodeInvalid, Message: "译文来源无效，请选择“已保存”或“已校对”。"}
+		return ExportInput{}, exportFormat{}, &biz.Error{Code: biz.CodeInvalid, Message: "译文来源无效，请选择“已保存”或“已校对”。"}
 	}
-	if in.Format != "labelplus" && in.Format != "zip" {
-		return ExportInput{}, &biz.Error{Code: biz.CodeInvalid, Message: "导出格式无效，请选择 zip 或 txt（LabelPlus）。"}
-	}
-	return in, nil
+	format, err := exportFormatNamed(in.Format)
+	return in, format, err
 }
 
 func windowsLines(s string) string {

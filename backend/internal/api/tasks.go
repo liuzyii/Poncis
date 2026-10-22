@@ -4,6 +4,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"time"
 
 	"poncis/backend/internal/biz"
 	"poncis/backend/internal/biz/automation"
@@ -14,6 +15,24 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// Concrete task responses embed the common lifecycle fields to keep JSON flat.
+type taskResponseMeta struct {
+	ID           int64      `json:"id,string"`
+	ProjectID    int64      `json:"project_id,string"`
+	Status       string     `json:"status"`
+	RetryCount   int        `json:"retry_count"`
+	StorageBytes int64      `json:"storage_bytes"`
+	QueuedAt     time.Time  `json:"queued_at"`
+	StartedAt    *time.Time `json:"started_at"`
+	FinishedAt   *time.Time `json:"finished_at"`
+}
+
+func publicTaskMeta(meta tasks.Metadata) taskResponseMeta {
+	return taskResponseMeta{ID: meta.ID, ProjectID: meta.ProjectID, Status: meta.Status,
+		RetryCount: meta.RetryCount, StorageBytes: meta.StorageBytes,
+		QueuedAt: meta.QueuedAt, StartedAt: meta.StartedAt, FinishedAt: meta.FinishedAt}
+}
+
 func (a *API) registerTasks(g *gin.RouterGroup) {
 	g.GET("/tasks", a.respond(200, a.authorizeTaskList, a.listTasks))
 	g.GET("/tasks/:id", a.respond(200, a.authorizeTaskDetail(false), a.readTask))
@@ -21,9 +40,9 @@ func (a *API) registerTasks(g *gin.RouterGroup) {
 	g.POST("/tasks/:id/cancel", a.respond(200, a.authorizeTaskDetail(true), a.changeTask(false)))
 	g.POST("/tasks/:id/retry-failed", a.respond(202, a.authorizeTaskDetail(true), a.changeTask(true)))
 	g.POST("/project-sets/:id/extract-terms", a.respond(202, a.authorizeWorkTerms, a.extractWorkTerms))
-	g.GET("/term-tasks/:id", a.respond(200, a.authorizeTermTask(false), a.readTermTask))
-	g.POST("/term-tasks/:id/cancel", a.respond(200, a.authorizeTermTask(true), a.changeTermTask(false)))
-	g.POST("/term-tasks/:id/retry", a.respond(202, a.authorizeTermTask(true), a.changeTermTask(true)))
+	g.GET("/term-tasks/:id", a.respond(200, authorizeTask(a, a.TermTasks.Get, iam.ReadPage), a.readTermTask))
+	g.POST("/term-tasks/:id/cancel", a.respond(200, authorizeTask(a, a.TermTasks.Get, iam.ManageProject, iam.ReadPage), a.changeTermTask(false)))
+	g.POST("/term-tasks/:id/retry", a.respond(202, authorizeTask(a, a.TermTasks.Get, iam.ManageProject, iam.ReadPage), a.changeTermTask(true)))
 }
 
 func taskFilter(c *gin.Context) (tasks.Filter, error) {
@@ -176,25 +195,6 @@ func (a *API) authorizeWorkTerms(c *gin.Context) error {
 	return nil
 }
 
-func (a *API) authorizeTermTask(writing bool) authorization {
-	return func(c *gin.Context) error {
-		value, err := a.TermTasks.Get(c.Request.Context(), requestID(c.Param("id")))
-		if err != nil {
-			return err
-		}
-		permission := iam.ReadPage
-		var required []string
-		if writing {
-			permission, required = iam.ManageProject, []string{iam.ReadPage}
-		}
-		if err = a.authorizeTaskProject(c.Request.Context(), serverActor(c), value.ProjectID, permission, required...); err != nil {
-			return err
-		}
-		c.Set("termTask", value)
-		return nil
-	}
-}
-
 func (a *API) listTasks(c *gin.Context) (any, error) {
 	return a.Tasks.List(c.Request.Context(), c.MustGet("taskAccess").(tasks.Access), c.MustGet("taskFilter").(tasks.Filter))
 }
@@ -229,7 +229,7 @@ func termTaskDTO(value automation.TermTask) termTaskResponse {
 	return out
 }
 func (a *API) readTermTask(c *gin.Context) (any, error) {
-	value := c.MustGet("termTask").(automation.TermTask)
+	value := c.MustGet("automationTask").(automation.TermTask)
 	if value.InitiatedBy != serverActor(c).ID {
 		value.Result = nil
 	}

@@ -268,34 +268,19 @@ func (s *TermTaskService) Run(ctx context.Context, groupID int64) error {
 				}
 				continue
 			}
+			var result TermExtractionResult
+			var modelErr error
+			failure := ""
 			if len(input.Pairs) == 0 {
-				// The chapter lost its saved original text after admission: a stable skip, not a failure.
-				empty := TermExtractionResult{BaseID: input.Existing.BaseID, Proposals: []ProposedTerm{}}
-				receipt, cancel := taskReceiptContext(ctx)
-				err = repository.Within(receipt, func(w TermTaskWriter) error {
-					_, err := w.FinishTermTask(receipt, current, &empty, biz.ReasonNoSavedOriginalText)
-					return err
-				})
-				cancel()
-				if termMissing(err) {
-					_, readErr := repository.Task(ctx, current.ID)
-					if termMissing(readErr) {
-						continue
-					}
-					if readErr != nil {
-						return readErr
-					}
-				}
-				if err != nil {
-					return err
-				}
-				continue
+				// Saved originals may disappear after admission; record a successful empty result.
+				result = TermExtractionResult{BaseID: input.Existing.BaseID, Proposals: []ProposedTerm{}}
+				failure = biz.ReasonNoSavedOriginalText
+			} else {
+				result, modelErr = s.extractFrozen(ctx, input)
 			}
-			result, modelErr := s.extractFrozen(ctx, input)
 			if ctx.Err() != nil && modelErr != nil {
 				return ctx.Err()
 			}
-			failure := ""
 			var answer *TermExtractionResult
 			if modelErr != nil {
 				failure = biz.ReasonTermExtractionFailed
@@ -314,15 +299,6 @@ func (s *TermTaskService) Run(ctx context.Context, groupID int64) error {
 				return err
 			})
 			cancel()
-			if termMissing(err) {
-				_, readErr := repository.Task(ctx, current.ID)
-				if termMissing(readErr) {
-					continue
-				}
-				if readErr != nil {
-					return readErr
-				}
-			}
 			if err != nil {
 				return err
 			}
@@ -330,19 +306,9 @@ func (s *TermTaskService) Run(ctx context.Context, groupID int64) error {
 				slog.ErrorContext(ctx, "term extraction failed", "task_id", current.ID, "group_id", groupID,
 					"project_id", current.ProjectID, "reason", failure, "error", modelErr)
 			}
-			if answer != nil {
-				// Only a receipt that actually committed as succeeded contributes dedup context, so a
-				// late answer for a chapter cancelled meanwhile cannot reach later chapters.
-				stored, err := repository.Task(ctx, current.ID)
-				if termMissing(err) {
-					continue
-				}
-				if err != nil {
-					return err
-				}
-				if stored.Status == tasks.StatusSucceeded && stored.Result != nil {
-					accumulated = append(accumulated, stored.Result.Proposals...)
-				}
+			if closed && answer != nil {
+				// Only a committed receipt contributes context; cancelled or deleted tasks close nothing.
+				accumulated = append(accumulated, answer.Proposals...)
 			}
 		}
 		return nil

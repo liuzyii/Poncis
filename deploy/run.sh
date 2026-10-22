@@ -48,20 +48,22 @@ positive_seconds(){
  local value="$1"
  [[ "$value" =~ ^[1-9][0-9]{0,9}$ && "$value" -le 9223372036 ]]
 }
-resource_config(){
- if [[ -v UPLOAD_MAX_BYTES ]];then echo 'UPLOAD_MAX_BYTES 已移除，请改用纯整数 MB 的 UPLOAD_MAX_MB。' >&2;return 1;fi
- export PG_MAX_CONNECTIONS="${PG_MAX_CONNECTIONS-100}"
- [[ "$PG_MAX_CONNECTIONS" =~ ^[1-9][0-9]{0,5}$ && "$PG_MAX_CONNECTIONS" -le 262143 ]] || {
-  echo 'PG_MAX_CONNECTIONS 必须是 1 至 262143 的整数。' >&2;return 1;
- }
+memory_config(){
  local entry key fallback
- for entry in PG_MEMORY_LIMIT:192 PG_MEMORY_SWAP_LIMIT:384 REDIS_MAX_MEMORY:64 REDIS_MEMORY_LIMIT:128 SERVER_MEMORY_LIMIT:96 WORKER_MEMORY_LIMIT:128 NGINX_MEMORY_LIMIT:24 UPLOAD_MAX_MB:32;do
+ for entry in "$@";do
   key="${entry%:*}";fallback="${entry#*:}"
   if [[ ! -v "$key" ]];then export "$key=$fallback";fi
   memory_mb_bytes "${!key}" >/dev/null || { echo "$key 必须是正整数 MB，且不能超出可表示范围；不要填写单位。" >&2;return 1; }
  done
- (( REDIS_MAX_MEMORY < REDIS_MEMORY_LIMIT )) || { echo 'REDIS_MAX_MEMORY 必须小于 REDIS_MEMORY_LIMIT，为 Redis 运行开销留出空间。' >&2;return 1; }
- (( PG_MEMORY_SWAP_LIMIT >= PG_MEMORY_LIMIT )) || { echo 'PG_MEMORY_SWAP_LIMIT 不得小于 PG_MEMORY_LIMIT。' >&2;return 1; }
+}
+resource_config(){
+ if [[ -v UPLOAD_MAX_BYTES ]];then echo 'UPLOAD_MAX_BYTES 已移除，请改用纯整数 MB 的 UPLOAD_MAX_MB。' >&2;return 1;fi
+ export PG_MAX_CONNECTIONS="${PG_MAX_CONNECTIONS-128}"
+ [[ "$PG_MAX_CONNECTIONS" =~ ^[1-9][0-9]{0,5}$ && "$PG_MAX_CONNECTIONS" -le 262143 ]] || {
+  echo 'PG_MAX_CONNECTIONS 必须是 1 至 262143 的整数。' >&2;return 1;
+ }
+ memory_config REDIS_MAX_MEMORY:128 UPLOAD_MAX_MB:32 || return
+ local entry key fallback
  for entry in TASK_RESULT_TTL:600 LLM_REQUEST_TIMEOUT:5 STORAGE_REQUEST_TIMEOUT:5 STORAGE_URL_TTL_SECONDS:900;do
   key="${entry%:*}";fallback="${entry#*:}"
   if [[ ! -v "$key" ]];then export "$key=$fallback";fi
@@ -70,6 +72,9 @@ resource_config(){
 }
 dev_config(){
  resource_config || return
+ memory_config PG_MEMORY_LIMIT:192 PG_MEMORY_SWAP_LIMIT:384 REDIS_MEMORY_LIMIT:256 || return
+ (( REDIS_MAX_MEMORY < REDIS_MEMORY_LIMIT )) || { echo 'REDIS_MAX_MEMORY 必须小于 REDIS_MEMORY_LIMIT，为 Redis 运行开销留出空间。' >&2;return 1; }
+ (( PG_MEMORY_SWAP_LIMIT >= PG_MEMORY_LIMIT )) || { echo 'PG_MEMORY_SWAP_LIMIT 不得小于 PG_MEMORY_LIMIT。' >&2;return 1; }
  fixed_config DB_HOST 127.0.0.1 || return
  fixed_config REDIS_ADDRESS 127.0.0.1:56379 || return
  fixed_config REDIS_PASSWORD '' || return
@@ -84,6 +89,17 @@ dev_config(){
 }
 production_config(){
  resource_config || return
+ memory_config PONCIS_MEMORY_LIMIT:512 PONCIS_SWAP_LIMIT:2048 || return
+ export PONCIS_CPU_LIMIT="${PONCIS_CPU_LIMIT-1.5}"
+ [[ "$PONCIS_CPU_LIMIT" =~ ^[0-9]{1,4}(\.[0-9]{1,2})?$ ]] &&
+  LC_ALL=C awk -v cpu="$PONCIS_CPU_LIMIT" 'BEGIN {exit !(cpu > 0)}' || {
+  echo 'PONCIS_CPU_LIMIT 必须为正数核数，最多两位小数，不要填写单位。' >&2;return 1;
+ }
+ (( REDIS_MAX_MEMORY < PONCIS_MEMORY_LIMIT )) || { echo 'REDIS_MAX_MEMORY 必须小于项目共享内存上限。' >&2;return 1; }
+ local key
+ for key in PG_MEMORY_LIMIT PG_MEMORY_SWAP_LIMIT REDIS_MEMORY_LIMIT SERVER_MEMORY_LIMIT WORKER_MEMORY_LIMIT NGINX_MEMORY_LIMIT;do
+  if [[ -v "$key" ]];then echo "生产配置已移除 $key，请使用 PONCIS_MEMORY_LIMIT / PONCIS_SWAP_LIMIT。" >&2;return 1;fi
+ done
  fixed_config DB_HOST postgres || return
  fixed_config DB_PORT 5432 || return
  fixed_config DB_SCHEMA app || return
@@ -93,6 +109,23 @@ production_config(){
  fixed_config APP_PUBLIC_URL https://poncis.example.org || return
  fixed_config WORKER_HEARTBEAT_FILE /tmp/worker-heartbeat.json || return
  fixed_config PONCIS_SHARED_DIR /opt/poncis/shared || return
+}
+production_resources(){
+ [[ "$(docker info --format '{{.CgroupDriver}} {{.CgroupVersion}}')" == 'systemd 2' ]] || {
+  echo '生产共享资源预算要求 Docker 使用 systemd 和 cgroup v2。' >&2;return 1;
+ }
+ local quota
+ quota="$(LC_ALL=C awk -v cpu="$PONCIS_CPU_LIMIT" -v total="$(nproc)" 'BEGIN {if(cpu > total) exit 1; printf "%.0f%%", cpu * 100}')" || {
+  echo 'PONCIS_CPU_LIMIT 超过当前主机可用核数。' >&2;return 1;
+ }
+ if ! cmp -s "$deploy_dir/poncis.slice" /etc/systemd/system/poncis.slice;then
+  install -m 644 "$deploy_dir/poncis.slice" /etc/systemd/system/poncis.slice
+  systemctl daemon-reload
+ fi
+ # Persistent properties survive reboot; MemorySwapMax is additional swap.
+ systemctl set-property poncis.slice "CPUQuota=$quota" \
+  "MemoryMax=$(memory_mb_bytes "$PONCIS_MEMORY_LIMIT")" "MemorySwapMax=$(memory_mb_bytes "$PONCIS_SWAP_LIMIT")"
+ systemctl start poncis.slice
 }
 frontend_install(){
  if [[ ! -d node_modules || package-lock.json -nt node_modules/.package-lock.json ]];then
@@ -319,7 +352,13 @@ dev(){
   else
    stop_process worker;stop_process server
    if port_in_use 8080;then echo '8080 已被其他服务占用。' >&2;return 1;fi
-   (cd "$repo_dir/backend" && "${frontend_env[@]}" CGO_ENABLED=0 go build -tags=nomsgpack -trimpath -o "$state_dir/poncis" ./cmd)
+   local version revision
+   version="$(cat "$repo_dir/VERSION")"
+   [[ "$version" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || { echo 'VERSION 格式错误。' >&2;return 1; }
+   revision="$(git -C "$repo_dir" rev-parse HEAD)"
+   git -C "$repo_dir" diff --quiet HEAD || revision+='-dirty'
+   (cd "$repo_dir/backend" && "${frontend_env[@]}" CGO_ENABLED=0 go build -tags=nomsgpack -trimpath \
+    -ldflags "-X main.version=$version -X main.revision=$revision" -o "$state_dir/poncis" ./cmd)
    "${runtime_env[@]}" "$state_dir/poncis" storage check
    start_process server "$repo_dir" "${server_env[@]}" "$state_dir/poncis" server --listen 127.0.0.1:8080
    wait_process server
@@ -387,6 +426,19 @@ record_release()(
  printf 'COMMIT=%s\nAPP_IMAGE=%s\nFRONTEND_IMAGE=%s\n' "$COMMIT" "$APP_IMAGE" "$FRONTEND_IMAGE" > "$temp"
  mv -f -- "$temp" "$target"
 )
+check_release_images(){
+ local image version revision previous=''
+ for image in "$APP_IMAGE" "$FRONTEND_IMAGE";do
+  revision="$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")"
+  version="$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$image")"
+  [[ "$revision" == "$COMMIT" && "$version" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || {
+   echo '镜像的版本或提交标识与发布清单不一致。' >&2;return 1;
+  }
+  [[ -z "$previous" || "$previous" == "$version" ]] || { echo '前后端镜像版本不一致。' >&2;return 1; }
+  previous="$version"
+ done
+ echo "发布版本：$previous"
+}
 production(){
  [[ "$EUID" == 0 && "$deploy_dir" == /opt/poncis/control ]] || {
   echo '生产操作仅从服务器 /opt/poncis/control/run.sh 运行。' >&2;return 1;
@@ -401,7 +453,10 @@ production(){
   prod_manifest
   exec 9>/opt/poncis/release.lock
   flock -n 9 || { echo '已有发布正在运行。' >&2;return 1; }
+  prod_compose config --quiet
+  production_resources
   prod_compose pull postgres redis server nginx
+  check_release_images
   prod_compose run --rm --no-deps server storage check --timeout=30s
   prod_compose up -d --remove-orphans --wait --wait-timeout 180
   record_release /opt/poncis/active.env

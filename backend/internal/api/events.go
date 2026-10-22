@@ -31,11 +31,7 @@ func (a *API) streamEvents(c *gin.Context) {
 	a.streamMu.Unlock()
 	defer a.streamWG.Done()
 	requestCtx, cancelRequest := context.WithCancel(c.Request.Context())
-	streamContext := a.streamContext
-	if streamContext == nil {
-		streamContext = context.Background()
-	}
-	stop := context.AfterFunc(streamContext, cancelRequest)
+	stop := context.AfterFunc(a.streamContext, cancelRequest)
 	defer stop()
 	defer cancelRequest()
 	c.Request = c.Request.WithContext(requestCtx)
@@ -63,6 +59,11 @@ func (a *API) streamEvents(c *gin.Context) {
 	}
 	defer func() { _ = conn.CloseNow() }()
 	ctx := conn.CloseRead(c.Request.Context())
+	write := func(value any) error {
+		writeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		return wsjson.Write(writeCtx, conn, value)
+	}
 	events, unsubscribe := a.Events.Subscribe(id)
 	defer unsubscribe()
 	var prefill <-chan automation.PrefillTask
@@ -103,10 +104,7 @@ func (a *API) streamEvents(c *gin.Context) {
 			if !stillAuthorized() {
 				return
 			}
-			writeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-			e = wsjson.Write(writeCtx, conn, event)
-			cancel()
-			if e != nil {
+			if err := write(event); err != nil {
 				return
 			}
 		case result, ok := <-prefill:
@@ -121,10 +119,7 @@ func (a *API) streamEvents(c *gin.Context) {
 			if err != nil || current.Status != tasks.StatusSucceeded || current.InitiatedBy != actor(c).ID || !current.Metadata().SameIdentity(result.Metadata()) {
 				continue
 			}
-			writeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-			e = wsjson.Write(writeCtx, conn, gin.H{"kind": "prefill_result", "project_id": strconv.FormatInt(id, 10), "object_id": strconv.FormatInt(result.ID, 10), "task": prefillDTO(result)})
-			cancel()
-			if e != nil {
+			if err := write(gin.H{"kind": "prefill_result", "project_id": strconv.FormatInt(id, 10), "object_id": strconv.FormatInt(result.ID, 10), "task": prefillDTO(result)}); err != nil {
 				return
 			}
 		case result, ok := <-analysis:
@@ -139,10 +134,7 @@ func (a *API) streamEvents(c *gin.Context) {
 			if err != nil || current.Status != tasks.StatusSucceeded || current.InitiatedBy != actor(c).ID || !current.Metadata().SameIdentity(result.Metadata()) {
 				continue
 			}
-			writeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-			e = wsjson.Write(writeCtx, conn, gin.H{"kind": "analysis_result", "project_id": strconv.FormatInt(id, 10), "object_id": strconv.FormatInt(result.ID, 10), "task": analysisDTO(result)})
-			cancel()
-			if e != nil {
+			if err := write(gin.H{"kind": "analysis_result", "project_id": strconv.FormatInt(id, 10), "object_id": strconv.FormatInt(result.ID, 10), "task": analysisDTO(result)}); err != nil {
 				return
 			}
 		case <-ticker.C:

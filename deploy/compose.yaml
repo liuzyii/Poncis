@@ -7,6 +7,7 @@ x-container: &container
   read_only: true
   cap_drop: [ALL]
   security_opt: [no-new-privileges:true]
+  cgroup_parent: poncis.slice
   labels: {poncis.scope: production}
   logging:
     driver: journald
@@ -33,7 +34,7 @@ x-env: &env
   REDIS_PASSWORD: ${REDIS_PASSWORD-}
   DB_SCHEMA: ${DB_SCHEMA-app}
   DB_SSLMODE: ${DB_SSLMODE-disable}
-  PG_MAX_CONNECTIONS: ${PG_MAX_CONNECTIONS-100}
+  PG_MAX_CONNECTIONS: ${PG_MAX_CONNECTIONS-128}
   APP_PUBLIC_URL: ${APP_PUBLIC_URL-https://poncis.example.org}
   SESSION_SECRET: ${SESSION_SECRET:?Production SESSION_SECRET is required}
   STORAGE_PROVIDER: ${STORAGE_PROVIDER-local}
@@ -77,7 +78,7 @@ services:
       APP_DB_PASSWORD: ${DB_PASSWORD:?Production DB_PASSWORD is required}
       DB_INIT_USER: ${DB_INIT_USER-poncis_migrator}
       DB_INIT_PASSWORD: ${DB_INIT_PASSWORD:?Production DB_INIT_PASSWORD is required}
-    command: [postgres, -c, "max_connections=${PG_MAX_CONNECTIONS-100}", -c, shared_buffers=16MB]
+    command: [postgres, -c, "max_connections=${PG_MAX_CONNECTIONS-128}", -c, shared_buffers=16MB]
     volumes:
       - pg-data:/var/lib/postgresql/data
       - ./postgres-bootstrap.sh:/docker-entrypoint-initdb.d/001-bootstrap.sh:ro
@@ -91,10 +92,8 @@ services:
       timeout: 3s
       retries: 30
       start_period: 15s
-    mem_limit: ${PG_MEMORY_LIMIT-192}m
-    memswap_limit: ${PG_MEMORY_SWAP_LIMIT-384}m
-    cpus: 0.40
-    pids_limit: 128
+    # Client slots and PostgreSQL background processes share this process budget.
+    pids_limit: 256
     stop_grace_period: 60s
     restart: always
     networks: [backend]
@@ -105,7 +104,7 @@ services:
     user: redis
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD-}
-      REDIS_MAX_MEMORY: ${REDIS_MAX_MEMORY-64}
+      REDIS_MAX_MEMORY: ${REDIS_MAX_MEMORY-128}
     # Disposable memory only. No volume, snapshots, append log or second task queue.
     entrypoint: [sh, -ec]
     command:
@@ -116,9 +115,6 @@ services:
       interval: 5s
       timeout: 3s
       retries: 12
-    mem_limit: ${REDIS_MEMORY_LIMIT-128}m
-    memswap_limit: ${REDIS_MEMORY_LIMIT-128}m
-    cpus: 0.20
     pids_limit: 32
     stop_grace_period: 10s
     restart: always
@@ -140,9 +136,6 @@ services:
       timeout: 4s
       retries: 12
       start_period: 30s
-    mem_limit: ${SERVER_MEMORY_LIMIT-96}m
-    memswap_limit: ${SERVER_MEMORY_LIMIT-96}m
-    cpus: 0.40
     stop_grace_period: 30s
     restart: always
 
@@ -167,9 +160,6 @@ services:
       timeout: 4s
       retries: 6
       start_period: 15s
-    mem_limit: ${WORKER_MEMORY_LIMIT-128}m
-    memswap_limit: ${WORKER_MEMORY_LIMIT-128}m
-    cpus: 0.50
     stop_grace_period: 120s
     restart: always
 
@@ -198,9 +188,6 @@ services:
       interval: 5s
       timeout: 3s
       retries: 6
-    mem_limit: ${NGINX_MEMORY_LIMIT-24}m
-    memswap_limit: ${NGINX_MEMORY_LIMIT-24}m
-    cpus: 0.15
     pids_limit: 64
     stop_grace_period: 30s
     restart: always

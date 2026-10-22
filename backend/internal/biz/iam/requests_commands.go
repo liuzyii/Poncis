@@ -84,38 +84,37 @@ func (g RequestGrantor) Capabilities(scope Scope) (Capabilities, bool) {
 // and team management can withdraw outgoing invitations or approve/reject applications.
 func DecisionNeedsManagement(actor biz.Actor, request MembershipRequest, decision string) (bool, error) {
 	switch decision {
-	case "withdraw":
-		if request.Kind == "invitation" {
+	case "accept", "reject", "withdraw":
+	default:
+		return false, &biz.Error{Code: biz.CodeInvalid, Message: "Invalid decision"}
+	}
+	if request.Kind == "invitation" {
+		if decision == "withdraw" {
 			return true, nil
 		}
 		if actor.ID == request.UserID {
 			return false, nil
 		}
+		message := "Permission denied"
+		if decision == "reject" {
+			message = "Only the recipient can decline an invitation"
+		}
+		return false, &biz.Error{Code: biz.CodeForbidden, Message: message}
+	}
+	if decision == "withdraw" {
+		if actor.ID == request.UserID {
+			return false, nil
+		}
 		return false, &biz.Error{Code: biz.CodeForbidden, Message: "Permission denied"}
-	case "reject":
-		if request.Kind == "invitation" {
-			if actor.ID != request.UserID {
-				return false, &biz.Error{Code: biz.CodeForbidden, Message: "Only the recipient can decline an invitation"}
-			}
-			return false, nil
-		}
-		if actor.ID == request.UserID {
-			return false, &biz.Error{Code: biz.CodeConflict, Reason: "self_request", Message: "Withdraw your own application instead of rejecting it"}
-		}
-		return true, nil
-	case "accept":
-		if request.Kind == "invitation" {
-			if actor.ID != request.UserID {
-				return false, &biz.Error{Code: biz.CodeForbidden, Message: "Permission denied"}
-			}
-			return false, nil
-		}
-		if actor.ID == request.UserID {
-			return false, &biz.Error{Code: biz.CodeConflict, Reason: "self_request", Message: "You cannot approve your own application"}
-		}
+	}
+	if actor.ID != request.UserID {
 		return true, nil
 	}
-	return false, &biz.Error{Code: biz.CodeInvalid, Message: "Invalid decision"}
+	message := "You cannot approve your own application"
+	if decision == "reject" {
+		message = "Withdraw your own application instead of rejecting it"
+	}
+	return false, &biz.Error{Code: biz.CodeConflict, Reason: "self_request", Message: message}
 }
 
 // requestRecipient checks the account that would receive the membership. An inactive relation of

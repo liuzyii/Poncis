@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
 )
@@ -41,4 +42,35 @@ func requireID(id int64) error {
 		return invalid("Valid ID required")
 	}
 	return nil
+}
+
+func validID(value string) bool {
+	id, err := strconv.ParseInt(value, 10, 64)
+	return err == nil && id > 0 && strconv.FormatInt(id, 10) == value
+}
+
+// Route and query IDs are validated by security before a handler runs.
+func requestID(value string) int64 {
+	id, _ := strconv.ParseInt(value, 10, 64)
+	return id
+}
+
+func wireIDs(values []int64) []string {
+	ids := make([]string, len(values))
+	for i, value := range values {
+		ids[i] = strconv.FormatInt(value, 10)
+	}
+	return ids
+}
+
+func pageLimit(c *gin.Context) (int, error) {
+	raw := c.Query("limit")
+	if raw == "" {
+		return 200, nil
+	}
+	limit, err := strconv.Atoi(raw)
+	if err != nil || limit < 1 || limit > 500 {
+		return 0, invalid("limit must be between 1 and 500")
+	}
+	return limit, nil
 }

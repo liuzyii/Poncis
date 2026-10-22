@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -12,6 +13,28 @@ import (
 
 	"poncis/backend/internal/conf"
 )
+
+func TestVersionCommandDoesNotRequireRuntimeConfiguration(t *testing.T) {
+	t.Setenv("TASK_RESULT_TTL", "invalid")
+	previous := os.Stdout
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Stdout = previous; _ = reader.Close(); _ = writer.Close() })
+	os.Stdout = writer
+	if err := run(context.Background(), []string{"version"}); err != nil {
+		t.Fatal(err)
+	}
+	_ = writer.Close()
+	var actual map[string]string
+	if err := json.NewDecoder(reader).Decode(&actual); err != nil || actual["version"] != version || actual["revision"] != revision {
+		t.Fatal("version did not report the compiled build", actual, err)
+	}
+	if err := run(context.Background(), []string{"version", "ignored"}); err == nil {
+		t.Fatal("version accepted ignored arguments")
+	}
+}
 
 func clearRemovedCLIEnvironment(t *testing.T) {
 	t.Helper()

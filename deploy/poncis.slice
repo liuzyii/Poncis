@@ -1,0 +1,6 @@
+[Unit]
+Description=Poncis shared application resources
+
+[Slice]
+CPUAccounting=yes
+MemoryAccounting=yes

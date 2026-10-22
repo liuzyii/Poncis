@@ -3,6 +3,7 @@
 !/.gitignore
 !/.gitattributes
 !/.dockerignore
+!/VERSION
 !/.github/
 /.github/*
 !/.github/workflows/

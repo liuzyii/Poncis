@@ -270,7 +270,7 @@ export function EditorPage() {
   return (
     <TextCheckProvider projectId={projectId}
       projectSetId={project.data.project.project_set_id || project.data.project_set?.id || ""}
-      pageId={pageId}
+      pageId={pageId} pageKind={kind}
       sources={sources} visibleSources={displayedSources} editable={editable && can("translation.edit")} onLocate={locateSource}>
     <div className="editor-page" data-mobile-view={mobileView}>
       <div className="editor-mobile-toolbar">

@@ -1,5 +1,6 @@
 # Root build context is only for the frontend image. Backend uses backend/.
 **
+!VERSION
 !frontend/
 !frontend/Dockerfile
 !frontend/package.json

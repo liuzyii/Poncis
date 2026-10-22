@@ -67,7 +67,7 @@ func (c *OpenAIClient) CheckText(ctx context.Context, in automation.TextCheckInp
 	var wire struct {
 		Findings *[]finding `json:"findings"`
 	}
-	meta, err = c.completeJSON(ctx, completionSpec{prompt: textCheckPrompt, version: meta.PromptVersion, outputSchema: checkOutputSchema()}, string(raw), &wire)
+	meta, err = c.completeJSON(ctx, completionSpec{prompt: textCheckPrompt, version: meta.PromptVersion, outputSchema: checkOutputSchema(in.Lines)}, string(raw), &wire)
 	if err != nil {
 		return nil, meta, err
 	}

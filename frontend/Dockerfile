@@ -13,6 +13,7 @@ RUN npm run build
 
 FROM ${NGINX_IMAGE} AS runtime-base
 ARG PONCIS_REVISION
+COPY VERSION /usr/share/poncis-version.txt
 RUN printf '%s\n' \
     'worker_processes 1;' \
     'pid /tmp/nginx.pid;' \
@@ -33,7 +34,10 @@ RUN printf '%s\n' \
     '}' > /etc/nginx/nginx.conf
 COPY deploy/nginx/nginx.conf /etc/nginx/conf.d/default.conf
 RUN printf '%s' "$PONCIS_REVISION" | grep -Eq '^[0-9a-f]{40}$' \
-    && printf '%s\n' "$PONCIS_REVISION" > /usr/share/poncis-revision.txt
+    && printf '%s\n' "$PONCIS_REVISION" > /usr/share/poncis-revision.txt \
+    && version="$(cat /usr/share/poncis-version.txt)" \
+    && printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+(\.[0-9]+)?$' \
+    && printf '{"version":"%s","revision":"%s"}\n' "$version" "$PONCIS_REVISION" > /usr/share/poncis-version.json
 USER nginx
 EXPOSE 8080 8443
 HEALTHCHECK --interval=15s --timeout=3s --start-period=5s --retries=3 \
@@ -47,8 +51,10 @@ CMD ["-g", "daemon off;"]
 FROM runtime-base AS validated
 COPY --from=frontend-dist / /usr/share/nginx/html
 COPY --from=runtime-base /usr/share/poncis-revision.txt /usr/share/nginx/html/poncis-revision.txt
+COPY --from=runtime-base /usr/share/poncis-version.json /usr/share/nginx/html/poncis-version.json
 
 # Keep the normal local Docker build self-contained and source-based.
 FROM runtime-base AS runtime
 COPY --from=build /app/dist /usr/share/nginx/html
 COPY --from=runtime-base /usr/share/poncis-revision.txt /usr/share/nginx/html/poncis-revision.txt
+COPY --from=runtime-base /usr/share/poncis-version.json /usr/share/nginx/html/poncis-version.json

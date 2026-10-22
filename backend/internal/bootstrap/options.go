@@ -1,6 +1,9 @@
 package bootstrap
 
 import (
+	"strings"
+
+	"poncis/backend/internal/api"
 	"poncis/backend/internal/conf"
 	"poncis/backend/internal/data/llm"
 	"poncis/backend/internal/data/postgres"
@@ -20,7 +23,7 @@ func StorageOptions(c conf.Config) storage.Config {
 	return storage.Config{
 		StorageProvider: c.StorageProvider, LocalStorageDir: c.LocalStorageDir,
 		ConnectTimeout: c.StorageConnectTimeout,
-		PublicURL:      c.PublicURL, SessionSecret: c.SessionSecret,
+		LocalReadURL:   strings.TrimSuffix(c.PublicURL, "/") + api.StorageReadPath, SessionSecret: c.SessionSecret,
 		OSSRegion: c.OSSRegion, OSSEndpoint: c.OSSEndpoint, OSSBucket: c.OSSBucket,
 		OSSKeyID: c.OSSKeyID, OSSKeySecret: c.OSSKeySecret, OSSToken: c.OSSToken,
 		OSSCoverStyle: c.CoverStyle,

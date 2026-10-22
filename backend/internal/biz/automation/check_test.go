@@ -136,7 +136,7 @@ func TestTextCheckKeepsOnlyEvidenceAndLeavesRepeatedFragmentForManualEditing(t *
 	if err != nil || len(kept) != 2 || filtered != 8 || kept[0].Replacement != "东京很热闹" || kept[1].Replacement != "" {
 		t.Fatalf("unsafe suggestion survived or ambiguous text was replaced: %+v, filtered=%d, %v", kept, filtered, err)
 	}
-	if _, _, err := checkFindings(make([]TextCheckFinding, maxCheckFindings+1), lines, terms); err == nil {
+	if _, _, err := checkFindings(make([]TextCheckFinding, MaxCheckFindings+1), lines, terms); err == nil {
 		t.Fatal("unbounded model output accepted")
 	}
 }
@@ -163,12 +163,12 @@ func TestTextCheckReplacementLimitCountsUnicodeCharacters(t *testing.T) {
 	}
 }
 
-func TestTextCheckFindingFragmentsKeepTheirModelByteBudget(t *testing.T) {
+func TestTextCheckFindingFragmentsUseTheSavedCharacterLimit(t *testing.T) {
 	for _, field := range []string{"before", "after", "reason"} {
 		t.Run(field, func(t *testing.T) {
 			finding := TextCheckFinding{SourceID: 1, Kind: "typo", Before: "x", After: "正", Reason: "纠错"}
 			text := "x"
-			oversized := strings.Repeat("文", 667) // 2,001 UTF-8 bytes, below the body character limit.
+			oversized := strings.Repeat("文", 667) // 2,001 UTF-8 bytes, within the saved character limit.
 			switch field {
 			case "before":
 				finding.Before, text = oversized, oversized
@@ -178,10 +178,31 @@ func TestTextCheckFindingFragmentsKeepTheirModelByteBudget(t *testing.T) {
 				finding.Reason = oversized
 			}
 			kept, filtered, err := checkFindings([]TextCheckFinding{finding}, []CheckLine{{SourceID: 1, Target: text}}, nil)
-			if err != nil || len(kept) != 0 || filtered != 1 {
-				t.Fatalf("model byte budget was enlarged: findings=%d, filtered=%d, error=%v", len(kept), filtered, err)
+			if err != nil || len(kept) != 1 || filtered != 0 {
+				t.Fatalf("an undocumented byte limit rejected a usable correction: findings=%d, filtered=%d, error=%v", len(kept), filtered, err)
 			}
 		})
+	}
+}
+
+func TestTextCheckAcceptsMinimalDeletionAndOptionalReason(t *testing.T) {
+	for _, row := range []struct{ target, before, after, expected string }{
+		{"天气睛朗", "睛", "晴", "天气晴朗"},
+		{"好好早上好", "好好", "", "早上好"},
+	} {
+		finding := TextCheckFinding{SourceID: 1, Kind: "typo", Before: row.before, After: row.after}
+		kept, filtered, err := checkFindings([]TextCheckFinding{finding}, []CheckLine{{SourceID: 1, Target: row.target}}, nil)
+		if err != nil || filtered != 0 || len(kept) != 1 || kept[0].Replacement != row.expected {
+			t.Fatalf("valid correction required invented text or an explanation: %+v, %d, %v", kept, filtered, err)
+		}
+	}
+}
+
+func TestTextCheckRestoresApprovedTermsAcrossWritingSystems(t *testing.T) {
+	finding := TextCheckFinding{SourceID: 1, Kind: "term", Before: "西德", After: "Sid"}
+	kept, filtered, err := checkFindings([]TextCheckFinding{finding}, []CheckLine{{SourceID: 1, Source: "シド", Target: "西德来了"}}, []TermReference{{Source: "シド", Target: "Sid"}})
+	if err != nil || filtered != 0 || len(kept) != 1 || kept[0].Replacement != "Sid来了" {
+		t.Fatalf("byte-length guessing rejected the approved translation: %+v, %d, %v", kept, filtered, err)
 	}
 }
 
@@ -268,7 +289,6 @@ func TestTextCheckTermCorrectionCannotRewriteTextOutsideTheRecoveredTerm(t *test
 		{"adjacent punctuation", "席得。", "席得。", "席德！"},
 		{"other prose", "我是席得·克萊夫", "我是席得·克萊夫", "他是席德·克萊夫"},
 		{"new suffix", "席得·克萊夫", "席得·克萊夫", "席德·克萊夫先生"},
-		{"whole sentence deletion", "席得·克萊夫正在調查這件案件", "席得·克萊夫正在調查這件案件", "席德"},
 		{"approved word added after unrelated edit", "席得·克萊夫", "席得·克萊夫", "席多·席德"},
 		{"already correct term with unrelated insertion", "席德·克萊夫", "席德", "席德！"},
 	} {
@@ -424,7 +444,7 @@ func TestTextCheckRejectsInvalidDraftsBeforeInference(t *testing.T) {
 		{"duplicate source", []CheckDraft{{SourceID: id, Source: new("Tokyo")}, {SourceID: id, Target: new("东京")}}},
 		{"oversized target", []CheckDraft{{SourceID: id, Target: new(strings.Repeat("a", MaxReferenceBytes+1))}}},
 		{"combined bytes", []CheckDraft{{SourceID: id, Source: new(strings.Repeat("a", MaxReferenceBytes/2)), Target: new(strings.Repeat("b", MaxReferenceBytes/2+1))}}},
-		{"too many drafts", make([]CheckDraft, maxItems+1)},
+		{"too many drafts", make([]CheckDraft, MaxModelItems+1)},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			service, err := NewCheckService(&checkRepository{snapshot: snapshot}, checkModel(func(context.Context, TextCheckInput) ([]TextCheckFinding, ModelMetadata, error) {

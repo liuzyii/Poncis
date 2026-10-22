@@ -2,7 +2,6 @@ package api
 
 import (
 	"log/slog"
-	"slices"
 
 	"github.com/gin-gonic/gin"
 
@@ -11,23 +10,7 @@ import (
 )
 
 func (a *API) registerTextChecks(g *gin.RouterGroup) {
-	g.POST("/pages/:id/check-text", a.respond(200, a.authorizeTextChecks, a.checkText))
-}
-
-func (a *API) authorizeTextChecks(c *gin.Context) error {
-	ctx := c.Request.Context()
-	scope, err := a.Access.Resolve(ctx, iam.Resource{Kind: iam.ResourcePage, ID: requestID(c.Param("id"))})
-	if err != nil {
-		return err
-	}
-	capabilities, err := a.Access.Capability(ctx, serverActor(c), scope, iam.EditTranslation)
-	if err != nil {
-		return err
-	}
-	if !slices.Contains(capabilities.Permissions, iam.ReadPage) {
-		return forbidden()
-	}
-	return nil
+	g.POST("/pages/:id/check-text", a.respond(200, a.requirePermission(iam.ResourcePage, iam.EditTranslation, iam.ReadPage), a.checkText))
 }
 
 type checkLineResponse struct {

@@ -1,8 +1,10 @@
 package automation
 
 import (
+	"errors"
 	"math"
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
 
@@ -26,6 +28,8 @@ func TestSavedOriginalTranslationValidationRejectsUnusableAnswers(t *testing.T) 
 		{"unknown source", Item{ItemKey: "line", SourceID: new(sourceID + 1), Translation: "译文"}},
 		{"new line", Item{ItemKey: "line", Translation: "译文"}},
 		{"blank translation", Item{ItemKey: "line", SourceID: new(sourceID), Translation: " \n　"}},
+		{"original rewrite", Item{ItemKey: "line", SourceID: new(sourceID), Translation: "译文", Content: new("原文")}},
+		{"marker rewrite", Item{ItemKey: "line", SourceID: new(sourceID), Translation: "译文", X: new(0.2)}},
 		{"oversized translation", Item{ItemKey: "line", SourceID: new(sourceID), Translation: strings.Repeat("文", editing.MaxBodyCharacters+1)}},
 		{"empty key", Item{SourceID: new(sourceID), Translation: "译文"}},
 	} {
@@ -53,9 +57,9 @@ func TestOriginalExtractionRetainsSavedSourcesAndAddsNewOriginalsInReadingOrder(
 	const id int64 = 9007199254740993
 	snapshot := AnalysisSnapshot{Sources: []editing.Source{{ID: id, Raw: "saved"}, {ID: 8}}}
 	raw := ModelResult{Items: []Item{
-		analysisItem("new", 3, nil, "新しい原文"),
 		analysisItem("saved", 1, new(id), " 読めた\n原文 "),
 		analysisItem("completed", 2, new(int64(8)), "補った原文"),
+		analysisItem("new", 3, nil, "新しい原文"),
 	}}
 	before := append([]Item{}, raw.Items...)
 	result, err := prepareAnalysisResult(AnalysisTask{Snapshot: snapshot, Mode: "text"}, raw)
@@ -96,6 +100,7 @@ func TestOriginalExtractionRejectsIncompleteIdentitiesOrderAndGeometry(t *testin
 		{"missing position", func(i *Item) { i.PositionType = nil }},
 		{"invalid x", func(i *Item) { i.X = new(-0.1) }},
 		{"invalid y", func(i *Item) { i.Y = new(1.1) }},
+		{"out of bounds before rounding", func(i *Item) { i.X = new(1.00004) }},
 		{"non finite x", func(i *Item) { i.X = new(math.NaN()) }},
 		{"non finite y", func(i *Item) { i.Y = new(math.Inf(1)) }},
 		{"invalid position", func(i *Item) { i.PositionType = new("other") }},
@@ -118,6 +123,7 @@ func TestOriginalExtractionRejectsIncompleteIdentitiesOrderAndGeometry(t *testin
 		{"duplicate source", []Item{valid, analysisItem("same", 2, new(int64(7)), "原文")}},
 		{"duplicate item key", []Item{valid, analysisItem("saved", 2, nil, "新原文")}},
 		{"duplicate order", []Item{valid, analysisItem("new", 1, nil, "新原文")}},
+		{"unordered array", []Item{analysisItem("new", 2, nil, "新原文"), valid}},
 		{"blank new original", []Item{valid, analysisItem("new", 2, nil, " \n　")}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -143,7 +149,7 @@ func TestOriginalExtractionPreservesExistingPositionsAndRelativeOrderWithInserte
 	completed := analysisItem("completed", 2, new(int64(8)), "补齐点位的原文")
 	completed.Y, completed.PositionType = new(0.4), new("outside")
 	discovered := analysisItem("new", 3, nil, "新发现的原文")
-	result, err := prepareAnalysisResult(AnalysisTask{Snapshot: snapshot}, ModelResult{Items: []Item{discovered, completed, saved}})
+	result, err := prepareAnalysisResult(AnalysisTask{Snapshot: snapshot}, ModelResult{Items: []Item{saved, completed, discovered}})
 	if err != nil || len(result.Items) != 3 || deref(result.Items[0].Content) != *saved.Content ||
 		*result.Items[0].X != 0 || *result.Items[0].Y != 1 || *result.Items[0].Order != 1 ||
 		*result.Items[1].X != 0.2 || *result.Items[1].Y != 0.4 || *result.Items[1].PositionType != "outside" ||
@@ -182,6 +188,7 @@ func TestOriginalExtractionPreservesExistingPositionsAndRelativeOrderWithInserte
 			for i, order := range insertion.orders {
 				items[i].Order = new(order)
 			}
+			sort.Slice(items, func(i, j int) bool { return *items[i].Order < *items[j].Order })
 			result, err := prepareAnalysisResult(AnalysisTask{Snapshot: snapshot}, ModelResult{Items: items})
 			if err != nil || len(result.Items) != 3 || *result.Items[0].Order != 1 || *result.Items[2].Order != 3 {
 				t.Fatal("inserting an original in saved relative order was rejected", result, err)
@@ -215,6 +222,7 @@ func TestAutomationBodyLimitCountsUnicodeCharactersAndPreservesText(t *testing.T
 						switch workflow {
 						case "captured translation":
 							item.SourceID, item.Content, item.Translation = new(sourceID), nil, text
+							item.Order, item.X, item.Y, item.PositionType = nil, nil, nil, nil
 							err = validateResult(input, ModelResult{Items: []Item{item}})
 						case "discovered analysis", "captured analysis":
 							item.Content, item.Translation = &text, ""
@@ -238,5 +246,35 @@ func TestAutomationBodyLimitCountsUnicodeCharactersAndPreservesText(t *testing.T
 				})
 			}
 		})
+	}
+}
+
+func TestValidationStrategiesComposeAndIdentifyTheirOwnFailures(t *testing.T) {
+	item := analysisItem("existing:7", 2, new(int64(7)), "private original")
+	items := []Item{item}
+	// A text-only consumer can use the same text strategy without imposing page order.
+	if err := (ValidationRules[[]Item]{originalText{}}).Validate(items); err != nil {
+		t.Fatal("unselected reading-order rule was applied", err)
+	}
+	for _, tc := range []struct {
+		validator ResultValidator[[]Item]
+		strategy  string
+		sourceID  int64
+	}{
+		{ResultLimit[Item](0), "result_count", 0},
+		{readingOrder{}, "reading_order", 7},
+		{sourceReferences{}, "source_references", 7},
+	} {
+		err := (ValidationRules[[]Item]{originalText{}, tc.validator}).Validate(items)
+		var failure *ValidationError
+		if !errors.As(err, &failure) || !errors.Is(err, ErrInvalidModelOutput) || failure.Strategy != tc.strategy || failure.SourceID != tc.sourceID || failure.Message == "" {
+			t.Fatal("strategy did not return its own actionable failure", err)
+		}
+		if strings.Contains(err.Error(), "private original") {
+			t.Fatal("validation leaked the original text", err)
+		}
+	}
+	if *item.Order != 2 || *item.Content != "private original" {
+		t.Fatal("validation modified the model answer")
 	}
 }

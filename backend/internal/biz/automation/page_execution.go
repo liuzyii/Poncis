@@ -62,8 +62,9 @@ type pageOutcome[T executionReceipt] struct {
 }
 
 type phaseFailure struct {
-	phase string
-	cause error
+	phase    string
+	cause    error
+	metadata *ModelMetadata
 }
 
 func (e *phaseFailure) Error() string { return e.cause.Error() }
@@ -82,7 +83,7 @@ func executePage[T executionReceipt](ctx context.Context, repository Repository,
 	fail := func(phase string, cause error) (pageOutcome[T], error) {
 		var detail *phaseFailure
 		if errors.As(cause, &detail) {
-			phase, cause = detail.phase, detail.cause
+			phase = detail.phase
 		}
 		return pageOutcome[T]{}, recordExecutionFailure(ctx, kind, id, phase, cause, flow.Fail)
 	}
@@ -115,7 +116,7 @@ func executePage[T executionReceipt](ctx context.Context, repository Repository,
 		return nil
 	})
 	if err != nil {
-		return fail("completion_failed", err)
+		return fail("completion_failed", &phaseFailure{phase: "completion_failed", cause: err, metadata: &answer.metadata})
 	}
 	out.answer = answer
 	return out, nil
@@ -131,12 +132,22 @@ func recordExecutionFailure(ctx context.Context, kind string, id int64, phase st
 	if kind == tasks.KindPrefill {
 		failed, unavailable = "Prefill execution failed", "Prefill failure could not be recorded"
 	}
+	attributes := []any{"task_id", id, "task_kind", kind, "phase_code", phase, "error", cause}
+	var inference *phaseFailure
+	if errors.As(cause, &inference) && inference.metadata != nil {
+		metadata := inference.metadata
+		attributes = append(attributes, "model", metadata.Model, "prompt_version", metadata.PromptVersion, "request_id", metadata.RequestID)
+	}
+	var validation *ValidationError
+	if errors.As(cause, &validation) {
+		attributes = append(attributes, "validation_strategy", validation.Strategy, "item_key", validation.ItemKey, "source_id", validation.SourceID)
+	}
 	if err != nil {
-		slog.ErrorContext(ctx, unavailable, "task_id", id, "task_kind", kind, "phase_code", phase, "error", cause, "record_error", err)
+		slog.ErrorContext(ctx, unavailable, append(attributes, "record_error", err)...)
 		return errors.Join(cause, err)
 	}
 	if changed {
-		slog.ErrorContext(ctx, failed, "task_id", id, "task_kind", kind, "phase_code", phase, "error", cause)
+		slog.ErrorContext(ctx, failed, attributes...)
 	}
 	return cause
 }

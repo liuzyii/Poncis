@@ -2,21 +2,17 @@ package storage
 
 import (
 	"context"
-	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"io"
-	"mime"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
 	"path"
 	"path/filepath"
-	"strconv"
-	"strings"
-	"time"
 
 	"poncis/backend/internal/biz"
 	"poncis/backend/internal/biz/delivery"
@@ -24,7 +20,7 @@ import (
 
 type LocalStore struct {
 	directory string
-	publicURL string
+	readURL   string
 	secret    string
 }
 
@@ -33,19 +29,19 @@ func NewLocal(cfg Config) (*LocalStore, error) {
 	if !filepath.IsAbs(cfg.LocalStorageDir) || len(cfg.SessionSecret) < 32 {
 		return nil, &biz.Error{Code: biz.CodeInvalid, Message: "Local storage requires an absolute directory and SESSION_SECRET of at least 32 bytes"}
 	}
-	u, err := url.Parse(cfg.PublicURL)
-	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" || strings.Trim(u.Path, "/") != "" {
-		return nil, &biz.Error{Code: biz.CodeInvalid, Message: "Local storage requires an HTTP(S) public origin"}
+	u, err := url.Parse(cfg.LocalReadURL)
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return nil, &biz.Error{Code: biz.CodeInvalid, Message: "Local storage requires an HTTP(S) read endpoint without credentials, query or fragment"}
 	}
 	if err = os.MkdirAll(cfg.LocalStorageDir, 0750); err != nil {
 		return nil, err
 	}
-	return &LocalStore{directory: cfg.LocalStorageDir, publicURL: strings.TrimSuffix(cfg.PublicURL, "/"), secret: cfg.SessionSecret}, nil
+	return &LocalStore{directory: cfg.LocalStorageDir, readURL: u.String(), secret: cfg.SessionSecret}, nil
 }
 
 // localPath accepts only a clean relative path inside the storage root.
 func localPath(ref delivery.ObjectRef) error {
-	if ref.Path == "" || ref.Path == "." || strings.ContainsAny(ref.Path, "\\\x00") || !filepath.IsLocal(ref.Path) || path.Clean(ref.Path) != ref.Path {
+	if !ref.Valid() || !filepath.IsLocal(ref.Path) {
 		return &biz.Error{Code: biz.CodeInvalid, Message: "Invalid local object reference"}
 	}
 	return nil
@@ -113,8 +109,14 @@ func (s *LocalStore) Put(ctx context.Context, ref delivery.ObjectRef, body io.Re
 	return delivery.ObjectMetadata{Size: size, ContentType: meta.ContentType, Checksum: checksum}, nil
 }
 
+// localObject retains the metadata already checked while opening the regular file.
+type localObject struct {
+	*os.File
+	info fs.FileInfo
+}
+
 // open resolves one stored object inside the root and refuses anything that is not a regular file.
-func (s *LocalStore) open(ctx context.Context, ref delivery.ObjectRef) (*os.File, error) {
+func (s *LocalStore) open(ctx context.Context, ref delivery.ObjectRef) (*localObject, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -142,7 +144,17 @@ func (s *LocalStore) open(ctx context.Context, ref delivery.ObjectRef) (*os.File
 		f.Close()
 		return nil, errors.New("object is not a regular file")
 	}
-	return f, nil
+	return &localObject{File: f, info: info}, nil
+}
+
+// contentType inspects the file without advancing the stream used by hashing or HTTP range reads.
+func (f *localObject) contentType() (string, error) {
+	var header [512]byte
+	n, err := f.ReadAt(header[:], 0)
+	if err != nil && err != io.EOF {
+		return "", err
+	}
+	return http.DetectContentType(header[:n]), nil
 }
 
 func (s *LocalStore) Open(ctx context.Context, ref delivery.ObjectRef) (io.ReadCloser, error) {
@@ -156,108 +168,13 @@ func (s *LocalStore) Stat(ctx context.Context, ref delivery.ObjectRef) (delivery
 		return delivery.ObjectMetadata{}, err
 	}
 	defer f.Close()
-	header := make([]byte, 512)
-	n, err := f.Read(header)
-	if err != nil && err != io.EOF {
-		return delivery.ObjectMetadata{}, err
-	}
-	if _, err = f.Seek(0, io.SeekStart); err != nil {
+	contentType, err := f.contentType()
+	if err != nil {
 		return delivery.ObjectMetadata{}, err
 	}
 	hash := sha256.New()
 	size, err := io.Copy(hash, contextReader{ctx, f})
-	return delivery.ObjectMetadata{Size: size, ContentType: http.DetectContentType(header[:n]), Checksum: hex.EncodeToString(hash.Sum(nil))}, err
-}
-
-// signature covers the sorted query of a local read URL.
-func (s *LocalStore) signature(q url.Values) string {
-	hash := hmac.New(sha256.New, []byte(s.secret))
-	hash.Write([]byte("poncis-local-read\n" + q.Encode()))
-	return hex.EncodeToString(hash.Sum(nil))
-}
-
-// SignRead issues a short-lived signed read URL for one stored object.
-// A cover request serves the original image; local storage has no thumbnail transformation.
-func (s *LocalStore) SignRead(ctx context.Context, ref delivery.ObjectRef, opt delivery.ReadOptions) (delivery.SignedURL, error) {
-	if err := ctx.Err(); err != nil {
-		return delivery.SignedURL{}, err
-	}
-	if err := localPath(ref); err != nil {
-		return delivery.SignedURL{}, err
-	}
-	if opt.TTL <= 0 || opt.TTL > time.Hour {
-		return delivery.SignedURL{}, &biz.Error{Code: biz.CodeInvalid, Message: "Invalid URL TTL"}
-	}
-	expires := time.Now().UTC().Add(opt.TTL).Truncate(time.Second)
-	q := url.Values{"path": {ref.Path}, "expires": {strconv.FormatInt(expires.Unix(), 10)}}
-	if opt.DownloadName != "" {
-		q.Set("download", opt.DownloadName)
-	}
-	q.Set("signature", s.signature(q))
-	return delivery.SignedURL{URL: s.publicURL + "/api/storage/read?" + q.Encode(), ExpiresAt: expires}, nil
-}
-
-// ServeHTTP serves the signed URL. The URL is a short-lived capability, issued only after
-// asset authorization, exactly like an OSS URL.
-func (s *LocalStore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		w.WriteHeader(405)
-		return
-	}
-	q, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil {
-		http.Error(w, "Invalid signed URL", 403)
-		return
-	}
-	for key, values := range q {
-		if len(values) != 1 || (key != "path" && key != "expires" && key != "download" && key != "signature") {
-			http.Error(w, "Invalid signed URL", 403)
-			return
-		}
-	}
-	signature := q.Get("signature")
-	q.Del("signature")
-	expires, err := strconv.ParseInt(q.Get("expires"), 10, 64)
-	if err != nil || expires <= time.Now().Unix() || !hmac.Equal([]byte(signature), []byte(s.signature(q))) {
-		http.Error(w, "Signed URL expired or invalid", 403)
-		return
-	}
-	f, err := s.open(r.Context(), delivery.ObjectRef{Path: q.Get("path")})
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	header := make([]byte, 512)
-	n, err := f.Read(header)
-	if err != nil && err != io.EOF {
-		http.Error(w, "Read failed", 500)
-		return
-	}
-	if _, err = f.Seek(0, io.SeekStart); err != nil {
-		http.Error(w, "Read failed", 500)
-		return
-	}
-	contentType := http.DetectContentType(header[:n])
-	w.Header().Set("Content-Type", contentType)
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Cache-Control", "private, no-store")
-	w.Header().Set("Referrer-Policy", "no-referrer")
-	name := q.Get("download")
-	// Uploaded HTML/SVG and other active formats must never execute on the application's origin.
-	if name != "" || (contentType != "image/jpeg" && contentType != "image/png" && contentType != "image/gif" && contentType != "image/webp" && contentType != "image/bmp") {
-		if name == "" {
-			name = path.Base(q.Get("path"))
-		}
-		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
-		w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
-	}
-	http.ServeContent(w, r, path.Base(q.Get("path")), info.ModTime(), f)
+	return delivery.ObjectMetadata{Size: size, ContentType: contentType, Checksum: hex.EncodeToString(hash.Sum(nil))}, err
 }
 
 // Check proves the directory is writable with a probe file.

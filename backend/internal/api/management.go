@@ -75,17 +75,23 @@ type leaveRequest struct {
 	ExpectedVersion *int64 `json:"expected_version"`
 }
 
-// registerManagementWrites owns the write endpoints of both management scopes. A removed role keeps
-// the status it always answered with, so its body stays empty.
-func (a *API) registerManagementWrites(g *gin.RouterGroup) {
-	for _, kind := range []string{"team", "project"} {
-		prefix := "/" + kind + "s/:id"
-		g.POST(prefix+"/roles", a.respond(201, a.authorizeManagement(iam.ResourceKind(kind), iam.ManageMembers, true), a.createScopeRole))
-		g.PUT(prefix+"/members", a.respond(200, a.authorizeManagement(iam.ResourceKind(kind), iam.ManageMembers, true), a.putScopeMember))
-		g.POST(prefix+"/leave", a.respond(204, a.authorizeManagement(iam.ResourceKind(kind), "", false), a.leaveScope))
+// registerManagement keeps team and project management behind the same scope contract.
+func (a *API) registerManagement(g *gin.RouterGroup) {
+	for _, kind := range []iam.ResourceKind{iam.ResourceTeam, iam.ResourceProject} {
+		prefix := "/" + string(kind) + "s/:id"
+		read := a.requirePermission(kind, iam.ReadProject)
+		manage := a.requirePermission(kind, iam.ManageMembers)
+		g.GET(prefix+"/roles", a.respond(200, read, a.listScopeRoles))
+		g.POST(prefix+"/roles", a.respond(201, manage, a.createScopeRole))
+		g.GET(prefix+"/members", a.respond(200, read, a.listScopeMembers))
+		g.PUT(prefix+"/members", a.respond(200, manage, a.putScopeMember))
+		g.GET(prefix+"/member-profiles", a.respond(200, read, a.listMemberProfiles))
+		g.GET(prefix+"/access", a.respond(200, read, a.readScopeAccess))
+		g.POST(prefix+"/leave", a.respond(204, a.resolveScope(kind), a.leaveScope))
 	}
-	g.PATCH("/roles/:id", a.respond(200, a.authorizeManagement(iam.ResourceRole, iam.ManageMembers, true), a.editScopeRole))
-	g.DELETE("/roles/:id", a.respond(204, a.authorizeManagement(iam.ResourceRole, iam.ManageMembers, true), a.editScopeRole))
+	g.PATCH("/roles/:id", a.respond(200, a.requirePermission(iam.ResourceRole, iam.ManageMembers), a.editScopeRole))
+	g.DELETE("/roles/:id", a.respond(204, a.requirePermission(iam.ResourceRole, iam.ManageMembers), a.editScopeRole))
+	g.GET("/projects/:id/contributors", a.respond(200, a.requirePermission(iam.ResourceProject, iam.ReadProject), a.listContributors))
 }
 
 // createScopeRole stores one role of the resolved scope with the capabilities the entry published.
@@ -94,7 +100,8 @@ func (a *API) createScopeRole(c *gin.Context) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	role, err := a.ManagementCommands.CreateRole(c.Request.Context(), a.managementScope(c), a.managementCapabilities(c), iam.RoleDraft{
+	authority := authorizedScope(c)
+	role, err := a.ManagementCommands.CreateRole(c.Request.Context(), authority.Scope, authority.Capabilities, iam.RoleDraft{
 		Name:            in.Name,
 		Permissions:     in.Permissions,
 		ManagementLevel: in.ManagementLevel,
@@ -116,7 +123,8 @@ func (a *API) editScopeRole(c *gin.Context) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	role, err := a.ManagementCommands.EditRole(c.Request.Context(), serverActor(c), a.managementScope(c), a.managementCapabilities(c), iam.RoleEditCommand{
+	authority := authorizedScope(c)
+	role, err := a.ManagementCommands.EditRole(c.Request.Context(), serverActor(c), authority.Scope, authority.Capabilities, iam.RoleEditCommand{
 		ID:              requestID(c.Param("id")),
 		Name:            in.Name,
 		Permissions:     in.Permissions,
@@ -147,7 +155,8 @@ func (a *API) putScopeMember(c *gin.Context) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	member, err := a.ManagementCommands.PutMember(c.Request.Context(), serverActor(c), a.managementScope(c), a.managementCapabilities(c), iam.MemberCommand{
+	authority := authorizedScope(c)
+	member, err := a.ManagementCommands.PutMember(c.Request.Context(), serverActor(c), authority.Scope, authority.Capabilities, iam.MemberCommand{
 		UserID:          in.UserID,
 		RoleID:          in.RoleID,
 		Active:          in.Active,
@@ -170,12 +179,19 @@ func (a *API) leaveScope(c *gin.Context) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return nil, a.ManagementCommands.Leave(c.Request.Context(), serverActor(c), a.managementScope(c), expected)
+	return nil, a.ManagementCommands.Leave(c.Request.Context(), serverActor(c), authorizedScope(c).Scope, expected)
 }
 
-// managementCapabilities is the capability decision the entry already made for this request.
-func (a *API) managementCapabilities(c *gin.Context) iam.Capabilities {
-	return c.MustGet("managementCapabilities").(iam.Capabilities)
+// scopeParentIDs preserves the API's mutually exclusive team_id/project_id fields.
+func scopeParentIDs(scope iam.Scope) (*int64, *int64) {
+	switch scope.Kind {
+	case "team":
+		return &scope.ID, nil
+	case "project":
+		return nil, &scope.ID
+	default:
+		return nil, nil
+	}
 }
 
 // roleView publishes the business scope as the two optional parent columns of the existing
@@ -190,13 +206,7 @@ func roleView(value iam.Role) roleResponse {
 		ManagementLevel: value.ManagementLevel,
 		Version:         value.Version,
 	}
-	parent := value.Scope.ID
-	switch value.Scope.Kind {
-	case "team":
-		response.TeamID = &parent
-	case "project":
-		response.ProjectID = &parent
-	}
+	response.TeamID, response.ProjectID = scopeParentIDs(value.Scope)
 	return response
 }
 
@@ -209,13 +219,7 @@ func membershipView(value iam.Membership) membershipResponse {
 		Active:  value.Active,
 		Version: value.Version,
 	}
-	parent := value.Scope.ID
-	switch value.Scope.Kind {
-	case "team":
-		response.TeamID = &parent
-	case "project":
-		response.ProjectID = &parent
-	}
+	response.TeamID, response.ProjectID = scopeParentIDs(value.Scope)
 	return response
 }
 
@@ -233,25 +237,8 @@ func scopeAccessView(value iam.ScopeAccess) scopeAccessResponse {
 	return response
 }
 
-// registerManagementReads owns the read endpoints of both management scopes.
-func (a *API) registerManagementReads(g *gin.RouterGroup) {
-	for _, kind := range []string{"team", "project"} {
-		prefix := "/" + kind + "s/:id"
-		g.GET(prefix+"/roles", a.respond(200, a.authorizeManagement(iam.ResourceKind(kind), iam.ReadProject, false), a.listScopeRoles))
-		g.GET(prefix+"/members", a.respond(200, a.authorizeManagement(iam.ResourceKind(kind), iam.ReadProject, false), a.listScopeMembers))
-		g.GET(prefix+"/member-profiles", a.respond(200, a.authorizeManagement(iam.ResourceKind(kind), iam.ReadProject, false), a.listMemberProfiles))
-		g.GET(prefix+"/access", a.respond(200, a.authorizeManagement(iam.ResourceKind(kind), iam.ReadProject, true), a.readScopeAccess))
-	}
-	g.GET("/projects/:id/contributors", a.respond(200, a.authorizeManagement(iam.ResourceProject, iam.ReadProject, false), a.listContributors))
-}
-
-// managementScope is the real scope the entry resolved and authorized.
-func (a *API) managementScope(c *gin.Context) iam.Scope {
-	return c.MustGet("managementScope").(iam.Scope)
-}
-
 func (a *API) listScopeRoles(c *gin.Context) (any, error) {
-	roles, err := a.Management.Roles(c.Request.Context(), a.managementScope(c))
+	roles, err := a.Management.Roles(c.Request.Context(), authorizedScope(c).Scope)
 	if err != nil {
 		return nil, err
 	}
@@ -259,14 +246,14 @@ func (a *API) listScopeRoles(c *gin.Context) (any, error) {
 }
 
 func (a *API) listScopeMembers(c *gin.Context) (any, error) {
-	scope := a.managementScope(c)
+	scope := authorizedScope(c).Scope
 	return pageResponse(c, func(page biz.Page) (biz.PageResult[iam.Membership], error) {
 		return a.Management.Members(c.Request.Context(), scope, page)
 	}, membershipView)
 }
 
 func (a *API) listMemberProfiles(c *gin.Context) (any, error) {
-	profiles, err := a.Management.Profiles(c.Request.Context(), a.managementScope(c))
+	profiles, err := a.Management.Profiles(c.Request.Context(), authorizedScope(c).Scope)
 	if err != nil {
 		return nil, err
 	}
@@ -284,7 +271,7 @@ func (a *API) listMemberProfiles(c *gin.Context) (any, error) {
 }
 
 func (a *API) listContributors(c *gin.Context) (any, error) {
-	values, err := a.Management.Contributors(c.Request.Context(), a.managementScope(c))
+	values, err := a.Management.Contributors(c.Request.Context(), authorizedScope(c).Scope)
 	if err != nil {
 		return nil, err
 	}
@@ -305,33 +292,10 @@ func (a *API) listContributors(c *gin.Context) (any, error) {
 // readScopeAccess publishes what the entry already authorized: the capabilities it bound, and only
 // the viewer's own membership row.
 func (a *API) readScopeAccess(c *gin.Context) (any, error) {
-	capabilities := c.MustGet("managementCapabilities").(iam.Capabilities)
-	access, err := a.Management.Access(c.Request.Context(), a.managementScope(c), serverActor(c).ID, capabilities)
+	authority := authorizedScope(c)
+	access, err := a.Management.Access(c.Request.Context(), authority.Scope, serverActor(c).ID, authority.Capabilities)
 	if err != nil {
 		return nil, err
 	}
 	return scopeAccessView(access), nil
-}
-
-// authorizeManagement binds the real scope and optionally publishes the same capability decision.
-func (a *API) authorizeManagement(kind iam.ResourceKind, permission string, publish bool) authorization {
-	return func(c *gin.Context) error {
-		scope, err := a.Access.Resolve(c.Request.Context(), iam.Resource{Kind: kind, ID: requestID(c.Param("id"))})
-		if err != nil {
-			return err
-		}
-		c.Set("managementScope", scope)
-		if permission == "" {
-			return nil
-		}
-		if !publish {
-			return a.Access.Authorize(c.Request.Context(), serverActor(c), scope, permission)
-		}
-		capabilities, err := a.Access.Capability(c.Request.Context(), serverActor(c), scope, permission)
-		if err != nil {
-			return err
-		}
-		c.Set("managementCapabilities", capabilities)
-		return nil
-	}
 }

@@ -3,31 +3,27 @@ package api
 import (
 	"errors"
 	"log/slog"
-	"time"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
 
 	"poncis/backend/internal/biz"
-	"poncis/backend/internal/biz/tasks"
 )
 
-// taskResponseMeta is the shared public lifecycle projection for background tasks.
-// Concrete task responses embed it so their JSON stays flat.
-type taskResponseMeta struct {
-	ID           int64      `json:"id,string"`
-	ProjectID    int64      `json:"project_id,string"`
-	Status       string     `json:"status"`
-	RetryCount   int        `json:"retry_count"`
-	StorageBytes int64      `json:"storage_bytes"`
-	QueuedAt     time.Time  `json:"queued_at"`
-	StartedAt    *time.Time `json:"started_at"`
-	FinishedAt   *time.Time `json:"finished_at"`
+// HTTPError represents a transport concern such as request throttling.
+type HTTPError struct {
+	Status  int
+	Code    string
+	Message string
 }
 
-func publicTaskMeta(meta tasks.Metadata) taskResponseMeta {
-	return taskResponseMeta{ID: meta.ID, ProjectID: meta.ProjectID, Status: meta.Status,
-		RetryCount: meta.RetryCount, StorageBytes: meta.StorageBytes,
-		QueuedAt: meta.QueuedAt, StartedAt: meta.StartedAt, FinishedAt: meta.FinishedAt}
+func (e *HTTPError) Error() string { return e.Message }
+
+func invalid(message string) error { return &biz.Error{Code: biz.CodeInvalid, Message: message} }
+func notFound() error              { return &biz.Error{Code: biz.CodeNotFound, Message: "Not found"} }
+func forbidden() error             { return &biz.Error{Code: biz.CodeForbidden, Message: "Permission denied"} }
+func unauthorized() error {
+	return &biz.Error{Code: biz.CodeUnauthorized, Message: "Authentication required"}
 }
 
 var businessStatuses = map[biz.Code]int{
@@ -47,6 +43,28 @@ func mapItems[T, R any](values []T, view func(T) R) []R {
 		result[i] = view(value)
 	}
 	return result
+}
+
+func pageResponse[T, R any](c *gin.Context, read func(biz.Page) (biz.PageResult[T], error), view func(T) R) ([]R, error) {
+	limit, err := pageLimit(c)
+	if err != nil {
+		return nil, err
+	}
+	page := biz.Page{Limit: limit}
+	if raw := c.Query("after"); raw != "" {
+		if !validID(raw) {
+			return nil, invalid("Invalid cursor")
+		}
+		page.After = requestID(raw)
+	}
+	result, err := read(page)
+	if err != nil {
+		return nil, err
+	}
+	if result.NextCursor != 0 {
+		c.Header("X-Next-Cursor", strconv.FormatInt(result.NextCursor, 10))
+	}
+	return mapItems(result.Items, view), nil
 }
 
 func (a *API) fail(c *gin.Context, err error) {

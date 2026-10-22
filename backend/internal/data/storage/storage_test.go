@@ -9,8 +9,6 @@ import (
 	"image"
 	"image/png"
 	"io"
-	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -29,7 +27,7 @@ func TestStorageRejectsImplicitProvider(t *testing.T) {
 }
 
 func TestStorageImmutableSignedObjectContract(t *testing.T) {
-	store, err := NewStorage(Config{StorageProvider: "local", LocalStorageDir: t.TempDir(), PublicURL: "http://example.test", SessionSecret: strings.Repeat("s", 32)}, false)
+	store, err := NewStorage(Config{StorageProvider: "local", LocalStorageDir: t.TempDir(), LocalReadURL: "http://example.test/signed-object", SessionSecret: strings.Repeat("s", 32)}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,33 +53,43 @@ func TestStorageImmutableSignedObjectContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler, ok := store.(http.Handler)
+	reader, ok := store.(delivery.SignedObjectReader)
 	if !ok {
-		t.Fatal("local storage must implement the HTTP handler used by bootstrap")
-	}
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, httptest.NewRequest("GET", signed.URL, nil))
-	if response.Code != 200 || response.Body.String() != string(body) || !strings.Contains(response.Header().Get("Content-Disposition"), "attachment") {
-		t.Fatal(response.Code, response.Body.String())
+		t.Fatal("local storage must provide signed reads")
 	}
 	parsed, err := url.Parse(signed.URL)
+	if err != nil || parsed.Path != "/signed-object" {
+		t.Fatal(err)
+	}
+	object, err := reader.OpenSigned(ctx, parsed.RawQuery)
 	if err != nil {
 		t.Fatal(err)
 	}
+	read, err := io.ReadAll(object.Body)
+	object.Body.Close()
+	if err != nil || !bytes.Equal(read, body) || object.Name != "原稿.txt" || object.DownloadName != "原稿.txt" || object.ContentType != "text/plain; charset=utf-8" || object.ModifiedAt.IsZero() {
+		t.Fatal("signed object differs from stored original", object, err)
+	}
 	query := parsed.Query()
 	query.Set("path", "files/other.txt")
-	parsed.RawQuery = query.Encode()
-	response = httptest.NewRecorder()
-	handler.ServeHTTP(response, httptest.NewRequest("GET", parsed.String(), nil))
-	if response.Code != 403 {
-		t.Fatal("altered signed reference accepted", response.Code)
+	_, err = reader.OpenSigned(ctx, query.Encode())
+	var failure *biz.Error
+	if !errors.As(err, &failure) || failure.Code != biz.CodeForbidden {
+		t.Fatal("altered signed reference accepted", err)
+	}
+	query = parsed.Query()
+	query.Set("expires", "1")
+	query.Del("signature")
+	query.Set("signature", store.(*LocalStore).signature(query))
+	_, err = reader.OpenSigned(ctx, query.Encode())
+	if !errors.As(err, &failure) || failure.Code != biz.CodeForbidden {
+		t.Fatal("expired signed reference accepted", err)
 	}
 	bad := meta
 	bad.Checksum = "wrong"
 	badRef := ref
 	badRef.Path = "failed.txt"
 	_, err = store.Put(ctx, badRef, bytes.NewReader(body), bad)
-	var failure *biz.Error
 	if !errors.As(err, &failure) || failure.Code != biz.CodeConflict {
 		t.Fatal("integrity error protocol changed", err)
 	}
@@ -96,7 +104,7 @@ func TestStorageImmutableSignedObjectContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	read, err := io.ReadAll(original)
+	read, err = io.ReadAll(original)
 	original.Close()
 	if err != nil || !bytes.Equal(read, body) {
 		t.Fatal(err)
@@ -115,12 +123,21 @@ func TestStorageImmutableSignedObjectContract(t *testing.T) {
 func TestStorageConfigurationOwnsLocation(t *testing.T) {
 	ctx := context.Background()
 	ref := delivery.ObjectRef{Path: "files/same-path.txt"}
+	t.Run("local endpoint", func(t *testing.T) {
+		cfg := Config{LocalStorageDir: t.TempDir(), SessionSecret: strings.Repeat("s", 32)}
+		for _, endpoint := range []string{"", "/read", "ftp://example.test/read", "http://user@example.test/read", "http://example.test/read?path=untrusted", "http://example.test/read?", "http://example.test/read#fragment"} {
+			cfg.LocalReadURL = endpoint
+			if _, err := NewLocal(cfg); err == nil {
+				t.Fatal("unsafe local read endpoint accepted", endpoint)
+			}
+		}
+	})
 	t.Run("local roots", func(t *testing.T) {
 		var stores [2]delivery.ObjectStore
 		for i, contents := range []string{"development contents", "production contents"} {
 			var err error
 			stores[i], err = NewStorage(Config{
-				StorageProvider: "local", LocalStorageDir: t.TempDir(), PublicURL: "http://example.test", SessionSecret: strings.Repeat("s", 32),
+				StorageProvider: "local", LocalStorageDir: t.TempDir(), LocalReadURL: "http://example.test/signed-object", SessionSecret: strings.Repeat("s", 32),
 				// An unused OSS setting must not create an additional adapter.
 				OSSEndpoint: "invalid-unused-endpoint",
 			}, false)
@@ -159,8 +176,8 @@ func TestStorageConfigurationOwnsLocation(t *testing.T) {
 			if _, ok := store.(*OSSStore); !ok {
 				t.Fatal("OSS configuration did not select the OSS adapter")
 			}
-			if _, ok := store.(http.Handler); ok {
-				t.Fatal("OSS configuration unexpectedly exposed local HTTP storage")
+			if _, ok := store.(delivery.SignedObjectReader); ok {
+				t.Fatal("OSS configuration unexpectedly exposed local signed reads")
 			}
 			signed, err := store.SignRead(ctx, ref, delivery.ReadOptions{TTL: time.Minute})
 			if err != nil {
@@ -175,7 +192,7 @@ func TestStorageConfigurationOwnsLocation(t *testing.T) {
 }
 
 func TestLocalCoverPreservesTheCompleteOriginalImage(t *testing.T) {
-	store, err := NewLocal(Config{LocalStorageDir: t.TempDir(), PublicURL: "http://example.test", SessionSecret: strings.Repeat("s", 32)})
+	store, err := NewLocal(Config{LocalStorageDir: t.TempDir(), LocalReadURL: "http://example.test/signed-object", SessionSecret: strings.Repeat("s", 32)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,10 +210,18 @@ func TestLocalCoverPreservesTheCompleteOriginalImage(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		response := httptest.NewRecorder()
-		store.ServeHTTP(response, httptest.NewRequest(http.MethodGet, signed.URL, nil))
-		if response.Code != http.StatusOK || !bytes.Equal(response.Body.Bytes(), body.Bytes()) || response.Header().Get("Content-Type") != "image/png" || response.Header().Get("Content-Disposition") != "" {
-			t.Fatalf("cover=%v changed the local original: status=%d", cover, response.Code)
+		parsed, err := url.Parse(signed.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		object, err := store.OpenSigned(context.Background(), parsed.RawQuery)
+		if err != nil {
+			t.Fatal(err)
+		}
+		contents, err := io.ReadAll(object.Body)
+		object.Body.Close()
+		if err != nil || !bytes.Equal(contents, body.Bytes()) || object.ContentType != "image/png" {
+			t.Fatalf("cover=%v changed the local original: %v", cover, err)
 		}
 	}
 }
