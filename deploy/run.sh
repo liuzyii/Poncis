@@ -204,14 +204,19 @@ journal_container_configured(){
  [[ "$(docker inspect --format '{{.HostConfig.LogConfig.Type}}|{{index .HostConfig.LogConfig.Config "tag"}}' "$1")" == 'journald|{{.Name}}' ]]
 }
 start_database(){
- local attempt expected_command
- expected_command="[\"postgres\",\"-c\",\"max_connections=$PG_MAX_CONNECTIONS\"]"
+ local attempt limit swap expected_command
+ limit="$(memory_mb_bytes "$PG_MEMORY_LIMIT")";swap="$(memory_mb_bytes "$PG_MEMORY_SWAP_LIMIT")"
+ expected_command="[\"postgres\",\"-c\",\"max_connections=$PG_MAX_CONNECTIONS\",\"-c\",\"shared_buffers=16MB\"]"
  if docker container inspect "$db_container" >/dev/null 2>&1;then
   check_container
   if [[ "$(docker inspect --format '{{range (index .HostConfig.PortBindings "5432/tcp")}}{{.HostIp}}:{{.HostPort}}{{end}}' "$db_container")" != "127.0.0.1:$DB_PORT" ]];then
    echo 'DB_PORT 与已有 WSL 数据库不符，请填写匹配的 dev.env；已有库未修改。' >&2;return 1
   fi
   if [[ "$(docker inspect --format '{{json .Config.Cmd}}' "$db_container")" != "$expected_command" ||
+        "$(docker inspect --format '{{.HostConfig.Memory}}' "$db_container")" != "$limit" ||
+        "$(docker inspect --format '{{.HostConfig.MemorySwap}}' "$db_container")" != "$swap" ||
+        "$(docker inspect --format '{{.HostConfig.NanoCpus}}' "$db_container")" != 400000000 ||
+        "$(docker inspect --format '{{.HostConfig.ShmSize}}' "$db_container")" != 33554432 ||
         "$(docker inspect --format '{{.Config.Image}}' "$db_container")" != "${POSTGRES_IMAGE-pgvector/pgvector:pg16}" ]] || ! journal_container_configured "$db_container";then
    if owned_process server || owned_process worker;then echo '数据库配置已变化，请使用 dev restart；当前实例未修改。' >&2;return 1;fi
    [[ "$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Name}}{{end}}{{end}}' "$db_container")" == "$db_volume" ]] || {
@@ -236,10 +241,11 @@ start_database(){
    "$DB_NAME" "$PG_ADMIN_PASSWORD" "$DB_USER" "$DB_PASSWORD" "$DB_INIT_USER" "$DB_INIT_PASSWORD" > "$pg_env"
   docker run --detach --name "$db_container" --label poncis.mode=wsl-development --restart unless-stopped \
    --log-driver journald --log-opt 'tag={{.Name}}' \
+   --memory "$limit" --memory-swap "$swap" --cpus 0.40 --shm-size 32m \
    --env-file "$pg_env" -v "$db_volume:/var/lib/postgresql/data" \
    -v "$deploy_dir/postgres-bootstrap.sh:/docker-entrypoint-initdb.d/001-bootstrap.sh:ro" \
    -p "127.0.0.1:$DB_PORT:5432" "${POSTGRES_IMAGE-pgvector/pgvector:pg16}" \
-   postgres -c "max_connections=$PG_MAX_CONNECTIONS" >/dev/null || result=$?
+   postgres -c "max_connections=$PG_MAX_CONNECTIONS" -c shared_buffers=16MB >/dev/null || result=$?
   rm -f -- "$pg_env";[[ "$result" == 0 ]] || return "$result"
  fi
  for ((attempt=0;attempt<60;attempt++));do

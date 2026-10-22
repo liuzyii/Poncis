@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   FileImage,
@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { api, ApiError } from "../lib/api";
 import { assetCacheTime, useAssetURL } from "../lib/asset-url";
+import { useNearViewport } from "../lib/near-viewport";
 import type { PageDetail, Page } from "../lib/types";
 import { Button } from "./ui";
 import { DraftIndicator } from "./draft-indicator";
@@ -25,19 +26,10 @@ export function FilePreview({
   onManage?: () => void;
   unsaved?: boolean;
 }) {
+  const [ref, visible] = useNearViewport<HTMLDivElement>();
   const name = file.display_name,
     client = useQueryClient(),
-    ref = useRef<HTMLDivElement>(null),
-    [visible, setVisible] = useState(false),
     [failed, setFailed] = useState(false);
-  useEffect(() => {
-    const observer = new IntersectionObserver(
-      ([entry]) => setVisible(entry.isIntersecting),
-      { rootMargin: "240px" },
-    );
-    if (ref.current) observer.observe(ref.current);
-    return () => observer.disconnect();
-  }, []);
   const detail = useQuery({
     queryKey: ["page", file.id],
     queryFn: ({ signal }) => api<PageDetail>(`/pages/${file.id}`, { signal }),

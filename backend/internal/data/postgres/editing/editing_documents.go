@@ -13,12 +13,12 @@ import (
 	"poncis/backend/internal/data/postgres/ent/asset"
 	"poncis/backend/internal/data/postgres/ent/comment"
 	"poncis/backend/internal/data/postgres/ent/commentdetail"
-	"poncis/backend/internal/data/postgres/ent/currentproof"
-	"poncis/backend/internal/data/postgres/ent/currenttranslation"
 	"poncis/backend/internal/data/postgres/ent/page"
 	entproject "poncis/backend/internal/data/postgres/ent/project"
+	"poncis/backend/internal/data/postgres/ent/proof"
 	"poncis/backend/internal/data/postgres/ent/source"
 	"poncis/backend/internal/data/postgres/ent/sourcedetail"
+	"poncis/backend/internal/data/postgres/ent/translation"
 )
 
 // PageValue projects the business fields of one page; the page owns only its image and label.
@@ -135,30 +135,28 @@ func (r *EditingRepository) Comment(ctx context.Context, id int64) (editing.Comm
 func (r *EditingRepository) Progress(ctx context.Context, in editing.ProgressQuery) (editing.Progress, error) {
 	detailTable := entsql.Table(sourcedetail.Table).As("sd")
 	detailTable.SetDialect(dialect.Postgres)
-	pageTable := entsql.Table(page.Table).As("p")
-	pageTable.SetDialect(dialect.Postgres)
-	translationTable := entsql.Table(currenttranslation.Table)
-	proofTable := entsql.Table(currentproof.Table)
-	translated := postgres.EntSelect(currenttranslation.Table, translationTable.C(currenttranslation.FieldID))
+	translationTable := entsql.Table(translation.Table)
+	proofTable := entsql.Table(proof.Table)
+	// The source/recent indexes answer each lookup directly. Test the newest text
+	// after LIMIT: saving an empty text must clear an earlier nonempty value.
+	translated := postgres.EntSelect(translation.Table, translation.FieldContent)
 	translated.Where(entsql.ColumnsEQ(
-		translationTable.C(currenttranslation.FieldSourceID), detailTable.C(sourcedetail.FieldID)))
-	translated.Where(entsql.NEQ(translationTable.C(currenttranslation.FieldContent), ""))
-	proofread := postgres.EntSelect(currentproof.Table, proofTable.C(currentproof.FieldID))
+		translationTable.C(translation.FieldSourceID), detailTable.C(sourcedetail.FieldID)))
+	translated.OrderBy(entsql.Desc(translationTable.C(translation.FieldID))).Limit(1)
+	proofread := postgres.EntSelect(proof.Table, proof.FieldContent)
 	proofread.Where(entsql.ColumnsEQ(
-		proofTable.C(currentproof.FieldSourceID), detailTable.C(sourcedetail.FieldID)))
-	proofread.Where(entsql.NEQ(proofTable.C(currentproof.FieldContent), ""))
+		proofTable.C(proof.FieldSourceID), detailTable.C(sourcedetail.FieldID)))
+	proofread.OrderBy(entsql.Desc(proofTable.C(proof.FieldID))).Limit(1)
 	query := entsql.Dialect(dialect.Postgres).Select()
 	query.From(detailTable)
-	query.Join(pageTable).OnP(entsql.ColumnsEQ(
-		pageTable.C(page.FieldID), detailTable.C(sourcedetail.FieldPageID)))
-	query.Where(entsql.EQ(pageTable.C(page.FieldProjectID), in.ProjectID))
+	query.Where(entsql.EQ(detailTable.C(sourcedetail.FieldProjectID), in.ProjectID))
 	query.Where(entsql.EQ(detailTable.C(sourcedetail.FieldRequirement), "required"))
 	if in.PageID != nil {
-		query.Where(entsql.EQ(pageTable.C(page.FieldID), *in.PageID))
+		query.Where(entsql.EQ(detailTable.C(sourcedetail.FieldPageID), *in.PageID))
 	}
 	query.AppendSelectExprAs(postgres.Call(postgres.Count), "required_count")
-	query.AppendSelectExprAs(postgres.Filter(postgres.Call(postgres.Count), entsql.Exists(translated)), "translated_count")
-	query.AppendSelectExprAs(postgres.Filter(postgres.Call(postgres.Count), entsql.Exists(proofread)), "proofread_count")
+	query.AppendSelectExprAs(postgres.Filter(postgres.Call(postgres.Count), postgres.Compare(postgres.Scalar(translated), entsql.OpNEQ, "")), "translated_count")
+	query.AppendSelectExprAs(postgres.Filter(postgres.Call(postgres.Count), postgres.Compare(postgres.Scalar(proofread), entsql.OpNEQ, "")), "proofread_count")
 	row, err := postgres.EntOne[editing.Progress](ctx, r.db, query)
 	if err != nil {
 		return editing.Progress{}, postgres.StorageError(err)

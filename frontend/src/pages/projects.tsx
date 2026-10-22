@@ -61,6 +61,7 @@ import {
 import { TaskScopeLink } from "../components/task-navigation";
 import { language } from "../lib/language";
 import { useDirectoryView } from "../lib/directory-view";
+import { useNearViewport } from "../lib/near-viewport";
 import "./projects.css";
 
 type UploadIssue = { file: File; message: string; pageId?: string; retryable: boolean; orderKey: number };
@@ -103,9 +104,10 @@ export function ProjectsPage({projectSetId,embedded=false}:{projectSetId:string;
   </div>;
 }
 function ProjectRow({project}:{project:Project}) {
-    const progress=useQuery({queryKey:["progress",project.id],queryFn:()=>api<Progress>(`/projects/${project.id}/progress`),enabled:!!project.id});
+  const [ref, visible] = useNearViewport<HTMLAnchorElement>();
+  const progress=useQuery({queryKey:["progress",project.id],queryFn:({signal})=>api<Progress>(`/projects/${project.id}/progress`,{signal}),enabled:visible&&!!project.id});
   const p=progress.data;
-  return <Link to="/projects/$projectId" params={{projectId:project.id}} className="chapter-row">
+  return <Link ref={ref} to="/projects/$projectId" params={{projectId:project.id}} className="chapter-row">
     <BookOpen size={18}/>
     <span className="chapter-row-name">{project.name}</span>
     {p&&<span className="chapter-row-progress">翻译 {p.translated_count}/{p.required_count}<span>校对 {p.proofread_count}/{p.required_count}</span></span>}
@@ -261,9 +263,10 @@ export function ProjectPage() {
   });
   const progress = useQuery({
     queryKey: ["progress", projectId],
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       api<Progress>(
         `/projects/${projectId}/progress`,
+        { signal },
       ),
     enabled: !!detail,
   });
@@ -539,14 +542,15 @@ function FileListRow({ file, number, onOpen, onManage, unsaved }: {
   onManage?: () => void;
   unsaved?: boolean;
 }) {
+  const [ref, visible] = useNearViewport<HTMLDivElement>();
   const progress = useQuery({
     queryKey: ["progress", file.project_id, file.id],
     queryFn: ({ signal }) => api<Progress>(`/projects/${file.project_id}/progress?scope_page_id=${file.id}`, { signal }),
-    enabled: true,
+    enabled: visible,
   });
   const value = progress.data,
     unread = progress.isError ? "未能读取" : "—";
-  return <div className="file-table-row" role="row">
+  return <div ref={ref} className="file-table-row" role="row">
     <span className="file-page-number" role="cell">{String(number).padStart(2, "0")}</span>
     <span className="file-name-cell" role="cell"><button className="file-name" onClick={onOpen}>{file.display_name}</button></span>
     <span className="file-progress file-progress-translation" role="cell">
