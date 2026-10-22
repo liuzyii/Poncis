@@ -28,11 +28,19 @@ const termExtractionPrompt = `# 任务
 5. 若新术语无可用译名，依据语义、作品背景和语言风格，给出译文。
 6. 从原文语义出发，与 existing.terms 和 context_terms 中既有术语接近的，全部排除，包括别名、简称、敬称、写法变体等。
 7. tip 用目标语言写一句身份、关系、定义等简洁说明信息；说明信息只能从给出的漫画内容总结。
-8. type 使用：1 人物、2 地点、3 时间、4 物品、5 技能、6 事件、999 其他或不确定。`
+8. type 使用：1 人物、2 地点、3 时间、4 物品、5 技能、6 事件、999 其他或不确定。
+
+# 输出
+
+只返回符合指定 JSON Schema 的 JSON 对象，不得做任何额外的说明或代码围栏。
+
+# 输出示例
+
+{"terms":[{"raw":"東京","translation":"东京","tip":"地名","type":2}]}`
 
 // ExtractTerms sends the complete saved chapter and glossary for one extraction and deduplication pass.
 func (c *OpenAIClient) ExtractTerms(ctx context.Context, in automation.TermExtractionInput) ([]automation.ProposedTerm, automation.ModelMetadata, error) {
-	meta := automation.ModelMetadata{Model: c.Model, PromptVersion: "term-extraction-v12"}
+	meta := automation.ModelMetadata{Model: c.Model, PromptVersion: "term-extraction-v13"}
 	// Keep workflow identities out of the model reference; only text and glossary facts are needed.
 	type pair struct {
 		Raw         string `json:"raw"`

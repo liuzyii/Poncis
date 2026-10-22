@@ -66,7 +66,7 @@ func validateResult(input Input, result ModelResult) error {
 func (input PageAnalysisInput) ValidateResult(result ModelResult) error {
 	return (ValidationRules[[]Item]{ResultLimit[Item](MaxModelItems), itemKeys{},
 		sourceReferences{sources: input.Sources, allowNew: true, requireAll: true},
-		originalText{}, readingOrder{sources: input.Sources}, sourcePositions{sources: input.Sources},
+		originalText{sources: input.Sources}, readingOrder{sources: input.Sources}, sourcePositions{sources: input.Sources},
 	}).Validate(result.Items)
 }
 
@@ -127,11 +127,23 @@ func validateBody(strategy string, item Item, text, field string) error {
 	return nil
 }
 
-type originalText struct{}
+type originalText struct{ sources []ProviderSource }
 
-func (originalText) Validate(items []Item) error {
+func (rule originalText) Validate(items []Item) error {
+	captured := make(map[int64]string, len(rule.sources))
+	for _, source := range rule.sources {
+		captured[source.ID] = source.Content
+	}
 	for _, item := range items {
-		if err := validateBody("original_text", item, deref(item.Content), "original text"); err != nil {
+		text := deref(item.Content)
+		blankAllowed := item.SourceID != nil && strings.TrimSpace(captured[*item.SourceID]) == ""
+		if strings.TrimSpace(text) == "" && blankAllowed {
+			if item.Translation != "" {
+				return invalidItem("original_text", item, "Original extraction cannot return translations")
+			}
+			continue
+		}
+		if err := validateBody("original_text", item, text, "original text"); err != nil {
 			return err
 		}
 		if item.Translation != "" {

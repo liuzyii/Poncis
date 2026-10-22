@@ -64,7 +64,7 @@ func TestTextCheckProviderContract(t *testing.T) {
 			if !tc.bad && tc.name == "valid" && (len(out) != 1 || out[0].SourceID != 9007199254740993) {
 				t.Fatal("ID changed", out)
 			}
-			if meta.RequestID != "check-contract" || meta.PromptVersion != "text-check-v8" {
+			if meta.RequestID != "check-contract" || meta.PromptVersion != "text-check-v9" {
 				t.Fatal("metadata lost")
 			}
 		})

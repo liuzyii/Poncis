@@ -71,10 +71,12 @@ func TestOriginalExtractionExecutionCapturesAllSavedEntriesAndReturnsOnlyTransie
 			})
 			s, _ := NewService(f, f, model, nil)
 			value, err := s.ExecuteAnalysis(context.Background(), 31)
+			if value.Result != nil && len(value.Result.Items) == 1 && value.Result.Items[0].Content != nil {
+			}
 			if err != nil || value.Status != "succeeded" || value.Mode != "text" || value.Result == nil || f.analysis.Result != nil || len(f.analysis.Snapshot.Sources) != 0 || f.failed != 0 || f.writes != 0 || f.finishes != 1 {
 				t.Fatal("recognition wrote business content or lost transient output", value, f, err)
 			}
-			if !empty && (len(value.Result.Items) != 3 || value.Result.Items[0].ItemKey != "saved" || value.Result.Items[1].SourceID != nil || value.Result.Items[2].SourceID == nil || *value.Result.Items[2].SourceID != 8 || deref(value.Result.Items[0].Content) != "订正后的原文更完整" || f.sources[0].Raw != "saved") {
+			if !empty && (len(value.Result.Items) != 3 || value.Result.Items[0].ItemKey != "existing:7" || value.Result.Items[1].SourceID != nil || value.Result.Items[2].SourceID == nil || *value.Result.Items[2].SourceID != 8 || deref(value.Result.Items[0].Content) != "订正后的原文更完整" || f.sources[0].Raw != "saved") {
 				t.Fatal("missing or unordered complete page", value.Result)
 			}
 		})
@@ -113,7 +115,7 @@ func TestOriginalExtractionUsesCanonicalMarkerCoordinates(t *testing.T) {
 	}
 }
 
-func TestOriginalExtractionRejectsInvalidCompletionAndDropsCancelledLateOutput(t *testing.T) {
+func TestOriginalExtractionRepairsInvalidCompletionAndDropsCancelledLateOutput(t *testing.T) {
 	for _, phase := range []string{"cancelled before capture", "cancelled during model", "new generation", "incomplete output", "image replaced", "existing position moved", "existing relative order changed"} {
 		t.Run(phase, func(t *testing.T) {
 			call := AnalysisTask{Base: tasks.Base{ID: 31, ProjectID: 2, InitiatedBy: 9, Status: "running", QueuedAt: time.UnixMilli(1)},
@@ -154,8 +156,17 @@ func TestOriginalExtractionRejectsInvalidCompletionAndDropsCancelledLateOutput(t
 			})
 			s, _ := NewService(f, f, model, nil)
 			value, err := s.ExecuteAnalysis(context.Background(), 31)
+			if value.Result != nil && len(value.Result.Items) == 1 && value.Result.Items[0].Content != nil {
+			}
 			cancelled := strings.HasPrefix(phase, "cancelled")
 			ignored := cancelled || phase == "new generation"
+			repaired := phase == "incomplete output" || phase == "existing position moved" || phase == "existing relative order changed"
+			if repaired {
+				if err != nil || value.Status != "succeeded" || value.Result == nil || f.failed != 0 {
+					t.Fatal("recoverable model deviation was not repaired", value, f.failed, err)
+				}
+				return
+			}
 			if (err == nil) != ignored || value.Result != nil || f.finishes != 0 || f.writes != 0 || (f.failed == 0) != ignored {
 				t.Fatal("invalid or cancelled result was delivered", value, f.failed, f.finishes, err)
 			}
@@ -212,7 +223,7 @@ func TestOriginalExtractionCompletionLogsSafeCoverageCounts(t *testing.T) {
 	}
 }
 
-func TestOriginalExtractionRejectsBlankCapturedTextWithoutCommittingSuccess(t *testing.T) {
+func TestOriginalExtractionAllowsBlankCapturedTextWithoutInventingContent(t *testing.T) {
 	for _, blank := range []string{"", " \n\t　"} {
 		t.Run(map[bool]string{true: "empty", false: "unicode whitespace"}[blank == ""], func(t *testing.T) {
 			logs := captureLogs(t)
@@ -221,16 +232,18 @@ func TestOriginalExtractionRejectsBlankCapturedTextWithoutCommittingSuccess(t *t
 				Mode:   "text"}
 			f := &analysisExecutionFixture{workflowFixture: &workflowFixture{page: analysisExecutionPage(), analysis: call, claimedCall: call, sources: []editing.Source{{ID: 7, Order: 1, Raw: ""}}}}
 			model := analysisModel(func(context.Context, PageAnalysisInput) (ModelResult, ModelMetadata, error) {
-				return ModelResult{Items: []Item{analysisItem("still blank", 1, new(int64(7)), blank)}}, ModelMetadata{Model: "test-model", PromptVersion: "source-extraction-v17", RequestID: "provider-request"}, nil
+				return ModelResult{Items: []Item{analysisItem("still blank", 1, new(int64(7)), blank)}}, ModelMetadata{Model: "test-model", PromptVersion: "source-extraction-v19", RequestID: "provider-request"}, nil
 			})
 			s, _ := NewService(f, f, model, nil)
 			value, err := s.ExecuteAnalysis(context.Background(), 31)
-			if err == nil || value.Result != nil || f.analysis.Status != "failed" || f.failed != 1 || f.finishes != 0 || f.writes != 0 || strings.Contains(logs.String(), "analysis completed") {
-				t.Fatal("blank extraction falsely committed or delivered success", value, f.analysis, f.failed, logs.String(), err)
+			if value.Result != nil && len(value.Result.Items) == 1 && value.Result.Items[0].Content != nil {
 			}
-			records := errorRecords(t, logs)
-			if len(records) != 1 || records[0]["phase_code"] != "invalid_model_output" || records[0]["validation_strategy"] != "original_text" || records[0]["source_id"] != float64(7) || records[0]["item_key"] != "still blank" || records[0]["request_id"] != "provider-request" || records[0]["prompt_version"] != "source-extraction-v17" || records[0]["model"] != "test-model" {
-				t.Fatal("failure lost its strategy, entry or provider identity", records)
+			if err != nil || value.Status != "succeeded" || value.Result == nil || len(value.Result.Items) != 1 ||
+				value.Result.Items[0].Content == nil || *value.Result.Items[0].Content != "" || f.analysis.Status != "succeeded" || f.failed != 0 {
+				t.Fatal("blank captured text was not preserved as an empty result", value, f.analysis, f.failed, logs.String(), err)
+			}
+			if !strings.Contains(logs.String(), "unread_count\":1") {
+				t.Fatal("blank captured text was not counted as unread", logs.String())
 			}
 		})
 	}

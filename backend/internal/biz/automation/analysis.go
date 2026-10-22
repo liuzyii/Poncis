@@ -169,7 +169,7 @@ func (e analysisExecution) Infer(ctx context.Context, call AnalysisTask) (pageAn
 		}
 		return pageAnswer{}, &phaseFailure{phase: phase, cause: err, metadata: &metadata}
 	}
-	result, err := prepareAnalysisResult(call, raw)
+	result, err := prepareRepairedAnalysisResult(call, raw)
 	if err != nil {
 		return pageAnswer{}, &phaseFailure{phase: "invalid_model_output", cause: err, metadata: &metadata}
 	}
@@ -266,11 +266,33 @@ func checkAnalysisPage(ctx context.Context, w Writer, call AnalysisTask) error {
 
 // prepareAnalysisResult preserves the complete recognized page, including every saved identity and
 // newly discovered original. Saved positions and relative order stay fixed; new originals may fit between them.
+func prepareRepairedAnalysisResult(call AnalysisTask, raw ModelResult) (ModelResult, error) {
+	repaired := repairAnalysisResult(call.Snapshot.Sources, raw)
+	stats := describeAnalysisRepairs(call.Snapshot.Sources, raw, repaired)
+	if stats.Any() {
+		slog.Info("analysis repair", "task_id", call.ID, "project_id", call.ProjectID, "page_id", call.PageID,
+			"omitted", stats.Omitted, "reordered", stats.Reordered, "blank_filled", stats.BlankFilled,
+			"position_fixed", stats.PositionFixed, "new_dropped", stats.NewDropped,
+			"unknown_dropped", stats.UnknownDropped, "duplicate_dropped", stats.DuplicateDropped)
+	}
+	return prepareAnalysisResult(call, repaired)
+}
+
 func prepareAnalysisResult(call AnalysisTask, raw ModelResult) (ModelResult, error) {
 	if err := (PageAnalysisInput{Sources: providerSources(call.Snapshot.Sources)}).ValidateResult(raw); err != nil {
 		return ModelResult{}, err
 	}
 	result := ModelResult{Items: append([]Item{}, raw.Items...)}
+	inputByID := make(map[int64]string, len(call.Snapshot.Sources))
+	for _, source := range call.Snapshot.Sources {
+		inputByID[source.ID] = source.Raw
+	}
+	for i := range result.Items {
+		if result.Items[i].SourceID != nil && strings.TrimSpace(inputByID[*result.Items[i].SourceID]) == "" && (result.Items[i].Content == nil || strings.TrimSpace(*result.Items[i].Content) == "") {
+			empty := ""
+			result.Items[i].Content = &empty
+		}
+	}
 	for i := range result.Items {
 		result.Items[i].X = editing.RoundSourceCoordinatePointer(result.Items[i].X)
 		result.Items[i].Y = editing.RoundSourceCoordinatePointer(result.Items[i].Y)

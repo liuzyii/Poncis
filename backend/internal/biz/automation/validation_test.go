@@ -80,7 +80,7 @@ func TestOriginalExtractionRetainsSavedSourcesAndAddsNewOriginalsInReadingOrder(
 }
 
 func TestOriginalExtractionRejectsIncompleteIdentitiesOrderAndGeometry(t *testing.T) {
-	snapshot := AnalysisSnapshot{Sources: []editing.Source{{ID: 7}}}
+	snapshot := AnalysisSnapshot{Sources: []editing.Source{{ID: 7, Raw: "saved"}}}
 	valid := analysisItem("saved", 1, new(int64(7)), "原文")
 	for _, tc := range []struct {
 		name   string
