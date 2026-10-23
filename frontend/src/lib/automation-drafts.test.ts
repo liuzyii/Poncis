@@ -2,8 +2,8 @@ import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, expect, it, vi } from "vitest";
 import { projectPageSources } from "./page-drafts";
 import { receiveAutomationResult } from "./automation-drafts";
-import { draftKey, sourceDraftKey, useWorkspace } from "./store";
-import type { AnalysisTask, PageDetail, Source, Translation } from "./types";
+import { draftKey, proofDraftKey, sourceDraftKey, useWorkspace } from "./store";
+import type { AnalysisTask, ModelItem, PageDetail, Source, Translation } from "./types";
 
 const page = {
   id: "page",
@@ -242,6 +242,65 @@ it("inserts missing originals between stable ids and marks shifted source orders
   expect(drafts[sourceDraftKey("3", "actor")]).toMatchObject({ content: "已有3", sourceChanges: { order: 5 } });
   expect(query.getQueryData<PageDetail>(["page", "page"])!.sources[1].translation?.id).toBe("t2");
 });
+it("fills twenty-four legacy originals and inserts multiple bubbles without moving their translations, proofs or markers to new ids", async () => {
+  const originals: Source[] = Array.from({ length: 24 }, (_, index) => {
+    const id = `legacy-${240 - index * 7}`;
+    return {
+      ...source(id), order: index + 1, x: (index + 1) / 100, y: (index + 25) / 100,
+      position_type: index % 2 ? "outside" : "inside",
+      translation: { id: `translation-${id}`, source_id: id, content: `译文${id}`, created_by: "translator", creator_name: "译者", created_at: null },
+      proof: { id: `proof-${id}`, source_id: id, content: `校对${id}`, created_by: "proofreader", creator_name: "校对者", created_at: null },
+    };
+  });
+  const baseline = structuredClone(originals), query = client(originals), result = task(originals);
+  const oldIds = originals.map(value => value.id);
+  const expectedKeys = [
+    "head-a", "head-b", ...oldIds.slice(0, 4), "after-four",
+    ...oldIds.slice(4, 11), "middle-a", "middle-b", ...oldIds.slice(11, 19),
+    "after-nineteen", ...oldIds.slice(19),
+  ];
+  const savedItems = new Map(result.result!.items.map(item => [item.source_id!, item]));
+  result.result!.items = expectedKeys.map((key, index): ModelItem => {
+    const saved = savedItems.get(key);
+    return saved
+      ? { ...saved, order: index + 1, x: 0.98, y: 0.99, position_type: "outside", translation: "不能覆盖已有译文" }
+      : { item_key: key, order: index + 1, content: `新增${key}`, x: 0.6, y: 0.7, position_type: "inside", translation: "" };
+  }).reverse();
+
+  expect(await receiveAutomationResult(query, "analysis", result, actor())).toBe(30);
+  const drafts = useWorkspace.getState().drafts;
+  const visible = projectPageSources(originals, drafts, "actor", "page");
+  const expectedIds = expectedKeys.map(key => savedItems.has(key) ? key : `new:task:${result.queued_at}:${key}`);
+  expect(visible.map(value => value.id)).toEqual(expectedIds);
+  expect(visible.map(value => value.order)).toEqual(Array.from({ length: 30 }, (_, index) => index + 1));
+  expect(new Set(visible.map(value => value.id)).size).toBe(30);
+  expect(Object.keys(drafts)).toHaveLength(30);
+  for (const original of baseline) {
+    const order = expectedIds.indexOf(original.id) + 1;
+    expect(visible.find(value => value.id === original.id)).toEqual({
+      ...original, raw: `提取${original.id}`, order,
+    });
+    expect(drafts[sourceDraftKey(original.id, "actor")]).toEqual({
+      content: `提取${original.id}`, sourceChanges: { order },
+    });
+    expect(drafts[draftKey(original.id, "actor")]).toBeUndefined();
+    expect(drafts[proofDraftKey(original.id, "actor")]).toBeUndefined();
+  }
+  for (const key of expectedKeys.filter(key => !savedItems.has(key))) {
+    const id = `new:task:${result.queued_at}:${key}`, order = expectedIds.indexOf(id) + 1;
+    expect(drafts[sourceDraftKey(id, "actor")]).toEqual({
+      content: `新增${key}`,
+      newSource: { id, page_id: "page", raw: "", x: null, y: null, position_type: null, order },
+      sourceChanges: { x: 0.6, y: 0.7, position_type: "inside" },
+    });
+    expect(visible.find(value => value.id === id)).toEqual({
+      id, page_id: "page", raw: `新增${key}`, x: 0.6, y: 0.7, position_type: "inside", order,
+    });
+  }
+  expect(originals).toEqual(baseline);
+  expect(query.getQueryData<PageDetail>(["page", "page"])?.sources).toEqual(baseline);
+});
+
 it("rejects an incomplete ordinal range instead of leaving holes in an automation draft", async () => {
   const originals = [source("1"), source("2")], query = client(originals), result = task(originals);
   result.result!.items[1].order = 3;

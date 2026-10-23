@@ -38,6 +38,6 @@ type Repository interface {
 	Within(context.Context, func(Writer) error) error
 	ClaimTask(context.Context, int64) (PrefillTask, bool, error)
 	ClaimAnalysis(context.Context, int64) (AnalysisTask, bool, error)
-	FailTask(context.Context, int64) (bool, error)
-	FailAnalysis(context.Context, int64) (bool, error)
+	FailTask(context.Context, tasks.Metadata) (bool, error)
+	FailAnalysis(context.Context, tasks.Metadata) (bool, error)
 }

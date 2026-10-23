@@ -7,8 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strings"
+	"syscall"
 
 	"poncis/backend/internal/biz/automation"
 )
@@ -57,14 +59,22 @@ func (c *OpenAIClient) completion(ctx context.Context, spec completionSpec, cont
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Key)
 	req.Header.Set("Content-Type", "application/json")
+	meta.Attempts = 1
 	response, err := c.HTTP.Do(req)
 	if err != nil {
-		return "", meta, fmt.Errorf("model transport failed: %w", err)
+		return "", meta, classifyTransportFailure(ctx, "model transport failed", err)
 	}
 	defer response.Body.Close()
 	meta.RequestID = response.Header.Get("X-Request-Id")
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return "", meta, fmt.Errorf("model returned HTTP %d", response.StatusCode)
+		cause := fmt.Errorf("model returned HTTP %d", response.StatusCode)
+		switch response.StatusCode {
+		case http.StatusRequestTimeout, http.StatusTooManyRequests, http.StatusInternalServerError,
+			http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+			return "", meta, &automation.RetryableModelError{Cause: cause}
+		default:
+			return "", meta, cause
+		}
 	}
 	var envelope struct {
 		Status string `json:"status"`
@@ -74,18 +84,34 @@ func (c *OpenAIClient) completion(ctx context.Context, spec completionSpec, cont
 			Role    string          `json:"role"`
 			Content json.RawMessage `json:"content"`
 		} `json:"output"`
-		Usage json.RawMessage `json:"usage"`
+		Usage             json.RawMessage `json:"usage"`
+		IncompleteDetails struct {
+			Reason string `json:"reason"`
+		} `json:"incomplete_details"`
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
 	}
 	responseBody, err := io.ReadAll(response.Body)
 	if err != nil {
-		return "", meta, fmt.Errorf("read model response: %w", err)
+		return "", meta, classifyTransportFailure(ctx, "read model response", err)
 	}
 	if err := json.Unmarshal(responseBody, &envelope); err != nil {
-		return "", meta, fmt.Errorf("invalid model response: %w", err)
+		return "", meta, fmt.Errorf("%w: invalid model response: %w", automation.ErrInvalidModelOutput, err)
 	}
 	meta.Usage = envelope.Usage
 	if envelope.Status != "completed" {
-		return "", meta, errors.New("model response was not completed")
+		cause := errors.New("model response was not completed")
+		if envelope.IncompleteDetails.Reason == "content_filter" {
+			return "", meta, cause
+		}
+		if envelope.Error.Code == "server_error" || envelope.Error.Code == "rate_limit_exceeded" {
+			return "", meta, &automation.RetryableModelError{Cause: cause}
+		}
+		if envelope.Status == "incomplete" {
+			return "", meta, fmt.Errorf("%w: %w", automation.ErrInvalidModelOutput, cause)
+		}
+		return "", meta, cause
 	}
 	var answer string
 	for _, item := range envelope.Output {
@@ -93,21 +119,43 @@ func (c *OpenAIClient) completion(ctx context.Context, spec completionSpec, cont
 			continue
 		}
 		if item.Type != "message" || item.Status != "completed" || item.Role != "assistant" || answer != "" {
-			return "", meta, errors.New("model returned unexpected output")
+			return "", meta, recognitionError("model returned unexpected output")
 		}
 		var final []struct {
 			Type string `json:"type"`
 			Text string `json:"text"`
 		}
-		if err := json.Unmarshal(item.Content, &final); err != nil || len(final) != 1 || final[0].Type != "output_text" || final[0].Text == "" {
-			return "", meta, errors.New("model returned unexpected output")
+		if err := json.Unmarshal(item.Content, &final); err != nil {
+			return "", meta, recognitionError("model returned unexpected output")
+		}
+		for _, part := range final {
+			if part.Type == "refusal" {
+				return "", meta, errors.New("model returned unexpected output: refusal")
+			}
+		}
+		if len(final) != 1 || final[0].Type != "output_text" || final[0].Text == "" {
+			return "", meta, recognitionError("model returned unexpected output")
 		}
 		answer = final[0].Text
 	}
 	if answer == "" {
-		return "", meta, errors.New("model returned no text")
+		return "", meta, recognitionError("model returned no text")
 	}
 	return answer, meta, nil
+}
+
+func classifyTransportFailure(ctx context.Context, phase string, cause error) error {
+	err := fmt.Errorf("%s: %w", phase, cause)
+	if ctx.Err() != nil || errors.Is(cause, context.Canceled) || errors.Is(cause, context.DeadlineExceeded) {
+		return err
+	}
+	var network net.Error
+	if (errors.As(cause, &network) && (network.Timeout() || network.Temporary())) ||
+		errors.Is(cause, io.EOF) || errors.Is(cause, io.ErrUnexpectedEOF) ||
+		errors.Is(cause, syscall.ECONNRESET) || errors.Is(cause, syscall.ECONNREFUSED) || errors.Is(cause, syscall.EPIPE) {
+		return &automation.RetryableModelError{Cause: err}
+	}
+	return err
 }
 
 // decodeOutput applies the same strict JSON contract to every inference capability.

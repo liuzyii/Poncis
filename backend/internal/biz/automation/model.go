@@ -17,6 +17,13 @@ const MaxReferenceBytes = 512 * 1024
 // ErrInvalidModelOutput identifies an unusable inference result independently of provider wording.
 var ErrInvalidModelOutput = errors.New("invalid model output")
 
+// RetryableModelError marks a temporary provider failure. The application owns
+// the total attempt budget; adapters never retry a paid inference themselves.
+type RetryableModelError struct{ Cause error }
+
+func (e *RetryableModelError) Error() string { return e.Cause.Error() }
+func (e *RetryableModelError) Unwrap() error { return e.Cause }
+
 type TranslationContext struct {
 	Version           int            `json:"version"`
 	Project           ProjectContext `json:"project"`
@@ -76,6 +83,7 @@ type PageAnalysisInput struct {
 	Sources        []ProviderSource
 	InitialPage    bool
 	Mode           string
+	Correction     string
 }
 type Item struct {
 	Order        *int64   `json:"order,omitempty"`
@@ -95,6 +103,7 @@ type ModelMetadata struct {
 	PromptVersion string          `json:"prompt_version"`
 	Usage         json.RawMessage `json:"usage,omitempty"`
 	RequestID     string          `json:"request_id,omitempty"`
+	Attempts      int             `json:"attempts"`
 }
 type PageAnalyzer interface {
 	AnalyzePage(context.Context, PageAnalysisInput) (ModelResult, ModelMetadata, error)

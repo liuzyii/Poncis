@@ -74,3 +74,22 @@ func FinishMetadata(ctx context.Context, db postgres.DBTX, id int64, status stri
 	}
 	return changed == 1, nil
 }
+
+// FailMetadata closes only the execution generation that observed the failure.
+// The identity predicate and status change must share one UPDATE: a separate
+// application read cannot protect a replacement between that read and the write.
+func FailMetadata(ctx context.Context, db postgres.DBTX, expected tasks.Metadata) (bool, error) {
+	if expected.ID <= 0 || expected.ProjectID <= 0 || expected.QueuedAt.IsZero() {
+		return false, nil
+	}
+	changed, err := postgres.ORM(db).Task.Update().
+		Where(enttask.IDEQ(expected.ID), enttask.ProjectIDEQ(expected.ProjectID),
+			enttask.QueuedAtEQ(expected.QueuedAt.UnixMilli()), enttask.StatusIn(tasks.StatusQueued, tasks.StatusRunning)).
+		SetStatus(tasks.StatusFailed).
+		Modify(MarkFinished).
+		Save(ctx)
+	if err != nil {
+		return false, err
+	}
+	return changed == 1, nil
+}

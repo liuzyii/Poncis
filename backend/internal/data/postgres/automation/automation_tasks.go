@@ -30,8 +30,8 @@ func (r *AutomationRepository) ClaimTask(ctx context.Context, id int64) (automat
 
 // FailTask closes an unfinished receipt and reports whether this call made the transition.
 // Failure detail belongs to the process log, not the row.
-func (r *AutomationRepository) FailTask(ctx context.Context, id int64) (bool, error) {
-	changed, err := tasksdata.FinishMetadata(ctx, r.db, id, tasks.StatusFailed, 0)
+func (r *AutomationRepository) FailTask(ctx context.Context, expected tasks.Metadata) (bool, error) {
+	changed, err := tasksdata.FailMetadata(ctx, r.db, expected)
 	return changed, postgres.StorageError(err)
 }
 

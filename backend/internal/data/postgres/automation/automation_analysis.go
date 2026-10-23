@@ -27,8 +27,8 @@ func (r *AutomationRepository) ClaimAnalysis(ctx context.Context, id int64) (aut
 
 // FailAnalysis closes an unfinished receipt and reports whether this call made the transition.
 // Failure detail belongs to the process log, not the row.
-func (r *AutomationRepository) FailAnalysis(ctx context.Context, id int64) (bool, error) {
-	changed, err := tasksdata.FinishMetadata(ctx, r.db, id, tasks.StatusFailed, 0)
+func (r *AutomationRepository) FailAnalysis(ctx context.Context, expected tasks.Metadata) (bool, error) {
+	changed, err := tasksdata.FailMetadata(ctx, r.db, expected)
 	return changed, postgres.StorageError(err)
 }
 

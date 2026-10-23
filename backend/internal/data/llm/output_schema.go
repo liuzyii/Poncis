@@ -58,20 +58,30 @@ func pageOutputSchema(sources []automation.ProviderSource) outputSchema {
 	})
 }
 
-// Identity coverage and captured positions are validated against the actual input after decoding.
-// The provider may reference captured identities or use the empty string for new entries.
+// Existing identities stay independent of insertion positions. The application
+// owns the saved chain and numbering; only discoveries need placement anchors.
 func recognitionOutputSchema(sources []automation.ProviderSource) outputSchema {
-	fields := map[string]any{
-		"content":       bodySchema(),
+	position := objectSchema(map[string]any{
 		"x":             map[string]any{"type": "number", "minimum": 0, "maximum": 1},
 		"y":             map[string]any{"type": "number", "minimum": 0, "maximum": 1},
 		"position_type": map[string]any{"type": "string", "enum": []string{"inside", "outside"}},
-		"order":         map[string]any{"type": "integer", "minimum": 1},
-		"source_id":     sourceReferenceSchema(sources, true),
+	})
+	identity := sourceReferenceSchema(sources, false)
+	if len(sources) == 0 {
+		// An empty enum is not a valid schema. maxItems=0 prohibits any entry.
+		identity = stringSchema()
 	}
-	schema := listSchema("page_original", "items", automation.MaxModelItems, fields)
-	schema.Strict = true
-	return schema
+	return outputSchema{Name: "page_original", Type: "json_schema", Strict: true, Schema: objectSchema(map[string]any{
+		"existing": map[string]any{"type": "array", "minItems": len(sources), "maxItems": len(sources), "items": objectSchema(map[string]any{
+			"source_id": identity, "content": bodySchema(),
+			"position": map[string]any{"anyOf": []any{position, map[string]any{"type": "null"}}},
+		})},
+		"discovered": map[string]any{"type": "array", "maxItems": max(0, automation.MaxModelItems-len(sources)), "items": objectSchema(map[string]any{
+			"before_source_id": sourceReferenceSchema(sources, true), "content": bodySchema(),
+			"x": position["properties"].(map[string]any)["x"], "y": position["properties"].(map[string]any)["y"],
+			"position_type": position["properties"].(map[string]any)["position_type"],
+		})},
+	})}
 }
 
 func termOutputSchema() outputSchema {

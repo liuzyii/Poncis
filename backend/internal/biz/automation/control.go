@@ -2,6 +2,7 @@ package automation
 
 import (
 	"context"
+	"errors"
 
 	"poncis/backend/internal/biz"
 	"poncis/backend/internal/biz/tasks"
@@ -48,8 +49,24 @@ func (s *Service) RecoverInterruptedAnalysis(ctx context.Context, id int64) erro
 
 // Exhausted queue delivery closes its existing receipt without repeating inference.
 func (s *Service) SettlePrefillFailure(ctx context.Context, id int64) error {
-	return closePageExecution(ctx, id, tasks.KindPrefill, "execution_interrupted", s.repository.FailTask)
+	current, err := s.repository.Task(ctx, id)
+	var missing *biz.Error
+	if errors.As(err, &missing) && missing.Code == biz.CodeNotFound {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return closePageExecution(ctx, current.Metadata(), tasks.KindPrefill, "execution_interrupted", s.repository.FailTask)
 }
 func (s *Service) SettleAnalysisFailure(ctx context.Context, id int64) error {
-	return closePageExecution(ctx, id, tasks.KindAnalysis, "execution_interrupted", s.repository.FailAnalysis)
+	current, err := s.repository.Analysis(ctx, id)
+	var missing *biz.Error
+	if errors.As(err, &missing) && missing.Code == biz.CodeNotFound {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return closePageExecution(ctx, current.Metadata(), tasks.KindAnalysis, "execution_interrupted", s.repository.FailAnalysis)
 }

@@ -2,9 +2,12 @@ package automation
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 
 	"poncis/backend/internal/biz"
 	"poncis/backend/internal/biz/editing"
@@ -125,7 +128,7 @@ func (s *Service) ExecuteAnalysis(ctx context.Context, id int64) (AnalysisTask, 
 			}
 		}
 		metadata := out.answer.metadata
-		slog.InfoContext(ctx, "analysis completed", "task_id", out.task.ID, "mode", out.task.Mode, "model", metadata.Model, "request_id", metadata.RequestID, "prompt_version", metadata.PromptVersion, "captured_count", len(out.task.Snapshot.Sources), "items", len(out.answer.result.Items), "new_count", newCount, "unread_count", unreadCount, "image_bytes", out.answer.imageBytes)
+		slog.InfoContext(ctx, "analysis completed", "task_id", out.task.ID, "mode", out.task.Mode, "model", metadata.Model, "request_id", metadata.RequestID, "prompt_version", metadata.PromptVersion, "attempts", metadata.Attempts, "captured_count", len(out.task.Snapshot.Sources), "items", len(out.answer.result.Items), "new_count", newCount, "unread_count", unreadCount, "image_bytes", out.answer.imageBytes)
 	}
 	return out.task, nil
 }
@@ -138,8 +141,8 @@ func (e analysisExecution) Claim(ctx context.Context, id int64) (AnalysisTask, b
 func (e analysisExecution) Read(ctx context.Context, id int64) (AnalysisTask, error) {
 	return e.repository.Analysis(ctx, id)
 }
-func (e analysisExecution) Fail(ctx context.Context, id int64) (bool, error) {
-	return e.repository.FailAnalysis(ctx, id)
+func (e analysisExecution) Fail(ctx context.Context, expected tasks.Metadata) (bool, error) {
+	return e.repository.FailAnalysis(ctx, expected)
 }
 func (e analysisExecution) Capture(ctx context.Context, w Writer, call AnalysisTask) (AnalysisTask, error) {
 	current, err := w.LockAnalysis(ctx, call.ID)
@@ -161,19 +164,104 @@ func (e analysisExecution) Infer(ctx context.Context, call AnalysisTask) (pageAn
 	if err != nil {
 		return pageAnswer{}, &phaseFailure{phase: "image_unavailable", cause: err}
 	}
-	raw, metadata, err := e.analyzer.AnalyzePage(ctx, PageAnalysisInput{Image: image, ContentType: contentType, SourceLanguage: call.Snapshot.SourceLanguage, Sources: providerSources(call.Snapshot.Sources), InitialPage: call.Snapshot.InitialPage, Mode: call.Mode})
-	if err != nil {
+	input := PageAnalysisInput{Image: image, ContentType: contentType, SourceLanguage: call.Snapshot.SourceLanguage, Sources: providerSources(call.Snapshot.Sources), InitialPage: call.Snapshot.InitialPage, Mode: call.Mode}
+	for attempt := 1; ; attempt++ {
+		raw, metadata, err := e.analyzer.AnalyzePage(ctx, input)
+		metadata.Attempts = attempt
+		err = safeAnalysisProtocolError(err)
+		var result ModelResult
+		if err == nil {
+			result, err = prepareRepairedAnalysisResult(call, raw)
+		}
+		if err == nil {
+			return pageAnswer{result: result, metadata: metadata, imageBytes: len(image)}, nil
+		}
 		phase := "model_failed"
 		if errors.Is(err, ErrInvalidModelOutput) {
 			phase = "invalid_model_output"
+			input.Correction = "The previous response did not meet the output contract. Read the same image again and return the complete page in the required schema, including every saved source and every discovered text block."
 		}
-		return pageAnswer{}, &phaseFailure{phase: phase, cause: err, metadata: &metadata}
+		var validation *ValidationError
+		attributes := []any{"task_id", call.ID, "attempt", attempt, "phase_code", phase, "error", err, "model", metadata.Model, "prompt_version", metadata.PromptVersion, "request_id", metadata.RequestID, "usage", string(metadata.Usage)}
+		if errors.As(err, &validation) {
+			reference := "discovered entry"
+			if validation.SourceID > 0 {
+				reference = fmt.Sprintf("source_id=%d", validation.SourceID)
+			}
+			input.Correction = fmt.Sprintf("%s: %s; %s. Read the same image again and return the complete corrected page, retaining every saved source and every discovered text block.", validation.Strategy, reference, validation.Message)
+			attributes = append(attributes, "validation_strategy", validation.Strategy, "source_id", validation.SourceID)
+		}
+		var retryable *RetryableModelError
+		retry := attempt < 3 && ctx.Err() == nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) && (errors.Is(err, ErrInvalidModelOutput) || errors.As(err, &retryable))
+		stillRunning := func() bool {
+			// A cancellation or a newer task generation must stop additional paid inference.
+			current, readErr := e.repository.Analysis(ctx, call.ID)
+			return readErr == nil && current.Status == tasks.StatusRunning && current.Metadata().SameIdentity(call.Metadata())
+		}
+		if retry {
+			retry = stillRunning()
+		}
+		var delay time.Duration
+		if retry && retryable != nil {
+			delay = time.Duration(attempt) * 500 * time.Millisecond
+			attributes = append(attributes, "retry_delay_ms", delay.Milliseconds())
+		}
+		slog.WarnContext(ctx, "analysis attempt failed", append(attributes, "retrying", retry)...)
+		if !retry {
+			return pageAnswer{}, &phaseFailure{phase: phase, cause: err, metadata: &metadata}
+		}
+		if delay > 0 {
+			timer := time.NewTimer(delay)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return pageAnswer{}, &phaseFailure{phase: phase, cause: ctx.Err(), metadata: &metadata}
+			case <-timer.C:
+			}
+			if ctx.Err() != nil {
+				return pageAnswer{}, &phaseFailure{phase: phase, cause: ctx.Err(), metadata: &metadata}
+			}
+			if !stillRunning() {
+				return pageAnswer{}, &phaseFailure{phase: phase, cause: err, metadata: &metadata}
+			}
+		}
 	}
-	result, err := prepareRepairedAnalysisResult(call, raw)
-	if err != nil {
-		return pageAnswer{}, &phaseFailure{phase: "invalid_model_output", cause: err, metadata: &metadata}
+}
+
+// JSON errors can quote model-supplied field names or values. Keep their useful
+// diagnostic category without carrying response text into logs or correction input.
+func safeAnalysisProtocolError(err error) error {
+	if errors.Is(err, context.Canceled) {
+		return context.Canceled
 	}
-	return pageAnswer{result: result, metadata: metadata, imageBytes: len(image)}, nil
+	if errors.Is(err, context.DeadlineExceeded) {
+		return context.DeadlineExceeded
+	}
+	if !errors.Is(err, ErrInvalidModelOutput) {
+		return err
+	}
+	var validation *ValidationError
+	if errors.As(err, &validation) {
+		return err
+	}
+	var syntax *json.SyntaxError
+	var fieldType *json.UnmarshalTypeError
+	detail := "response did not match the required output contract"
+	switch {
+	case errors.As(err, &syntax):
+		detail = fmt.Sprintf("invalid JSON syntax at byte %d", syntax.Offset)
+	case errors.As(err, &fieldType):
+		detail = "invalid JSON field type"
+	case strings.Contains(err.Error(), "unknown field"):
+		detail = "unexpected JSON field"
+	case strings.Contains(err.Error(), "requires an items array"):
+		detail = "missing items array"
+	case strings.Contains(err.Error(), "source reference"), strings.Contains(err.Error(), "canonical positive source ID"):
+		detail = "invalid source reference"
+	case strings.Contains(err.Error(), "trailing data"):
+		detail = "unexpected trailing data"
+	}
+	return fmt.Errorf("%w: %s", ErrInvalidModelOutput, detail)
 }
 func (e analysisExecution) Complete(ctx context.Context, w Writer, call AnalysisTask, result ModelResult) (AnalysisTask, bool, error) {
 	current, err := w.LockAnalysis(ctx, call.ID)
@@ -267,15 +355,20 @@ func checkAnalysisPage(ctx context.Context, w Writer, call AnalysisTask) error {
 // prepareAnalysisResult preserves the complete recognized page, including every saved identity and
 // newly discovered original. Saved positions and relative order stay fixed; new originals may fit between them.
 func prepareRepairedAnalysisResult(call AnalysisTask, raw ModelResult) (ModelResult, error) {
-	repaired := repairAnalysisResult(call.Snapshot.Sources, raw)
+	repaired, err := repairAnalysisResult(call.Snapshot.Sources, raw)
+	if err != nil {
+		return ModelResult{}, err
+	}
+	repaired, err = prepareAnalysisResult(call, repaired)
+	if err != nil {
+		return ModelResult{}, err
+	}
 	stats := describeAnalysisRepairs(call.Snapshot.Sources, raw, repaired)
 	if stats.Any() {
 		slog.Info("analysis repair", "task_id", call.ID, "project_id", call.ProjectID, "page_id", call.PageID,
-			"omitted", stats.Omitted, "reordered", stats.Reordered, "blank_filled", stats.BlankFilled,
-			"position_fixed", stats.PositionFixed, "new_dropped", stats.NewDropped,
-			"unknown_dropped", stats.UnknownDropped, "duplicate_dropped", stats.DuplicateDropped)
+			"reordered", stats.Reordered, "position_fixed", stats.PositionFixed)
 	}
-	return prepareAnalysisResult(call, repaired)
+	return repaired, nil
 }
 
 func prepareAnalysisResult(call AnalysisTask, raw ModelResult) (ModelResult, error) {
@@ -283,16 +376,6 @@ func prepareAnalysisResult(call AnalysisTask, raw ModelResult) (ModelResult, err
 		return ModelResult{}, err
 	}
 	result := ModelResult{Items: append([]Item{}, raw.Items...)}
-	inputByID := make(map[int64]string, len(call.Snapshot.Sources))
-	for _, source := range call.Snapshot.Sources {
-		inputByID[source.ID] = source.Raw
-	}
-	for i := range result.Items {
-		if result.Items[i].SourceID != nil && strings.TrimSpace(inputByID[*result.Items[i].SourceID]) == "" && (result.Items[i].Content == nil || strings.TrimSpace(*result.Items[i].Content) == "") {
-			empty := ""
-			result.Items[i].Content = &empty
-		}
-	}
 	for i := range result.Items {
 		result.Items[i].X = editing.RoundSourceCoordinatePointer(result.Items[i].X)
 		result.Items[i].Y = editing.RoundSourceCoordinatePointer(result.Items[i].Y)

@@ -16,6 +16,7 @@ type modelInput struct {
 	Terms          []automation.TermReference
 	Context        *automation.TranslationContext
 	Recognition    bool
+	Correction     string
 }
 
 var _ automation.PageAnalyzer = (*OpenAIClient)(nil)
@@ -31,6 +32,7 @@ func (c *OpenAIClient) AnalyzePage(ctx context.Context, input automation.PageAna
 		SourceLanguage: input.SourceLanguage,
 		Sources:        input.Sources,
 		Recognition:    true,
+		Correction:     input.Correction,
 	})
 }
 

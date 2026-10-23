@@ -53,10 +53,10 @@ func (f *executionFixture) checkReceipt(ctx context.Context) {
 		f.t.Fatal("execution receipt lost its bounded live context or request values")
 	}
 }
-func (f *executionFixture) FailTask(ctx context.Context, _ int64) (bool, error) {
+func (f *executionFixture) FailTask(ctx context.Context, expected tasks.Metadata) (bool, error) {
 	f.checkReceipt(ctx)
 	f.failCount++
-	if f.task.Status != "running" && f.task.Status != "queued" {
+	if (f.task.Status != "running" && f.task.Status != "queued") || !f.task.Metadata().SameIdentity(expected) {
 		return false, f.failureErr
 	}
 	f.task.Status = "failed"
@@ -204,6 +204,20 @@ func TestExecutionLateFailureOnTerminalReceiptIsNotLogged(t *testing.T) {
 				t.Fatal("late failure on a terminal receipt was logged as a failure", records)
 			}
 		})
+	}
+}
+
+func TestExecutionLateFailureCannotCloseReplacementGeneration(t *testing.T) {
+	f := newExecutionFixture(t)
+	ctx := context.WithValue(context.Background(), f.key, "request value")
+	logs := captureLogs(t)
+	service, _ := NewService(f, nil, nil, translationModel(func(context.Context, TranslationInput) (ModelResult, ModelMetadata, error) {
+		f.task.QueuedAt = f.task.QueuedAt.Add(time.Millisecond)
+		return ModelResult{}, ModelMetadata{}, errors.New("old provider failure")
+	}))
+	current, err := service.ExecutePrefill(ctx, f.task.ID)
+	if err != nil || current.Status != "running" || !current.QueuedAt.Equal(f.task.QueuedAt) || current.Result != nil || f.finishes != 0 || len(errorRecords(t, logs)) != 0 {
+		t.Fatal("shared failure path changed the replacement or escalated an obsolete delivery", current, f.task, err)
 	}
 }
 func TestExecutionFailureReceiptSurvivesRequestCancellationAndPreservesBothCauses(t *testing.T) {

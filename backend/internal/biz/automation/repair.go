@@ -1,7 +1,6 @@
 package automation
 
 import (
-	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -10,198 +9,121 @@ import (
 	"poncis/backend/internal/biz/terminology"
 )
 
-// repairAnalysisResult keeps model extraction usable when the provider omits,
-// reorders or blanks a saved identity. Captured identity, position and relative
-// order are authoritative; model text is retained when it is nonblank. New
-// entries are inserted only when their complete geometry is valid.
-func repairAnalysisResult(sources []editing.Source, raw ModelResult) ModelResult {
-	known := make(map[int64]editing.Source, len(sources))
-	for _, source := range sources {
-		known[source.ID] = source
+func editingSourcesInReadingOrder(sources []editing.Source) []editing.Source {
+	out := append([]editing.Source(nil), sources...)
+	sort.SliceStable(out, func(i, j int) bool {
+		return out[i].Order < out[j].Order
+	})
+	return out
+}
+
+func providerSourcesInReadingOrder(sources []ProviderSource) []ProviderSource {
+	out := append([]ProviderSource(nil), sources...)
+	sort.SliceStable(out, func(i, j int) bool {
+		return out[i].Order < out[j].Order
+	})
+	return out
+}
+
+// repairAnalysisResult only restores facts determined by the captured page.
+// Recognition text and discoveries must be complete before any repair; saved
+// text cannot substitute for recognition and no returned discovery is discarded.
+func repairAnalysisResult(sources []editing.Source, raw ModelResult) (ModelResult, error) {
+	sources = editingSourcesInReadingOrder(sources)
+	if err := (ValidationRules[[]Item]{ResultLimit[Item](MaxModelItems),
+		sourceReferences{sources: providerSources(sources), allowNew: true, requireAll: true}, originalText{},
+	}).Validate(raw.Items); err != nil {
+		return ModelResult{}, err
 	}
 	bySource := make(map[int64]Item, len(sources))
-	newItems := make([]Item, 0)
-	for _, item := range raw.Items {
+	items := append([]Item(nil), raw.Items...)
+	hasNew := false
+	for index, item := range items {
 		if item.SourceID == nil {
-			if validNewAnalysisItem(item) {
-				newItems = append(newItems, item)
-			}
-			continue
-		}
-		if _, ok := known[*item.SourceID]; !ok {
-			continue
-		}
-		if _, seen := bySource[*item.SourceID]; seen {
+			hasNew = true
+			items[index].ItemKey = "new:" + strconv.Itoa(index)
 			continue
 		}
 		bySource[*item.SourceID] = item
 	}
-
-	type placed struct {
-		item       Item
-		modelOrder int64
-	}
-	entries := make([]placed, 0, len(sources)+len(newItems))
-	modelOrder := make(map[int64]int64, len(bySource))
-	for _, source := range sources {
-		item, ok := bySource[source.ID]
-		if ok && item.Order != nil {
-			modelOrder[source.ID] = *item.Order
-		}
-		content := source.Raw
-		if ok && item.Content != nil {
-			if strings.TrimSpace(*item.Content) != "" {
-				content = *item.Content
-			} else {
-				content = strings.TrimSpace(source.Raw)
+	if hasNew {
+		// Model ranks locate discoveries between saved anchors. Conflicting or
+		// missing ranks cannot be repaired without guessing their reading order.
+		seenOrders := make(map[int64]bool, len(items))
+		for _, item := range items {
+			if item.Order == nil || *item.Order <= 0 || seenOrders[*item.Order] {
+				return ModelResult{}, invalidItem("reading_order", item, "Discoveries require a positive unique order for every entry")
 			}
+			seenOrders[*item.Order] = true
 		}
-		id := source.ID
-		x, y, positionType := source.X, source.Y, source.PositionType
-		if ok {
-			if x == nil {
-				x = item.X
+		var previous int64
+		for _, source := range sources {
+			item := bySource[source.ID]
+			if *item.Order <= previous {
+				return ModelResult{}, invalidItem("reading_order", item, "Saved anchors are reordered; discovery placement is ambiguous. Keep saved relative order and place discoveries between those anchors")
 			}
-			if y == nil {
-				y = item.Y
-			}
-			if positionType == nil {
-				positionType = item.PositionType
-			}
+			previous = *item.Order
 		}
-		entries = append(entries, placed{item: Item{
-			ItemKey:      "existing:" + strconv.FormatInt(id, 10),
-			SourceID:     &id,
-			Content:      &content,
-			X:            x,
-			Y:            y,
-			PositionType: positionType,
-		}, modelOrder: modelOrder[source.ID]})
+		sort.SliceStable(items, func(i, j int) bool { return *items[i].Order < *items[j].Order })
+	} else {
+		// Without discoveries, the captured chain fully determines order.
+		for index, source := range sources {
+			items[index] = bySource[source.ID]
+		}
 	}
-
-	sort.SliceStable(newItems, func(i, j int) bool {
-		left, right := int64(0), int64(0)
-		if newItems[i].Order != nil {
-			left = *newItems[i].Order
-		}
-		if newItems[j].Order != nil {
-			right = *newItems[j].Order
-		}
-		if left == 0 {
-			return false
-		}
-		if right == 0 {
-			return true
-		}
-		return left < right
-	})
-	for index, item := range newItems {
-		order := int64(0)
-		if item.Order != nil {
-			order = *item.Order
-		}
-		insert := len(entries)
-		if order > 0 {
-			for i, existing := range entries {
-				if existing.modelOrder > 0 && existing.modelOrder > order {
-					insert = i
-					break
-				}
-			}
-		}
-		item.ItemKey = "new:" + strconv.Itoa(index)
-		item.Order = nil
-		item.Translation = ""
-		entries = append(entries, placed{})
-		copy(entries[insert+1:], entries[insert:])
-		entries[insert] = placed{item: item, modelOrder: order}
-	}
-
-	result := ModelResult{Items: make([]Item, len(entries))}
-	for index, entry := range entries {
-		order := int64(index + 1)
-		entry.item.Order = &order
-		result.Items[index] = entry.item
-	}
-	return result
-}
-
-func validNewAnalysisItem(item Item) bool {
-	if item.Content == nil || strings.TrimSpace(*item.Content) == "" || item.Translation != "" ||
-		item.X == nil || item.Y == nil || item.PositionType == nil {
-		return false
-	}
-	if math.IsNaN(*item.X) || math.IsInf(*item.X, 0) || math.IsNaN(*item.Y) || math.IsInf(*item.Y, 0) ||
-		*item.X < 0 || *item.X > 1 || *item.Y < 0 || *item.Y > 1 {
-		return false
-	}
-	if *item.PositionType != "inside" && *item.PositionType != "outside" {
-		return false
-	}
-	return true
-}
-
-type analysisRepairStats struct {
-	Omitted          int
-	Reordered        int
-	BlankFilled      int
-	PositionFixed    int
-	NewDropped       int
-	UnknownDropped   int
-	DuplicateDropped int
-}
-
-func (s analysisRepairStats) Any() bool {
-	return s.Omitted+s.Reordered+s.BlankFilled+s.PositionFixed+s.NewDropped+s.UnknownDropped+s.DuplicateDropped > 0
-}
-
-func describeAnalysisRepairs(sources []editing.Source, raw, _ ModelResult) analysisRepairStats {
 	known := make(map[int64]editing.Source, len(sources))
 	for _, source := range sources {
 		known[source.ID] = source
 	}
-	existing := make(map[int64]Item, len(sources))
-	var stats analysisRepairStats
-	for _, item := range raw.Items {
-		if item.SourceID == nil {
-			if !validNewAnalysisItem(item) {
-				stats.NewDropped++
+	for index := range items {
+		item := &items[index]
+		item.Order = new(int64(index + 1))
+		if item.SourceID != nil {
+			source := known[*item.SourceID]
+			item.ItemKey = "existing:" + strconv.FormatInt(source.ID, 10)
+			if source.X != nil {
+				item.X = source.X
 			}
-			continue
-		}
-		source, ok := known[*item.SourceID]
-		if !ok {
-			stats.UnknownDropped++
-			continue
-		}
-		if _, duplicate := existing[*item.SourceID]; duplicate {
-			stats.DuplicateDropped++
-			continue
-		}
-		existing[*item.SourceID] = item
-		if source.Raw != "" && (item.Content == nil || strings.TrimSpace(*item.Content) == "") {
-			stats.BlankFilled++
-		}
-		if source.X != nil || source.Y != nil || source.PositionType != nil {
-			if item.X == nil || item.Y == nil || item.PositionType == nil ||
-				(source.X != nil && editing.RoundSourceCoordinate(*source.X) != editing.RoundSourceCoordinate(*item.X)) ||
-				(source.Y != nil && editing.RoundSourceCoordinate(*source.Y) != editing.RoundSourceCoordinate(*item.Y)) ||
-				(source.PositionType != nil && *source.PositionType != *item.PositionType) {
-				stats.PositionFixed++
+			if source.Y != nil {
+				item.Y = source.Y
+			}
+			if source.PositionType != nil {
+				item.PositionType = source.PositionType
 			}
 		}
 	}
-	previous := int64(0)
+	return ModelResult{Items: items}, nil
+}
+
+type analysisRepairStats struct {
+	Reordered     int
+	PositionFixed int
+}
+
+func (s analysisRepairStats) Any() bool {
+	return s.Reordered+s.PositionFixed > 0
+}
+
+func describeAnalysisRepairs(sources []editing.Source, raw, repaired ModelResult) analysisRepairStats {
+	known := make(map[int64]editing.Source, len(sources))
 	for _, source := range sources {
-		item, ok := existing[source.ID]
-		if !ok {
-			stats.Omitted++
+		known[source.ID] = source
+	}
+	var stats analysisRepairStats
+	for index, item := range raw.Items {
+		if item.Order == nil || *item.Order != int64(index+1) ||
+			(item.SourceID == nil) != (repaired.Items[index].SourceID == nil) ||
+			(item.SourceID != nil && repaired.Items[index].SourceID != nil && *item.SourceID != *repaired.Items[index].SourceID) {
+			stats.Reordered++
+		}
+		if item.SourceID == nil {
 			continue
 		}
-		if item.Order == nil || *item.Order <= previous {
-			stats.Reordered++
-		} else {
-			previous = *item.Order
+		source := known[*item.SourceID]
+		if (source.X != nil && (item.X == nil || editing.RoundSourceCoordinate(*source.X) != editing.RoundSourceCoordinate(*item.X))) ||
+			(source.Y != nil && (item.Y == nil || editing.RoundSourceCoordinate(*source.Y) != editing.RoundSourceCoordinate(*item.Y))) ||
+			(source.PositionType != nil && (item.PositionType == nil || *source.PositionType != *item.PositionType)) {
+			stats.PositionFixed++
 		}
 	}
 	return stats

@@ -120,8 +120,8 @@ func (e prefillExecution) Claim(ctx context.Context, id int64) (PrefillTask, boo
 func (e prefillExecution) Read(ctx context.Context, id int64) (PrefillTask, error) {
 	return e.repository.Task(ctx, id)
 }
-func (e prefillExecution) Fail(ctx context.Context, id int64) (bool, error) {
-	return e.repository.FailTask(ctx, id)
+func (e prefillExecution) Fail(ctx context.Context, expected tasks.Metadata) (bool, error) {
+	return e.repository.FailTask(ctx, expected)
 }
 func (e prefillExecution) Capture(ctx context.Context, w Writer, call PrefillTask) (PrefillTask, error) {
 	current, err := w.LockTask(ctx, call.ID)

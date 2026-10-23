@@ -12,7 +12,7 @@ type executionReceipt interface{ Metadata() tasks.Metadata }
 
 type pageFailure[T executionReceipt] interface {
 	Read(context.Context, int64) (T, error)
-	Fail(context.Context, int64) (bool, error)
+	Fail(context.Context, tasks.Metadata) (bool, error)
 }
 
 // Only the two page inference workflows share this pipeline. Their current-input
@@ -30,13 +30,13 @@ func recoverPageExecution[T executionReceipt](ctx context.Context, id int64, kin
 	if err != nil || value.Metadata().Status != tasks.StatusRunning {
 		return err
 	}
-	return closePageExecution(ctx, id, kind, "worker_interrupted", flow.Fail)
+	return closePageExecution(ctx, value.Metadata(), kind, "worker_interrupted", flow.Fail)
 }
 
-func closePageExecution(ctx context.Context, id int64, kind, reason string, fail func(context.Context, int64) (bool, error)) error {
+func closePageExecution(ctx context.Context, expected tasks.Metadata, kind, reason string, fail func(context.Context, tasks.Metadata) (bool, error)) error {
 	receipt, cancel := taskReceiptContext(ctx)
 	defer cancel()
-	changed, err := fail(receipt, id)
+	changed, err := fail(receipt, expected)
 	if err != nil {
 		return err
 	}
@@ -45,7 +45,7 @@ func closePageExecution(ctx context.Context, id int64, kind, reason string, fail
 		if reason == "worker_interrupted" {
 			message = "interrupted " + kind + " closed"
 		}
-		slog.WarnContext(ctx, message, "task_id", id, "task_kind", kind, "reason", reason)
+		slog.WarnContext(ctx, message, "task_id", expected.ID, "task_kind", kind, "reason", reason)
 	}
 	return nil
 }
@@ -85,7 +85,18 @@ func executePage[T executionReceipt](ctx context.Context, repository Repository,
 		if errors.As(cause, &detail) {
 			phase = detail.phase
 		}
-		return pageOutcome[T]{}, recordExecutionFailure(ctx, kind, id, phase, cause, flow.Fail)
+		changed, failure := recordExecutionFailure(ctx, kind, call.Metadata(), phase, cause, flow.Fail)
+		if !changed {
+			// A replacement is another execution. Retire this delivery without
+			// passing its obsolete error to queue exhaustion handling for the new task.
+			receipt, cancel := taskReceiptContext(ctx)
+			defer cancel()
+			current, readErr := flow.Read(receipt, id)
+			if readErr == nil && !current.Metadata().SameIdentity(call.Metadata()) {
+				return pageOutcome[T]{task: current}, nil
+			}
+		}
+		return pageOutcome[T]{}, failure
 	}
 	var captured T
 	err = repository.Within(ctx, func(w Writer) error {
@@ -124,19 +135,19 @@ func executePage[T executionReceipt](ctx context.Context, repository Repository,
 
 // Failure output is emitted only by the writer that actually closes the receipt.
 // A late provider failure cannot relabel or log an already terminal task.
-func recordExecutionFailure(ctx context.Context, kind string, id int64, phase string, cause error, fail func(context.Context, int64) (bool, error)) error {
+func recordExecutionFailure(ctx context.Context, kind string, expected tasks.Metadata, phase string, cause error, fail func(context.Context, tasks.Metadata) (bool, error)) (bool, error) {
 	receipt, cancel := taskReceiptContext(ctx)
 	defer cancel()
-	changed, err := fail(receipt, id)
+	changed, err := fail(receipt, expected)
 	failed, unavailable := "analysis failed", "analysis failure could not be recorded"
 	if kind == tasks.KindPrefill {
 		failed, unavailable = "Prefill execution failed", "Prefill failure could not be recorded"
 	}
-	attributes := []any{"task_id", id, "task_kind", kind, "phase_code", phase, "error", cause}
+	attributes := []any{"task_id", expected.ID, "task_kind", kind, "phase_code", phase, "error", cause}
 	var inference *phaseFailure
 	if errors.As(cause, &inference) && inference.metadata != nil {
 		metadata := inference.metadata
-		attributes = append(attributes, "model", metadata.Model, "prompt_version", metadata.PromptVersion, "request_id", metadata.RequestID)
+		attributes = append(attributes, "model", metadata.Model, "prompt_version", metadata.PromptVersion, "request_id", metadata.RequestID, "attempts", metadata.Attempts)
 	}
 	var validation *ValidationError
 	if errors.As(cause, &validation) {
@@ -144,10 +155,10 @@ func recordExecutionFailure(ctx context.Context, kind string, id int64, phase st
 	}
 	if err != nil {
 		slog.ErrorContext(ctx, unavailable, append(attributes, "record_error", err)...)
-		return errors.Join(cause, err)
+		return changed, errors.Join(cause, err)
 	}
 	if changed {
 		slog.ErrorContext(ctx, failed, attributes...)
 	}
-	return cause
+	return changed, cause
 }

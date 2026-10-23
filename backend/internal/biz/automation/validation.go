@@ -66,7 +66,7 @@ func validateResult(input Input, result ModelResult) error {
 func (input PageAnalysisInput) ValidateResult(result ModelResult) error {
 	return (ValidationRules[[]Item]{ResultLimit[Item](MaxModelItems), itemKeys{},
 		sourceReferences{sources: input.Sources, allowNew: true, requireAll: true},
-		originalText{sources: input.Sources}, readingOrder{sources: input.Sources}, sourcePositions{sources: input.Sources},
+		originalText{}, readingOrder{sources: input.Sources}, sourcePositions{sources: input.Sources},
 	}).Validate(result.Items)
 }
 
@@ -127,22 +127,11 @@ func validateBody(strategy string, item Item, text, field string) error {
 	return nil
 }
 
-type originalText struct{ sources []ProviderSource }
+type originalText struct{}
 
 func (rule originalText) Validate(items []Item) error {
-	captured := make(map[int64]string, len(rule.sources))
-	for _, source := range rule.sources {
-		captured[source.ID] = source.Content
-	}
 	for _, item := range items {
 		text := deref(item.Content)
-		blankAllowed := item.SourceID != nil && strings.TrimSpace(captured[*item.SourceID]) == ""
-		if strings.TrimSpace(text) == "" && blankAllowed {
-			if item.Translation != "" {
-				return invalidItem("original_text", item, "Original extraction cannot return translations")
-			}
-			continue
-		}
 		if err := validateBody("original_text", item, text, "original text"); err != nil {
 			return err
 		}
@@ -170,6 +159,7 @@ func (translationText) Validate(items []Item) error {
 type readingOrder struct{ sources []ProviderSource }
 
 func (rule readingOrder) Validate(items []Item) error {
+	sources := providerSourcesInReadingOrder(rule.sources)
 	answered := make(map[int64]int64, len(rule.sources))
 	for index, item := range items {
 		if item.Order == nil || *item.Order != int64(index+1) {
@@ -180,7 +170,7 @@ func (rule readingOrder) Validate(items []Item) error {
 		}
 	}
 	var previous int64
-	for _, source := range rule.sources {
+	for _, source := range sources {
 		order := answered[source.ID]
 		if order <= previous {
 			return invalidResult("reading_order", "", source.ID, "Model reordered saved sources")

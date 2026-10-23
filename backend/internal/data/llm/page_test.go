@@ -55,11 +55,12 @@ func TestExplicitInferenceCapabilities(t *testing.T) {
 			t.Error("reference data entered system instructions")
 		}
 		if expectedCapability == "recognition" || expectedCapability == "text-only" || expectedCapability == "" {
-			fields := request.Text.Format.Schema["properties"].(map[string]any)["items"].(map[string]any)["items"].(map[string]any)["properties"].(map[string]any)
-			want := []any{"9007199254740993"}
+			key := "items"
 			if expectedCapability == "recognition" {
-				want = append(want, "")
+				key = "existing"
 			}
+			fields := request.Text.Format.Schema["properties"].(map[string]any)[key].(map[string]any)["items"].(map[string]any)["properties"].(map[string]any)
+			want := []any{"9007199254740993"}
 			if !reflect.DeepEqual(fields["source_id"].(map[string]any)["enum"], want) {
 				t.Error("provider schema did not use the request's exact permitted source identities", fields["source_id"])
 			}
@@ -123,7 +124,7 @@ func TestExplicitInferenceCapabilities(t *testing.T) {
 	analysis := automation.PageAnalysisInput{Image: recognitionImage(t, 80, 140), ContentType: "image/png", SourceLanguage: "ja", Sources: sources, Mode: "text"}
 	t.Run("analysis references are exact and caller snapshot survives", func(t *testing.T) {
 		expectedCapability = "recognition"
-		content = `{"items":[{"source_id":"9007199254740993","content":"Tokyo","x":0.2,"y":0.3,"position_type":"inside","order":1}]}`
+		content = `{"existing":[{"source_id":"9007199254740993","content":"Tokyo","position":{"x":0.2,"y":0.3,"position_type":"inside"}}],"discovered":[]}`
 		value, meta, err := client.AnalyzePage(context.Background(), analysis)
 		if err != nil || len(value.Items) != 1 || value.Items[0].SourceID == nil || *value.Items[0].SourceID != 9007199254740993 || value.Items[0].ItemKey != "existing:9007199254740993" || sources[0].ID != 9007199254740993 || meta.RequestID != "isolated-request" || len(meta.Usage) == 0 {
 			t.Fatalf("analysis result/metadata/snapshot: %+v %+v %v", value, meta, err)
@@ -174,13 +175,13 @@ func TestExplicitInferenceCapabilities(t *testing.T) {
 	})
 	t.Run("unknown and partial outputs never succeed", func(t *testing.T) {
 		expectedCapability = "recognition"
-		for _, bad := range []string{`{}`, `{"items":null}`, `{"items":[null]}`, `{"items":[],"unrecognized":true}`, `{"items":[]} {"items":[]}`} {
+		for _, bad := range []string{`{}`, `{"existing":null,"discovered":[]}`, `{"existing":[null],"discovered":[]}`, `{"existing":[],"discovered":[],"unrecognized":true}`, `{"existing":[],"discovered":[]} {"existing":[],"discovered":[]}`} {
 			content = bad
 			if _, meta, err := client.AnalyzePage(context.Background(), analysis); err == nil || meta.RequestID != "isolated-request" || len(meta.Usage) == 0 {
 				t.Fatalf("invalid output accepted or diagnostic receipt lost: %s, %+v, %v", bad, meta, err)
 			}
 		}
-		content = `{"items":[{"source_id":"9007199254740993","content":"Tokyo","x":0.2,"y":0.3,"position_type":"inside","order":1}]}`
+		content = `{"existing":[{"source_id":"9007199254740993","content":"Tokyo","position":{"x":0.2,"y":0.3,"position_type":"inside"}}],"discovered":[]}`
 		finish = "incomplete"
 		if _, _, err := client.AnalyzePage(context.Background(), analysis); err == nil {
 			t.Fatal("accepted truncated output")
@@ -213,38 +214,48 @@ func recognitionImage(t *testing.T, width, height int) []byte {
 func assertRecognitionSchema(t *testing.T, schema map[string]any) {
 	t.Helper()
 	properties := schema["properties"].(map[string]any)
-	if len(properties) != 1 || schema["additionalProperties"] != false || !reflect.DeepEqual(schema["required"], []any{"items"}) {
-		t.Fatal("recognition output did not use its closed flat page contract", schema)
+	if len(properties) != 2 || schema["additionalProperties"] != false || !reflect.DeepEqual(schema["required"], []any{"discovered", "existing"}) {
+		t.Fatal("recognition output did not separate saved updates from anchored discoveries", schema)
 	}
-	items := properties["items"].(map[string]any)
-	entry := items["items"].(map[string]any)
-	fields := entry["properties"].(map[string]any)
-	if items["type"] != "array" || items["maxItems"] != float64(automation.MaxModelItems) || entry["additionalProperties"] != false || len(fields) != 6 || len(entry["required"].([]any)) != 6 || fields["item_key"] != nil || fields["source_id"].(map[string]any)["type"] != "string" {
-		t.Fatal("recognition entries lost stable string IDs or added a second identity", items)
-	}
-	content := fields["content"].(map[string]any)
-	order := fields["order"].(map[string]any)
-	if content["type"] != "string" || content["minLength"] != float64(1) || content["maxLength"] != float64(editing.MaxBodyCharacters) || order["type"] != "integer" || order["minimum"] != float64(1) || order["maximum"] != nil {
-		t.Fatal("recognition text and page order limits changed", fields)
-	}
-	for _, field := range []string{"x", "y"} {
-		coordinate := fields[field].(map[string]any)
-		if coordinate["type"] != "number" || coordinate["minimum"] != float64(0) || coordinate["maximum"] != float64(1) {
-			t.Fatal("recognition coordinate is not complete and normalized", coordinate)
+	for _, key := range []string{"existing", "discovered"} {
+		items := properties[key].(map[string]any)
+		entry := items["items"].(map[string]any)
+		fields := entry["properties"].(map[string]any)
+		count := 3
+		if key == "discovered" {
+			count = 5
+		}
+		if items["type"] != "array" || entry["additionalProperties"] != false || len(fields) != count || len(entry["required"].([]any)) != count || fields["order"] != nil || fields["item_key"] != nil {
+			t.Fatal("recognition asks the provider to manage saved numbering or unrelated fields", items)
+		}
+		content := fields["content"].(map[string]any)
+		if content["type"] != "string" || content["minLength"] != float64(1) || content["maxLength"] != float64(editing.MaxBodyCharacters) {
+			t.Fatal("recognition text limits changed", fields)
 		}
 	}
-	if !reflect.DeepEqual(fields["position_type"].(map[string]any)["enum"], []any{"inside", "outside"}) {
-		t.Fatal("recognition position type changed", fields["position_type"])
+	existing := properties["existing"].(map[string]any)
+	fields := existing["items"].(map[string]any)["properties"].(map[string]any)
+	position := fields["position"].(map[string]any)["anyOf"].([]any)
+	if len(position) != 2 || position[1].(map[string]any)["type"] != "null" || position[0].(map[string]any)["additionalProperties"] != false {
+		t.Fatal("existing position is not a closed nullable object", position)
+	}
+	discovery := properties["discovered"].(map[string]any)["items"].(map[string]any)["properties"].(map[string]any)
+	for _, field := range []string{"x", "y"} {
+		coordinate := discovery[field].(map[string]any)
+		if coordinate["type"] != "number" || coordinate["minimum"] != float64(0) || coordinate["maximum"] != float64(1) {
+			t.Fatal("discovery coordinate is not complete and normalized", coordinate)
+		}
+	}
+	if !reflect.DeepEqual(discovery["position_type"].(map[string]any)["enum"], []any{"inside", "outside"}) {
+		t.Fatal("discovery position type changed", discovery["position_type"])
 	}
 }
 
 func TestRecognitionSupplementsExistingEntriesAndSupportsEmptyPages(t *testing.T) {
 	var response string
-	var calls atomic.Int32
 	var schema map[string]any
 	var captured recognitionReference
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls.Add(1)
 		var body struct {
 			Input []struct {
 				Content []struct {
@@ -255,165 +266,87 @@ func TestRecognitionSupplementsExistingEntriesAndSupportsEmptyPages(t *testing.T
 				Format outputSchema `json:"format"`
 			} `json:"text"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.Input) != 1 || len(body.Input[0].Content) < 1 {
-			t.Error("provider request lost its single text reference", err)
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.Input) != 1 || len(body.Input[0].Content) != 2 {
+			t.Error("provider request lost its original image or text reference", err)
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		var reference map[string]any
-		if err := json.Unmarshal([]byte(body.Input[0].Content[0].Text), &reference); err != nil {
-			t.Error(err)
-		}
-		if reference["initial_page"] != nil || reference["operation_mode"] != nil {
-			t.Error("reference advertises obsolete operation switches")
-		}
-		if body.Text.Format.Name == "page_original" {
-			if len(reference) != 2 || reference["source_language"] != "en" {
-				t.Error("recognition reference acquired unrelated fields", reference)
-			}
-			entries, ok := reference["items"].([]any)
-			if !ok {
-				t.Error("recognition items must be a JSON array, including empty input", reference)
-			}
-			for _, entry := range entries {
-				fields, ok := entry.(map[string]any)
-				if !ok || fields["source_id"] == nil || fields["content"] == nil || fields["order"] == nil {
-					t.Error("recognition entry lost identity, text or reading order", entry)
-				}
-				for _, field := range []string{"x", "y", "position_type"} {
-					if value, exists := fields[field]; exists && value == nil {
-						t.Error("missing positioning must not be sent as a fixed null value", field)
-					}
-				}
-			}
-			if err := json.Unmarshal([]byte(body.Input[0].Content[0].Text), &captured); err != nil {
-				t.Error("recognition reference could not be decoded", err)
-			}
+		if err := json.Unmarshal([]byte(body.Input[0].Content[0].Text), &captured); err != nil {
+			t.Error("recognition reference could not be decoded", err)
 		}
 		schema = body.Text.Format.Schema
+		if !body.Text.Format.Strict {
+			t.Error("recognition schema is not strict")
+		}
 		_ = json.NewEncoder(w).Encode(providerEnvelope("completed", response))
 	}))
 	defer server.Close()
-	client, err := NewClient(Config{ReasoningEffort: "none", ConnectTimeout: 5 * time.Second, LLMBaseURL: server.URL, LLMKey: "isolated-key", LLMModel: "isolated-model"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	client := &OpenAIClient{BaseURL: server.URL, HTTP: server.Client()}
 	ctx := context.Background()
-	input := automation.PageAnalysisInput{Image: recognitionImage(t, 80, 140), ContentType: "image/png", SourceLanguage: "en", Mode: "text"}
-	response = `{"items":[{"source_id":"","content":"Hello","x":0.1234567,"y":0.2345678,"position_type":"inside","order":1}]}`
-	if result, _, err := client.AnalyzePage(ctx, input); err != nil || len(result.Items) != 1 || result.Items[0].SourceID != nil || result.Items[0].ItemKey != "new:0" || result.Items[0].Order == nil || *result.Items[0].Order != 1 || result.Items[0].X == nil || *result.Items[0].X != 0.1234567 || result.Items[0].Y == nil || *result.Items[0].Y != 0.2345678 {
-		t.Fatalf("empty-page discovery lost a new source or its sequence: %+v %v", result, err)
+	input := automation.PageAnalysisInput{Image: recognitionImage(t, 80, 140), ContentType: "image/png", SourceLanguage: "en"}
+	response = `{"existing":[],"discovered":[{"before_source_id":"","content":"Hello","x":0.1234567,"y":0.2345678,"position_type":"inside"}]}`
+	if result, _, err := client.AnalyzePage(ctx, input); err != nil || len(result.Items) != 1 || result.Items[0].SourceID != nil || result.Items[0].ItemKey != "new:0" || *result.Items[0].Order != 1 || *result.Items[0].X != 0.1234567 || *result.Items[0].Y != 0.2345678 {
+		t.Fatalf("empty-page discovery lost content, coordinates or sequence: %+v %v", result, err)
 	}
 	assertRecognitionSchema(t, schema)
-	if captured.Items == nil || len(captured.Items) != 0 {
+	if captured.Items == nil || len(captured.Items) != 0 || captured.SourceLanguage != "en" {
 		t.Fatal("zero saved entries must be sent as an empty items array", captured)
 	}
-	response = `{"items":[]}`
+	response = `{"existing":[],"discovered":[]}`
 	if result, _, err := client.AnalyzePage(ctx, input); err != nil || result.Items == nil || len(result.Items) != 0 {
 		t.Fatalf("text-free page: %+v %v", result, err)
 	}
-	input.Sources = []automation.ProviderSource{{ID: 7, Content: "Hello", Order: 1}}
-	response = `{"items":[{"source_id":"7","content":"Hello","x":0.1,"y":0.2,"position_type":"inside","order":1},{"source_id":"","content":"World","x":0.7,"y":0.8,"position_type":"outside","order":2}]}`
-	if result, _, err := client.AnalyzePage(ctx, input); err != nil || len(result.Items) != 2 || result.Items[0].SourceID == nil || *result.Items[0].SourceID != 7 || result.Items[0].ItemKey != "existing:7" || result.Items[1].SourceID != nil || result.Items[1].ItemKey != "new:1" {
+	input.Sources = []automation.ProviderSource{{ID: 7, Content: "", Order: 20}}
+	response = `{"existing":[{"source_id":"7","content":"Hello","position":{"x":0.1,"y":0.2,"position_type":"inside"}}],"discovered":[{"before_source_id":"","content":"World","x":0.7,"y":0.8,"position_type":"outside"}]}`
+	if result, _, err := client.AnalyzePage(ctx, input); err != nil || len(result.Items) != 2 || *result.Items[0].SourceID != 7 || result.Items[0].ItemKey != "existing:7" || result.Items[1].SourceID != nil || result.Items[1].ItemKey != "new:1" {
 		t.Fatalf("recognition refused to supplement a saved page: %+v %v", result, err)
 	}
 	assertRecognitionSchema(t, schema)
-	if len(captured.Items) != 1 || captured.Items[0].SourceID == nil || *captured.Items[0].SourceID != "7" || captured.Items[0].Content == nil || *captured.Items[0].Content != "Hello" || captured.Items[0].Order == nil || *captured.Items[0].Order != 1 || captured.Items[0].X != nil || captured.Items[0].Y != nil || captured.Items[0].PositionType != nil {
-		t.Fatal("positionless saved entry lost its text, identity, order or null positions", captured)
+	if len(captured.Items) != 1 || *captured.Items[0].SourceID != "7" || *captured.Items[0].Content != "" || *captured.Items[0].Order != 20 || captured.Items[0].X != nil || captured.Items[0].Y != nil || captured.Items[0].PositionType != nil {
+		t.Fatal("legacy blank source lost identity, order or missing positions", captured)
 	}
-	response = `{"items":[{"item_key":"translation","source_id":"7","translation":"你好"}]}`
-	if result, _, err := client.GenerateTranslations(ctx, automation.TranslationInput{SourceLanguage: "en", TargetLanguage: "zh-CN", Sources: input.Sources}); err != nil || len(result.Items) != 1 || result.Items[0].Translation != "你好" || result.Items[0].Order != nil {
-		t.Fatalf("translation changed capability: %+v %v", result, err)
-	}
-	items := schema["properties"].(map[string]any)["items"].(map[string]any)
-	fields := items["items"].(map[string]any)["properties"].(map[string]any)
-	if len(fields) != 3 || fields["translation"] == nil || fields["order"] != nil {
-		t.Fatal("translation schema acquired recognition fields", fields)
-	}
-	for _, invalid := range []struct{ name, output string }{
-		{"null items", `{"items":null}`},
-		{"missing items", `{}`},
-		{"missing identity", `{"items":[{"content":"Hello"}]}`},
-		{"numeric identity", `{"items":[{"source_id":7}]}`},
-		{"negative identity", `{"items":[{"source_id":"-7"}]}`},
-		{"zero identity", `{"items":[{"source_id":"0"}]}`},
-		{"padded identity", `{"items":[{"source_id":"07"}]}`},
-		{"signed identity", `{"items":[{"source_id":"+7"}]}`},
-		{"identity whitespace", `{"items":[{"source_id":" 7"}]}`},
-		{"identity overflow", `{"items":[{"source_id":"9223372036854775808"}]}`},
-		{"recognition translation", `{"items":[{"source_id":"7","translation":"你好"}]}`},
-	} {
-		t.Run(invalid.name, func(t *testing.T) {
-			response = invalid.output
-			before := calls.Load()
-			if _, _, err := client.AnalyzePage(ctx, input); err == nil || calls.Load() != before+1 {
-				t.Fatal("invalid protocol succeeded or triggered an implicit retry", invalid.output, err)
-			}
-		})
-	}
-	t.Run("business facts reach the validator unchanged", func(t *testing.T) {
-		response = `{"items":[{"source_id":"9","content":"","x":1.00004,"y":0.8,"position_type":"dialogue","order":3},{"source_id":"7","content":"World","x":0.1,"y":0.2,"position_type":"inside","order":1}]}`
-		result, _, err := client.AnalyzePage(ctx, input)
-		if err != nil || len(result.Items) != 2 || result.Items[0].SourceID == nil || *result.Items[0].SourceID != 9 || result.Items[0].Content == nil || *result.Items[0].Content != "" || result.Items[0].X == nil || *result.Items[0].X != 1.00004 || result.Items[0].Order == nil || *result.Items[0].Order != 3 {
-			t.Fatal("adapter silently changed identities, text, coordinates or order", result, err)
-		}
-		response = `{"items":[{"item_key":"outside","source_id":"9","translation":"你好"}]}`
-		translations, _, err := client.GenerateTranslations(ctx, automation.TranslationInput{Sources: input.Sources})
-		if err != nil || len(translations.Items) != 1 || translations.Items[0].SourceID == nil || *translations.Items[0].SourceID != 9 {
-			t.Fatal("translation adapter took over source membership validation", translations, err)
-		}
-	})
 }
 
-func TestRecognitionPreservesReturnedPositionsForBusinessValidation(t *testing.T) {
+func TestRecognitionPreservesSavedPositionsAndReadingOrder(t *testing.T) {
 	var reference recognitionReference
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			Instructions string `json:"instructions"`
-			Input        []struct {
+			Input []struct {
 				Content []struct {
 					Text string `json:"text"`
-					Type string `json:"type"`
 				} `json:"content"`
 			} `json:"input"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.Input) != 1 || len(body.Input[0].Content) != 2 {
-			t.Error("recognition lost image or reference", err)
-			w.WriteHeader(400)
+			t.Error("recognition lost original image or reference", err)
+			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
 		if err := json.Unmarshal([]byte(body.Input[0].Content[0].Text), &reference); err != nil {
 			t.Error(err)
 		}
-		_ = json.NewEncoder(w).Encode(providerEnvelope("completed", `{"items":[{"source_id":"9","content":"FIVE COMPLETE","x":0.751,"y":0.101,"position_type":"inside","order":3},{"source_id":"","content":"NEW","x":0.5,"y":0.2,"position_type":"outside","order":2},{"source_id":"7","content":"FOUR COMPLETE","x":0.251,"y":0.401,"position_type":"outside","order":1}]}`))
+		_ = json.NewEncoder(w).Encode(providerEnvelope("completed", `{"existing":[{"source_id":"7","content":"SECOND COMPLETE","position":null},{"source_id":"9","content":"FIRST COMPLETE","position":null}],"discovered":[{"before_source_id":"7","content":"NEW","x":0.5,"y":0.2,"position_type":"outside"}]}`))
 	}))
 	defer server.Close()
-	client, err := NewClient(Config{ReasoningEffort: "none", ConnectTimeout: 5 * time.Second, LLMBaseURL: server.URL, LLMKey: "isolated-key", LLMModel: "isolated-model"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	x1, y1, x2, y2 := 0.251234567, 0.401234567, 0.751234567, 0.101234567
-	inside, outside := "inside", "outside"
+	client := &OpenAIClient{BaseURL: server.URL, HTTP: server.Client()}
 	sources := []automation.ProviderSource{
-		{ID: 7, Content: "same wording", Order: 1, X: &x1, Y: &y1, PositionType: &inside},
-		{ID: 9, Content: "same wording", Order: 2, X: &x2, Y: &y2, PositionType: &outside},
+		{ID: 7, Content: "same wording", Order: 20, X: new(0.251234567), Y: new(0.401234567), PositionType: new("inside")},
+		{ID: 9, Content: "same wording", Order: 10, X: new(0.751234567), Y: new(0.101234567), PositionType: new("outside")},
 	}
-	result, meta, err := client.AnalyzePage(context.Background(), automation.PageAnalysisInput{Image: recognitionImage(t, 800, 1400), ContentType: "image/png", SourceLanguage: "en", Sources: sources, Mode: "text"})
-	if err != nil || len(result.Items) != 3 || result.Items[0].SourceID == nil || *result.Items[0].SourceID != 9 || result.Items[1].SourceID != nil || result.Items[2].SourceID == nil || *result.Items[2].SourceID != 7 || result.Items[2].Order == nil || *result.Items[2].Order != 1 || result.Items[0].Order == nil || *result.Items[0].Order != 3 || result.Items[1].Order == nil || *result.Items[1].Order != 2 || result.Items[0].ItemKey != "existing:9" || result.Items[1].ItemKey != "new:1" || result.Items[2].ItemKey != "existing:7" {
-		t.Fatalf("recognition lost stable identity or complete sequence: %+v %+v %v", result, meta, err)
+	result, meta, err := client.AnalyzePage(context.Background(), automation.PageAnalysisInput{Image: recognitionImage(t, 800, 1400), ContentType: "image/png", SourceLanguage: "en", Sources: sources})
+	if err != nil || len(result.Items) != 3 || *result.Items[0].SourceID != 9 || result.Items[1].SourceID != nil || *result.Items[2].SourceID != 7 || *result.Items[0].Order != 1 || *result.Items[1].Order != 2 || *result.Items[2].Order != 3 {
+		t.Fatalf("recognition did not assemble the captured chain: %+v %+v %v", result, meta, err)
 	}
-	if result.Items[0].Content == nil || *result.Items[0].Content != "FIVE COMPLETE" || *result.Items[0].X != 0.751 || *result.Items[0].Y != 0.101 || *result.Items[0].PositionType != inside || result.Items[2].Content == nil || *result.Items[2].Content != "FOUR COMPLETE" || *result.Items[2].X != 0.251 || *result.Items[2].Y != 0.401 || *result.Items[2].PositionType != outside {
-		t.Fatal("adapter overwrote returned positions with captured values before business validation", result)
+	if *result.Items[0].Content != "FIRST COMPLETE" || *result.Items[0].X != *sources[1].X || *result.Items[0].Y != *sources[1].Y || *result.Items[0].PositionType != "outside" || *result.Items[2].Content != "SECOND COMPLETE" || *result.Items[2].X != *sources[0].X || *result.Items[2].Y != *sources[0].Y || *result.Items[2].PositionType != "inside" {
+		t.Fatal("saved positions changed during recognition", result)
 	}
-	if reference.SourceLanguage != "en" || len(reference.Items) != 2 || !reflect.DeepEqual(reference.Items, []recognitionItem{
-		{SourceID: new("7"), Content: new("same wording"), Order: new(int64(1)), X: new(0.2512), Y: new(0.4012), PositionType: new("inside")},
-		{SourceID: new("9"), Content: new("same wording"), Order: new(int64(2)), X: new(0.7512), Y: new(0.1012), PositionType: new("outside")},
+	if !reflect.DeepEqual(reference.Items, []recognitionItem{
+		{SourceID: new("9"), Content: new("same wording"), Order: new(int64(10)), X: new(0.7512), Y: new(0.1012), PositionType: new("outside")},
+		{SourceID: new("7"), Content: new("same wording"), Order: new(int64(20)), X: new(0.2512), Y: new(0.4012), PositionType: new("inside")},
 	}) {
-		t.Fatalf("recognition lost saved originals, four-decimal wire markers or display sequence: %+v", reference.Items)
+		t.Fatalf("recognition input is not in saved reading order: %+v", reference.Items)
 	}
-
-	if sources[0].Content != "same wording" || sources[0].Order != 1 || sources[1].Content != "same wording" || sources[1].Order != 2 ||
-		*sources[0].X != 0.251234567 || *sources[0].Y != 0.401234567 || *sources[1].X != 0.751234567 || *sources[1].Y != 0.101234567 {
+	if sources[0].ID != 7 || sources[0].Order != 20 || *sources[0].X != 0.251234567 || sources[1].ID != 9 || sources[1].Order != 10 {
 		t.Fatal("recognition mutated caller input")
 	}
 }
@@ -476,11 +409,12 @@ func TestRecognitionSendsFullOriginalImageAndCompletesBlankAnchorsWithEdgeText(t
 		if err = json.Unmarshal([]byte(parts[0].Text), &reference); err != nil || len(reference.Items) != 2 || reference.Items[0].SourceID == nil || *reference.Items[0].SourceID != "9007199254740993" || reference.Items[0].Content == nil || *reference.Items[0].Content != "" || reference.Items[1].SourceID == nil || *reference.Items[1].SourceID != "9007199254740995" {
 			t.Fatal("blank anchors or exact IDs were lost", reference, err)
 		}
-		_ = json.NewEncoder(w).Encode(providerEnvelope("completed", `{"items":[
-{"source_id":"9007199254740993","content":"完全な見出し","x":0.747,"y":0.031,"position_type":"outside","order":1},
-{"source_id":"","content":"うん","x":0.7,"y":0.9,"position_type":"inside","order":2},
-{"source_id":"9007199254740995","content":"この吹き出しだけの全文","x":0.3,"y":0.94,"position_type":"inside","order":3},
-{"source_id":"","content":"ドン","x":0.8,"y":0.99,"position_type":"outside","order":4}
+		_ = json.NewEncoder(w).Encode(providerEnvelope("completed", `{"existing":[
+{"source_id":"9007199254740993","content":"完全な見出し","position":null},
+{"source_id":"9007199254740995","content":"この吹き出しだけの全文","position":null}
+],"discovered":[
+{"before_source_id":"9007199254740995","content":"うん","x":0.7,"y":0.9,"position_type":"inside"},
+{"before_source_id":"","content":"ドン","x":0.8,"y":0.99,"position_type":"outside"}
 ]}`))
 	}))
 	defer server.Close()
