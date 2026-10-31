@@ -140,7 +140,7 @@ export function AdminAccounts() {
                     </Button>
                     <ActionMenu label="管理">
                       {close => <>
-                        {!u.admin && !u.disabled && <button type="button" role="menuitem" disabled={changing} onClick={() => { close(); promote.reset(); setPromoting(u); }}><ShieldPlus size={14} />提拔为站点管理员</button>}
+                        {!u.admin && !u.disabled && <button type="button" role="menuitem" disabled={changing} onClick={() => { close(); promote.reset(); setPromoting(u); }}><ShieldPlus size={14} />成为站点管理员</button>}
                         <button type="button" role="menuitem" disabled={changing} onClick={() => { close(); u.disabled ? toggle.mutate({ ...context, target: u }) : (toggle.reset(), setConfirming(u)); }}>
                           {u.disabled ? <Play size={13} /> : <Pause size={13} />}{u.disabled ? "启用账号" : "停用账号"}
                         </button>
@@ -155,7 +155,7 @@ export function AdminAccounts() {
       ) : !users.isError && <p className="site-admin-empty">{needle ? "没有找到账号。" : "暂无账号。"}</p>}
       {promoting && <Dialog open
         onOpenChange={(open) => { if (!open && !promote.isPending) setPromoting(null); }}
-        title={`提拔 ${promoting.name}`}>
+        title="成为站点管理员">
         <div className="site-account-confirm-person">
           <span className="avatar">{promoting.name.slice(0, 1)}</span>
           <div><strong>{promoting.name}</strong><span>{promoting.email}</span></div>
@@ -165,7 +165,7 @@ export function AdminAccounts() {
         <div className="dialog-footer">
           <Button variant="ghost" size="md" disabled={promote.isPending} onClick={() => setPromoting(null)}>取消</Button>
           <Button variant="outline" size="md" busy={promote.isPending}
-            onClick={() => promote.mutate({ ...context, target: promoting })}><ShieldPlus size={16} />确认提拔</Button>
+            onClick={() => promote.mutate({ ...context, target: promoting })}><ShieldPlus size={16} />确认设置</Button>
         </div>
       </Dialog>}
       {confirming && (

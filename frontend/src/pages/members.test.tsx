@@ -211,7 +211,7 @@ it("shows actual project editors with inherited roles and no project invitation 
   expect(screen.queryByRole("tab", { name: "邀请与申请" })).toBeNull();
   expect(screen.queryByRole("combobox", { name: /修改 .* 的角色/ })).toBeNull();
   const table = screen.getByRole("table", { name: "项目编辑成员" });
-  expect(within(table).getAllByRole("columnheader").map(header => header.textContent)).toEqual(["翻译伙伴", "角色", "最近编辑", "状态"]);
+  expect(within(table).getAllByRole("columnheader").map(header => header.textContent)).toEqual(["成员", "角色", "最近编辑", "状态"]);
   const row = within(table).getByText("实际编辑者", { selector: "strong" }).closest<HTMLElement>('[role="row"]')!;
   const cells = within(row).getAllByRole("cell");
   expect(cells).toHaveLength(4);

@@ -58,6 +58,10 @@ body {
   font-size: var(--text-md);
   line-height: var(--leading-body);
 }
+@supports (scrollbar-gutter: stable) {
+  /* The root keeps the scrollbar gutter when Radix locks scrolling. */
+  :root body[data-scroll-locked] { margin-right: 0 !important; }
+}
 ::selection { background: var(--accent-soft); color: var(--primary-text-color); }
 input, textarea { caret-color: var(--accent-ink); }
 button,
@@ -573,12 +577,13 @@ input.input-xl, select.input-xl { height: var(--input-xl); min-height: var(--inp
 .team-switcher { margin: 0 0 var(--space-5); }
 .team-switcher-trigger {
   display: flex; align-items: center; gap: var(--space-3); width: 100%; min-width: 0;
-  padding: var(--space-2) 0; border: 0; background: transparent;
-  text-align: left; color: var(--primary-text-color); line-height: var(--leading-editor);
+  padding: var(--space-3); border: 1px solid var(--input-line); border-radius: var(--radius-panel); background: var(--paper);
+  text-align: left; color: var(--primary-text-color); line-height: var(--leading-tight);
 }
 .team-switcher-trigger:disabled { opacity: 1; cursor: default; }
-.team-switcher-trigger:not(:disabled):hover .team-switcher-name { text-decoration: underline; text-underline-offset: var(--space-1); }
-.team-switcher-avatar { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border: 1px solid var(--input-line); border-radius: var(--radius-sm); background: var(--paper); color: var(--secondary-text-color); }
+.team-switcher-trigger:not(:disabled):hover,
+.team-switcher-trigger[data-state="open"] { background: var(--surface-hover); border-color: var(--accent-line); }
+.team-switcher-avatar { display: grid; place-items: center; flex: none; width: 28px; height: 32px; color: var(--secondary-text-color); }
 .team-switcher-copy { flex: 1; min-width: 0; }
 .team-switcher-name { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: var(--font-reading); font-size: var(--text-list-title); font-weight: var(--weight-medium); }
 .team-switcher-copy > small { display: block; margin-top: var(--space-half); font-size: var(--text-list-meta); color: var(--secondary-text-color); }

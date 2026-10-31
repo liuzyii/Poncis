@@ -268,7 +268,7 @@ export function MembersPage() {
       ) : tab === "members" ? !visible.length ? <Empty title={search.trim() ? "没有找到成员" : "暂无成员"}/> : (
         <div className="members-table team-members-table" role="table" aria-label="团队成员">
           <div className="members-head" role="row">
-            <span role="columnheader">翻译伙伴</span>
+            <span role="columnheader">成员</span>
             <span role="columnheader">角色</span>
             <span role="columnheader">状态</span>
             <span role="columnheader">成员管理</span>
@@ -276,7 +276,7 @@ export function MembersPage() {
           {visible.map((m, i) => {
             const isMe = m.user_id === user?.id,
               r = roles.data?.find((r) => r.id === m.role_id),
-              name = nameOf(m.user_id, `翻译伙伴 ${i + 1}`),
+              name = nameOf(m.user_id, `成员 ${i + 1}`),
               creator = r?.template_code === "creator";
             return (
               <div className="member-row" role="row" key={m.id}>
@@ -464,7 +464,7 @@ export function MembersPage() {
 function ContributorList({ contributors, currentUserId, searching }: { contributors: ProjectContributor[]; currentUserId?: string; searching: boolean }) {
   if (!contributors.length) return searching ? <Empty title="没有找到参与者"/> : <Empty title="暂无编辑成员" description="成员编辑过这个项目后，会自动显示在这里。"/>;
   return <div className="members-table contributors-table" role="table" aria-label="项目编辑成员">
-    <div className="members-head" role="row"><span role="columnheader">翻译伙伴</span><span role="columnheader">角色</span><span role="columnheader">最近编辑</span><span role="columnheader">状态</span></div>
+    <div className="members-head" role="row"><span role="columnheader">成员</span><span role="columnheader">角色</span><span role="columnheader">最近编辑</span><span role="columnheader">状态</span></div>
     {contributors.map((member, index) => {
       const active = member.team_active && !member.disabled && !member.is_placeholder && member.membership?.active !== false;
       const date = new Date(member.last_edited_at);

@@ -1,12 +1,14 @@
 import { useState, type FormEvent } from "react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { ArrowRight } from "lucide-react";
 import { api } from "../lib/api";
 import { currentPasswordError, emailError } from "../lib/validation";
 import { useWorkspace } from "../lib/store";
 import type { User } from "../lib/types";
 import { Button, ErrorNotice, Logo } from "../components/ui";
 import { EmailField, PasswordField } from "../components/auth-fields";
+import loginHero from "../assets/login-jiuzhaigou-book.webp";
 import "./login.css";
 import { loginReturn } from "../lib/login-return";
 
@@ -44,14 +46,13 @@ export function LoginPage() {
   };
   return (
     <main className="login-shell">
-      <header className="login-page-header">
-        <Logo />
-      </header>
+      <div className="login-artwork" aria-hidden="true">
+        <img src={loginHero} width={1729} height={910} alt="" decoding="async" />
+      </div>
       <div className="login-content">
-        <section className="login-intro" aria-label="粉本漫画翻译工作台">
-          <h2>漫画翻译工作台</h2>
-          <p className="login-description">从原文标记到翻译校对，让团队在同一页协作。</p>
-        </section>
+        <header className="login-page-header">
+          <Logo />
+        </header>
         <section className="login-panel" aria-labelledby="login-heading">
           <div className="login-form-content">
             <header className="login-heading">
@@ -61,7 +62,6 @@ export function LoginPage() {
               <EmailField
                 label="邮箱"
                 autoComplete="username"
-                placeholder="you@example.com"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -83,15 +83,15 @@ export function LoginPage() {
                 className="login-primary-action"
               >
                 进入工作空间
+                {!login.isPending && <ArrowRight size={18} className="login-action-arrow" aria-hidden="true" />}
               </Button>
             </form>
           </div>
         </section>
+        <footer className="login-footer">
+          <p>账号问题请联系站点管理员。</p>
+        </footer>
       </div>
-      <footer className="login-footer">
-        <p>账号问题请联系站点管理员。</p>
-        <span>粉本 · Poncis</span>
-      </footer>
     </main>
   );
 }

@@ -126,41 +126,41 @@ it("promotes an ordinary account after confirmation and shows its current site i
   const row = accountRow(member.name);
   expect(within(accountRow(admin.name)).queryByRole("button", { name: "管理" })).toBeNull();
   expect(within(accountRow(stopped.name)).getByRole("button", { name: "管理" })).toBeTruthy();
-  chooseAction(row, "提拔为站点管理员");
-  let dialog = screen.getByRole("dialog", { name: "提拔 伙伴" });
+  chooseAction(row, "成为站点管理员");
+  let dialog = screen.getByRole("dialog", { name: "成为站点管理员" });
   expect(within(dialog).getByText(member.email)).toBeTruthy();
   expect(within(dialog).getByText(/调整团队管理员的角色/)).toBeTruthy();
   expect(writes(fetch)).toHaveLength(0);
   fireEvent.click(within(dialog).getByRole("button", { name: "取消" }));
   expect(screen.queryByRole("dialog")).toBeNull();expect(writes(fetch)).toHaveLength(0);
-  chooseAction(row, "提拔为站点管理员");
-  dialog = screen.getByRole("dialog", { name: "提拔 伙伴" });
-  fireEvent.click(within(dialog).getByRole("button", { name: "确认提拔" }));
+  chooseAction(row, "成为站点管理员");
+  dialog = screen.getByRole("dialog", { name: "成为站点管理员" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "确认设置" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(writes(fetch)).toHaveLength(1);
   expect(writes(fetch)[0][0]).toBe("/api/users/2");
   expect(JSON.parse((writes(fetch)[0][1] as RequestInit).body as string)).toEqual({ admin: true });
   await waitFor(() => expect(within(accountRow(member.name)).getByText("站点管理员")).toBeTruthy());
   fireEvent.click(within(accountRow(member.name)).getByRole("button", { name: "管理" }));
-  expect(within(accountRow(member.name)).queryByRole("menuitem", { name: "提拔为站点管理员" })).toBeNull();
+  expect(within(accountRow(member.name)).queryByRole("menuitem", { name: "成为站点管理员" })).toBeNull();
 });
 
 it("keeps a failed promotion open and leaves the account ordinary", async () => {
   accounts(() => Promise.resolve(json({ error: { message: "操作未完成" } }, 500)));mount();await screen.findByText("4 个账号");
   const row = accountRow(member.name);
-  chooseAction(row, "提拔为站点管理员");
-  fireEvent.click(screen.getByRole("button", { name: "确认提拔" }));
-  const dialog = await screen.findByRole("dialog", { name: "提拔 伙伴" });
+  chooseAction(row, "成为站点管理员");
+  fireEvent.click(screen.getByRole("button", { name: "确认设置" }));
+  const dialog = await screen.findByRole("dialog", { name: "成为站点管理员" });
   await within(dialog).findByRole("alert");
   expect(within(row).getByText("普通账号")).toBeTruthy();
-  expect((within(dialog).getByRole("button", { name: "确认提拔" }) as HTMLButtonElement).disabled).toBe(false);
+  expect((within(dialog).getByRole("button", { name: "确认设置" }) as HTMLButtonElement).disabled).toBe(false);
 });
 
 it("ignores a late promotion after the login identity changes", async () => {
   let finish!: (response: Response) => void;
   accounts(() => new Promise<Response>(resolve => { finish = resolve; }));mount();await screen.findByText("4 个账号");
-  chooseAction(accountRow(member.name), "提拔为站点管理员");
-  fireEvent.click(screen.getByRole("button", { name: "确认提拔" }));
+  chooseAction(accountRow(member.name), "成为站点管理员");
+  fireEvent.click(screen.getByRole("button", { name: "确认设置" }));
   await waitFor(() => expect(finish).toBeDefined());
   act(() => useWorkspace.setState(state => ({ identityVersion: state.identityVersion + 1 })));
   await act(async () => finish(json({ ...member, admin: true })));

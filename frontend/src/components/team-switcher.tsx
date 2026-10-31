@@ -1,4 +1,4 @@
-import { Check, ChevronDown, Users } from "lucide-react";
+import { Check, ChevronRight, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { Team } from "../lib/types";
 import { Dialog } from "./ui";
@@ -21,7 +21,7 @@ export function TeamSwitcher({ current, teams, onChange }: {
           <strong className="team-switcher-name" title={name}>{name}</strong>
           <small>{current ? "当前团队" : "工作空间"}</small>
         </span>
-        {canSwitch && <ChevronDown size={14} className="team-switcher-chevron" aria-hidden="true"/>}
+        {canSwitch && <ChevronRight size={14} className="team-switcher-chevron" aria-hidden="true"/>}
       </button>
     }>
       <ul className="team-choice-list" aria-label="选择团队">
