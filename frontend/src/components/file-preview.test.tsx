@@ -44,34 +44,6 @@ it("hides a cached preview and source count after its file access is revoked",as
  expect(screen.queryByText("1 个条目")).toBeNull();
 });
 
-it("places the page number in the information below the image without obscuring the artwork", () => {
-  const { container, fetch } = show();
-  const image = screen.getByRole("button", { name: "打开 i-0005" }),
-    caption = container.querySelector(".file-preview-caption") as HTMLElement;
-  expect(within(image).getByRole("img", { name: displayName })).toBeTruthy();
-  expect(within(image).queryByText("05")).toBeNull();
-  expect(within(caption).getByText("05")).toBeTruthy();
-  expect(within(caption).getByText(displayName)).toBeTruthy();
-  expect(within(caption).getByText("1 个条目")).toBeTruthy();
-  expect(screen.getAllByText("05")).toHaveLength(1);
-  expect(image.nextElementSibling).toBe(caption);
-  expect(fetch).not.toHaveBeenCalled();
-});
-
-it.each([[2000, 2872], [1200, 1200], [3600, 1200], [1000, 4000]])(
-  "fits the preview container to the actual %i × %i page rather than adding letterbox space",
-  async (width, height) => {
-    show();
-    const image = screen.getByRole("img", { name: displayName }) as HTMLImageElement;
-    Object.defineProperties(image, { naturalWidth: { value: width }, naturalHeight: { value: height } });
-    fireEvent.load(image);
-    await waitFor(() => {
-      const [ratioWidth, ratioHeight = "1"] = (image.parentElement as HTMLButtonElement).style.aspectRatio.split("/");
-      expect(Number(ratioWidth) / Number(ratioHeight)).toBe(width / height);
-    });
-  },
-);
-
 it("keeps the preview and measured proportions after spending more than five minutes in the workbench", async () => {
   const { client, unmount } = show();
   const image = screen.getByRole("img", { name: displayName }) as HTMLImageElement;

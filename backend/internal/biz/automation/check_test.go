@@ -34,7 +34,7 @@ func savedCheckSnapshot() CheckSnapshot {
 		LanguagePair:    LanguagePair{ProjectID: 10, Source: "ja", Target: "zh-CN"},
 		TermBaseID:      20,
 		TermBaseVersion: 4,
-		Lines: []CheckLine{{SourceID: 9007199254740993, Source: "Tokyo",
+		Lines: []CheckSource{{SourceID: 9007199254740993, Source: "Tokyo",
 			TranslationID: 31, Target: "东惊"}},
 		Terms: []TermReference{{Source: "Tokyo", Target: "东京", Type: 999}},
 	}
@@ -44,7 +44,7 @@ func TestTextCheckReportsSuggestionsWithoutChangingSavedText(t *testing.T) {
 	repository := &checkRepository{snapshot: savedCheckSnapshot()}
 	before := repository.snapshot.Lines[0]
 	service, err := NewCheckService(repository, checkModel(func(_ context.Context, in TextCheckInput) ([]TextCheckFinding, ModelMetadata, error) {
-		if in.SourceLanguage != "ja" || in.TargetLanguage != "zh-CN" || !reflect.DeepEqual(in.Lines, repository.snapshot.Lines) || len(in.Terms) != 1 {
+		if in.SourceLanguage != "ja" || in.TargetLanguage != "zh-CN" || !reflect.DeepEqual(in.Lines, []CheckLine{{SourceID: before.SourceID, Source: before.Source, Field: CheckTranslation, RecordID: before.TranslationID, Target: before.Target}}) || len(in.Terms) != 1 {
 			t.Fatalf("checker did not receive saved page text and its glossary: %+v", in)
 		}
 		return []TextCheckFinding{{SourceID: before.SourceID, Kind: "term", Before: "东惊", After: "东京", Reason: "术语表使用东京"}}, ModelMetadata{Model: "synthetic"}, nil
@@ -53,7 +53,7 @@ func TestTextCheckReportsSuggestionsWithoutChangingSavedText(t *testing.T) {
 		t.Fatal(err)
 	}
 	report, err := service.Check(context.Background(), CheckRequest{PageID: 11})
-	if err != nil || report.TermBaseID != 20 || report.TermBaseVersion != 4 || report.Metadata.Model != "synthetic" || len(report.Findings) != 1 || report.Findings[0].Replacement != "东京" || report.Lines[0] != before {
+	if err != nil || report.TermBaseID != 20 || report.TermBaseVersion != 4 || report.Metadata.Model != "synthetic" || len(report.Findings) != 1 || report.Findings[0].Replacement != "东京" || report.Lines[0] != (CheckLine{SourceID: before.SourceID, Source: before.Source, Field: CheckTranslation, RecordID: before.TranslationID, Target: before.Target}) {
 		t.Fatalf("incorrect immutable check report: %+v, %v", report, err)
 	}
 	if repository.reads != 1 || repository.snapshot.Lines[0] != before {
@@ -63,7 +63,7 @@ func TestTextCheckReportsSuggestionsWithoutChangingSavedText(t *testing.T) {
 
 func TestTextCheckSkipsMissingBlankAndStaleTranslationsWithoutCallingModel(t *testing.T) {
 	snapshot := savedCheckSnapshot()
-	snapshot.Lines = []CheckLine{
+	snapshot.Lines = []CheckSource{
 		{SourceID: 1},
 		{SourceID: 2, TranslationID: 22, Target: " \t"},
 	}
@@ -209,7 +209,7 @@ func TestTextCheckRestoresApprovedTermsAcrossWritingSystems(t *testing.T) {
 func TestTextCheckTermsFollowTheBankInsteadOfTheTargetWritingSystem(t *testing.T) {
 	snapshot := savedCheckSnapshot()
 	snapshot.LanguagePair.Target = "zh-TW"
-	snapshot.Lines = []CheckLine{
+	snapshot.Lines = []CheckSource{
 		{SourceID: 1, Source: "私たちは 新婚夫婦 だったな「シド」", Target: "我們是『新婚夫妇』。错", TranslationID: 31},
 		{SourceID: 2, Source: "新婚夫婦", Target: "新婚夫婦", TranslationID: 32},
 		{SourceID: 3, Source: "別の台詞", Target: "东惊", TranslationID: 33},
@@ -395,15 +395,15 @@ func TestTextCheckUsesExtractedSourceContextWithoutChangingTheSavedSourceOrTrans
 func TestTextCheckTargetDraftCanSupplyMissingTranslations(t *testing.T) {
 	for _, row := range []struct {
 		name    string
-		change  func(*CheckLine)
+		change  func(*CheckSource)
 		draft   CheckDraft
 		checked bool
 		skipped CheckSkipped
 	}{
-		{"missing translation with target draft", func(line *CheckLine) { line.TranslationID, line.Target = 0, "" }, CheckDraft{Target: new("东惊")}, true, CheckSkipped{}},
-		{"missing translation with source draft only", func(line *CheckLine) { line.TranslationID = 0 }, CheckDraft{Source: new("Tokyo")}, false, CheckSkipped{Missing: 1}},
-		{"cleared target draft", func(*CheckLine) {}, CheckDraft{Target: new("")}, false, CheckSkipped{Blank: 1}},
-		{"cleared source draft", func(*CheckLine) {}, CheckDraft{Source: new("")}, true, CheckSkipped{}},
+		{"missing translation with target draft", func(line *CheckSource) { line.TranslationID, line.Target = 0, "" }, CheckDraft{Target: new("东惊")}, true, CheckSkipped{}},
+		{"missing translation with source draft only", func(line *CheckSource) { line.TranslationID = 0 }, CheckDraft{Source: new("Tokyo")}, false, CheckSkipped{Missing: 1}},
+		{"cleared target draft", func(*CheckSource) {}, CheckDraft{Target: new("")}, false, CheckSkipped{Blank: 1}},
+		{"cleared source draft", func(*CheckSource) {}, CheckDraft{Source: new("")}, true, CheckSkipped{}},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			snapshot := savedCheckSnapshot()
@@ -424,8 +424,54 @@ func TestTextCheckTargetDraftCanSupplyMissingTranslations(t *testing.T) {
 			if err != nil || (calls == 1) != row.checked || report.Skipped != row.skipped {
 				t.Fatalf("incorrect draft eligibility: calls=%d, report=%+v, %v", calls, report, err)
 			}
-			if row.checked && (len(report.Lines) != 1 || report.Lines[0].TranslationID != snapshot.Lines[0].TranslationID) {
+			if row.checked && (len(report.Lines) != 1 || report.Lines[0].RecordID != snapshot.Lines[0].TranslationID) {
 				t.Fatal("missing/stale draft fabricated a persisted translation")
+			}
+		})
+	}
+}
+
+func TestTextCheckPrefersProofAndFallsBackToTranslationWhenCleared(t *testing.T) {
+	for _, row := range []struct {
+		name, field, baseline, inspected string
+		recordID                         int64
+		proofDraft                       *string
+	}{
+		{"saved proof", CheckProof, "东惊的校对", "东惊的校对", 41, nil},
+		{"edited proof", CheckProof, "东惊的校对", "东惊的新校对", 41, new("东惊的新校对")},
+		{"cleared proof", CheckTranslation, "东惊", "东惊", 31, new("")},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			snapshot := savedCheckSnapshot()
+			snapshot.Lines[0].ProofID, snapshot.Lines[0].Proof = 41, "东惊的校对"
+			before := snapshot.Lines[0]
+			service, err := NewCheckService(&checkRepository{snapshot: snapshot}, checkModel(func(_ context.Context, input TextCheckInput) ([]TextCheckFinding, ModelMetadata, error) {
+				if len(input.Lines) != 1 || input.Lines[0].Field != row.field || input.Lines[0].RecordID != row.recordID || input.Lines[0].Target != row.inspected {
+					t.Fatalf("wrong effective text sent to checker: %+v", input.Lines)
+				}
+				return []TextCheckFinding{{SourceID: before.SourceID, Kind: "term", Before: "东惊", After: "东京"}}, ModelMetadata{}, nil
+			}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			request := CheckRequest{PageID: 11}
+			if row.proofDraft != nil {
+				request.Drafts = []CheckDraft{{SourceID: before.SourceID, Proof: row.proofDraft}}
+			}
+			report, err := service.Check(context.Background(), request)
+			if err != nil || len(report.Lines) != 1 || len(report.Findings) != 1 {
+				t.Fatalf("proof check failed: %+v, %v", report, err)
+			}
+			line := report.Lines[0]
+			if line.Field != row.field || line.RecordID != row.recordID || line.Target != row.baseline || snapshot.Lines[0] != before {
+				t.Fatalf("selected baseline lost: %+v", line)
+			}
+			if row.proofDraft != nil && row.field == CheckProof {
+				if line.CheckedTarget == nil || *line.CheckedTarget != row.inspected {
+					t.Fatal("edited proof was not recorded as the checked override")
+				}
+			} else if line.CheckedTarget != nil {
+				t.Fatal("proof selection fabricated a translation override")
 			}
 		})
 	}
@@ -443,6 +489,7 @@ func TestTextCheckRejectsInvalidDraftsBeforeInference(t *testing.T) {
 		{"no override", []CheckDraft{{SourceID: id}}},
 		{"duplicate source", []CheckDraft{{SourceID: id, Source: new("Tokyo")}, {SourceID: id, Target: new("东京")}}},
 		{"oversized target", []CheckDraft{{SourceID: id, Target: new(strings.Repeat("a", MaxReferenceBytes+1))}}},
+		{"oversized proof", []CheckDraft{{SourceID: id, Proof: new(strings.Repeat("a", MaxReferenceBytes+1))}}},
 		{"combined bytes", []CheckDraft{{SourceID: id, Source: new(strings.Repeat("a", MaxReferenceBytes/2)), Target: new(strings.Repeat("b", MaxReferenceBytes/2+1))}}},
 		{"too many drafts", make([]CheckDraft, MaxModelItems+1)},
 	} {

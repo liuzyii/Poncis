@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { KeyRound, Pause, Play, ShieldPlus, UserPlus } from "lucide-react";
 import { api, listAll } from "../lib/api";
 import { useCommandContext, type CommandContext } from "../lib/command-context";
@@ -22,7 +22,6 @@ export function SiteAdminPage() {
 
 export function AdminAccounts() {
   const client = useQueryClient(),
-    navigate = useNavigate(),
     notice = useNotice(),
     me = useWorkspace((s) => s.user),
     [search, setSearch] = useState(""),
@@ -128,7 +127,7 @@ export function AdminAccounts() {
                 </Badge></span>
                 <span className="site-account-actions" role="cell">
                   {u.is_placeholder ? <Tooltip text="归档占位账号不能登录，无需管理登录凭据。"><span tabIndex={0} className="muted small">不可登录</span></Tooltip> : isMe ? (
-                    <Button variant="ghost" size="sm" onClick={() => void navigate({ to: "/settings", search: { panel: "account" } })}>修改我的密码</Button>
+                    <Link to="/settings" search={{ panel: "account" }} className="button button-ghost button-sm"><KeyRound size={16} aria-hidden="true" />修改我的密码</Link>
                   ) : <>
                     <Button
                       variant="ghost"
@@ -163,7 +162,7 @@ export function AdminAccounts() {
         </div>
         <p className="site-account-confirm-impact">设为站点管理员后，可管理全站账号，在「成员与权限」中调整团队管理员的角色。该账号需重新登录。</p>
         <ErrorNotice error={promoteError} />
-        <div className="dialog-footer split">
+        <div className="dialog-footer">
           <Button variant="ghost" size="md" disabled={promote.isPending} onClick={() => setPromoting(null)}>取消</Button>
           <Button variant="outline" size="md" busy={promote.isPending}
             onClick={() => promote.mutate({ ...context, target: promoting })}><ShieldPlus size={16} />确认提拔</Button>
@@ -183,7 +182,7 @@ export function AdminAccounts() {
           </div>
           <p className="site-account-confirm-impact">停用后该账号将无法登录或继续操作。原文、译文与修改记录会保留，之后可以在这里重新启用。</p>
           <ErrorNotice error={toggleError} />
-          <div className="dialog-footer split">
+          <div className="dialog-footer">
             <Button
               variant="ghost"
               size="md"
@@ -253,7 +252,7 @@ export function ResetAccountPassword({
     <Dialog
       open
       onOpenChange={(o) => {
-        if (!o) onClose();
+        if (!o && !reset.isPending) onClose();
       }}
       title={`重置 ${user.name} 的密码`}
     >
@@ -269,9 +268,10 @@ export function ResetAccountPassword({
         </p>
         <PasswordField label="新密码" hint="6 到 16 个字符，支持字母、数字和常见半角符号。" value={password}
           onChange={(e) => setPassword(e.target.value)} validation={newPasswordError}
-          autoComplete="new-password" resetKey={`${context.actorId}:${user.id}`} />
+          autoComplete="new-password" disabled={reset.isPending} resetKey={`${context.actorId}:${user.id}`} />
         <ErrorNotice error={resetError} />
         <div className="dialog-footer">
+          <Button type="button" variant="ghost" disabled={reset.isPending} onClick={onClose}>取消</Button>
           <Button
             type="submit"
             variant="primary"

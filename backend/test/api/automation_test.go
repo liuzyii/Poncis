@@ -3,7 +3,6 @@
 package api_test
 
 import (
-	"math"
 	"net/http"
 	"reflect"
 	"strings"
@@ -16,103 +15,30 @@ import (
 func TestAPIAutomation(t *testing.T) {
 	client := testkit.Session(t)
 
-	t.Run("original extraction preserves a real image page until saving", func(t *testing.T) {
-		// Fixed sample read from the development database: project 88, 01.jpg,
-		// page 1894 with ten existing marked entries. No original is edited here.
+	t.Run("original extraction rejects existing entries without changing the page", func(t *testing.T) {
 		const projectID, pageID = "88", "1894"
 		before := readEditingPage(t, client, pageID)
 		if len(before) == 0 {
 			t.Fatal("development image fixture has no existing entries")
 		}
 		project := client.Map(t, http.MethodGet, "/api/projects/"+projectID, nil, http.StatusOK)["project"].(map[string]any)
-		type imageReceipt struct {
-			ID, Status string
-			Captured   []pageSource `json:"captured_sources"`
-			Result     *struct {
-				Items []struct {
-					SourceID string `json:"source_id"`
-					Content  string `json:"content"`
-					X, Y     float64
-				}
-			}
+		path := testkit.Query("/api/tasks", "team_id", project["team_id"].(string), "page_id", pageID, "kind", "analysis")
+		groups := client.Map(t, http.MethodGet, path, nil, http.StatusOK)["items"].([]any)
+		failure := client.Map(t, http.MethodPost, "/api/pages/"+pageID+"/analysis", map[string]any{}, http.StatusBadRequest)
+		if failure["error"].(map[string]any)["message"] != "仅支持无条目的原稿页面，用于快速初始化。" {
+			t.Fatal("existing image page was not rejected by the initialization rule", failure)
 		}
-		var answer imageReceipt
-		client.JSON(t, http.MethodPost, "/api/pages/"+pageID+"/analysis", map[string]any{"page_id": pageID, "mode": "text"}, http.StatusOK, &answer)
-		if answer.ID == "" {
-			t.Fatal("image extraction returned no task identity")
-		}
-		groups := client.Map(t, http.MethodGet, testkit.Query("/api/tasks", "team_id", project["team_id"].(string), "page_id", pageID, "kind", "analysis"), nil, http.StatusOK)["items"].([]any)
-		groupID := ""
-		for _, value := range groups {
-			id := responseID(t, value.(map[string]any))
-			detail := client.Map(t, http.MethodGet, "/api/tasks/"+id, nil, http.StatusOK)
-			for _, item := range detail["items"].([]any) {
-				if item.(map[string]any)["task_id"] == answer.ID {
-					groupID = id
-				}
-			}
-		}
-		if groupID == "" {
-			t.Fatal("image task was absent from its page task list")
-		}
-		t.Cleanup(func() {
-			group := client.Map(t, http.MethodGet, "/api/tasks/"+groupID, nil, http.StatusOK)["group"].(map[string]any)
-			if group["can_cancel"] == true {
-				client.Do(t, http.MethodPost, "/api/tasks/"+groupID+"/cancel", map[string]any{})
-			}
-			client.Must(t, http.MethodDelete, "/api/tasks/"+groupID, nil, http.StatusNoContent)
-		})
-		deadline := time.NewTimer(3 * time.Minute)
-		defer deadline.Stop()
-		ticker := time.NewTicker(time.Second)
-		defer ticker.Stop()
-		for answer.Status == "queued" || answer.Status == "running" {
-			select {
-			case <-deadline.C:
-				t.Fatal("image extraction did not finish within three minutes")
-			case <-ticker.C:
-				client.JSON(t, http.MethodGet, "/api/analysis-tasks/"+answer.ID, nil, http.StatusOK, &answer)
-			}
-		}
-		if answer.Status != "succeeded" || answer.Result == nil || len(answer.Captured) != len(before) {
-			t.Fatalf("image extraction lost its saved entries or result: status=%s", answer.Status)
-		}
-		known := map[string]pageSource{}
-		for _, source := range before {
-			known[source.ID] = source
-		}
-		seen := map[string]bool{}
-		for _, item := range answer.Result.Items {
-			if strings.TrimSpace(item.Content) == "" {
-				t.Fatal("image extraction returned an empty original")
-			}
-			for _, coordinate := range []float64{item.X, item.Y} {
-				if coordinate < 0 || coordinate > 1 || math.Abs(coordinate*10000-math.Round(coordinate*10000)) > 1e-7 {
-					t.Fatal("model coordinates violate the four-decimal contract")
-				}
-			}
-			if item.SourceID != "" {
-				source, exists := known[item.SourceID]
-				if !exists || seen[item.SourceID] {
-					t.Fatal("image extraction duplicated or invented an existing identity")
-				}
-				seen[item.SourceID] = true
-				if (source.X != nil && item.X != *source.X) || (source.Y != nil && item.Y != *source.Y) {
-					t.Fatal("image extraction moved an existing marker")
-				}
-			}
-		}
-		if len(seen) != len(before) {
-			t.Fatal("image extraction omitted existing entry identities")
+		if after := client.Map(t, http.MethodGet, path, nil, http.StatusOK)["items"].([]any); len(after) != len(groups) {
+			t.Fatal("rejected extraction created a task")
 		}
 		if !reflect.DeepEqual(readEditingPage(t, client, pageID), before) {
-			t.Fatal("image extraction overwrote saved originals, translations or proofs")
+			t.Fatal("rejected extraction changed saved originals, translations or proofs")
 		}
 	})
 
 	t.Run("admission boundaries", func(t *testing.T) {
 		w := newWorkspace(t, client)
-		analysis := client.Map(t, http.MethodPost, "/api/projects/"+w.projectID+"/analysis", map[string]any{"mode": "text"}, http.StatusAccepted)
+		analysis := client.Map(t, http.MethodPost, "/api/projects/"+w.projectID+"/analysis", map[string]any{}, http.StatusAccepted)
 		if ids, ok := analysis["task_ids"].([]any); !ok || len(ids) != 0 {
 			t.Fatalf("empty project analysis: %v", analysis)
 		}
@@ -124,7 +50,7 @@ func TestAPIAutomation(t *testing.T) {
 		base := client.Map(t, http.MethodGet, "/api/project-sets/"+w.workID+"/term-base", nil, http.StatusOK)
 		client.Must(t, http.MethodPost, "/api/projects/"+w.projectID+"/extracted-terms/apply", map[string]any{"base_id": base["id"], "terms": []any{}}, http.StatusOK)
 		pageID := createEditingPage(t, client, w.projectID)
-		client.Must(t, http.MethodPost, "/api/pages/"+pageID+"/analysis", map[string]any{"page_id": pageID, "mode": "text"}, http.StatusBadRequest)
+		client.Must(t, http.MethodPost, "/api/pages/"+pageID+"/analysis", map[string]any{}, http.StatusBadRequest)
 		empty := client.Map(t, http.MethodPost, "/api/pages/"+pageID+"/prefill", map[string]any{}, http.StatusOK)
 		if ids, ok := empty["task_ids"].([]any); !ok || len(ids) != 0 {
 			t.Fatalf("blank page was sent to a model: %v", empty)

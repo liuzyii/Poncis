@@ -92,19 +92,10 @@ it("does not apply a prior account's metadata receipt to the next account's proj
 const writes = (fetch: ReturnType<typeof mockReads>) =>
   fetch.mock.calls.filter(([, options]) => options?.method === "PATCH" || options?.method === "PUT" || options?.method === "DELETE");
 
-it("adopts new project metadata when the form is clean without requiring a conflict reload", async () => {
-  mockReads();
-  const client = setup();
-  act(() => client.setQueryData(["project", "101"], { ...detail, project: { ...detail.project, name: "最新项目名", version: 8 } }));
-  expect(await screen.findByDisplayValue("最新项目名")).toBeTruthy();
-  expect(screen.queryByText("项目信息已被其他人修改")).toBeNull();
-  expect((screen.getByRole("button", { name: "保存信息" }) as HTMLButtonElement).disabled).toBe(true);
-});
-
 it("links directly to the overview for all readers and displays the inherited target language without a selector", () => {
   const fetch = mockReads();
   setup({ ...detail, permissions: ["project.read"] }, "files");
-  expect(screen.getByRole("link", { name: "概况" }).getAttribute("href")).toBe("/projects/101/settings");
+  expect(screen.getByRole("link", { name: "概览" }).getAttribute("href")).toBe("/projects/101/settings");
   expect(screen.getByText("繁体中文")).toBeTruthy();
   expect(screen.queryByRole("combobox", { name: "当前目标语言" })).toBeNull();
   expect(screen.queryByRole("button", { name: "项目设置" })).toBeNull();
@@ -120,9 +111,10 @@ it("creates a chapter with inherited languages and no editable language selector
   });
   setup(detail, "chapters");
   expect(screen.getAllByRole("tab").map(tab => tab.textContent)).toEqual(["全部", "进行中", "已完成", "已归档"]);
-  fireEvent.click(screen.getByRole("button", { name: "新建项目" }));
+  fireEvent.click(screen.getByRole("button", { name: "新建" }));
   const form = within(screen.getByRole("dialog", { name: "新建项目" }));
-  expect(form.getByText(/东京故事.*日语\s*→\s*繁体中文/)).toBeTruthy();
+  expect(form.getByText("东京故事")).toBeTruthy();
+  expect(form.getByRole("group", { name: "翻译语言：日语 → 繁体中文" })).toBeTruthy();
   expect(form.queryByRole("combobox", { name: "原文语言" })).toBeNull();
   expect(form.queryByRole("combobox", { name: "译文语言" })).toBeNull();
   expect(form.queryByRole("textbox", { name: /原文语言|译文语言/ })).toBeNull();
@@ -148,7 +140,9 @@ it("shows metadata read-only without project management permission", async () =>
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(writes(fetch)).toHaveLength(0);
   const work = screen.getByRole("complementary");
-  expect(within(work).getByText("日语 → 繁体中文")).toBeTruthy();
+  expect(within(work).getByText("东京故事")).toBeTruthy();
+  expect(within(work).queryByRole("link")).toBeNull();
+  expect(within(work).getByRole("group", { name: "翻译语言：日语 → 繁体中文" })).toBeTruthy();
   expect(within(work).queryByRole("link", { name: "设置" })).toBeNull();
   expect(screen.queryByRole("combobox", { name: /原文语言|目标语言/ })).toBeNull();
   expect(screen.queryByRole("button", { name: /删除项目/ })).toBeNull();
@@ -205,6 +199,9 @@ it("preserves the metadata draft during a collaboration refresh until the latest
   let server = detail;
   const fetch = mockReads(() => server);
   const client = setup();
+  act(() => client.setQueryData(["project", "101"], { ...detail, project: { ...detail.project, name: "最新项目名" } }));
+  expect(await screen.findByDisplayValue("最新项目名")).toBeTruthy();
+  expect((screen.getByRole("button", { name: "保存信息" }) as HTMLButtonElement).disabled).toBe(true);
   const name = screen.getByRole("textbox", { name: "项目名称" }) as HTMLInputElement;
   fireEvent.change(name, { target: { value: "本地草稿" } });
   server = { ...detail, project: { ...detail.project, name: "远端最新名称", version: 8 } };
@@ -260,16 +257,6 @@ it("retains a draft if reloading the latest metadata fails", async () => {
   expect(writes(fetch)).toHaveLength(0);
 });
 
-it("keeps joining and invitation operations out of the project settings", async () => {
-  const fetch = mockReads();
-  setup();
-  expect(screen.queryByRole("radiogroup", { name: "加入方式" })).toBeNull();
-  expect(screen.queryByRole("button", { name: /邀请|申请|加入/ })).toBeNull();
-  await act(async () => {});
-  expect(fetch).not.toHaveBeenCalled();
-  expect(screen.getByRole("link", { name: "返回项目" }).getAttribute("href")).toBe("/projects/101");
-});
-
 it("loads project statistics independently and displays counts, non-whitespace characters and recorded storage", async () => {
   const fetch = mockReads();
   const client = setup(detail, "info", null);
@@ -294,14 +281,20 @@ it("keeps zero statistics visible and distinguishes unrecorded storage from empt
 });
 
 it("shows missing storage sizes without treating them as measured zero", async () => {
+  const user = userEvent.setup();
   const client = setup(detail, "info", { ...statistics, storage_bytes: 0, unmeasured_assets: 2 });
   const section = within(screen.getByRole("region", { name: "项目统计" }));
   expect(section.getByText("—")).toBeTruthy();
-  expect(section.getByText("2 个文件大小未记录")).toBeTruthy();
+  const storage = section.getByText("存储大小");
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  await user.hover(storage);
+  const tooltip = await screen.findByRole("tooltip");
+  expect(tooltip.textContent).toBe("2 个文件大小未记录");
+  expect(storage.getAttribute("aria-describedby")).toBe(tooltip.id);
   expect(section.queryByText("0 B")).toBeNull();
   act(() => client.setQueryData(["project-statistics", "101"], { ...statistics, unmeasured_assets: 2 }));
   expect(await section.findByText("3 MiB")).toBeTruthy();
-  expect(section.getByText("2 个文件大小未记录")).toBeTruthy();
+  expect(screen.getByRole("tooltip").textContent).toBe("2 个文件大小未记录");
 });
 
 it("keeps metadata editable while statistics load and retries their failure without replacing the draft", async () => {

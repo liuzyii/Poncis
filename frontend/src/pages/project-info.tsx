@@ -1,14 +1,14 @@
 import { useState } from "react";
-import { Link, useParams } from "@tanstack/react-router";
+import { useParams } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "../lib/api";
 import { useCollaboration, useProject } from "../lib/queries";
 import { useWorkspace } from "../lib/store";
 import type { Project, ProjectDetail, ProjectStatistics } from "../lib/types";
-import { language } from "../lib/language";
 import { formatBytes } from "../lib/file-size";
 import { Select } from "../components/select";
 import { BackLink } from "../components/back";
+import { LanguagePair } from "../components/language-pair";
 import { Button, ErrorNotice, Field, Loading, SectionTitle, Tooltip, useNotice } from "../components/ui";
 import "./projects.css";
 import { CharacterInput, CharacterTextarea } from "../components/character-input";
@@ -101,7 +101,6 @@ function ProjectInfo({ detail, readError, onReload }: { detail: ProjectDetail; r
   }});
   const pending = save.isPending || reload.isPending;
   const writable = canManage && !pending && !stale && !readError && !!form.name.trim() && dirty;
-  const workId = work?.id || project.project_set_id;
   return <div className="page project-info-page">
     <BackLink to="/projects/$projectId" params={{ projectId: project.id }}>返回项目</BackLink>
     <SectionTitle title="概况" description={project.name}/>
@@ -127,8 +126,8 @@ function ProjectInfo({ detail, readError, onReload }: { detail: ProjectDetail; r
             </div>}
             <ErrorNotice error={reload.error || save.error || readError}/>
             {canManage && <div className="project-info-footer">
-              {dirty && <Button type="button" variant="ghost" disabled={pending} onClick={()=>{reset();setConflict(false);save.reset();}}>撤销修改</Button>}
               <Button variant="primary" type="submit" size="md" busy={save.isPending} disabled={!writable}>保存信息</Button>
+              {dirty && <Button type="button" variant="ghost" size="md" disabled={pending} onClick={()=>{reset();setConflict(false);save.reset();}}>撤销修改</Button>}
             </div>}
           </form> : <dl className="project-readonly-metadata">
             <div><dt>项目名称</dt><dd>{project.name}</dd></div>
@@ -142,9 +141,8 @@ function ProjectInfo({ detail, readError, onReload }: { detail: ProjectDetail; r
         <section className="project-info-section" aria-labelledby="project-inheritance-heading">
           <h2 className="project-info-heading" id="project-inheritance-heading">所属项目集</h2>
           <dl className="project-info-facts">
-            <div><dt>项目集</dt><dd>{workId ? <Link to="/project-sets/$projectSetId" params={{ projectSetId: workId }}>
-              {work?.name || "查看项目集"}</Link> : "—"}</dd></div>
-            <div><dt>语言</dt><dd>{language(work?.source_language || project.source_language)} → {language(work?.target_language || detail.project_set?.target_language || "")}</dd></div>
+            <div><dt>项目集</dt><dd className="reading-content">{work?.name || "—"}</dd></div>
+            <div><dt>语言</dt><dd><LanguagePair source={work?.source_language || project.source_language} target={work?.target_language || ""}/></dd></div>
           </dl>
         </section>
       </aside>

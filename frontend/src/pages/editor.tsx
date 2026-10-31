@@ -14,18 +14,20 @@ import {
   ImageOff,
   Maximize,
   Plus,
+  RotateCcw,
   Save,
   X,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
 import { api, ApiError } from "../lib/api";
+import { CountPair } from "../components/count-pair";
 import { useCollaboration, useFiles, useProject } from "../lib/queries";
 import { visiblePages } from "../lib/page-order";
 import { roundSourceCoordinate } from "../lib/source-position";
-import { sourceDraftKey, useWorkspace } from "../lib/store";
+import { draftKey, proofDraftKey, sourceDraftKey, useWorkspace } from "../lib/store";
 import { useAssetURL } from "../lib/asset-url";
-import { capturePageSave, pageDraftCount, projectPageSources, revertEntryDraft, savePageSnapshot, type PageSaveSnapshot } from "../lib/page-drafts";
+import { capturePageSave, pageDraftCount, pageDraftSources, projectPageSources, reconcilePageOrderDrafts, restoreSourceDraft, revertEntryDraft, revertPageDrafts, savePageSnapshot, type PageSaveSnapshot } from "../lib/page-drafts";
 import { useProjectAutomationDrafts } from "../lib/automation-drafts";
 import type {
   PageDetail,
@@ -44,7 +46,7 @@ import { PrefillButton } from "../components/tasks";
 import { TaskScopeLink } from "../components/task-navigation";
 import { ComicTools } from "../components/comic-tools";
 import { Marker } from "../components/marker";
-import { TermHighlightedText, TranslationCard, type EditorStage } from "../components/translation-editor";
+import { TermHighlightedText, TranslationCard } from "../components/translation-editor";
 import { ClearPageSources } from "../components/clear-page-sources";
 import { NewSourceDialog } from "../components/new-source-dialog";
 import { TermsPanel } from "../components/term-tables";
@@ -66,8 +68,7 @@ export function EditorPage() {
   const [addMode, setAddMode] = useState(false),
     [sourceInput, setSourceInput] = useState<Partial<Source> | null>(null),
     [visible, setVisible] = useState(50),
-    [pendingLocation, setPendingLocation] = useState<string | null>(null),
-    [stage, setStage] = useState<EditorStage>("translation");
+    [pendingLocation, setPendingLocation] = useState<string | null>(null);
   const [mobileView, setMobileView] = useState<"original" | "edit" | "tools">("edit");
   const drafts = useWorkspace((s) => s.drafts),
     userId = useWorkspace((s) => s.user?.id || ""),
@@ -91,7 +92,8 @@ export function EditorPage() {
     permissions = project.data?.permissions || [],
     can = (p: string) => permissions.includes(p),
     archived = project.data?.project.status === "archived",
-    editable = !archived;
+    editable = !archived,
+    canEditPage = editable && (can("source.edit") || can("translation.edit") || can("translation.select"));
   const editorScope = [identityVersion, userId, teamId, projectId, pageId].join(":"),
     currentEditorScope = useRef(editorScope);
   currentEditorScope.current = editorScope;
@@ -103,8 +105,10 @@ export function EditorPage() {
   }, [editorScope]);
   useProjectAutomationDrafts(editable&&fileMatchesProject?projectId:"");
   const displayedSources=projectPageSources(sources,drafts,userId,pageId);
+  const allSources = pageDraftSources(sources, drafts, userId, pageId),
+    removedSources = allSources.filter(source => drafts[sourceDraftKey(source.id, userId)]?.deleted);
   const pageTerms = usePageTerms(projectId, displayedSources, fileMatchesProject && project.data?.project.team_id === teamId && !project.error && !file.error);
-  const pageScope = { userId, teamId, projectId, pageId: pageId, sourceIds: displayedSources.map(source => source.id) };
+  const pageScope = { userId, teamId, projectId, pageId: pageId, sourceIds: allSources.map(source => source.id) };
   useEffect(() => {
     if (userId && teamId && file.data && fileMatchesProject) useWorkspace.getState().registerPage(pageScope);
   }, [userId, teamId, projectId, pageId, file.data?.page.id, pageScope.sourceIds.join(":"), fileMatchesProject]);
@@ -112,19 +116,11 @@ export function EditorPage() {
   const matchesPageSave = (snapshot?: Pick<PageSaveSnapshot, "scope" | "identityVersion">) => snapshot?.identityVersion === identityVersion &&
     snapshot.scope.userId === userId && snapshot.scope.teamId === teamId && snapshot.scope.projectId === projectId &&
     snapshot.scope.pageId === pageId;
-  const individualSaves = useIsMutating({ predicate: mutation => {
-    const kind = mutation.options.mutationKey?.[0];
-    return ["save-entry", "revert-entry"].includes(String(kind)) && matchesPageSave(mutation.state.variables as PageSaveSnapshot | undefined);
-  }});
-  const pageCommands = useIsMutating({ predicate: mutation => {
-    const [kind, mutationPageId] = mutation.options.mutationKey || [];
-    return ["add-source", "clear-sources"].includes(String(kind)) && mutationPageId === pageId;
-  }});
   const pageWrites = useIsMutating({ predicate: mutation => {
-    const [kind, mutationPageId] = mutation.options.mutationKey || [];
+    const kind = mutation.options.mutationKey?.[0];
     if (["save-page", "revert-entry"].includes(String(kind))) return matchesPageSave(mutation.state.variables as PageSaveSnapshot | undefined);
     if (kind === "save-project-pages") return !!(mutation.state.variables as { pages?: PageSaveSnapshot[] } | undefined)?.pages?.some(matchesPageSave);
-    return ["add-source", "clear-sources"].includes(String(kind)) && mutationPageId === pageId;
+    return false;
   }});
   const progress = useQuery({
     queryKey: ["progress", projectId, pageId],
@@ -154,8 +150,9 @@ export function EditorPage() {
   }, [pageId, !!file.data, !!project.data]);
   useEffect(() => setPageRatio(2 / 3), [file.data?.page.asset_id]);
   const translationWidth = Math.min(520, Math.max(340, canvasSize.width * 0.31));
+  const automationWidth = 320;
   const availablePageWidth = canvasSize.wide
-    ? canvasSize.width - translationWidth - 300 - canvasSize.paddingX
+    ? canvasSize.width - translationWidth - automationWidth - canvasSize.paddingX
     : canvasSize.width * (window.innerWidth <= 540 ? 1 : 0.52) - canvasSize.paddingX;
   const fittedPageWidth = canvasSize.width
     ? Math.max(160, Math.min(Math.max(160, canvasSize.height) * pageRatio, availablePageWidth))
@@ -193,25 +190,13 @@ export function EditorPage() {
     setMobileView("original");
     setPendingLocation(sourceId);
   };
-  const refreshPage = (pageId: string, ownerId: string) => Promise.all([
-    client.invalidateQueries({ queryKey: ["page", pageId] }),
-    client.invalidateQueries({ queryKey: ["pages", ownerId] }),
-    client.invalidateQueries({ queryKey: ["progress", ownerId] }),
-  ]);
-  const refresh = () => refreshPage(pageId, projectId);
-  const sourceSaved = async (updated: Source, before = sources) => {
-    const reordered = !before.some(source => source.id === updated.id) ||
-      before.find(source => source.id === updated.id)?.order !== updated.order;
-    client.setQueryData<PageDetail>(["page", pageId], detail => detail && ({
-      ...detail,
-      // Sibling positions and revisions come from the authoritative page refresh.
-      sources: detail.sources.map(s => s.id === updated.id ? updated : s),
-    }));
-    await Promise.all([
-      refresh(),
-      client.invalidateQueries({ queryKey: ["project-terms", projectId] }),
-    ]);
-    if (!reordered || currentEditorScope.current !== editorScope) return;
+  const sourceAdded = (source: Source) => {
+    const state = useWorkspace.getState();
+    state.setDraft(sourceDraftKey(source.id, userId), {
+      content: source.raw, newSource: source, sourceOrderInput: String(source.order),
+    });
+    useWorkspace.setState({ drafts: reconcilePageOrderDrafts(sources, useWorkspace.getState().drafts, userId, pageId) });
+    state.selectSource(source.id);
   };
   const savePage = useMutation({
     mutationKey: ["save-page", editorScope],
@@ -223,6 +208,14 @@ export function EditorPage() {
     },
   });
   useEffect(() => { savePage.reset(); }, [editorScope, savePage.reset]);
+  const revertPageDisabled = !pendingDraftCount || savePage.isPending || !!pageWrites || sourceInput !== null;
+  const revertPage = () => {
+    if (revertPageDisabled) return;
+    revertPageDrafts(pageScope);
+    savePage.reset();
+    setAddMode(false);
+    notice("已撤销本页未保存的修改。");
+  };
   const siblings = visiblePages(files.data || []),
     index = siblings.findIndex((f) => f.id === pageId);
   const go = (delta: number) => {
@@ -250,20 +243,22 @@ export function EditorPage() {
   const p = progress.data,
     currentFile = file.data.page,
     kind = currentFile.kind;
-  const hasSavedOriginal = sources.some(source => !!source.raw.trim());
-  const translationActions = ((editable && can("translation.prefill")) || can("translation.edit")) && (
-    can("translation.edit") ? <TextCheckActions>
-      {editable && can("translation.prefill") && <PrefillButton projectId={projectId} pageId={pageId} disabled={!hasSavedOriginal} label="自动翻译" size="md"
-        disabledReason={!hasSavedOriginal ? "请先填写或提取本页原文并保存。" : undefined} />}
+  const hasOriginal = displayedSources.some(source => !!source.raw.trim());
+  const canCheckText = can("translation.edit") || can("translation.select");
+  const translationActions = ((editable && can("translation.prefill")) || canCheckText) && (
+    canCheckText ? <TextCheckActions>
+      {editable && can("translation.prefill") && <PrefillButton projectId={projectId} pageId={pageId} disabled={!hasOriginal} label="自动翻译" size="md"
+        disabledReason={!hasOriginal ? "请先填写或提取本页原文。" : undefined} />}
     </TextCheckActions> : <PrefillButton projectId={projectId} pageId={pageId}
-      disabled={!hasSavedOriginal} label="自动翻译" size="md"
-      disabledReason={!hasSavedOriginal ? "请先填写或提取本页原文并保存。" : undefined} />
+      disabled={!hasOriginal} label="自动翻译" size="md"
+      disabledReason={!hasOriginal ? "请先填写或提取本页原文。" : undefined} />
   );
   const pageContext=(label:string)=><>
     <BackLink to="/projects/$projectId" params={{projectId}} size="sm" className="editor-project-link" aria-label="返回文件目录">{project.data.project.name}</BackLink>
     <nav className="page-navigation" aria-label={label}>
       <IconButton size="icon-lg" tooltip="上一页" onClick={()=>go(-1)} disabled={index<=0}><ChevronLeft size={18}/></IconButton>
-      <span aria-live="polite"><strong>{index<0?"—":index+1}</strong>/{siblings.length}</span>
+      <span aria-live="polite"><CountPair label="原稿页码" value={index < 0 ? undefined : index + 1} total={siblings.length}
+        valueText={index < 0 ? "正在读取页码" : `第 ${index + 1} 页，共 ${siblings.length} 页`}/></span>
       <IconButton size="icon-lg" tooltip="下一页" onClick={()=>go(1)} disabled={index<0||index>=siblings.length-1}><ChevronRight size={18}/></IconButton>
     </nav>
   </>;
@@ -271,7 +266,7 @@ export function EditorPage() {
     <TextCheckProvider projectId={projectId}
       projectSetId={project.data.project.project_set_id || project.data.project_set?.id || ""}
       pageId={pageId} pageKind={kind}
-      sources={sources} visibleSources={displayedSources} editable={editable && can("translation.edit")} onLocate={locateSource}>
+      sources={sources} visibleSources={displayedSources} editable={editable && canCheckText} onLocate={locateSource}>
     <div className="editor-page" data-mobile-view={mobileView}>
       <div className="editor-mobile-toolbar">
         <div className="editor-mobile-context">{pageContext("移动原稿翻页")}</div>
@@ -280,13 +275,16 @@ export function EditorPage() {
           {([["original", "原稿"], ["edit", "编辑"], ["tools", "工具"]] as const).filter(([value])=>kind==="image"||value!=="tools").map(([value, label]) =>
             <button key={value} type="button" aria-pressed={mobileView === value} onClick={() => {setPendingLocation(null);setMobileView(value);}}>{label}</button>)}
         </nav>
-        {editable && (can("source.edit") || can("translation.edit")) && <Button variant={pendingDraftCount ? "primary" : "outline"} size="sm" className="editor-mobile-save"
-          busy={savePage.isPending || !!pageWrites} disabled={!pendingDraftCount || !!individualSaves || !!pageWrites || sourceInput !== null}
-          onClick={() => savePage.mutate(capturePageSave(pageScope))}><Save size={16}/>保存本页</Button>}
+        {canEditPage && <>
+        <Button variant={pendingDraftCount ? "primary" : "outline"} size="sm" className="editor-mobile-save"
+          busy={savePage.isPending || !!pageWrites} disabled={!pendingDraftCount || !!pageWrites || sourceInput !== null}
+          onClick={() => savePage.mutate(capturePageSave(pageScope))}><Save size={16}/>保存本页</Button>
+        <IconButton tooltip="撤销本页修改" disabled={revertPageDisabled} onClick={revertPage}><RotateCcw size={18}/></IconButton>
+        </>}
         </div>
       </div>
       <ErrorNotice error={savePage.error}/>
-      <div ref={workspaceElement} className={`editor-workspace ${kind === "image" ? "editor-comic" : "editor-text"}`} style={{ "--translation-width": `${translationWidth}px`, "--original-width": `${fittedPageWidth + canvasSize.paddingX}px` } as CSSProperties}>
+      <div ref={workspaceElement} className={`editor-workspace ${kind === "image" ? "editor-comic" : "editor-text"}`} style={{ "--translation-width": `${translationWidth}px`, "--automation-width": `${automationWidth}px` } as CSSProperties}>
         <section className="image-pane" aria-label="原稿">
           <header className="pane-heading original-heading">
             {pageContext("原稿翻页")}
@@ -336,7 +334,7 @@ export function EditorPage() {
                           selected={selected === s.id}
                           onSelect={()=>locateSource(s.id)}
                           editable={
-                            editable && can("source.edit") && !pageCommands
+                            editable && can("source.edit") && !savePage.isPending && !pageWrites
                           }
                           onMove={async (x, y) => {
                             const state = useWorkspace.getState(), key = sourceDraftKey(s.id, userId), draft = state.drafts[key];
@@ -379,23 +377,26 @@ export function EditorPage() {
                 </div>
               )}
             </div>
-            {(kind === "image" || editable && (can("source.edit") || can("translation.edit"))) && <div className="canvas-tool-rail">
-              {editable && (can("source.edit") || can("translation.edit")) && <div className="canvas-controls canvas-edit-controls">
+            {(kind === "image" || canEditPage) && <div className="canvas-tool-rail">
+              {canEditPage && <div className="canvas-controls canvas-edit-controls">
                 <div className="original-tools" role="toolbar" aria-label="原稿编辑工具" aria-orientation={window.matchMedia("(max-width: 540px), (max-height: 640px)").matches ? "horizontal" : "vertical"}>
                   {can("source.edit") && <IconButton size="icon-lg" tooltip={addMode ? "取消添加" : "增加条目"}
-                    active={addMode} aria-pressed={addMode} disabled={savePage.isPending || !!pageWrites || !!individualSaves}
+                    active={addMode} aria-pressed={addMode} disabled={savePage.isPending || !!pageWrites}
                     onClick={() => { if (kind === "image") setAddMode(!addMode); else setSourceInput({}); }}>
                     {addMode ? <X size={18}/> : <Plus size={18}/>}
                   </IconButton>}
                   <IconButton size="icon-lg" aria-label="保存本页" tooltip="保存本页" active={pendingDraftCount>0} busy={savePage.isPending || !!pageWrites}
                     className={`page-save-control ${pendingDraftCount ? "page-save-pending" : ""}`}
-                    disabled={!pendingDraftCount || !!individualSaves || !!pageWrites || sourceInput !== null}
+                    disabled={!pendingDraftCount || !!pageWrites || sourceInput !== null}
                     onClick={() => savePage.mutate(capturePageSave(pageScope))}>
                     <Save size={18}/>
                   </IconButton>
-                  {can("source.edit") && <ClearPageSources projectId={projectId} pageId={pageId} sources={sources}
-                    editable={editable && can("source.edit")} disabled={savePage.isPending || !!pageWrites || !!individualSaves || sourceInput !== null}
-                    hasEntries={!!displayedSources.length} onRefresh={refresh} onCleared={() => setAddMode(false)}/>}
+                  <IconButton size="icon-lg" tooltip="撤销本页修改" disabled={revertPageDisabled} onClick={revertPage}>
+                    <RotateCcw size={18}/>
+                  </IconButton>
+                  {can("source.edit") && <ClearPageSources key={editorScope} projectId={projectId} pageId={pageId} sources={displayedSources}
+                    editable={editable && can("source.edit")} disabled={savePage.isPending || !!pageWrites || sourceInput !== null}
+                    onCleared={() => setAddMode(false)}/>}
                 </div>
               </div>}
               {kind === "image" && <div className="canvas-controls canvas-view-controls">
@@ -415,21 +416,17 @@ export function EditorPage() {
         </section>
         <section className="translation-pane" aria-label="翻译与校对">
           <div className="pane-heading">
-            <div className="editor-stages" role="tablist" aria-label="编辑环节">
-              {([ ["translation", "翻译"], ["proofread", "校对"] ] as const).map(([value, label]) =>
-                <button key={value} role="tab" id={`stage-${value}`} aria-selected={stage === value}
-                  aria-controls="editor-stage-panel" onClick={() => setStage(value)}>{label}</button>)}
-            </div>
             <div className="translation-heading-meta">
-            <span className="translation-count">
-              <span className="translation-count-label">{stage === "proofread" ? "已校对" : "已翻译"}</span>{" "}
-              <strong className="translation-count-value">{(stage === "proofread" ? p?.proofread_count : p?.translated_count) ?? "—"}</strong>{" "}
-              <span className="translation-count-total">/ {p?.required_count ?? "—"}</span>
-            </span>
+            {([["译文", p?.translated_count], ["校对", p?.proofread_count]] as const).map(([label, count]) =>
+              <span className="translation-count" key={label}>
+                <span className="translation-count-label">{label}</span>
+                <CountPair label={`${label}条目数`} value={count} total={p?.required_count}
+                  valueText={count === undefined || !p ? "正在读取计数" : `已${label === "译文" ? "翻译" : "校对"} ${count} 条，共 ${p.required_count} 条`}/>
+              </span>)}
             <span className={`status-dot ${connected ? "online" : ""}`} aria-label={connected ? "实时协作已连接" : "实时协作未连接"}/>
             </div>
           </div>
-          <div id="editor-stage-panel" className="translation-scroll" role="tabpanel" aria-labelledby={`stage-${stage}`}>
+          <div className="translation-scroll" role="region" aria-label="条目正文">
             {kind !== "image" && translationActions && <div className="text-check-inline">{translationActions}</div>}
             {!displayedSources.length ? (
               <Empty
@@ -451,15 +448,29 @@ export function EditorPage() {
                               scope={pageScope}
                     editable={editable}
                     permissions={permissions}
-                    stage={stage}
                     fileKind={kind}
                     onDiscard={() => revertEntryDraft(pageScope, s.id, sources)}
-                    onRefresh={refresh}
+                    onSavePage={() => { if (canEditPage && !revertPageDisabled) savePage.mutate(capturePageSave(pageScope)); }}
                     onLocateOriginal={kind==="image"&&s.x!==null&&s.y!==null?()=>locateOriginal(s.id):undefined}
                     pageSaving={savePage.isPending||!!pageWrites}
                   />;
                 })
             )}
+            {removedSources.length > 0 && <details className="text-check-inline">
+              <summary>已删除（{removedSources.length}）</summary>
+              {removedSources.map(source => {
+                const preview = [
+                  { text: drafts[proofDraftKey(source.id, userId)]?.content ?? source.proof?.content, language: targetLanguage },
+                  { text: drafts[draftKey(source.id, userId)]?.content ?? source.translation?.content, language: targetLanguage },
+                  { text: drafts[sourceDraftKey(source.id, userId)]?.content ?? source.raw, language: project.data?.project.source_language },
+                ].find(value => value.text?.trim());
+                return <div key={source.id} className="translation-input-actions deleted-source-row">
+                  <span className="reading-content" lang={preview?.language}>{preview?.text || "无文本"}</span>
+                  <Button variant="ghost" size="dense" disabled={savePage.isPending || !!pageWrites}
+                    aria-label={`恢复第 ${source.order} 条`} onClick={() => restoreSourceDraft(pageScope, source.id, sources)}>撤销删除</Button>
+                </div>;
+              })}
+            </details>}
             {displayedSources.length > visible && (
               <Button
                 variant="outline"
@@ -497,8 +508,8 @@ export function EditorPage() {
           onClose={() => setSourceInput(null)}
           pageId={pageId}
           fileKind={kind}
-          order={sources.length + 1}
-          onSaved={sourceSaved}
+          order={displayedSources.length + 1}
+          onAdded={sourceAdded}
         />
       )}
     </div>

@@ -48,39 +48,15 @@ const same = (a: unknown, b: unknown) =>
 const outcomeUnknown = (error: unknown) =>
   !(error instanceof ApiError) || error.status === 502 || error.status === 504;
 
-function captureSave(
-  scope: PageDraftScope,
-  sourceId?: string,
-): PageSaveSnapshot {
-  const state = useWorkspace.getState(),
-    ids = sourceId ? [sourceId] : scope.sourceIds,
-    manual: Record<string, Draft> = {};
-  for (const id of ids) {
-    const original = state.drafts[sourceDraftKey(id, scope.userId)],
-      translation = state.drafts[draftKey(id, scope.userId)],
-      proof = state.drafts[proofDraftKey(id, scope.userId)];
-    if (original) manual[sourceDraftKey(id, scope.userId)] = original;
-    if (translation)
-      manual[draftKey(id, scope.userId)] = translation;
-    if (proof) manual[proofDraftKey(id, scope.userId)] = proof;
-  }
-  // Freeze the whole source layout while keeping translation/proof writes selection-bound.
+export function capturePageSave(scope: PageDraftScope): PageSaveSnapshot {
+  const state = useWorkspace.getState(), manual: Record<string, Draft> = {};
   for (const id of scope.sourceIds) {
-    const original = state.drafts[sourceDraftKey(id, scope.userId)];
-    if (original) manual[sourceDraftKey(id, scope.userId)] = original;
+    for (const key of [sourceDraftKey(id, scope.userId), draftKey(id, scope.userId), proofDraftKey(id, scope.userId)]) {
+      if (state.drafts[key]) manual[key] = state.drafts[key];
+    }
   }
-  return structuredClone({
-    scope: { ...scope, sourceIds: ids },
-    identityVersion: state.identityVersion,
-    manual,
-  });
+  return structuredClone({ scope, identityVersion: state.identityVersion, manual });
 }
-export const capturePageSave = (scope: PageDraftScope) =>
-  captureSave(scope);
-export const captureEntrySave = (
-  scope: PageDraftScope,
-  sourceId: string,
-) => captureSave(scope, sourceId);
 
 export function pageDraftCount(scope: PageDraftScope): number {
   const drafts = useWorkspace.getState().drafts;
@@ -91,31 +67,40 @@ export function pageDraftCount(scope: PageDraftScope): number {
       drafts[proofDraftKey(id, scope.userId)],
   ).length;
 }
+function clearEntryDrafts(scope: PageDraftScope, sourceIds: string[]) {
+  const state = useWorkspace.getState();
+  if (state.user?.id !== scope.userId)
+    throw new Error("登录状态已变化，请重新操作。");
+  for (const sourceId of sourceIds) {
+    state.clearDraft(sourceDraftKey(sourceId, scope.userId));
+    state.clearDraft(draftKey(sourceId, scope.userId));
+    state.clearDraft(proofDraftKey(sourceId, scope.userId));
+  }
+  if (state.selectedSource?.startsWith("new:") && sourceIds.includes(state.selectedSource))
+    state.selectSource(null);
+}
+export function revertPageDrafts(scope: PageDraftScope) {
+  // Drop the entire layout together: reconciling each entry would recreate sibling order drafts.
+  clearEntryDrafts(scope, scope.sourceIds);
+}
 export function revertEntryDraft(
   scope: PageDraftScope,
   sourceId: string,
   sources: Source[] = [],
 ) {
-  const state = useWorkspace.getState();
-  if (state.user?.id !== scope.userId)
-    throw new Error("登录状态已变化，请重新操作。");
-  state.clearDraft(sourceDraftKey(sourceId, scope.userId));
-  state.clearDraft(draftKey(sourceId, scope.userId));
-  state.clearDraft(proofDraftKey(sourceId, scope.userId));
+  clearEntryDrafts(scope, [sourceId]);
   useWorkspace.setState({
     drafts: reconcilePageOrderDrafts(sources, useWorkspace.getState().drafts, scope.userId, scope.pageId),
   });
-  if (state.selectedSource === sourceId && sourceId.startsWith("new:"))
-    state.selectSource(null);
 }
-export function projectPageSources(
+export function pageDraftSources(
   sources: Source[],
   drafts: Record<string, Draft>,
   actorId: string,
   pageId?: string,
 ): Source[] {
   const owner = pageId || sources[0]?.page_id;
-  const entries = [
+  return [
     ...sources,
     ...Object.entries(drafts).flatMap(([key, draft]) =>
       key === sourceDraftKey(draft.newSource?.id || "", actorId) &&
@@ -126,6 +111,44 @@ export function projectPageSources(
         : [],
     ),
   ];
+}
+export function removeSourceDrafts(scope: PageDraftScope, sourceIds: string[], sources: Source[]) {
+  const state = useWorkspace.getState();
+  if (state.user?.id !== scope.userId) throw new Error("登录状态已变化，请重新操作。");
+  const entries = pageDraftSources(sources, state.drafts, scope.userId, scope.pageId);
+  const layout = projectPageSources(sources, state.drafts, scope.userId, scope.pageId);
+  for (const id of sourceIds) {
+    const source = layout.find(entry => entry.id === id);
+    if (!source) continue;
+    const key = sourceDraftKey(id, scope.userId), draft = state.drafts[key];
+    state.setDraft(key, {
+      ...draft, content: draft?.content ?? source.raw, deleted: true,
+      sourceChanges: { ...draft?.sourceChanges, order: source.order },
+    });
+  }
+  state.registerPage({ ...scope, sourceIds: entries.map(source => source.id) });
+  if (state.selectedSource && sourceIds.includes(state.selectedSource)) state.selectSource(null);
+}
+export function restoreSourceDraft(scope: PageDraftScope, sourceId: string, sources: Source[]) {
+  const state = useWorkspace.getState();
+  if (state.user?.id !== scope.userId) throw new Error("登录状态已变化，请重新操作。");
+  const key = sourceDraftKey(sourceId, scope.userId), draft = state.drafts[key];
+  if (!draft?.deleted) return;
+  const restored = { ...draft };
+  delete restored.deleted;
+  const position = draft.sourceChanges?.order ?? draft.newSource?.order ?? sources.find(source => source.id === sourceId)?.order;
+  if (position !== undefined) {
+    const length = projectPageSources(sources, state.drafts, scope.userId, scope.pageId).length + 1;
+    restored.sourceOrderInput = String(Math.min(position, length));
+  }
+  state.setDraft(key, restored);
+  useWorkspace.setState({ drafts: reconcilePageOrderDrafts(sources, useWorkspace.getState().drafts, scope.userId, scope.pageId) });
+}
+export function projectPageSources(
+  sources: Source[], drafts: Record<string, Draft>, actorId: string, pageId?: string,
+): Source[] {
+  const entries = pageDraftSources(sources, drafts, actorId, pageId)
+    .filter(source => !drafts[sourceDraftKey(source.id, actorId)]?.deleted);
   const merged = entries.map((source) => {
     const draft = drafts[sourceDraftKey(source.id, actorId)];
     return draft ? { ...source, raw: draft.content, ...draft.sourceChanges } : { ...source };
@@ -182,12 +205,7 @@ export const savePageSnapshot = (
   client: QueryClient,
   snapshot: PageSaveSnapshot,
 ) => saveProjectSnapshots(client, [snapshot]);
-export const saveEntrySnapshot = (
-  client: QueryClient,
-  snapshot: PageSaveSnapshot,
-) => saveProjectSnapshots(client, [snapshot]);
-
-/** Entry, page, and Save All differ only in the frozen entries of this one transaction. */
+/** Page and Save All use the same transaction for their frozen page drafts. */
 export function saveProjectSnapshots(
   client: QueryClient,
   pages: PageSaveSnapshot[],
@@ -290,6 +308,10 @@ async function submit(
           translation = manual[draftKey(id, scope.userId)],
           proof = manual[proofDraftKey(id, scope.userId)];
         if (!original && !translation && !proof) continue;
+        if (original?.deleted) {
+          if (!original.newSource) entries.push({ source_id: id, delete: true });
+          continue;
+        }
         const source =
           detail.sources.find((source) => source.id === id) ||
           original?.newSource;
@@ -362,13 +384,25 @@ async function submit(
           entries,
         });
     }
-    if (!payload.length)
+    const clearLocalRemovals = (snapshot: PageSaveSnapshot) => {
+      for (const id of snapshot.scope.sourceIds) {
+        const draft = snapshot.manual[sourceDraftKey(id, snapshot.scope.userId)];
+        if (draft?.deleted && draft.newSource) clearEntryDrafts(snapshot.scope, [id]);
+      }
+      useWorkspace.setState({ drafts: reconcilePageOrderDrafts(
+        baselines.get(snapshot.scope.pageId)!.sources, useWorkspace.getState().drafts,
+        snapshot.scope.userId, snapshot.scope.pageId,
+      ) });
+    };
+    if (!payload.length) {
+      pages.forEach(clearLocalRemovals);
       return {
         remaining: pages.reduce(
           (count, page) => count + pageDraftCount(page.scope),
           0,
         ),
       };
+    }
     const body = { pages: payload };
     posted = true;
     const response = await api<{ pages: EditPageReceipt[] }>(
@@ -383,11 +417,16 @@ async function submit(
       };
     let refreshError: unknown;
     for (const snapshot of pages) {
+      if (!payload.some(page => page.page_id === snapshot.scope.pageId)) {
+        clearLocalRemovals(snapshot);
+        continue;
+      }
       const page = response.pages.find(
         (value) => value.page_id === snapshot.scope.pageId,
       );
       if (!page) throw new Error("保存响应缺少页面，请重新载入。");
       const { scope } = snapshot;
+      const removedIds = new Set(scope.sourceIds.filter(id => snapshot.manual[sourceDraftKey(id, scope.userId)]?.deleted));
       const pageKey = ["page", scope.pageId];
       // A newer page read or delete owns the saved baseline. The older full-page
       // receipt cannot tell which rows still exist or how they are now numbered.
@@ -437,7 +476,7 @@ async function submit(
           // receipt only owns the sources it returned: update those in place and append newly
           // created rows, but never drop or blank rows this request did not save.
           const receipt = new Map(incoming.map(source => [source.id, source]));
-          const sources = detail.sources.map(source => {
+          const sources = detail.sources.filter(source => !removedIds.has(source.id)).map(source => {
             const saved = receipt.get(source.id);
             if (!saved) return source;
             receipt.delete(source.id);
@@ -460,6 +499,10 @@ async function submit(
         const mapped = page.source_ids?.[id] || id,
           source = page.sources.find((value) => value.id === mapped),
           state = useWorkspace.getState();
+        if (removedIds.has(id)) {
+          clearEntryDrafts(scope, [id]);
+          continue;
+        }
         if (!source) continue;
         for (const kind of ["source", "translation", "proof"] as const) {
           const oldKey =

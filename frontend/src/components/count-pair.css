@@ -1,0 +1,20 @@
+.count-pair {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: var(--space-compact);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-regular);
+  font-variant-numeric: lining-nums tabular-nums;
+  line-height: var(--leading-tight);
+  white-space: nowrap;
+}
+.count-pair-current {
+  color: var(--primary-text-color);
+}
+.count-pair-total {
+  padding-inline-start: var(--space-compact);
+  border-inline-start: 1px solid var(--input-line);
+  color: var(--secondary-text-color);
+}

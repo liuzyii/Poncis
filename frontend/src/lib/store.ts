@@ -9,6 +9,8 @@ import { normalizeTermType } from "./term-types";
 
 export interface Draft {
   content: string;
+  /** A local removal is committed only with the page; its other draft fields stay recoverable. */
+  deleted?: boolean;
   /** A not-yet-saved entry uses the same draft and controls as an existing entry. */
   newSource?: Source;
   sourceChanges?: Partial<
@@ -45,6 +47,9 @@ export interface FormDraft {
   value: Record<string, unknown>;
   baseline: Record<string, unknown>;
 }
+export type ResultDelivery =
+  | { received: true }
+  | { received: false; reason: "stale_input" | "invalid_result" };
 export interface WorkspaceState {
   user: User | null;
   identityVersion: number;
@@ -53,7 +58,7 @@ export interface WorkspaceState {
   selectedSource: string | null;
   zoom: number;
   drafts: Record<string, Draft>;
-  receivedResults: Record<string, { received: true }>;
+  receivedResults: Record<string, ResultDelivery>;
   termDrafts: Record<string, TermDraft>;
   formDrafts: Record<string, FormDraft>;
   pageScopes: Record<string, PageDraftScope>;
@@ -543,40 +548,4 @@ export async function retryDraftPersistence(): Promise<void> {
     }
   });
   await flushDraftPersistence();
-}
-
-/** A confirmed page clear discards its own originals/translations and inference candidates. */
-export function clearPageDrafts(
-  actorId: string,
-  pageId: string,
-  sourceIds: string[],
-) {
-  useWorkspace.setState((state) => {
-    const removed = new Set([
-      ...sourceIds,
-      ...Object.values(state.drafts).flatMap((draft) =>
-        draft.newSource && draft.newSource.page_id === pageId
-          ? [draft.newSource.id]
-          : [],
-      ),
-    ]);
-    const drafts = Object.fromEntries(
-      Object.entries(state.drafts).filter(
-        ([key]) =>
-          ![...removed].some(
-            (id) =>
-              key === sourceDraftKey(id, actorId) ||
-              key === proofDraftKey(id, actorId) ||
-              (key.startsWith(`${id}:`) && key.endsWith(`:${actorId}`)),
-          ),
-      ),
-    );
-    return {
-      drafts,
-      selectedSource:
-        state.selectedSource && removed.has(state.selectedSource)
-          ? null
-          : state.selectedSource,
-    };
-  });
 }

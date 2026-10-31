@@ -22,7 +22,6 @@ func TestStructuredQueryBindsDataAndRejectsSyntax(t *testing.T) {
 	for _, expression := range []entsql.Querier{
 		Column(`id); DELETE FROM app.source; --`),
 		Column(`count(*)`),
-		JSONRows("targets", "x) JOIN app.usr ON true --"),
 		Call(Function(255)),
 		Arithmetic(1, entsql.OpEQ, 2),
 		Call(Coalesce, Column(`count(*)`), "fallback"),

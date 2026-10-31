@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ProjectAutomation } from "./project-automation";
 import { NoticeProvider } from "./ui";
-import { useWorkspace } from "../lib/store";
+import { draftKey, sourceDraftKey, useWorkspace } from "../lib/store";
 
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
 const permissions = ["translation.prefill", "source.edit", "translation.edit", "project.manage"];
@@ -41,9 +41,23 @@ it("submits one entire-project snapshot in StrictMode and prevents duplicate adm
   const again = menu("批量原文提取");
   expect((again as HTMLButtonElement).disabled).toBe(true); fireEvent.click(again);
   await act(async () => finish(json({ task_ids: ["901", "902"] })));
-  expect(screen.getByText(/已安排 2 页原文提取/)).toBeTruthy();
+  expect(screen.getByText(/已安排 2 页原文初始化/)).toBeTruthy();
   expect(fetch.mock.calls.filter(([, options]) => options?.method === "POST")).toHaveLength(1);
   await waitFor(() => expect((screen.getByRole("menuitem", { name: "批量原文提取" }) as HTMLButtonElement).disabled).toBe(true));
+});
+
+it("includes translation drafts in the prompt without including unrelated project drafts", async () => {
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (_path, options) =>
+    json(options?.method === "POST" ? { task_ids: ["task"] } : { items: [], total: 0, active_count: 0 }));
+  useWorkspace.getState().registerPage({ userId: "601", teamId: "301", projectId: "101", pageId: "page", sourceIds: ["source"] });
+  useWorkspace.getState().registerPage({ userId: "601", teamId: "301", projectId: "other", pageId: "other-page", sourceIds: ["other-source"] });
+  useWorkspace.getState().setDraft(draftKey("source", "601"), { content: "未保存译文" });
+  useWorkspace.getState().setDraft(sourceDraftKey("other-source", "601"), { content: "其他项目" });
+  show(); fireEvent.click(menu("批量原文提取"));
+  const pages = await screen.findByRole("list", { name: "未保存草稿的页面" });
+  expect(pages.textContent).toBe("项目 101页面 page");
+  fireEvent.click(screen.getByRole("button", { name: "返回" }));
+  expect(fetch.mock.calls.filter(([, options]) => options?.method === "POST")).toHaveLength(0);
 });
 it("retries a new submission after an uncertain response and ignores it after switching teams", async () => {
   let finish!: (response: Response) => void;
@@ -81,18 +95,4 @@ it.each([
   vi.spyOn(globalThis, "fetch").mockImplementation(async () => json({ error: { code, message } }, status));
   show(); fireEvent.click(menu("批量原文提取"));
   await screen.findByText(expected);
-});
-it("explains only whole-project operations on pointer hover and keyboard focus", () => {
-  show(); menu("批量原文提取");
-  expect(screen.getAllByRole("menuitem").map(item => item.textContent)).toEqual(["批量原文提取", "术语提取"]);
-  expect(screen.queryByRole("menuitem", { name: "原文提取" })).toBeNull();
-  expect(screen.queryByRole("menuitem", { name: "自动打标" })).toBeNull();
-  expect(screen.getByRole("tooltip").textContent).toContain("不受搜索筛选影响");
-  const terms = screen.getByRole("menuitem", { name: "术语提取" });
-  fireEvent.pointerEnter(terms.parentElement!);
-  expect(screen.getByRole("tooltip").textContent).toContain("本话原文");
-  expect(screen.getByRole("tooltip").textContent).toContain("打开术语表");
-  fireEvent.focus(screen.getByRole("menuitem", { name: "批量原文提取" }));
-  expect(screen.getByRole("tooltip").textContent).toContain("保留已有文字、位置和处理期间的手动修改");
-  expect(screen.getByRole("tooltip").textContent).toContain("后续编号随插入顺延");
 });

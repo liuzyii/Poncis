@@ -13,24 +13,38 @@ vi.mock("../lib/queries",()=>({useProjectSet:()=>({isSuccess:true,data:{project_
 vi.mock("@tanstack/react-router",()=>({useParams:()=>({projectSetId:"work"}),useSearch:()=>({}),useNavigate:()=>vi.fn(),Link:({to,params,children,...props}:any)=><a href={Object.entries(params||{}).reduce((url,[key,value])=>url.replace(`$${key}`,String(value)),to)} {...props}>{children}</a>}));
 vi.mock("../lib/term-queries",()=>({useTermBase:()=>({isSuccess:true,data:{id:"series",project_set_id:"work",source_language:"ja",target_language:"zh-TW"}}),refreshTermQueries:vi.fn()}));
 vi.mock("../lib/api",()=>({listAll:async()=>[],api:vi.fn()}));
-function mount(content:React.ReactNode){render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}>{content}</QueryClientProvider>)}
+function mount(content:React.ReactNode){return render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}>{content}</QueryClientProvider>)}
 beforeEach(() => {
+ sessionStorage.clear();
+ fixtures.projects=[{id:"chapter-one",project_set_id:"work",name:"第01话",status:"active"},{id:"chapter-two",project_set_id:"work",name:"第02话",status:"active"}];
  fixtures.permissions = [];
  // Navigation assertions do not bring lazy progress rows into view.
  vi.stubGlobal("IntersectionObserver", class { observe() {} disconnect() {} });
 });
 afterEach(() => vi.unstubAllGlobals());
 
-it("opens chapters under their work and finds a chapter inside a collapsed work",()=>{
- mount(<ProjectSetsPage/>);
+it("opens every chapter under its work, restores expansion and finds a chapter inside a collapsed work",()=>{
+ fixtures.projects.push(...Array.from({length:6},(_,index)=>({id:`chapter-${index+3}`,project_set_id:"work",name:`第${String(index+3).padStart(2,"0")}话`,status:"active"})));
+ fixtures.projects.push({id:"chapter-9",project_set_id:"work",name:"第09话",status:"archived"});
+ const view=mount(<ProjectSetsPage/>);
  fireEvent.click(screen.getByRole("button",{name:"展开东京故事"}));
  expect(screen.getByRole("link",{name:"第01话"}).getAttribute("href")).toBe("/projects/chapter-one");
+ expect(screen.getAllByRole("link",{name:/^第\d{2}话$/})).toHaveLength(8);
+ expect(screen.getByRole("link",{name:"第08话"}).getAttribute("href")).toBe("/projects/chapter-8");
+ expect(screen.queryByRole("link",{name:/^第09话/})).toBeNull();
+ expect(screen.queryByRole("link",{name:/查看全部/})).toBeNull();
+ view.unmount();
+ mount(<ProjectSetsPage/>);
+ expect(screen.getByRole("button",{name:"收起东京故事"}).getAttribute("aria-expanded")).toBe("true");
+ expect(screen.getAllByRole("link",{name:/^第\d{2}话$/})).toHaveLength(8);
  fireEvent.click(screen.getByRole("button",{name:"收起东京故事"}));
  expect(screen.queryByRole("link",{name:"第01话"})).toBeNull();
  fireEvent.change(screen.getByLabelText("搜索项目集"),{target:{value:"第02话"}});
  expect(screen.getByRole("link",{name:"东京故事"})).toBeTruthy();
  expect(screen.getByRole("link",{name:"第02话"}).getAttribute("href")).toBe("/projects/chapter-two");
  expect(screen.queryByRole("link",{name:"第01话"})).toBeNull();
+ fireEvent.change(screen.getByLabelText("搜索项目集"),{target:{value:"第09话"}});
+ expect(screen.getByRole("link",{name:/^第09话/}).getAttribute("href")).toBe("/projects/chapter-9");
 });
 
 it("opens one work's terms inside the work without a table selector or chapter hierarchy",async()=>{
@@ -54,13 +68,13 @@ it.each<[string, string[]]>([
   expect(back.getAttribute("href")).toBe("/projects");
   expect(settings.getAttribute("href")).toBe("/project-sets/work/settings");
   const header = screen.getByRole("heading", { name: "东京故事" }).closest("header")!;
-  expect(within(header).getByText("日语 → 繁体中文")).toBeTruthy();
+  expect(within(header).getByRole("group", { name: "翻译语言：日语 → 繁体中文" })).toBeTruthy();
   expect(within(header).queryByRole("link")).toBeNull();
   expect(within(header).queryByRole("button")).toBeNull();
   const actions = screen.getByRole("group", { name: "项目集操作" });
   expect(within(actions).getByRole("link", { name: "设置" })).toBe(settings);
   expect(within(actions).getByRole("link", { name: "术语表" }).getAttribute("href")).toBe("/project-sets/work/terms");
-  const create = within(actions).getByRole("button", { name: "新建项目" });
+  const create = within(actions).getByRole("button", { name: "新建" });
   const search = screen.getByRole("searchbox", { name: "搜索项目" });
   expect(actions.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
   expect(search.compareDocumentPosition(screen.getByRole("tablist", { name: "项目筛选" })) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
@@ -72,7 +86,7 @@ it.each<[string, string[]]>([
 it("创建权限只启用列表操作里的新建项目，保留相同的设置与术语入口", () => {
   fixtures.permissions = ["project.read", "project.create"];
   mount(<ProjectSetPage />);
-  expect((screen.getByRole("button", { name: "新建项目" }) as HTMLButtonElement).disabled).toBe(false);
+  expect((screen.getByRole("button", { name: "新建" }) as HTMLButtonElement).disabled).toBe(false);
   expect(screen.getByRole("link", { name: "设置" }).getAttribute("href")).toBe("/project-sets/work/settings");
   expect(screen.getByRole("link", { name: "术语表" }).getAttribute("href")).toBe("/project-sets/work/terms");
 });

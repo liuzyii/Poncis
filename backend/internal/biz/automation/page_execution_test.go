@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"poncis/backend/internal/biz/editing"
 	"poncis/backend/internal/biz/tasks"
 )
 
@@ -46,7 +45,7 @@ func (f *transactionalAnalysis) Within(ctx context.Context, work func(Writer) er
 func TestSharedAnalysisExecutionRollsBackUndeliverableResult(t *testing.T) {
 	logs := captureLogs(t)
 	f := &transactionalAnalysis{analysisExecutionFixture: &analysisExecutionFixture{workflowFixture: &workflowFixture{
-		page: analysisExecutionPage(), sources: []editing.Source{{ID: 7, Raw: "saved original", Order: 1}},
+		page:     analysisExecutionPage(),
 		analysis: AnalysisTask{Base: tasks.Base{ID: 31, Kind: tasks.KindAnalysis, ProjectID: 2, InitiatedBy: 9, Status: tasks.StatusQueued, QueuedAt: time.UnixMilli(1)}, PageID: 1},
 	}}}
 	key := new(int)
@@ -54,20 +53,20 @@ func TestSharedAnalysisExecutionRollsBackUndeliverableResult(t *testing.T) {
 	defer cancel()
 	calls, stores := 0, 0
 	cause := errors.New("disposable result store unavailable")
-	service, _ := NewService(f, f, analysisModel(func(context.Context, PageAnalysisInput) (ModelResult, ModelMetadata, error) {
+	service, _ := NewService(f, f, analysisModel(func(context.Context, PageAnalysisInput) (PageRecognition, ModelMetadata, error) {
 		calls++
 		if f.inside {
 			t.Fatal("model ran inside the receipt transaction")
 		}
 		cancel()
-		return ModelResult{Items: []Item{analysisItem("line", 1, new(int64(7)), "recognized original")}}, ModelMetadata{}, nil
+		return PageRecognition{Items: []OriginalRecognition{recognitionOriginal("recognized original")}}, ModelMetadata{}, nil
 	}), nil, ResultStores{Analysis: analysisResultWriter(func(receipt context.Context, value AnalysisTask) error {
 		stores++
 		deadline, bounded := receipt.Deadline()
 		if !f.inside || receipt.Err() != nil || !bounded || time.Until(deadline) <= 0 || time.Until(deadline) > 5*time.Second || receipt.Value(key) != "request identity" {
 			t.Fatal("delivery lost the live bounded receipt transaction or request identity")
 		}
-		if value.Status != tasks.StatusSucceeded || value.Result == nil || len(value.Snapshot.Sources) != 1 {
+		if value.Status != tasks.StatusSucceeded || value.Result == nil || len(value.Result.Items) != 1 {
 			t.Fatal("analysis delivery lost its typed response", value)
 		}
 		return cause

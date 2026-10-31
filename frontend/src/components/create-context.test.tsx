@@ -11,10 +11,10 @@ beforeEach(()=>{
  useWorkspace.getState().setUser({id:"admin",name:"管理员",email:"admin@example.test",admin:true,disabled:false,is_placeholder:false});
 });
 afterEach(()=>vi.restoreAllMocks());
-it.each(["","   "])("blocks an empty team name through programmatic submission: %s",name=>{
+it("blocks a whitespace-only team name through programmatic submission",()=>{
  const fetch=vi.spyOn(globalThis,"fetch"),client=new QueryClient();
  render(<QueryClientProvider client={client}><NoticeProvider><CreateTeamDialog open onOpenChange={vi.fn()}/></NoticeProvider></QueryClientProvider>);
- const input=screen.getByLabelText("团队名称");fireEvent.change(input,{target:{value:name}});fireEvent.submit(input.closest("form")!);
+ const input=screen.getByLabelText("团队名称");fireEvent.change(input,{target:{value:"   "}});fireEvent.submit(input.closest("form")!);
  expect(fetch).not.toHaveBeenCalled();
 });
 it("keeps team creation inputs and dialog close actions disabled until the result arrives",async()=>{

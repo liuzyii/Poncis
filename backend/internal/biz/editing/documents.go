@@ -2,7 +2,6 @@ package editing
 
 import (
 	"context"
-	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -69,16 +68,6 @@ type PageDelete struct {
 	ID int64
 }
 
-type SourceExpectation struct {
-	ID int64
-}
-type ClearSourcesCommand struct {
-	PageID  int64
-	Sources []SourceExpectation
-}
-type ClearedSources struct {
-	RemovedIDs []int64
-}
 type SourceDraft struct {
 	PageID int64
 	Source Source
@@ -201,10 +190,6 @@ func (s *Service) Pages(ctx context.Context, projectID int64) ([]Page, error) {
 		return []Page{}, nil
 	}
 	return values, nil
-}
-
-func (s *Service) Page(ctx context.Context, id int64) (Page, error) {
-	return s.repository.Page(ctx, id)
 }
 
 // PageDetails publishes one page and its live lines.
@@ -355,67 +340,6 @@ func (s *Service) DeletePage(ctx context.Context, actor biz.Actor, in PageDelete
 	})
 }
 
-// ClearSources verifies the complete captured page before removing its source set.
-// The page and its remaining entries stay; even an empty page succeeds.
-func (s *Service) ClearSources(ctx context.Context, actor biz.Actor, in ClearSourcesCommand) (ClearedSources, error) {
-	if in.PageID <= 0 {
-		return ClearedSources{}, &biz.Error{Code: biz.CodeInvalid, Message: "page_id required"}
-	}
-	expected := make(map[int64]bool, len(in.Sources))
-	for _, source := range in.Sources {
-		if source.ID <= 0 || expected[source.ID] {
-			return ClearedSources{}, &biz.Error{Code: biz.CodeInvalid, Message: "Each source requires a unique ID"}
-		}
-		expected[source.ID] = true
-	}
-	cleared := ClearedSources{RemovedIDs: []int64{}}
-	err := s.repository.Within(ctx, actor.ID, func(w Writer) error {
-		page, err := w.LockPage(ctx, in.PageID)
-		if err != nil {
-			return err
-		}
-		if err := page.Writable(); err != nil {
-			return err
-		}
-		if page.Page.Kind != "image" && page.Page.Kind != "text" {
-			return &biz.Error{Code: biz.CodeInvalid, Message: "Page is not translatable"}
-		}
-		sources, err := w.PageSources(ctx, in.PageID)
-		if err != nil {
-			return err
-		}
-		if len(sources) != len(expected) {
-			return &biz.Error{Code: biz.CodeConflict, Message: "Source set changed"}
-		}
-		for _, source := range sources {
-			if !expected[source.ID] {
-				return &biz.Error{Code: biz.CodeConflict, Message: "Source set changed"}
-			}
-		}
-		// A deterministic reverse display order also fixes the removal receipt order.
-		sort.Slice(sources, func(i, j int) bool {
-			if sources[i].Order == sources[j].Order {
-				return sources[i].ID > sources[j].ID
-			}
-			return sources[i].Order > sources[j].Order
-		})
-		for _, source := range sources {
-			if err := w.DeleteSource(ctx, source); err != nil {
-				return err
-			}
-			cleared.RemovedIDs = append(cleared.RemovedIDs, source.ID)
-		}
-		if len(sources) == 0 {
-			return nil
-		}
-		return w.Notify(ctx, page.Page.ProjectID, page.Page.ID, "page")
-	})
-	if err != nil {
-		return ClearedSources{}, err
-	}
-	return cleared, nil
-}
-
 // AddSource adds one original line to a writable page through the shared command.
 func (s *Service) AddSource(ctx context.Context, actor biz.Actor, in SourceDraft) (Source, error) {
 	var created Source
@@ -512,38 +436,4 @@ func (s *Service) EditComment(ctx context.Context, actor biz.Actor, known Commen
 		return Comment{}, err
 	}
 	return stored, nil
-}
-
-// DeleteSource removes one original line and everything owned by it in one transaction. The HTTP
-// entry has already authorized source editing once; this command only checks the page's live state.
-// Persistence deletes the owned records; this command settles the surviving order and publishes
-// its edit notification in the same transaction.
-func (s *Service) DeleteSource(ctx context.Context, actor biz.Actor, id int64) error {
-	if id <= 0 {
-		return &biz.Error{Code: biz.CodeInvalid, Message: "source_id is required"}
-	}
-	return s.repository.Within(ctx, actor.ID, func(w Writer) error {
-		page, err := w.LoadSource(ctx, id)
-		if err != nil {
-			return err
-		}
-		if err = page.Writable(); err != nil {
-			return err
-		}
-		if err = w.DeleteSource(ctx, page.Source); err != nil {
-			return err
-		}
-		remaining, err := w.PageSources(ctx, page.Source.PageID)
-		if err != nil {
-			return err
-		}
-		layout, err := ArrangeSources(remaining, nil)
-		if err != nil {
-			return err
-		}
-		if err = w.SetSourceOrder(ctx, page.Source.PageID, sourceIDs(layout)); err != nil {
-			return err
-		}
-		return w.Notify(ctx, page.Source.ProjectID, page.Source.PageID, "page")
-	})
 }

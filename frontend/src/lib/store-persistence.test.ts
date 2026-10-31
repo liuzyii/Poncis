@@ -49,22 +49,16 @@ it("keeps the last queued keystroke through immediate logout and account switchi
 
 it("normalizes a page's initially unknown target and keeps project-wide terminology out of page counts", async () => {
   await login(); const state = useWorkspace.getState();
-  state.registerPage({ ...scope, sourceIds: ["virtual"] });
+  const virtual = "automation:task:new";
+  state.registerPage({ ...scope, sourceIds: [virtual] });
   state.registerPage(scope); state.registerPage({ ...scope, sourceIds: ["third"] });
-  state.setDraft(sourceDraftKey("virtual", "alice"), { content: "草稿" });
+  state.setDraft(sourceDraftKey(virtual, "alice"), { content: "草稿" });
   expect(Object.values(useWorkspace.getState().pageScopes)).toHaveLength(1);
-  expect(pendingPages(useWorkspace.getState(), "alice", "team", "project")).toEqual([{ ...scope, sourceIds: ["virtual", "source", "third"] }]);
-  state.clearDraft(sourceDraftKey("virtual", "alice"));
+  expect(pendingPages(useWorkspace.getState(), "alice", "team", "project")).toEqual([{ ...scope, sourceIds: [virtual, "source", "third"] }]);
+  state.clearDraft(sourceDraftKey(virtual, "alice"));
   state.setTermDraft("project-terms", { key: "project-terms", userId: "alice", teamId: "team", projectId: "project", baseId: "bank",
     proposals: [{ source: "東京", target: "", tip: "" }] });
   expect(pendingPages(useWorkspace.getState(), "alice", "team", "project")).toEqual([]);
-});
-
-it("registers synthetic sources in pending pages", async () => {
-  await login(); const state = useWorkspace.getState(), virtual = "automation:task:new";
-  state.registerPage(scope); state.registerPage({ ...scope, sourceIds: [virtual] });
-  state.setDraft(sourceDraftKey(virtual, "alice"), { content: "local virtual edit" });
-  expect(pendingPages(useWorkspace.getState(), "alice", "team", "project")[0].sourceIds).toEqual(["source", virtual]);
 });
 
 it("reports browser write failures without losing current edits or silently clearing the warning on an unrelated successful write", async () => {

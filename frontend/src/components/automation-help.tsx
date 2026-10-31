@@ -11,7 +11,7 @@ export function AutomationHelp({ label, description, disabled = false, children 
 }) {
   return <HoverTooltip className="automation-help" tooltipClassName="automation-help-tooltip"
     focusableLabel={disabled ? `${label}说明` : undefined}
-    content={<><strong>{label}</strong><p>{description}</p></>}>
+    content={<p>{description}</p>}>
     {children}
   </HoverTooltip>;
 }

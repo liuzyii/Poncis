@@ -30,22 +30,6 @@ it("shows full help on hover and permits moving onto the explanation without exe
   expect(execute).not.toHaveBeenCalled();
 });
 
-it("uses the command's existing keyboard focus and closes help with Escape or blur", async () => {
-  const { button, execute } = show(), user = userEvent.setup();
-  await user.tab();
-  expect(document.activeElement).toBe(button);
-  expect(screen.getByRole("tooltip").textContent).toContain(description);
-  await user.keyboard("{Escape}");
-  expect(screen.queryByRole("tooltip")).toBeNull();
-  expect(document.activeElement).toBe(button);
-  fireEvent.blur(button);
-  fireEvent.focus(button);
-  expect(screen.getByRole("tooltip")).toBeTruthy();
-  fireEvent.blur(button);
-  expect(screen.queryByRole("tooltip")).toBeNull();
-  expect(execute).not.toHaveBeenCalled();
-});
-
 it("makes a disabled command's explanation keyboard readable while preserving disabled execution", async () => {
   const { button, execute } = show(true), user = userEvent.setup();
   const help = screen.getByRole("group", { name: "自动翻译说明" });

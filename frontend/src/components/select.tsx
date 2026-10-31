@@ -28,7 +28,11 @@ export function Select({ value, onValueChange, options, placeholder = "请选择
       <SelectPrimitive.Icon className="select-chevron"><ChevronDown size={16} /></SelectPrimitive.Icon>
     </SelectPrimitive.Trigger>
     <SelectPrimitive.Portal>
-      <SelectPrimitive.Content className="select-content" position="popper" sideOffset={6} collisionPadding={12}>
+      <SelectPrimitive.Content className="select-content" position="popper" sideOffset={6} collisionPadding={12}
+        onKeyDown={event => {
+          // Selecting an option must not also click the button focused by its callback.
+          if (event.key === "Enter") event.preventDefault();
+        }}>
         <SelectPrimitive.ScrollUpButton className="select-scroll"><ChevronUp size={16} /></SelectPrimitive.ScrollUpButton>
         <SelectPrimitive.Viewport className="select-viewport">
           {options.map(option => <SelectPrimitive.Item className="select-option" key={option.value}

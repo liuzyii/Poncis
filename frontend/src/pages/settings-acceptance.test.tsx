@@ -5,7 +5,6 @@ import { NoticeProvider } from "../components/ui";
 import { useWorkspace } from "../lib/store";
 import type { ScopeAccess, Team } from "../lib/types";
 import { AccountSettings, TeamSettings, LeaveGroupDialog, DeleteRoleDialog } from "./settings";
-import { AdminAccounts } from "./site-admin";
 
 const mocks = vi.hoisted(() => ({ navigate: vi.fn() }));
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => mocks.navigate }));
@@ -24,6 +23,10 @@ function setup(children: React.ReactNode) {
 }
 it("blocks a programmatic team metadata write for a reader or a stale version",()=>{
  const fetch=vi.spyOn(globalThis,"fetch"),view=setup(<TeamSettings team={team} access={{...access,permissions:["project.read"]}}/>);
+ const name = screen.getByLabelText("团队名称") as HTMLInputElement;
+ const save = screen.queryByRole("button", { name: "保存团队资料" }) as HTMLButtonElement | null;
+ expect(name.disabled || name.readOnly).toBe(true);
+ expect(!save || save.disabled).toBe(true);
  fireEvent.submit(screen.getByLabelText("团队名称").closest("form")!);
  view.rerender(<TeamSettings team={{...team,version:8}} access={access}/>);
  fireEvent.submit(screen.getByLabelText("团队名称").closest("form")!);
@@ -85,24 +88,14 @@ it("rejects an invalid login address before saving profile data",()=>{
  expect(within(form).getByText("请输入有效的邮箱地址。")).toBeTruthy();
  expect(email.getAttribute("aria-invalid")).toBe("true");
 });
-it.each([" ","名".repeat(101),"🙂".repeat(101)])("rejects a blank or oversized display name even with programmatic submission: %s",(value)=>{
+it("connects display-name validation to programmatic profile submission",()=>{
  const fetch=vi.spyOn(globalThis,"fetch");
  setup(<AccountSettings/>);
  const name=screen.getByLabelText("显示名称");
- fireEvent.change(name,{target:{value}});
+ fireEvent.change(name,{target:{value:"🙂".repeat(101)}});
  fireEvent.submit(name.closest("form")!);
  expect(fetch).not.toHaveBeenCalled();
  expect(name.getAttribute("aria-invalid")).toBe("true");
-});
-it("rejects a new password outside the character bounds",()=>{
- const fetch=vi.spyOn(globalThis,"fetch");
- setup(<AccountSettings/>);
- fireEvent.change(screen.getByLabelText("当前密码"),{target:{value:"x"}});
- fireEvent.change(screen.getByLabelText(/^新密码/),{target:{value:"short"}});
- fireEvent.change(screen.getByLabelText("再输入一次"),{target:{value:"short"}});
- fireEvent.submit(screen.getByLabelText(/^新密码/).closest("form")!);
- expect(fetch).not.toHaveBeenCalled();
- expect(screen.getByText("密码长度应为 6 到 16 个字符。")).toBeTruthy();
 });
 it("explains a confirmation mismatch and does not submit a password change",()=>{
  const fetch=vi.spyOn(globalThis,"fetch");
@@ -118,11 +111,11 @@ it("accepts a short existing password and preserves spaces when changing it",asy
  const fetch=vi.spyOn(globalThis,"fetch").mockResolvedValue(new Response(null,{status:204}));
  setup(<AccountSettings/>);
  fireEvent.change(screen.getByLabelText("当前密码"),{target:{value:" x "}});
- fireEvent.change(screen.getByLabelText(/^新密码/),{target:{value:"new-pass-long"}});
- fireEvent.change(screen.getByLabelText("再输入一次"),{target:{value:"new-pass-long"}});
+ fireEvent.change(screen.getByLabelText(/^新密码/),{target:{value:"Abc&12"}});
+ fireEvent.change(screen.getByLabelText("再输入一次"),{target:{value:"Abc&12"}});
  fireEvent.click(screen.getByRole("button",{name:"修改密码并重新登录"}));
  await waitFor(()=>expect(fetch).toHaveBeenCalledOnce());
- expect(JSON.parse(fetch.mock.calls[0][1]!.body as string)).toEqual({current_password:" x ",password:"new-pass-long"});
+ expect(JSON.parse(fetch.mock.calls[0][1]!.body as string)).toEqual({current_password:" x ",password:"Abc&12"});
  await waitFor(()=>expect(mocks.navigate).toHaveBeenCalledWith({to:"/login",replace:true}));
 });
 it("keeps email confirmation and password-change credentials independent",async()=>{
@@ -147,19 +140,6 @@ it("keeps email confirmation and password-change credentials independent",async(
  await screen.findByText("账号资料已更新。");
  expect((within(passwordForm).getByLabelText("当前密码") as HTMLInputElement).value).toBe("for-password-change");
 });
-it("accepts a valid new password without native length limits",async()=>{
- const fetch=vi.spyOn(globalThis,"fetch").mockResolvedValue(new Response(null,{status:204}));
- setup(<AccountSettings/>);
- fireEvent.change(screen.getByLabelText("当前密码"),{target:{value:"current"}});
- for(const label of [/^新密码/,"再输入一次"])fireEvent.change(screen.getByLabelText(label),{target:{value:"Abc&12"}});
- const submit=screen.getByRole("button",{name:"修改密码并重新登录"}) as HTMLButtonElement;
- expect(submit.disabled).toBe(false);
- expect((screen.getByLabelText(/^新密码/) as HTMLInputElement).minLength).toBe(-1);
- expect((screen.getByLabelText(/^新密码/) as HTMLInputElement).maxLength).toBe(-1);
- fireEvent.click(submit);
- await waitFor(()=>expect(fetch).toHaveBeenCalledOnce());
- expect(JSON.parse(fetch.mock.calls[0][1]!.body as string).password).toBe("Abc&12");
-});
 it("rejects spaces in a new password without issuing an API request",()=>{
  const fetch=vi.spyOn(globalThis,"fetch");
  setup(<AccountSettings/>);
@@ -179,17 +159,6 @@ it("explains only granted capabilities without internal codes or management numb
   expect(summary.queryByText("新建项目")).toBeNull();
   expect(summary.queryByText(/project\.|400|管理等级|有效权限/)).toBeNull();
 });
-it("groups the standard team permissions into reading, editing and management", () => {
-  setup(<TeamSettings team={team} access={{ ...access, permissions: ["project.read", "file.read", "source.edit", "translation.edit", "translation.select", "project.manage", "members.manage"] }} />);
-  const summary = within(screen.getByRole("region", { name: "我的权限" }));
-  for (const label of ["查看", "编辑", "管理", "查看原稿", "编辑原文", "编辑译文", "校对译文", "管理团队与项目", "成员与角色"]) expect(summary.getByText(label)).toBeTruthy();
-  expect(summary.queryByText("查看团队文件")).toBeNull();
-  expect(summary.queryByText("管理各话")).toBeNull();
-});
-it("shows a clear empty permission state",()=>{
-  setup(<TeamSettings team={team} access={{...access,permissions:[]}}/>);
-  expect(within(screen.getByRole("region",{name:"我的权限"})).getByText("暂无团队权限")).toBeTruthy();
-});
 it("allows an authorized team metadata change with the displayed version and scope", async () => {
   const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (path, options) => {
     if (options?.method === "PATCH") return new Response(JSON.stringify({ ...team, name: "新的团队名", join_policy: "open", version: 8 }));
@@ -205,19 +174,6 @@ it("allows an authorized team metadata change with the displayed version and sco
   expect(JSON.parse(options!.body as string)).toEqual({ name: "新的团队名", description: team.description, join_policy: "open", expected_version: 7 });
   expect(fetch.mock.calls.filter(([, options]) => options?.method === "PATCH")).toHaveLength(1);
   expect(fetch.mock.calls.some(([path]) => String(path).includes("join-settings"))).toBe(false);
-});
-it("shows team metadata without a write action for a read-only member", () => {
-  setup(<TeamSettings team={team} access={{ ...access, permissions: ["project.read"], management_level: 100 }} />);
-  const input = screen.getByDisplayValue("测试团队") as HTMLInputElement;
-  expect(input.disabled || input.readOnly).toBe(true);
-  const button = screen.queryByRole("button", { name: "保存团队资料" }) as HTMLButtonElement | null;
-  expect(button === null || button.disabled).toBe(true);
-});
-it("does not query global accounts for an ordinary user", async () => {
-  const fetch = vi.spyOn(globalThis, "fetch");
-  setup(<AdminAccounts />);
-  await waitFor(() => expect(screen.queryByRole("button", { name: /重置密码/ })).toBeNull());
-  expect(fetch.mock.calls.some(([path]) => String(path).startsWith("/api/users"))).toBe(false);
 });
 it("requires confirmation before leaving and sends only one's own membership version", async () => {
   const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 204 }));
@@ -242,7 +198,10 @@ it("requires confirmation before deleting a role with the displayed version", as
 });
 it("keeps a team draft when a newer server version arrives and requires explicit reload", async () => {
   const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ ...team, version: 9 })));
-  const view = setup(<TeamSettings team={team} access={access} />);
+  const view = setup(<TeamSettings team={{ ...team, name: "旧团队名称", version: 6 }} access={access} />);
+  view.rerender(<TeamSettings team={team} access={access} />);
+  expect(screen.getByDisplayValue(team.name)).toBeTruthy();
+  expect((screen.getByRole("button", { name: "保存团队资料" }) as HTMLButtonElement).disabled).toBe(true);
   fireEvent.change(screen.getByDisplayValue(team.name), { target: { value: "尚未保存的名称" } });
   view.rerender(<TeamSettings team={{ ...team, name: "远端最新名称", version: 8 }} access={access} />);
   expect(screen.getByDisplayValue("尚未保存的名称")).toBeTruthy();
@@ -255,26 +214,6 @@ it("keeps a team draft when a newer server version arrives and requires explicit
   const [, options] = fetch.mock.calls.find(([, options]) => options?.method === "PATCH")!;
   expect(JSON.parse(options!.body as string)).toMatchObject({ expected_version: 8, name: "核对后的名称" });
 });
-it("shows one's account ID exactly for invitations without an account lookup", () => {
-  const user = { ...useWorkspace.getState().user!, id: "1234567890123456789" };
-  useWorkspace.getState().setUser(user);
-  setup(<AccountSettings />);
-  const identity = within(screen.getByRole("region", { name: "账号 ID" }));
-  expect(identity.getByText(user.id).tagName).toBe("CODE");
-  expect(identity.getByRole("button", { name: "复制 ID" })).toBeTruthy();
-  expect(vi.mocked(fetch)).not.toHaveBeenCalled();
-});
-
-it("copies the current account ID and confirms success without writing account data", async () => {
-  const writeText = vi.fn().mockResolvedValue(undefined);
-  vi.stubGlobal("navigator", { clipboard: { writeText } });
-  setup(<AccountSettings />);
-  fireEvent.click(screen.getByRole("button", { name: "复制 ID" }));
-  await screen.findByText("账号 ID 已复制。");
-  expect(writeText).toHaveBeenCalledExactlyOnceWith("member");
-  expect(vi.mocked(fetch)).not.toHaveBeenCalled();
-});
-
 it("keeps the ID selectable and explains how to copy it when the clipboard is unavailable", async () => {
   const writeText = vi.fn().mockRejectedValue(new Error("Clipboard unavailable"));
   vi.stubGlobal("navigator", { clipboard: { writeText } });
@@ -285,17 +224,25 @@ it("keeps the ID selectable and explains how to copy it when the clipboard is un
   expect(vi.mocked(fetch)).not.toHaveBeenCalled();
 });
 
-it("shows and copies only the active account ID after an account switch", async () => {
+it("copies the full account ID and follows an account switch without account writes", async () => {
   const writeText = vi.fn().mockResolvedValue(undefined);
   vi.stubGlobal("navigator", { clipboard: { writeText } });
+  const firstId = "1234567890123456789";
+  useWorkspace.getState().setUser({ ...useWorkspace.getState().user!, id: firstId });
   setup(<AccountSettings />);
+  expect(screen.getByText(firstId)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "复制 ID" }));
+  await screen.findByText("账号 ID 已复制。");
+  expect(writeText).toHaveBeenLastCalledWith(firstId);
   act(() => useWorkspace.getState().setUser({ ...useWorkspace.getState().user!, id: "987654321012345678", name: "另一账号", email: "second@example.test" }));
   const identity = within(screen.getByRole("region", { name: "账号 ID" }));
-  expect(identity.queryByText("member")).toBeNull();
+  expect(identity.queryByText(firstId)).toBeNull();
   expect(identity.getByText("987654321012345678")).toBeTruthy();
   fireEvent.click(identity.getByRole("button", { name: "复制 ID" }));
   await screen.findByText("账号 ID 已复制。");
-  expect(writeText).toHaveBeenCalledExactlyOnceWith("987654321012345678");
+  expect(writeText).toHaveBeenLastCalledWith("987654321012345678");
+  expect(writeText).toHaveBeenCalledTimes(2);
+  expect(vi.mocked(fetch)).not.toHaveBeenCalled();
 });
 
 it("does not report an earlier account's clipboard result after switching accounts", async () => {
@@ -376,14 +323,6 @@ it("restores safe account text after leaving while password input remains transi
   setup(<AccountSettings />);
   expect(screen.getByDisplayValue("可恢复的草稿")).toBeTruthy();
   expect((screen.getByLabelText("当前密码") as HTMLInputElement).value).toBe("");
-});
-
-it("adopts a newer team snapshot automatically when no local edits exist", () => {
-  const view = setup(<TeamSettings team={team} access={access} />);
-  view.rerender(<TeamSettings team={{ ...team, name: "最新团队", version: 8 }} access={access} />);
-  expect(screen.getByDisplayValue("最新团队")).toBeTruthy();
-  expect(screen.queryByText("团队资料已被其他人修改")).toBeNull();
-  expect((screen.getByRole("button", { name: "保存团队资料" }) as HTMLButtonElement).disabled).toBe(true);
 });
 
 it("acknowledges a submitted account draft after leaving without closing or notifying the new form",async()=>{

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Download, Sparkles } from "lucide-react";
+import { Download, ListChecks, Save, Sparkles } from "lucide-react";
 import { api, ApiError, errorMessage } from "../lib/api";
 import { exportCreationError } from "../lib/export-errors";
 import { useRunningExportFormat } from "../lib/export-state";
@@ -14,6 +14,7 @@ import { usePageAutomationCommand } from "../lib/page-automation-command";
 import { Button, Dialog, ErrorNotice, Field, useNotice } from "./ui";
 import { Select } from "./select";
 import { AutomationHelp } from "./automation-help";
+import { useSaveBeforeAutomation } from "./save-before-automation";
 import "./tasks.css";
 
 interface PrefillCommand extends CommandContext {
@@ -43,6 +44,7 @@ export function PrefillButton({
     notice = useNotice();
   const { context, isCurrent, isSameActor } = useCommandContext([projectId, pageId]);
   const submit = usePageAutomationCommand(`${context.identity}:${context.scope}`);
+  const before = useSaveBeforeAutomation([projectId, pageId]);
   const command = useMutation({
     mutationKey: ["page-automation", "prefill"],
     mutationFn: async (input: PrefillCommand) => {
@@ -95,18 +97,18 @@ export function PrefillButton({
     <Button
       variant={variant}
       size={size}
-      disabled={disabled}
-      busy={busy}
+      disabled={disabled || before.saving}
+      busy={busy || before.saving}
       aria-busy={busy}
       aria-describedby={descriptionId}
-      onClick={() => {
+      onClick={() => void before.run([projectId], () => {
         command.mutate({
           ...context,
           projectId,
           pageId,
           drafts: structuredClone(useWorkspace.getState().drafts),
         });
-      }}
+      })}
     >
       {!busy && <Sparkles size={16} />}
       {label}
@@ -117,10 +119,11 @@ export function PrefillButton({
       <AutomationHelp
         label={label}
         disabled={disabled || busy}
-        description={`${disabledReason || "翻译本页已保存的原文，只补空白译文。"}保留已有译文和手动修改。检查后保存，不会自动完成校对。`}
+        description={disabledReason || "根据已保存原文补充空白译文，检查后保存。"}
       >
         {control}
       </AutomationHelp>
+      {before.dialog}
     </div>
   );
 }
@@ -240,9 +243,10 @@ export function ExportDialog({
             <Link
               to="/projects/$projectId"
               params={{ projectId }}
+              className="button button-ghost button-sm"
               onClick={() => onOpenChange(false)}
             >
-              去保存全部
+              <Save size={16} aria-hidden="true"/>去保存全部
             </Link>
           </div>
         )}
@@ -252,9 +256,10 @@ export function ExportDialog({
             <Link
               to="/tasks"
               search={{ projectId, kind: "export" }}
+              className="button button-ghost button-sm"
               onClick={() => onOpenChange(false)}
             >
-              查看任务
+              <ListChecks size={16} aria-hidden="true"/>查看任务
             </Link>
           </div>
         )}

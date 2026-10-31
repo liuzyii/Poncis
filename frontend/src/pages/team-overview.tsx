@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowUpRight, ChevronRight, Copy, Plus } from "lucide-react";
+import { BookOpen, Copy, Plus, UserPlus } from "lucide-react";
 import { listAll } from "../lib/api";
 import { useMyTeam, useProjects, useProjectSets } from "../lib/queries";
 import { useWorkspace } from "../lib/store";
@@ -53,15 +53,15 @@ export function TeamOverviewPage() {
       <section className="team-overview-recent" aria-labelledby="team-recent-heading">
         <div className="team-overview-section-heading">
           <h2 id="team-recent-heading">最新项目</h2>
-          <Link to="/projects" className="button button-link button-md team-overview-all">全部项目集 <ArrowUpRight size={16} aria-hidden="true" /></Link>
         </div>
         <ErrorNotice error={projects.error} retry={() => void projects.refetch()} />
         {projects.isPending ? <Loading label="正在载入项目…" /> : projects.error ? null : recent.length ? <ol className="team-overview-projects">
           {recent.map(p => <li key={p.id}>
             <Link to="/projects/$projectId" params={{ projectId: p.id }} className="team-overview-project">
+              <BookOpen size={18} aria-hidden="true" />
               <div className="team-overview-project-title"><h3>{p.name}</h3><p>{visibleSets?.find(s => s.id === p.project_set_id)?.name || ""}</p></div>
               <span className="team-overview-project-state">{p.status === "completed" ? "已完成" : "进行中"}</span>
-              <time dateTime={p.created_at}>{date(p.created_at)}</time><ChevronRight size={16} aria-hidden="true" />
+              <time dateTime={p.created_at}>{date(p.created_at)}</time>
             </Link>
           </li>)}
         </ol> : <Empty title="暂无项目" description="在项目集中创建项目后，会在这里显示。" />}
@@ -85,7 +85,7 @@ export function TeamOverviewPage() {
       </div>
     </> : !team.error && <Empty title="尚未加入团队" description="可以申请加入团队、接受邀请，或建立自己的团队。">
       <div className="team-overview-empty-actions">
-        <Link to="/settings" search={{ panel: "requests" }} className="button button-outline button-md">加入与邀请</Link>
+        <Link to="/settings" search={{ panel: "requests" }} className="button button-ghost button-md"><UserPlus size={16} aria-hidden="true"/>加入与邀请</Link>
         <Button variant="outline" size="md" onClick={() => setCreate(true)}><Plus size={16} />建立团队</Button>
       </div>
     </Empty>}

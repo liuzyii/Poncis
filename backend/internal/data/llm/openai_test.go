@@ -41,7 +41,7 @@ func TestRecognitionReturnsOneAttemptWithClassifiedFailure(t *testing.T) {
 		{name: "gateway timeout", status: 504, retryable: true},
 		{name: "truncated envelope", status: 200, body: `{"status":`, invalid: true},
 		{name: "missing text", status: 200, body: `{"status":"completed","output":[]}`, invalid: true},
-		{name: "truncated answer", status: 200, body: envelopeJSON(`{"items":[`), invalid: true},
+		{name: "truncated answer", status: 200, body: envelopeJSON(`{"originals":`), invalid: true},
 		{name: "missing array", status: 200, body: envelopeJSON(`{}`), invalid: true},
 		{name: "refusal", status: 200, body: `{"status":"completed","output":[{"type":"message","status":"completed","role":"assistant","content":[{"type":"refusal"}]}]}`},
 		{name: "filtered", status: 200, body: `{"status":"incomplete","incomplete_details":{"reason":"content_filter"}}`},
@@ -73,11 +73,10 @@ func envelopeJSON(answer string) string {
 	return string(data)
 }
 
-func TestRecognitionCorrectionRetainsFullOriginalInput(t *testing.T) {
+func TestRecognitionRepeatedAttemptRetainsIdenticalInput(t *testing.T) {
 	image := recognitionImage(t, 40, 70)
 	input := automation.PageAnalysisInput{
 		Image: image, ContentType: "image/png", SourceLanguage: "ja",
-		Sources: []automation.ProviderSource{{ID: 7, Content: "", Order: 1, X: new(0.2), Y: new(0.3), PositionType: new("inside")}},
 	}
 	var references []recognitionReference
 	var images []string
@@ -92,7 +91,7 @@ func TestRecognitionCorrectionRetainsFullOriginalInput(t *testing.T) {
 			} `json:"input"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.Input) != 1 || len(body.Input[0].Content) != 2 {
-			t.Error("correction lost its reference or full image", err)
+			t.Error("attempt lost its reference or full image", err)
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
@@ -102,9 +101,9 @@ func TestRecognitionCorrectionRetainsFullOriginalInput(t *testing.T) {
 		}
 		references = append(references, reference)
 		images = append(images, body.Input[0].Content[1].ImageURL)
-		answer := `{"items":[`
+		answer := `{"items":`
 		if len(references) == 2 {
-			answer = `{"existing":[{"source_id":"7","content":"原文","position":null}],"discovered":[]}`
+			answer = `{"items":[{"content":"原文","x":0.2,"y":0.3,"position_type":"inside"}]}`
 		}
 		_ = json.NewEncoder(w).Encode(providerEnvelope("completed", answer))
 	}))
@@ -113,17 +112,16 @@ func TestRecognitionCorrectionRetainsFullOriginalInput(t *testing.T) {
 	if _, meta, err := client.AnalyzePage(context.Background(), input); !errors.Is(err, automation.ErrInvalidModelOutput) || meta.Attempts != 1 || len(references) != 1 {
 		t.Fatal("invalid answer must return control after one request", meta, err)
 	}
-	input.Correction = "original_text: source_id=7 requires recognized text; return the complete page."
 	result, meta, err := client.AnalyzePage(context.Background(), input)
 	if err != nil || meta.Attempts != 1 || len(result.Items) != 1 || len(references) != 2 {
-		t.Fatal("explicit corrected attempt failed", result, meta, err)
+		t.Fatal("explicit second attempt failed", result, meta, err)
 	}
-	if references[0].Correction != "" || references[1].Correction != input.Correction || !reflect.DeepEqual(references[0].Items, references[1].Items) {
-		t.Fatal("correction replaced the original sources or was not delivered", references)
+	if !reflect.DeepEqual(references[0], references[1]) {
+		t.Fatal("repeated attempt changed the source language", references)
 	}
 	expectedImage := "data:image/png;base64," + base64.StdEncoding.EncodeToString(image)
-	if images[0] != expectedImage || images[1] != expectedImage || input.Sources[0].Content != "" {
-		t.Fatal("corrected attempt resized, omitted, or mutated the full input")
+	if images[0] != expectedImage || images[1] != expectedImage {
+		t.Fatal("repeated attempt resized, omitted, or mutated the full input")
 	}
 }
 

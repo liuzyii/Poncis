@@ -1,0 +1,13 @@
+.language-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  color: var(--secondary-text-color);
+  font-family: "Poncis Han Sans UI", var(--font-ui);
+  font-size: var(--text-list-meta);
+  font-weight: var(--weight-regular);
+  line-height: var(--leading-body);
+  white-space: nowrap;
+}
+.language-pair > svg { display: block; flex: none; }

@@ -17,18 +17,29 @@ export function ActionMenu({ label = "更多操作", icon, children }: {
     if (!open) return;
     const popup = menu.current!, anchor = root.current!;
     const position = () => {
-      const viewportWidth = document.documentElement.clientWidth, margin = 12;
+      const viewportWidth = document.documentElement.clientWidth || window.innerWidth, margin = 12;
+      const viewportHeight = document.documentElement.clientHeight || window.innerHeight;
       const availableWidth = Math.max(0, viewportWidth - margin * 2);
       popup.style.maxWidth = `${availableWidth}px`;
       popup.style.minWidth = `${Math.min(200, availableWidth)}px`;
       popup.style.left = "0px";
-      const anchorLeft = anchor.getBoundingClientRect().left, popupWidth = popup.getBoundingClientRect().width;
-      const left = Math.max(margin, Math.min(anchorLeft, viewportWidth - margin - popupWidth));
-      popup.style.left = `${left - anchorLeft}px`;
+      const bounds = anchor.getBoundingClientRect(), panel = popup.getBoundingClientRect();
+      const left = Math.max(margin, Math.min(bounds.left, viewportWidth - margin - panel.width));
+      popup.style.left = `${left - bounds.left}px`;
+      const below = Math.max(0, viewportHeight - bounds.bottom - margin - 8);
+      const above = Math.max(0, bounds.top - margin - 8);
+      const openAbove = below < Math.min(popup.scrollHeight || panel.height, 320) && above > below;
+      popup.style.top = openAbove ? "auto" : "calc(100% + var(--space-2))";
+      popup.style.bottom = openAbove ? "calc(100% + var(--space-2))" : "auto";
+      popup.style.maxHeight = `${Math.min(320, openAbove ? above : below)}px`;
     };
     position();
     window.addEventListener("resize", position);
-    return () => window.removeEventListener("resize", position);
+    window.addEventListener("scroll", position, true);
+    return () => {
+      window.removeEventListener("resize", position);
+      window.removeEventListener("scroll", position, true);
+    };
   }, [open]);
   useEffect(() => {
     if (!open) return;

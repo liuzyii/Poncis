@@ -4,24 +4,29 @@
   justify-content: flex-start;
   gap: var(--space-2);
   min-width: 0;
-  flex-shrink: 0;
+  max-width: 100%;
   min-height: var(--control-lg);
-  padding: var(--space-1) var(--space-2) var(--space-1) 0;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--primary-text-color);
+  flex-shrink: 1;
+  color: var(--secondary-text-color);
   font-family: var(--font-ui);
-  font-weight: var(--weight-control);
   font-size: var(--text-md);
-  line-height: 24px;
+  font-weight: var(--weight-regular);
+  line-height: var(--leading-tight);
   text-decoration: none;
-  cursor: pointer;
-  transition: background .15s;
 }
-.back-control > svg { display: block; flex: none; width: var(--icon-md); height: var(--icon-md); color: var(--secondary-text-color); }
-.back-control > span { display: block; min-width: 0; line-height: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.back-control:hover:not(:disabled) { color: var(--primary-text-color); background: var(--surface-hover); }
-.back-control:focus-visible { outline: 2px solid var(--input-line); outline-offset: 2px; }
-.back-sm { min-height: var(--control-sm); font-size: var(--text-sm); line-height: 20px; }
-@media (max-width: 640px) { .back-control { min-height: var(--control-touch); } }
+.back-control-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--control-sm);
+  height: var(--control-sm);
+  border-radius: var(--radius-control);
+  background: var(--surface-hover);
+}
+/* CJK navigation uses CJK line metrics so its visible glyphs center with the icon. */
+.back-control-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: "Poncis Han Sans UI", var(--font-ui); }
+.back-control:hover { color: var(--primary-text-color); }
+.back-control:hover .back-control-icon { color: var(--accent-ink); }
+.back-control:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 3px; border-radius: var(--radius-control); }
+.back-sm { min-height: var(--control-sm); }
+@media (max-width: 760px), (pointer: coarse) { .back-control { min-height: var(--control-touch); } }

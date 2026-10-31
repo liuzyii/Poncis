@@ -43,7 +43,7 @@ export function Marker({ source, number, selected, editable, onMove, onSelect }:
         const rect = e.currentTarget.closest(".image-sheet")!.getBoundingClientRect();
         if (!rect.width || !rect.height) return;
         e.currentTarget.setPointerCapture(e.pointerId);
-        // The badge is above its saved anchor; preserve this offset throughout dragging.
+        // Preserve the pointer-to-anchor offset throughout dragging.
         drag.current = { ...position, startX: e.clientX, startY: e.clientY, width: rect.width, height: rect.height, pointerId: e.pointerId };
       }}
       onPointerMove={(e) => {

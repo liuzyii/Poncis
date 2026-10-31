@@ -138,9 +138,9 @@ export function SourceNotes({
             characterLabel="备注"
             value={content}
             onChange={(e) => setNote({content:e.target.value})}
-            placeholder="添加备注…"
             required
           />
+          {dirty && <Button type="button" size="sm" variant="ghost" disabled={add.isPending} onClick={()=>{reset();add.reset();}}>取消</Button>}
           <Button
             type="submit"
             size="sm"
@@ -150,7 +150,6 @@ export function SourceNotes({
           >
             添加
           </Button>
-          {dirty && <Button type="button" size="sm" variant="ghost" disabled={add.isPending} onClick={()=>{reset();add.reset();}}>取消</Button>}
         </form>
       )}
       <ErrorNotice error={query.error || add.error || remove.error} />

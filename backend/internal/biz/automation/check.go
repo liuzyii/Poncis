@@ -22,6 +22,23 @@ type CheckDraft struct {
 	SourceID int64
 	Source   *string
 	Target   *string
+	Proof    *string
+}
+
+const (
+	CheckTranslation = "translation"
+	CheckProof       = "proof"
+)
+
+// CheckSource is the saved text available for one required source. The use case
+// selects its nonblank proof, or its translation when no proof has been written.
+type CheckSource struct {
+	SourceID      int64
+	Source        string
+	TranslationID int64
+	Target        string
+	ProofID       int64
+	Proof         string
 }
 
 // CheckLine preserves the saved baseline and records any draft override inspected by the model.
@@ -29,7 +46,8 @@ type CheckDraft struct {
 type CheckLine struct {
 	SourceID      int64
 	Source        string
-	TranslationID int64
+	Field         string
+	RecordID      int64
 	Target        string
 	CheckedSource *string
 	CheckedTarget *string
@@ -42,7 +60,7 @@ type CheckSnapshot struct {
 	LanguagePair    LanguagePair
 	TermBaseID      int64
 	TermBaseVersion int64
-	Lines           []CheckLine
+	Lines           []CheckSource
 	Terms           []TermReference
 }
 
@@ -134,19 +152,30 @@ func (s *CheckService) Check(ctx context.Context, in CheckRequest) (CheckReport,
 		Lines: []CheckLine{}, Findings: []CheckFinding{}}
 	effective := []CheckLine{}
 	size := 0
-	for _, line := range snapshot.Lines {
+	for _, source := range snapshot.Lines {
+		draft := drafts[source.SourceID]
+		line := CheckLine{SourceID: source.SourceID, Source: source.Source,
+			Field: CheckTranslation, RecordID: source.TranslationID, Target: source.Target}
+		proof := source.Proof
+		if draft.Proof != nil {
+			proof = *draft.Proof
+		}
+		targetDraft := draft.Target
+		if strings.TrimSpace(proof) != "" {
+			line.Field, line.RecordID, line.Target = CheckProof, source.ProofID, source.Proof
+			targetDraft = draft.Proof
+		}
 		checked := line
-		draft := drafts[line.SourceID]
 		if draft.Source != nil {
 			line.CheckedSource = new(*draft.Source)
 			checked.Source = *draft.Source
 		}
-		if draft.Target != nil {
-			line.CheckedTarget = new(*draft.Target)
-			checked.Target = *draft.Target
+		if targetDraft != nil {
+			line.CheckedTarget = new(*targetDraft)
+			checked.Target = *targetDraft
 		}
 		switch {
-		case draft.Target == nil && line.TranslationID == 0:
+		case targetDraft == nil && line.RecordID == 0:
 			result.Skipped.Missing++
 		case strings.TrimSpace(checked.Target) == "":
 			result.Skipped.Blank++
@@ -196,7 +225,7 @@ func (s *CheckService) Check(ctx context.Context, in CheckRequest) (CheckReport,
 	return result, nil
 }
 
-func checkDrafts(values []CheckDraft, lines []CheckLine) (map[int64]CheckDraft, error) {
+func checkDrafts(values []CheckDraft, lines []CheckSource) (map[int64]CheckDraft, error) {
 	invalid := func(message string) (map[int64]CheckDraft, error) {
 		return nil, &biz.Error{Code: biz.CodeInvalid, Message: message}
 	}
@@ -210,8 +239,8 @@ func checkDrafts(values []CheckDraft, lines []CheckLine) (map[int64]CheckDraft, 
 	out := make(map[int64]CheckDraft, len(values))
 	size := 0
 	for _, draft := range values {
-		if !known[draft.SourceID] || (draft.Source == nil && draft.Target == nil) {
-			return invalid("Text check draft must refer to a current required source and include source or target text")
+		if !known[draft.SourceID] || (draft.Source == nil && draft.Target == nil && draft.Proof == nil) {
+			return invalid("Text check draft must refer to a current required source and include source, translation or proof text")
 		}
 		if _, duplicate := out[draft.SourceID]; duplicate {
 			return invalid("Duplicate text check draft source")
@@ -221,6 +250,9 @@ func checkDrafts(values []CheckDraft, lines []CheckLine) (map[int64]CheckDraft, 
 		}
 		if draft.Target != nil {
 			size += len(*draft.Target)
+		}
+		if draft.Proof != nil {
+			size += len(*draft.Proof)
 		}
 		if size > MaxReferenceBytes {
 			return invalid("Text check drafts are too large")

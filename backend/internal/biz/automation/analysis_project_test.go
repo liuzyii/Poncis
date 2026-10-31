@@ -15,13 +15,13 @@ func TestProjectAnalysisRecordsOneOrderedGroupPerSubmission(t *testing.T) {
 	f := newProjectAnalysisFixture(3, 1)
 	service := projectAnalysisService(t, f)
 	admission := Admission{Actor: biz.Actor{ID: 9}, CanEditSource: true}
-	ids, err := service.AnalyzeProject(context.Background(), admission, 2, AnalyzeProjectArguments{Mode: "text"})
+	ids, err := service.AnalyzeProject(context.Background(), admission, 2)
 	want := []tasks.Admission{{Kind: "analysis", Scope: "project", ProjectID: 2, ActorID: 9,
 		Drafts: []tasks.Draft{{ProjectID: 2, PageID: 3}, {ProjectID: 2, PageID: 1}}}}
 	if err != nil || !reflect.DeepEqual(f.groups, want) || !reflect.DeepEqual(f.batches, [][]int64{ids}) {
 		t.Fatalf("one admitted action must record one ordered group: groups=%+v ids=%v err=%v", f.groups, ids, err)
 	}
-	if submitted, err := service.AnalyzeProject(context.Background(), admission, 2, AnalyzeProjectArguments{Mode: "text"}); err != nil ||
+	if submitted, err := service.AnalyzeProject(context.Background(), admission, 2); err != nil ||
 		reflect.DeepEqual(submitted, ids) || len(f.groups) != 2 {
 		t.Fatalf("separate submissions reused work: ids=%v groups=%+v err=%v", submitted, f.groups, err)
 	}
@@ -31,12 +31,12 @@ func TestAnalysisGroupAdmissionPropagatesRecordFailureAndSkipsEmptyBatch(t *test
 	f := newProjectAnalysisFixture()
 	service := projectAnalysisService(t, f)
 	admission := Admission{Actor: biz.Actor{ID: 9}, CanEditSource: true}
-	if ids, err := service.AnalyzeProject(context.Background(), admission, 2, AnalyzeProjectArguments{Mode: "text"}); err != nil || len(ids) != 0 || len(f.groups) != 0 {
+	if ids, err := service.AnalyzeProject(context.Background(), admission, 2); err != nil || len(ids) != 0 || len(f.groups) != 0 {
 		t.Fatal("empty receipt created a parent", ids, f.groups, err)
 	}
 	f = newProjectAnalysisFixture(1)
 	f.groupError = errors.New("parent write failed")
-	if _, err := projectAnalysisService(t, f).AnalyzeProject(context.Background(), admission, 2, AnalyzeProjectArguments{Mode: "text"}); !errors.Is(err, f.groupError) {
+	if _, err := projectAnalysisService(t, f).AnalyzeProject(context.Background(), admission, 2); !errors.Is(err, f.groupError) {
 		t.Fatal("failed parent was accepted as success", err)
 	}
 }
@@ -48,7 +48,7 @@ func TestPageAnalysisRecordsPageScopeAfterAdmission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = service.Analyze(context.Background(), Admission{Actor: biz.Actor{ID: 9}, CanEditSource: true}, 1, AnalyzeArguments{PageID: 1, Mode: "text"})
+	_, err = service.Analyze(context.Background(), Admission{Actor: biz.Actor{ID: 9}, CanEditSource: true}, 1)
 	want := []tasks.Admission{{Kind: "analysis", Scope: "page", ProjectID: 2, PageID: 1, ActorID: 9,
 		Drafts: []tasks.Draft{{ProjectID: 2, PageID: 1}}}}
 	if err != nil || !reflect.DeepEqual(f.groups, want) || f.taskJobs != 1 || f.analysis.Status != "queued" {
@@ -167,7 +167,7 @@ func projectAnalysisService(t *testing.T, f *projectAnalysisFixture) *Service {
 	}
 	return s
 }
-func TestProjectAnalysisAdmitsOrderedEligiblePagesOnceWithoutCapturingContent(t *testing.T) {
+func TestProjectAnalysisChecksEmptyPagesAfterLockingWithoutFreezingContent(t *testing.T) {
 	f := newProjectAnalysisFixture(3, 1, 5, 6, 7, 8)
 	state := f.states[5]
 	state.Page.AssetID = nil
@@ -178,12 +178,12 @@ func TestProjectAnalysisAdmitsOrderedEligiblePagesOnceWithoutCapturingContent(t 
 	f.states[8] = state
 	s := projectAnalysisService(t, f)
 	admission := Admission{Actor: biz.Actor{ID: 9}, CanEditSource: true}
-	ids, err := s.AnalyzeProject(context.Background(), admission, 2, AnalyzeProjectArguments{Mode: "text"})
+	ids, err := s.AnalyzeProject(context.Background(), admission, 2)
 	if err != nil || !reflect.DeepEqual(ids, []int64{100, 101, 102}) || len(f.batches) != 1 || !reflect.DeepEqual(f.batches[0], ids) || f.taskJobs != 0 {
 		t.Fatalf("ordered batch not admitted once: ids=%v batches=%v singlejobs=%d err=%v", ids, f.batches, f.taskJobs, err)
 	}
-	if !reflect.DeepEqual(f.lockedVersions, []int64{1, 3, 5, 6, 7, 8}) || len(f.captureLocks) != 0 {
-		t.Fatalf("admission must lock pages for validation without capturing content: locks=%v capture=%v", f.lockedVersions, f.captureLocks)
+	if !reflect.DeepEqual(f.lockedVersions, []int64{1, 3, 5, 6, 7, 8}) || !reflect.DeepEqual(f.captureLocks, []int{6, 6, 6}) {
+		t.Fatalf("admission must check empty-page eligibility after locking: locks=%v reads=%v", f.lockedVersions, f.captureLocks)
 	}
 	first, second := f.created[0], f.created[1]
 	if first.PageID != 3 || second.PageID != 1 || second.Status != "queued" {
@@ -191,27 +191,44 @@ func TestProjectAnalysisAdmitsOrderedEligiblePagesOnceWithoutCapturingContent(t 
 	}
 	// A new submission looks at current pages rather than replaying old work.
 	f.pages, f.states = nil, nil
-	replayed, err := s.AnalyzeProject(context.Background(), admission, 2, AnalyzeProjectArguments{Mode: "text"})
+	replayed, err := s.AnalyzeProject(context.Background(), admission, 2)
 	if err != nil || len(replayed) != 0 || len(f.batches) != 1 || len(f.created) != 3 {
 		t.Fatalf("empty new submission reused or enqueued old work: %v %v", replayed, err)
 	}
 }
+
+func TestProjectAnalysisSkipsEveryPageWithExistingEntries(t *testing.T) {
+	f := newProjectAnalysisFixture(3, 1, 5, 6)
+	f.lines[1] = []editing.Source{{ID: 11, Raw: ""}}
+	f.lines[5] = []editing.Source{{ID: 12, Raw: "existing original"}}
+	f.lines[6] = []editing.Source{{ID: 13, Raw: "", X: new(0.5), Y: new(0.5), Translation: &editing.Translation{Content: "translation"}, Proof: &editing.Proof{Content: "proof"}}}
+	service := projectAnalysisService(t, f)
+	admission := Admission{Actor: biz.Actor{ID: 9}, CanEditSource: true}
+	ids, err := service.AnalyzeProject(context.Background(), admission, 2)
+	if err != nil || len(ids) != 1 || len(f.created) != 1 || f.created[0].PageID != 3 || len(f.groups) != 1 || len(f.groups[0].Drafts) != 1 {
+		t.Fatal("nonempty pages were admitted or blocked the empty page", ids, f.created, err)
+	}
+	f.lines[3] = []editing.Source{{ID: 14, Requirement: "separator"}}
+	ids, err = service.AnalyzeProject(context.Background(), admission, 2)
+	if err != nil || len(ids) != 0 || len(f.groups) != 1 || len(f.batches) != 1 {
+		t.Fatal("all-nonempty batch created work", ids, f.groups, err)
+	}
+}
 func TestProjectAnalysisRejectsUnauthorizedInvalidAndOversizedBatches(t *testing.T) {
 	for _, row := range []struct {
-		name, mode string
-		can        bool
-		pages      int
-		code       biz.Code
-		reason     string
+		name   string
+		can    bool
+		pages  int
+		code   biz.Code
+		reason string
 	}{
-		{"reader", "text", false, 1, biz.CodeForbidden, ""},
-		{"bad-mode", "other", true, 1, biz.CodeInvalid, ""},
-		{"too-many-pages", "text", true, biz.MaxProjectPages + 1, biz.CodeInvalid, biz.ReasonProjectPageLimitExceeded},
+		{"reader", false, 1, biz.CodeForbidden, ""},
+		{"too-many-pages", true, biz.MaxProjectPages + 1, biz.CodeInvalid, biz.ReasonProjectPageLimitExceeded},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			f := newProjectAnalysisFixture()
 			f.pages = make([]editing.Page, row.pages)
-			_, err := projectAnalysisService(t, f).AnalyzeProject(context.Background(), Admission{Actor: biz.Actor{ID: 9}, CanEditSource: row.can}, 2, AnalyzeProjectArguments{Mode: row.mode})
+			_, err := projectAnalysisService(t, f).AnalyzeProject(context.Background(), Admission{Actor: biz.Actor{ID: 9}, CanEditSource: row.can}, 2)
 			var failure *biz.Error
 			if !errors.As(err, &failure) || failure.Code != row.code || failure.Reason != row.reason || len(f.created) != 0 || len(f.batches) != 0 {
 				t.Fatal("invalid batch admitted", err)

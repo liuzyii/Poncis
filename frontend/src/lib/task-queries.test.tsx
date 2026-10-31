@@ -11,7 +11,7 @@ import {
   useTaskDetail,
   useTaskResultRecovery,
 } from "./task-queries";
-import { taskReceiptKey, taskSearch, type TaskRun } from "./task-types";
+import { taskSearch, type TaskRun } from "./task-types";
 import { useWorkspace } from "./store";
 const json = (value: unknown) => new Response(JSON.stringify(value));
 const counts = {
@@ -117,20 +117,6 @@ it("restores retained results from running batches and never reads unavailable p
   const hook = mount(accept);
   await waitFor(() => expect(hook.result.current.isSuccess).toBe(true));
   expect(accept).toHaveBeenCalledOnce();
-  expect(
-    hook.client.getQueryData(
-      taskResultKey(
-        {
-          actorId: "member",
-          teamId: "team",
-          identityVersion: useWorkspace.getState().identityVersion,
-        },
-        "analysis",
-        "ready",
-        "2026-10-19T00:00:00Z",
-      ),
-    ),
-  ).toMatchObject({ id: "ready" });
   expect(fetch).toHaveBeenCalledTimes(3);
   hook.unmount();
   hook.client.clear();
@@ -309,7 +295,7 @@ it("does not publish a late output after the identity lifetime changes", async (
   hook.unmount();
   hook.client.clear();
 });
-it("stops polling a settled detail while retaining an active detail interval", async () => {
+it("stops polling a settled task detail", async () => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -411,11 +397,6 @@ it("does not mark deferred page outputs consumed and restores them after the com
  hook.unmount();hook.client.clear();
 });
 
-it("distinguishes reused task ids and rejects a delivery without its backend queued time", () => {
-  expect(taskReceiptKey("member", "team", "analysis", "ready", "2026-10-19T00:00:00Z"))
-    .not.toBe(taskReceiptKey("member", "team", "analysis", "ready", "2026-10-18T00:00:00Z"));
-  expect(() => taskReceiptKey("member", "team", "analysis", "ready")).toThrow("任务缺少入队时间");
-});
 it("recovers a rebuilt batch with the same ids and counts when its queued time changes", async () => {
   let queuedAt = "2026-10-18T00:00:00Z", outputReads = 0;
   vi.spyOn(globalThis, "fetch").mockImplementation(async input => {

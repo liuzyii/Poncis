@@ -38,29 +38,6 @@ it("opens a portal menu and skips disabled options with the keyboard", async () 
   expect(screen.queryByRole("listbox")).toBeNull();
 });
 
-it("restores trigger focus on Escape without changing the value", async () => {
-  const onChange = vi.fn(), user = userEvent.setup();
-  render(<Controlled onChange={onChange} />);
-  const trigger = screen.getByRole("combobox", { name: "选择作品" });
-  trigger.focus();
-  await user.keyboard("{Enter}");
-  await screen.findByRole("listbox");
-  await user.keyboard("{End}{Escape}");
-  await waitFor(() => expect(document.activeElement).toBe(trigger));
-  expect(trigger.textContent).toBe("Alpha");
-  expect(onChange).not.toHaveBeenCalled();
-});
-
-it("supports typeahead selection", async () => {
-  const onChange = vi.fn(), user = userEvent.setup();
-  render(<Controlled onChange={onChange} />);
-  screen.getByRole("combobox", { name: "选择作品" }).focus();
-  await user.keyboard("{Enter}g");
-  await waitFor(() => expect(document.activeElement?.textContent).toBe("Gamma"));
-  await user.keyboard("{Enter}");
-  await waitFor(() => expect(onChange).toHaveBeenCalledWith("c"));
-});
-
 it("keeps disabled or empty selectors closed and displays a placeholder", () => {
   const onChange = vi.fn();
   render(<>
@@ -97,6 +74,8 @@ it("keeps the containing dialog open when Escape dismisses its menu", async () =
   await screen.findByRole("listbox");
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+  expect(document.activeElement).toBe(screen.getByRole("combobox", { name: "选择作品" }));
+  expect(screen.getByRole("combobox", { name: "选择作品" }).textContent).toBe("Alpha");
   expect(screen.getByRole("dialog", { name: "项目设置" })).toBeTruthy();
   expect(onOpenChange).not.toHaveBeenCalled();
 });

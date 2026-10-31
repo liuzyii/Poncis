@@ -1,11 +1,46 @@
-.sidebar-recent[data-empty="true"] { margin-top: 0; border-top: 0; }
-.sidebar-recent > button.recent-projects-heading { width: 100%; border: 0; background: transparent; text-align: left; cursor: pointer; }
-.sidebar-recent > button.recent-projects-heading:hover { color: var(--accent-ink); }
-.recent-projects-list { list-style: none; margin: 0; padding: 0; }
-.recent-projects-list li + li { border-top: 1px solid var(--line); }
-.recent-projects-list a { display: flex; align-items: center; gap: var(--space-3); min-height: var(--control-touch); padding-block: var(--space-3); }
-.recent-projects-list a > svg { flex: none; color: var(--secondary-text-color); }
-.recent-projects-list a > span { min-width: 0; display: grid; gap: var(--space-1); overflow-wrap: anywhere; }
-.recent-projects-list strong { font-family: var(--font-reading); font-size: var(--text-list-title); font-weight: var(--weight-medium); }
-.recent-projects-list small { color: var(--secondary-text-color); font-family: var(--font-ui); font-size: var(--text-list-meta); }
-.recent-projects-list a:hover strong { color: var(--accent-ink); }
+.sidebar-recent {
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--input-line);
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+.sidebar-recent[data-empty="true"] { margin-top: 0; padding-top: 0; border-top: 0; }
+.sidebar-recent > .recent-project-link {
+  display: grid;
+  grid-template-columns: var(--sidebar-icon-column) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--sidebar-nav-gap);
+  min-width: 0;
+  flex: none;
+  height: var(--control-touch);
+  padding-inline-end: var(--space-2);
+  border-radius: var(--radius-control);
+  color: var(--primary-text-color);
+  font-family: var(--font-reading);
+  font-size: var(--text-navigation);
+  font-weight: var(--weight-reading);
+}
+.recent-project-link > svg { justify-self: center; color: var(--secondary-text-color); }
+.recent-project-link > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sidebar-recent > .recent-project-link:hover,
+.sidebar-recent > .recent-project-link:focus-visible {
+  color: var(--accent-ink);
+  background: var(--surface-hover);
+}
+.sidebar-recent > .recent-project-link[aria-current="page"] {
+  color: var(--accent-ink);
+  background: var(--surface-hover);
+  font-weight: var(--weight-control);
+}
+.sidebar-recent > .recent-project-link[aria-current="page"] > svg:first-child {
+  color: var(--accent-ink);
+}

@@ -39,13 +39,10 @@ func bodySchema() map[string]any {
 	return map[string]any{"type": "string", "minLength": 1, "maxLength": editing.MaxBodyCharacters}
 }
 
-func sourceReferenceSchema(sources []automation.ProviderSource, allowNew bool) map[string]any {
-	identities := make([]string, 0, len(sources)+1)
+func sourceReferenceSchema(sources []automation.ProviderSource) map[string]any {
+	identities := make([]string, 0, len(sources))
 	for _, source := range sources {
 		identities = append(identities, strconv.FormatInt(source.ID, 10))
-	}
-	if allowNew {
-		identities = append(identities, "")
 	}
 	return map[string]any{"type": "string", "enum": identities}
 }
@@ -53,35 +50,25 @@ func sourceReferenceSchema(sources []automation.ProviderSource, allowNew bool) m
 func pageOutputSchema(sources []automation.ProviderSource) outputSchema {
 	return listSchema("page_translation", "items", automation.MaxModelItems, map[string]any{
 		"item_key":    map[string]any{"type": "string", "minLength": 1},
-		"source_id":   sourceReferenceSchema(sources, false),
+		"source_id":   sourceReferenceSchema(sources),
 		"translation": bodySchema(),
 	})
 }
 
-// Existing identities stay independent of insertion positions. The application
-// owns the saved chain and numbering; only discoveries need placement anchors.
-func recognitionOutputSchema(sources []automation.ProviderSource) outputSchema {
-	position := objectSchema(map[string]any{
-		"x":             map[string]any{"type": "number", "minimum": 0, "maximum": 1},
-		"y":             map[string]any{"type": "number", "minimum": 0, "maximum": 1},
-		"position_type": map[string]any{"type": "string", "enum": []string{"inside", "outside"}},
+func recognitionOutputSchema() outputSchema {
+	schema := listSchema("page_original", "items", automation.MaxModelItems, map[string]any{
+		"content": bodySchema(), "x": coordinateSchema(), "y": coordinateSchema(),
+		"position_type": positionTypeSchema(),
 	})
-	identity := sourceReferenceSchema(sources, false)
-	if len(sources) == 0 {
-		// An empty enum is not a valid schema. maxItems=0 prohibits any entry.
-		identity = stringSchema()
-	}
-	return outputSchema{Name: "page_original", Type: "json_schema", Strict: true, Schema: objectSchema(map[string]any{
-		"existing": map[string]any{"type": "array", "minItems": len(sources), "maxItems": len(sources), "items": objectSchema(map[string]any{
-			"source_id": identity, "content": bodySchema(),
-			"position": map[string]any{"anyOf": []any{position, map[string]any{"type": "null"}}},
-		})},
-		"discovered": map[string]any{"type": "array", "maxItems": max(0, automation.MaxModelItems-len(sources)), "items": objectSchema(map[string]any{
-			"before_source_id": sourceReferenceSchema(sources, true), "content": bodySchema(),
-			"x": position["properties"].(map[string]any)["x"], "y": position["properties"].(map[string]any)["y"],
-			"position_type": position["properties"].(map[string]any)["position_type"],
-		})},
-	})}
+	schema.Strict = true
+	return schema
+}
+func coordinateSchema() map[string]any {
+	return map[string]any{"type": "number", "minimum": 0, "maximum": 1}
+}
+
+func positionTypeSchema() map[string]any {
+	return map[string]any{"type": "string", "enum": []string{"inside", "outside"}}
 }
 
 func termOutputSchema() outputSchema {

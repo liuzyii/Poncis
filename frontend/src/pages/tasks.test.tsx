@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { NoticeProvider } from "../components/ui";
-import { sourceDraftKey, useWorkspace } from "../lib/store";
+import { sourceDraftKey, useWorkspace, type Draft } from "../lib/store";
 import type { TaskItem, TaskRun, TaskSearch } from "../lib/task-types";
 import { TasksPage } from "./tasks";
 import type { Source } from "../lib/types";
@@ -39,6 +39,18 @@ it("shows one server batch with genuine totals and reads failed pages only when 
  expect(fetch.mock.calls.some(([path])=>{const url=new URL(String(path),location.origin);return url.pathname==="/api/tasks/run"&&url.searchParams.get("status")==="failed"&&!url.searchParams.has("project_id");})).toBe(true);
  expect(screen.getByRole("link",{name:"打开页面"}).getAttribute("href")).toBe("/projects/chapter/pages/page");expect(screen.getByText("整批明细")).toBeTruthy();
 });
+it.each(["page", "project"])("shows an unapplied recognition receipt in %s task details without claiming receipt success", async scope => {
+ route.search={run:"run"};
+ useWorkspace.setState({receivedResults:{"member:team:analysis:failed-page:2026-10-19T00:00:00Z":{received:false,reason:"stale_input"}}});
+ const completed={...failed,status:"succeeded" as const,available:true,can_retry:false};
+ const group={...run,scope,status:"succeeded" as const,counts:{...run.counts,total:1,succeeded:1,failed:0},can_retry:false};
+ const {fetch}=mount(url=>url.pathname==="/api/tasks/run"?json({group,items:[completed]}):
+  url.pathname==="/api/tasks"?json({items:[group],total:1,active_count:0}):undefined);
+ await screen.findByText("页面已有条目或原稿已变化，本次初始化结果未应用。");
+ expect(screen.getByText("未应用")).toBeTruthy();
+ expect(fetch.mock.calls.some(([path])=>String(path).includes("/analysis-tasks/"))).toBe(false);
+ expect(screen.getByRole("link",{name:"打开页面"})).toBeTruthy();
+});
 it("retries failed pages without an idempotency header after a lost response",async()=>{
  let attempts=0;
  const {fetch}=mount((_url,options)=>options?.method==="POST"?(++attempts===1?Promise.reject(new Error("连接中断。")):json({group:{...run,status:"queued"},changed:4,skipped:0})):undefined);
@@ -48,6 +60,84 @@ it("retries failed pages without an idempotency header after a lost response",as
  expect(writes.map(([path])=>path)).toEqual(["/api/tasks/run/retry-failed","/api/tasks/run/retry-failed"]);expect(writes.map(key)).toEqual([null,null]);
  fireEvent.click(screen.getByRole("button",{name:"重试失败项"}));await waitFor(()=>expect(attempts).toBe(3));
  expect(key(fetch.mock.calls.filter(([,options])=>options?.method==="POST")[2])).toBeNull();
+});
+it.each([
+ {content:"原文",sourceChanges:{x:0.8}},
+ {content:"原文",sourceChanges:{order:2}},
+ {content:"原文",sourceOrderInput:"2"},
+ {content:"新增",newSource:{id:"source",page_id:"page",raw:"",order:2,x:0.2,y:0.3,position_type:"inside"}},
+] as Draft[])("does not submit an analysis retry over unsaved structure without a cached page: %j", async draft => {
+ route.search={run:"run"};
+ useWorkspace.getState().registerPage({userId:"member",teamId:"team",projectId:"chapter",pageId:"page",sourceIds:["source"]});
+ useWorkspace.getState().setDraft(sourceDraftKey("source","member"),draft);
+ const {fetch}=mount();
+ fireEvent.click(await screen.findByRole("button",{name:"重试"}));
+ await screen.findByRole("dialog",{name:"存在未保存的页面"});
+ expect(fetch.mock.calls.some(([,options])=>options?.method==="POST")).toBe(false);
+});
+it("does not submit a failed analysis batch while this project's originals have unsaved changes", async () => {
+ useWorkspace.getState().registerPage({userId:"member",teamId:"team",projectId:"chapter",pageId:"page",sourceIds:["source"]});
+ useWorkspace.getState().setDraft(sourceDraftKey("source","member"),{content:"未保存原文"});
+ const {fetch}=mount();
+ fireEvent.click(await screen.findByRole("button",{name:"重试失败项"}));
+ await screen.findByRole("dialog",{name:"存在未保存的页面"});
+ expect(fetch.mock.calls.some(([,options])=>options?.method==="POST")).toBe(false);
+});
+it("waits for the existing project list before checking drafts for a project-set retry", async () => {
+ let release!:(response:Response)=>void;
+ const projects=new Promise<Response>(resolve=>{release=resolve;});
+ const group={...run,kind:"terms" as const,scope:"project_set",project_id:undefined,project_name:""};
+ useWorkspace.getState().registerPage({userId:"member",teamId:"team",projectId:"chapter",pageId:"page",sourceIds:["source"]});
+ useWorkspace.getState().setDraft(sourceDraftKey("source","member"),{content:"未保存原文"});
+ const {fetch}=mount(url=>url.pathname==="/api/projects"?projects:
+  url.pathname==="/api/tasks"?json({items:[group],total:1,active_count:0}):undefined);
+ const retry=await screen.findByRole("button",{name:"重试失败项"});
+ expect((retry as HTMLButtonElement).disabled).toBe(true);
+ fireEvent.click(retry);
+ expect(fetch.mock.calls.some(([,options])=>options?.method==="POST")).toBe(false);
+ await act(async()=>{release(json([{id:"chapter",project_set_id:"work",name:"第40话",created_at:"2026-01-01"}]));});
+ await waitFor(()=>expect((retry as HTMLButtonElement).disabled).toBe(false));
+ fireEvent.click(retry);
+ const dialog=await screen.findByRole("dialog",{name:"存在未保存的页面"});
+ expect(within(dialog).getByText("第40话")).toBeTruthy();
+ expect(within(dialog).getByText("页面 page")).toBeTruthy();
+ expect(fetch.mock.calls.some(([,options])=>options?.method==="POST")).toBe(false);
+ expect(fetch.mock.calls.filter(([path])=>new URL(String(path),location.origin).pathname==="/api/projects")).toHaveLength(1);
+});
+it("permits a failed analysis batch when the unsaved originals belong to another project", async () => {
+ useWorkspace.getState().registerPage({userId:"member",teamId:"team",projectId:"other",pageId:"other-page",sourceIds:["source"]});
+ useWorkspace.getState().setDraft(sourceDraftKey("source","member"),{content:"其他项目"});
+ const {fetch}=mount((_url,options)=>options?.method==="POST"?json({group:run,changed:4,skipped:0}):undefined);
+ fireEvent.click(await screen.findByRole("button",{name:"重试失败项"}));
+ await screen.findByText("已创建 4 项重试任务。");
+ expect(fetch.mock.calls.filter(([,options])=>options?.method==="POST")).toHaveLength(1);
+});
+it.each(["prefill","terms","export"] as const)("uses the shared draft gate for %s retries except exports", async kind => {
+ route.search={run:"run"};
+ useWorkspace.getState().registerPage({userId:"member",teamId:"team",projectId:"chapter",pageId:"page",sourceIds:["source"]});
+ useWorkspace.getState().setDraft(sourceDraftKey("source","member"),{content:"原文",sourceChanges:{x:0.8}});
+ const group={...run,kind},item={...failed,kind};
+ const {fetch}=mount((url,options)=>options?.method==="POST"?json({id:"next-task",status:"queued"}):
+  url.pathname==="/api/tasks"?json({items:[group],total:1,active_count:0}):
+  url.pathname==="/api/tasks/run"?json({group,items:[item]}):undefined);
+ fireEvent.click(await screen.findByRole("button",{name:"重试"}));
+ if(kind==="export") {
+  await screen.findByText("已安排重试。");
+  expect(fetch.mock.calls.filter(([,options])=>options?.method==="POST")).toHaveLength(1);
+ } else {
+  await screen.findByRole("dialog",{name:"存在未保存的页面"});
+  expect(fetch.mock.calls.some(([,options])=>options?.method==="POST")).toBe(false);
+ }
+});
+it.each(["prefill","terms"] as const)("uses the shared draft gate for a %s batch retry", async kind => {
+ useWorkspace.getState().registerPage({userId:"member",teamId:"team",projectId:"chapter",pageId:"page",sourceIds:["source"]});
+ useWorkspace.getState().setDraft(sourceDraftKey("source","member"),{content:"原文",sourceChanges:{x:0.8}});
+ const group={...run,kind,scope:kind==="terms"?"project_set":"project"};
+ const {fetch}=mount((url,options)=>options?.method==="POST"?json({group,changed:4,skipped:0}):
+  url.pathname==="/api/tasks"?json({items:[group],total:1,active_count:0}):undefined);
+ fireEvent.click(await screen.findByRole("button",{name:"重试失败项"}));
+ await screen.findByRole("dialog",{name:"存在未保存的页面"});
+ expect(fetch.mock.calls.some(([,options])=>options?.method==="POST")).toBe(false);
 });
 it("retries an individual prefill without an idempotency header",async()=>{
  route.search={run:"run"};
@@ -134,25 +224,36 @@ it("links a page export to its downloadable result and retries through the expor
  expect(fetch.mock.calls.filter(([,options])=>options?.method==="POST").map(([path])=>String(path))).toEqual(["/api/exports/export-failed/retry"]);
 });
 
-it("receives a fresh page retry while preserving human input without request keys",async()=>{
+it("receives a fresh empty-page retry while preserving unrelated human input without request keys",async()=>{
  route.search={projectId:"chapter",pageId:"page",run:"run"};
  const pageRun={...run,scope:"page",counts:{...run.counts,total:1,succeeded:0,failed:1}};
- const sources:Source[]=["1","2"].map(id=>({id,page_id:"page",raw:"",x:null,y:null,position_type:null,order:Number(id)}));
+ const sources:Source[]=[];
  let finish!:(value:Response)=>void,attempts=0;
  const {fetch}=mount((url,options)=>url.pathname==="/api/tasks"?json({items:[pageRun],total:1,active_count:0}):url.pathname==="/api/tasks/run"?json({group:pageRun,items:[failed]}):
   options?.method==="POST"&&url.pathname==="/api/analysis-tasks/failed-page/retry"?(++attempts===1?Promise.reject(new Error("连接中断。")):new Promise(resolve=>{finish=resolve;})):
-  url.pathname==="/api/pages/page"?json({page:{id:"page",project_id:"chapter",name:"page.jpg",display_name:"page",kind:"image",order_key:1,asset_id:null},sources}):undefined);
+  url.pathname==="/api/pages/page"?json({page:{id:"page",project_id:"chapter",name:"page.jpg",display_name:"page",kind:"image",order_key:1,asset_id:"asset"},sources}):undefined);
  fireEvent.click(await screen.findByRole("button",{name:"重试"}));await screen.findByText("连接中断。");
  act(()=>useWorkspace.getState().setDraft(sourceDraftKey("1","member"),{content:"刚输入的人工原文"}));
  fireEvent.click(screen.getByRole("button",{name:"重试"}));await waitFor(()=>expect(finish).toBeDefined());
  await act(async()=>finish(json({id:"new-page-task",status:"succeeded",queued_at:"2026-10-20T00:00:00Z",project_id:"chapter",page_id:"page",target_id:"target",
-  captured_sources:sources,result:{items:sources.map(source=>({item_key:source.id,source_id:source.id,order:source.order,content:"提取"+source.id,translation:""}))}})));
- await screen.findByText("已补充 1 个条目。");
+  captured_asset_id:"asset",captured_sources:sources,result:{items:[1,2].map(order=>({item_key:`new-${order}`,order,content:`提取${order}`,x:.2,y:.3,position_type:"inside",translation:""}))}})));
+ await screen.findByText("已初始化 2 个条目。");
  expect(useWorkspace.getState().drafts[sourceDraftKey("1","member")].content).toBe("刚输入的人工原文");
- expect(useWorkspace.getState().drafts[sourceDraftKey("2","member")].content).toBe("提取2");
+ expect(useWorkspace.getState().drafts[sourceDraftKey("new:new-page-task:2026-10-20T00:00:00Z:new-2","member")].content).toBe("提取2");
  expect(screen.queryByText("已安排重试。")).toBeNull();
  const writes=fetch.mock.calls.filter(([,options])=>options?.method==="POST");expect(writes).toHaveLength(2);
  expect(writes.every(([,options])=>!new Headers(options?.headers).has("Idempotency-Key"))).toBe(true);
+});
+
+it.each(["saved", "draft"])("blocks an initialization retry when a %s entry exists", async kind => {
+ route.search={run:"run"};
+ const {client,fetch}=mount();
+ const entry:Source={id:"new:manual",page_id:"page",raw:"",order:1,x:null,y:null,position_type:null};
+ if(kind==="saved") client.setQueryData(["page","page"],{page:{id:"page",project_id:"chapter"},sources:[entry]});
+ else useWorkspace.getState().setDraft(sourceDraftKey(entry.id,"member"),{content:"",newSource:entry});
+ fireEvent.click(await screen.findByRole("button",{name:"重试"}));
+ await screen.findByText("仅支持无条目的原稿页面，用于快速初始化。");
+ expect(fetch.mock.calls.some(([,options])=>options?.method==="POST")).toBe(false);
 });
 
 it("reports a completed page receipt whose direct output is no longer retained",async()=>{

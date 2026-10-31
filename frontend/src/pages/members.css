@@ -1,12 +1,10 @@
-.page.members-page { max-width: 1200px; }
-.members-controls { display: grid; gap: var(--space-4); margin-bottom: var(--space-5); }
+.members-controls { display: grid; gap: var(--space-4); margin-bottom: var(--gap-toolbar-content); }
 .members-context-controls { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-3); }
-.members-context-tools { display: flex; align-items: center; gap: var(--space-3); min-width: 0; flex: 1 1 384px; }
+.members-context-tools { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); min-width: 0; }
 .members-context-controls > .search-field { flex: 0 1 248px; margin-left: auto; }
 .members-context-actions { display: flex; align-items: center; gap: var(--space-2); flex: none; }
-.members-page .scope-selector { flex: 0 1 428px; flex-wrap: nowrap; min-width: 0; gap: var(--space-2); margin: 0; }
-.members-page .scope-selector > .select-trigger { width: 120px; flex: none; }
-.members-page .scope-selector > .select-trigger:nth-child(2) { width: 100%; min-width: 0; max-width: 300px; flex: 1 1 164px; }
+.members-page .scope-selector { flex-wrap: nowrap; min-width: 0; gap: var(--space-2); margin: 0; }
+.members-page .scope-selector > .select-trigger { width: auto; min-width: 120px; max-width: 240px; flex: 0 1 auto; }
 .members-controls > .list-toolbar { min-width: 0; margin: 0; }
 .members-page .members-table { --members-columns: minmax(0, 1fr) minmax(100px, 140px) 64px minmax(132px, 168px); }
 .members-page .contributors-table { --members-columns: minmax(0, 1fr) minmax(100px, 140px) 140px 64px; }
@@ -21,7 +19,7 @@
 .members-page .member-person > div > span { overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
 .members-page .member-role,
 .members-page .member-edited { display: flex; align-items: center; gap: var(--space-2); overflow-wrap: anywhere; }
-.members-page .member-role > .select-trigger { width: 100%; font-size: var(--text-form); }
+.members-page .member-role > .select-trigger { width: 120px; max-width: 100%; }
 .members-page .member-status { justify-self: start; }
 .members-page .member-status .badge,
 .members-page .role-row-tools .badge,
@@ -45,12 +43,6 @@
 .contributor-edited { color: var(--secondary-text-color); font-size: var(--text-list-meta); }
 .role-permissions-field { min-width: 0; margin: 0 0 var(--space-4); padding: 0; border: 0; }
 .role-permissions-field > legend { margin-bottom: var(--space-2); font-family: var(--font-ui); font-size: var(--text-md); font-weight: var(--weight-medium); }
-form.invite-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(140px, 200px) auto; align-items: end; gap: var(--space-3); }
-form.invite-form .field { min-width: 0; margin: 0; }
-form.invite-form .field > input { height: var(--input-height); }
-form.invite-form > .button { justify-self: end; }
-form.invite-form > [role="alert"], form.invite-form > .muted { grid-column: 1 / -1; }
-.dialog-content .invite-form { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); margin: 0; padding: var(--space-4) 0 0; }
 @media (max-width: 960px) {
   .members-page .role-row { grid-template-columns: minmax(0, 1fr) auto; }
   .members-page .role-row-tools { grid-column: 2; }
@@ -63,7 +55,6 @@ form.invite-form > [role="alert"], form.invite-form > .muted { grid-column: 1 / 
   .members-page .contributors-table .member-row { grid-template-areas: "person status" "role edited"; }
   .members-page .member-person { grid-area: person; }
   .members-page .member-role { grid-area: role; }
-  .members-page .member-role > .select-trigger { width: min(100%, 140px); }
   .members-page .member-status { grid-area: status; justify-self: end; align-self: start; }
   .members-page .member-actions { grid-area: actions; }
   .members-page .member-edited { grid-area: edited; justify-self: end; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-1) var(--space-2); }
@@ -81,5 +72,5 @@ form.invite-form > [role="alert"], form.invite-form > .muted { grid-column: 1 / 
   .members-page .scope-selector > .select-trigger:nth-child(2) { width: 100%; max-width: none; }
   .members-page .member-row { column-gap: var(--space-3); }
   .members-page .role-row { padding-block: var(--space-4); }
-  form.invite-form { grid-template-columns: minmax(0, 1fr); }
+  .members-page .role-capabilities summary { min-height: var(--control-touch); padding-block: var(--space-3); }
 }

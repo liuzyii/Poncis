@@ -330,7 +330,7 @@ func (f *workflowFixture) Admit(_ context.Context, admission tasks.Admission) (i
 			Kind: admission.Kind, ProjectID: draft.ProjectID, InitiatedBy: admission.ActorID, RetryCount: admission.RetryCount, Status: "queued"}
 		f.input = Input{PageID: draft.PageID}
 		f.createdTasks = append(f.createdTasks, PrefillTask{Base: metadata, PageID: draft.PageID})
-		f.analysis = AnalysisTask{Base: metadata, PageID: draft.PageID, Mode: "text", Scope: admission.Scope}
+		f.analysis = AnalysisTask{Base: metadata, PageID: draft.PageID, Scope: admission.Scope}
 		receipts = append(receipts, metadata)
 	}
 	return 1, receipts, nil

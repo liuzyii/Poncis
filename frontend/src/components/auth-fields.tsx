@@ -18,7 +18,7 @@ function AuthField({ label, value, hint, validation, resetKey, id, onBlur, onInv
   const error = required || value ? validation?.(value) : undefined;
   const showError = touched && !disabled && !readOnly && !!error;
   const hintId = `${inputId}-hint`, errorId = `${inputId}-error`;
-  const description = [describedBy, hint ? hintId : undefined, showError ? errorId : undefined].filter(Boolean).join(" ") || undefined;
+  const description = [describedBy, hint && !showError ? hintId : undefined, showError ? errorId : undefined].filter(Boolean).join(" ") || undefined;
   useEffect(() => { input.current?.setCustomValidity(error || ""); }, [error]);
   useEffect(() => { setVisible(false); setTouched(false); }, [resetKey]);
   useEffect(() => { if (!value) setVisible(false); }, [value]);
@@ -36,7 +36,7 @@ function AuthField({ label, value, hint, validation, resetKey, id, onBlur, onInv
         {visible ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
       </button>}
     </div>
-    {hint && <small id={hintId} className="muted">{hint}</small>}
+    {hint && !showError && <small id={hintId} className="muted">{hint}</small>}
     {showError && <small id={errorId} className="field-error" aria-live="polite">{error}</small>}
   </div>;
 }

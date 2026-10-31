@@ -35,10 +35,10 @@ type originalReceipt struct {
 	}
 }
 
-func extractOriginals(t *testing.T, client *testkit.Client, pageID string, before []pageSource) []originalItem {
+func extractOriginals(t *testing.T, client *testkit.Client, pageID string) []originalItem {
 	t.Helper()
 	var receipt originalReceipt
-	client.JSON(t, http.MethodPost, "/api/pages/"+pageID+"/analysis", map[string]any{"page_id": pageID, "mode": "text"}, http.StatusOK, &receipt)
+	client.JSON(t, http.MethodPost, "/api/pages/"+pageID+"/analysis", map[string]any{}, http.StatusOK, &receipt)
 	if receipt.ID == "" {
 		t.Fatal("original extraction returned no task identity")
 	}
@@ -53,15 +53,10 @@ func extractOriginals(t *testing.T, client *testkit.Client, pageID string, befor
 	if receipt.Status != "succeeded" || receipt.Result == nil || len(receipt.Result.Items) == 0 {
 		t.Fatalf("real image extraction did not produce usable output: task=%s status=%s", receipt.ID, receipt.Status)
 	}
-	if !reflect.DeepEqual(receipt.Captured, before) {
-		t.Fatal("original extraction lost its saved input baseline")
-	}
-	known := map[string]pageSource{}
-	for _, source := range before {
-		known[source.ID] = source
+	if len(receipt.Captured) != 0 {
+		t.Fatal("original extraction captured a nonempty page")
 	}
 	keys := map[string]bool{}
-	positions := map[string]int{}
 	for index, item := range receipt.Result.Items {
 		if item.Order != index+1 || item.ItemKey == "" || keys[item.ItemKey] || strings.TrimSpace(item.Content) == "" {
 			t.Fatal("extraction returned blank text, repeated identity or non-contiguous reading order")
@@ -76,24 +71,10 @@ func extractOriginals(t *testing.T, client *testkit.Client, pageID string, befor
 			}
 		}
 		if item.SourceID != "" {
-			source, exists := known[item.SourceID]
-			if !exists || positions[item.SourceID] != 0 {
-				t.Fatal("extraction duplicated or invented an existing source identity")
-			}
-			positions[item.SourceID] = item.Order
-			if !reflect.DeepEqual(source.X, item.X) || !reflect.DeepEqual(source.Y, item.Y) || !reflect.DeepEqual(source.PositionType, item.PositionType) {
-				t.Fatal("extraction moved a saved marker or changed its positioning type")
-			}
+			t.Fatal("initialization assigned a saved source identity")
 		}
 	}
-	previous := 0
-	for _, source := range before {
-		if positions[source.ID] <= previous {
-			t.Fatal("extraction omitted or reordered an existing source")
-		}
-		previous = positions[source.ID]
-	}
-	if !reflect.DeepEqual(readEditingPage(t, client, pageID), before) {
+	if len(readEditingPage(t, client, pageID)) != 0 {
 		t.Fatal("extracting originals persisted changes without ordinary saving")
 	}
 	return receipt.Result.Items
@@ -165,7 +146,7 @@ func TestAPIOriginalExtractionSavingJourney(t *testing.T) {
 
 	var first []originalItem
 	if !t.Run("zero entries discover originals and ordinary saving creates stable sources", func(t *testing.T) {
-		first = extractOriginals(t, client, pageID, readEditingPage(t, client, pageID))
+		first = extractOriginals(t, client, pageID)
 		if len(first) < 2 {
 			t.Fatal("the real multi-entry image was reduced to fewer than two originals")
 		}
@@ -191,57 +172,31 @@ func TestAPIOriginalExtractionSavingJourney(t *testing.T) {
 		return
 	}
 
-	t.Run("refilling blank originals preserves saved translations proofs and nonblank originals", func(t *testing.T) {
-		saved := readEditingPage(t, client, pageID)
-		for index := len(saved) - 1; index >= 2; index-- {
-			client.Must(t, http.MethodDelete, "/api/sources/"+saved[index].ID, nil, http.StatusNoContent)
-		}
-		blankID, retainedID := saved[0].ID, saved[1].ID
-		saveEditing(t, client, projectID, pageEdit{PageID: pageID, Entries: []entryEdit{{SourceID: blankID,
-			Source: map[string]any{"raw": ""}, Translation: &textEdit{Content: fixture[0].Translation.Content}, Proof: &textEdit{Content: fixture[1].Translation.Content},
-		}}})
+	t.Run("saved entries block initialization even when every original is blank", func(t *testing.T) {
 		before := readEditingPage(t, client, pageID)
-		if len(before) != 2 || before[0].Raw != "" || before[0].Translation == nil || before[0].Proof == nil || before[1].Raw == "" {
-			t.Fatal("mixed saved original/translation/proof fixture was not established")
+		client.Must(t, http.MethodPost, "/api/pages/"+pageID+"/analysis", map[string]any{}, http.StatusBadRequest)
+		if !reflect.DeepEqual(readEditingPage(t, client, pageID), before) {
+			t.Fatal("rejected repeat initialization changed saved entries")
 		}
-		items := extractOriginals(t, client, pageID, before)
-		if len(items) <= len(before) {
-			t.Fatal("extraction failed to rediscover the removed text blocks")
+		edits := make([]entryEdit, len(before))
+		for i, source := range before {
+			edits[i] = entryEdit{SourceID: source.ID, Source: map[string]any{"raw": ""}}
 		}
-		baseline := map[string]pageSource{blankID: before[0], retainedID: before[1]}
-		edits := make([]entryEdit, len(items))
-		for index, item := range items {
-			patch := map[string]any{"order": item.Order}
-			if current, exists := baseline[item.SourceID]; exists {
-				if strings.TrimSpace(current.Raw) == "" {
-					patch["raw"] = item.Content
-				}
-				edits[index] = entryEdit{SourceID: item.SourceID, Source: patch}
-			} else {
-				patch["raw"], patch["x"], patch["y"], patch["position_type"] = item.Content, *item.X, *item.Y, *item.PositionType
-				edits[index] = entryEdit{ClientKey: item.ItemKey, Source: patch}
-			}
-		}
+		edits[0].Translation = &textEdit{Content: fixture[0].Translation.Content}
+		edits[0].Proof = &textEdit{Content: fixture[1].Translation.Content}
 		saveEditing(t, client, projectID, pageEdit{PageID: pageID, Entries: edits})
-		after := readEditingPage(t, client, pageID)
-		if len(after) != len(items) {
-			t.Fatal("ordinary saving failed to apply all rediscovered originals")
+		blank := readEditingPage(t, client, pageID)
+		if len(blank) != len(before) || blank[0].Translation == nil || blank[0].Proof == nil {
+			t.Fatal("saved translation/proof fixture was not established")
 		}
-		matched := 0
-		for _, source := range after {
-			current, exists := baseline[source.ID]
-			if !exists {
-				continue
-			}
-			matched++
-			if (source.ID == blankID && strings.TrimSpace(source.Raw) == "") || (source.ID == retainedID && source.Raw != current.Raw) ||
-				!reflect.DeepEqual(source.Translation, current.Translation) || !reflect.DeepEqual(source.Proof, current.Proof) ||
-				!reflect.DeepEqual(source.X, current.X) || !reflect.DeepEqual(source.Y, current.Y) || !reflect.DeepEqual(source.PositionType, current.PositionType) {
-				t.Fatal("filling an empty original changed an existing identity, marker, translation, proof or nonblank original")
+		for _, source := range blank {
+			if source.Raw != "" {
+				t.Fatal("expected every existing original to be blank")
 			}
 		}
-		if matched != len(baseline) {
-			t.Fatal("ordinary saving lost existing source identities")
+		client.Must(t, http.MethodPost, "/api/pages/"+pageID+"/analysis", map[string]any{}, http.StatusBadRequest)
+		if !reflect.DeepEqual(readEditingPage(t, client, pageID), blank) {
+			t.Fatal("rejected extraction changed existing entries or their saved translation/proof")
 		}
 	})
 }

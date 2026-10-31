@@ -1,25 +1,24 @@
-import { useEffect, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ScanText } from "lucide-react";
-import { ApiError, errorMessage } from "../lib/api";
-import { useWorkspace, type Draft } from "../lib/store";
+import { api, ApiError, errorMessage } from "../lib/api";
+import { useWorkspace } from "../lib/store";
 import { useCommandContext, type CommandContext } from "../lib/command-context";
 import { invalidateTaskQueries } from "../lib/task-queries";
-import { receiveAutomationResult } from "../lib/automation-drafts";
+import { deliveryNotice, receiveAutomationResult } from "../lib/automation-drafts";
+import { taskReceiptKey } from "../lib/task-types";
 import { usePageAutomationCommand } from "../lib/page-automation-command";
-import type { Page, AnalysisTask } from "../lib/types";
+import { projectPageSources } from "../lib/page-drafts";
+import type { Page, PageDetail, AnalysisTask } from "../lib/types";
 import { Button, useNotice } from "./ui";
 import { AutomationHelp } from "./automation-help";
+import { useSaveBeforeAutomation } from "./save-before-automation";
 
 interface AnalysisCommand extends CommandContext {
   projectId: string;
   pageId: string;
-  drafts: Record<string, Draft>;
-  overwrite: boolean;
-  body: {
-    page_id: string;
-  };
 }
+const initializationNotice = "仅支持无条目的原稿页面，用于快速初始化。";
 export function ComicTools({
   projectId,
   pageId,
@@ -33,11 +32,27 @@ export function ComicTools({
     notice = useNotice();
   const { context, isCurrent, isSameActor } = useCommandContext([projectId, pageId, file.id]);
   const submit = usePageAutomationCommand(`${context.identity}:${context.scope}`);
-  const [overwrite, setOverwrite] = useState(false);
+  const before = useSaveBeforeAutomation([projectId, pageId]);
+  const { data: detail } = useQuery<PageDetail>({
+    queryKey: ["page", pageId], queryFn: ({ signal }) => api<PageDetail>(`/pages/${pageId}`, { signal }), enabled: false,
+  });
+  const drafts = useWorkspace(state => state.drafts);
+  const hydrated = useWorkspace(state => state.draftHydrationReady);
+  const empty = !!detail && !projectPageSources(detail.sources, drafts, context.actorId || "", pageId).length;
+  // Saving can replace the cached page or leave newer local edits behind.
+  const requireEmptyPage = () => {
+    const latest = client.getQueryData<PageDetail>(["page", pageId]), state = useWorkspace.getState();
+    if (!latest?.page.asset_id || !state.draftHydrationReady) throw new Error("请等待页面载入。");
+    if (latest.sources.length || projectPageSources(latest.sources, state.drafts, context.actorId || "", pageId).length)
+      throw new Error(initializationNotice);
+  };
   const command = useMutation({
     mutationKey: ["page-automation", "analysis"],
     mutationFn: async (input: AnalysisCommand) => {
-      const task = await submit<AnalysisTask>("analysis", input.pageId, input.body, () => isCurrent(input));
+      if (!isCurrent(input)) throw new DOMException("任务页面已变化", "AbortError");
+      requireEmptyPage();
+      const task = await submit<AnalysisTask>("analysis", input.pageId,
+        {}, () => isCurrent(input));
       const changed = await receiveAutomationResult(
         client,
         "analysis",
@@ -48,20 +63,18 @@ export function ComicTools({
           projectId: input.projectId,
           identityVersion: input.identity,
         },
-        { overwrite: input.overwrite, drafts: input.drafts },
       );
       return { task, changed };
     },
     onSuccess: ({ task, changed }, sent) => {
-      if (!isSameActor(sent)) return;
       if (!isCurrent(sent)) return;
-      const unread = task.result?.items.filter(item => item.source_id && !item.content?.trim()).length || 0;
-      let completed = changed
-        ? `已${sent.overwrite ? "更新" : "补充"} ${changed} 个条目。`
-        : sent.overwrite ? "提取完成，未发现可应用的修改。" : "没有需要补充的内容。";
-      if (unread) completed = changed
-        ? `已${sent.overwrite ? "更新" : "补充"} ${changed} 条，${unread} 条未能识别。`
-        : `${unread} 条原文未能识别。`;
+      const delivery = useWorkspace.getState().receivedResults[
+        taskReceiptKey(sent.actorId || "", sent.teamId, "analysis", task.id, task.queued_at)
+      ];
+      const count = changed || (delivery?.received ? task.result?.items.length || 0 : 0);
+      const completed = deliveryNotice(delivery) || (count
+        ? `已初始化 ${count} 个条目，请检查并保存。`
+        : "初始化完成，未发现可添加的条目。");
       notice(task.status === "succeeded" ? completed
         : task.status === "cancelled" ? "任务已取消。" : "提取失败，请查看任务。");
     },
@@ -76,23 +89,13 @@ export function ComicTools({
     },
   });
   useEffect(() => {
-    setOverwrite(false);
     command.reset();
   }, [context.scope, context.identity, command.reset]);
   const pending = command.isPending && command.variables?.scope === context.scope &&
     command.variables?.identity === context.identity;
   const start = () => {
-    const body = {
-      page_id: file.id,
-    };
-    command.mutate({
-      ...context,
-      projectId,
-      pageId,
-      body,
-      overwrite,
-      drafts: structuredClone(useWorkspace.getState().drafts),
-    });
+    if (!isCurrent(context)) return;
+    command.mutate({ ...context, projectId, pageId });
   };
   return (
     <div className="comic-tools">
@@ -100,41 +103,24 @@ export function ComicTools({
       <div className="comic-tool-buttons" role="group" aria-label="图像工具">
         <AutomationHelp
           label="原文提取"
-          description="补全本页空白原文，并按阅读顺序补入遗漏条目。默认保留已有文字、位置和处理期间的手动修改，后续编号随插入顺延。检查后保存。"
-          disabled={!file.asset_id || pending}
+          description={`${initializationNotice}识别原文并添加标记，检查后保存。`}
+          disabled={!file.asset_id || !empty || !hydrated || pending || before.saving}
         >
           {(descriptionId) => (
             <Button
               size="md"
               variant="outline"
               aria-describedby={descriptionId}
-              disabled={!file.asset_id || pending}
-              busy={pending}
-              onClick={start}
+              disabled={!file.asset_id || !empty || !hydrated || pending || before.saving}
+              busy={pending || before.saving}
+              onClick={() => void before.run([projectId], start)}
             >
               <ScanText size={16} /> 原文提取
             </Button>
           )}
         </AutomationHelp>
       </div>
-      <AutomationHelp
-        label="替换已有输入"
-        disabled={pending}
-        description="允许替换已有原文。处理期间的手动修改仍会保留。"
-      >
-        {(descriptionId) => (
-          <label className="comic-extraction-overwrite">
-            <input
-              type="checkbox"
-              aria-describedby={descriptionId}
-              checked={overwrite}
-              disabled={pending}
-              onChange={(event) => setOverwrite(event.target.checked)}
-            />
-            替换已有输入
-          </label>
-        )}
-      </AutomationHelp>
+      {before.dialog}
     </div>
   );
 }

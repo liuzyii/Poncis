@@ -92,7 +92,7 @@ it("keeps archived exports, overview and explicit page deletion while blocking u
   const table = await openList();
   expect((screen.getByRole("button", { name: "上传" }) as HTMLButtonElement).disabled).toBe(true);
   expect(screen.getByRole("link", { name: "导出" }).getAttribute("href")).toBe("/projects/101/exports");
-  expect(screen.getByRole("link", { name: "概况" }).getAttribute("href")).toBe("/projects/101/settings");
+  expect(screen.getByRole("link", { name: "概览" }).getAttribute("href")).toBe("/projects/101/settings");
   expect(screen.queryByRole("button", { name: "自动化" })).toBeNull();
   fireEvent.change(screen.getByLabelText("选择上传文件"), { target: { files: [new File(["jpg"], "new.jpg", { type: "image/jpeg" })] } });
   fireEvent.click(within(table).getByRole("button", { name: "管理 i-0005" }));
@@ -141,9 +141,12 @@ it("shows page order, filename and current translation/proofread counts without 
   const { fetch } = mount({ fileProgress: fileId => Promise.resolve(json(values[fileId])) });
   const table = await openList();
   expect(within(table).getAllByRole("columnheader").map(header => header.textContent)).toEqual(["页序", "文件名", "翻译", "校对", "操作"]);
-  await waitFor(() => expect(cells(table, "i-0005").slice(0, 4)).toEqual(["01", "i-0005", "2 / 5", "2 / 5"]));
-  expect(cells(table, "i-0006").slice(0, 4)).toEqual(["02", "i-0006", "5 / 5", "5 / 5"]);
-  expect(cells(table, "lines").slice(0, 4)).toEqual(["03", "lines", "1 / 2", "1 / 2"]);
+  await waitFor(() => expect(within(row(table, "i-0005")).getByRole("group", { name: "译文条目数，2，共 5" })).toBeTruthy());
+  for (const [name, number, count, total] of [["i-0005", "01", 2, 5], ["i-0006", "02", 5, 5], ["lines", "03", 1, 2]] as const) {
+    expect(cells(table, name).slice(0, 2)).toEqual([number, name]);
+    for (const label of ["译文", "校对"])
+      expect(within(row(table, name)).getByRole("group", { name: `${label}条目数，${count}，共 ${total}` })).toBeTruthy();
+  }
   expect(cells(table, "i-0008").slice(0, 4)).toEqual(["04", "i-0008", "—", "—"]);
   expect(within(table).queryByRole("img")).toBeNull();
   for (const text of ["类型", "原稿", "已有原稿", "点击进入翻译工作台", "archived.jpg"]) expect(within(table).queryByText(text)).toBeNull();

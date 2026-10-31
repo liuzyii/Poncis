@@ -10,7 +10,7 @@
 .text-check-inline-suggestions { display: grid; gap: var(--space-2); min-width: 0; margin-top: var(--space-2); }
 .text-check-inline-suggestion { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--space-half) var(--space-2); min-width: 0; }
 .text-check-inline-suggestion > .tooltip-wrap { min-width: 0; display: block; }
-.text-check-navigation { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-list-meta); color: var(--secondary-text-color); }
+.text-check-navigation { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-size: var(--text-list-meta); color: var(--secondary-text-color); }
 .text-check-inline-change { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-compact); min-width: 0; margin: 0; padding-block: var(--space-half); font-family: var(--font-reading); font-size: var(--text-list-body); line-height: var(--leading-editor); white-space: pre-wrap; overflow-wrap: anywhere; }
 .text-check-inline-change > * { min-width: 0; max-width: 100%; }
 .text-check-inline-change del { color: var(--secondary-text-color); text-decoration-color: var(--subtle); }
@@ -20,7 +20,8 @@
 .text-check-inline-actions .icon-button:hover:enabled { color: var(--primary-text-color); }
 .text-check-inline-actions .icon-button-wrap:first-child .icon-button:hover:enabled { color: var(--success-ink); background: var(--success-soft); }
 
-@media (max-width: 540px) {
+@media (max-width: 760px), (pointer: coarse) {
+  .text-check-pending-link { min-height: var(--control-touch); }
   .text-check-inline-actions .icon-button {
     width: var(--control-touch);
     height: var(--control-touch);

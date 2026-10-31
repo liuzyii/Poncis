@@ -143,7 +143,9 @@ func providerEnvelope(status, content string) map[string]any {
 // All inference capabilities must retain their paid-response metadata even when the answer
 // violates their output contract. This also exercises the common boundary without a live provider.
 func TestCompletionAcceptsLargeResponsesAndValidatesEnvelope(t *testing.T) {
-	raw, _ := json.Marshal(providerEnvelope("completed", "{}"))
+	envelope := providerEnvelope("completed", "{}")
+	envelope["id"] = "body-response"
+	raw, _ := json.Marshal(envelope)
 	valid := string(raw)
 	for _, tc := range []struct {
 		name      string
@@ -164,7 +166,9 @@ func TestCompletionAcceptsLargeResponsesAndValidatesEnvelope(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.Header().Set("X-Request-Id", "envelope-check")
+				if tc.name != "valid" {
+					w.Header().Set("X-Request-Id", "envelope-check")
+				}
 				_, _ = w.Write([]byte(tc.body))
 			}))
 			defer server.Close()
@@ -180,7 +184,11 @@ func TestCompletionAcceptsLargeResponsesAndValidatesEnvelope(t *testing.T) {
 			} else if err == nil || !strings.Contains(err.Error(), tc.wantError) {
 				t.Fatalf("want %q error, got %v", tc.wantError, err)
 			}
-			if meta.RequestID != "envelope-check" {
+			wantID := "envelope-check"
+			if tc.name == "valid" {
+				wantID = "body-response"
+			}
+			if meta.RequestID != wantID {
 				t.Fatal("error lost provider request metadata")
 			}
 		})

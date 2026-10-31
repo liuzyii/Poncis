@@ -1,23 +1,20 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { BookOpen } from "lucide-react";
+import { History } from "lucide-react";
 import type { RecentProject } from "../lib/types";
-import { Dialog } from "./ui";
 import "./recent-projects.css";
 
-// The CSS gives one row and the heading these heights; they also act as the first measurement.
+// Fallback until the first rendered row can be measured.
 const ROW_HEIGHT = 44;
-const HEADING_HEIGHT = 48;
 
-/** Rows that fit between the heading and the bottom, capped at ten. */
+/** Whole rows that fit in the available sidebar space, capped at ten. */
 export function recentProjectLimit(
   availableHeight: number,
-  headingHeight: number,
   rowHeight: number,
 ): number {
   // A non-positive row height cannot be divided by, so nothing is shown.
   if (!(rowHeight > 0)) return 0;
-  const rows = Math.floor((availableHeight - headingHeight) / rowHeight);
+  const rows = Math.floor(availableHeight / rowHeight);
   if (!Number.isFinite(rows)) return 0;
   return Math.max(0, Math.min(10, rows));
 }
@@ -42,90 +39,37 @@ export function latestProjects(projects: RecentProject[], limit: number): Recent
 }
 
 export function RecentProjects({ projects }: { projects: RecentProject[] }) {
-  const box = useRef<HTMLDivElement | null>(null),
-    heading = useRef<HTMLButtonElement | null>(null),
-    // Measured sizes outlive hiding, so a hidden block can still grow back.
-    measured = useRef({ heading: HEADING_HEIGHT, row: ROW_HEIGHT }),
-    [limit, setLimit] = useState(10),
-    [open, setOpen] = useState(false);
+  const box = useRef<HTMLElement | null>(null),
+    [limit, setLimit] = useState(10);
   useEffect(() => {
     const element = box.current;
     if (!element) return;
-    const observer =
-      typeof ResizeObserver === "undefined"
-        ? null
-        : new ResizeObserver(() => {
-            // Real boxes include their own outer margins, so the row pitch is honest.
-            const first = heading.current?.nextElementSibling as HTMLElement | null,
-              headingStyle = heading.current
-                ? getComputedStyle(heading.current)
-                : null,
-              rowStyle = first ? getComputedStyle(first) : null,
-              next = {
-                heading: heading.current
-                  ? heading.current.offsetHeight +
-                      parseFloat(headingStyle?.marginTop || "0") +
-                      parseFloat(headingStyle?.marginBottom || "0") ||
-                    measured.current.heading
-                  : measured.current.heading,
-                row: first
-                  ? first.offsetHeight +
-                      parseFloat(rowStyle?.marginTop || "0") +
-                      parseFloat(rowStyle?.marginBottom || "0") ||
-                    measured.current.row
-                  : measured.current.row,
-              };
-            measured.current = next;            setLimit(
-              recentProjectLimit(element.clientHeight, next.heading, next.row),
-            );
-          });
+    const measure = () => {
+      const first = element.firstElementChild as HTMLElement | null;
+      const paddingTop = parseFloat(getComputedStyle(element).paddingTop) || 0;
+      setLimit(recentProjectLimit(element.clientHeight - paddingTop, first?.offsetHeight || ROW_HEIGHT));
+    };
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
     observer?.observe(element);
+    measure();
     return () => observer?.disconnect();
-  }, []);
-  useEffect(() => {
-    const element = box.current;
-    if (!element) return;
-    // Recompute when the list changes; the observed box keeps its own stable flex height.
-    const first = heading.current?.nextElementSibling as HTMLElement | null,
-      next = {
-        heading: heading.current
-          ? heading.current.offsetHeight || measured.current.heading
-          : measured.current.heading,
-        row: first ? first.offsetHeight || measured.current.row : measured.current.row,
-      };
-    measured.current = next;    setLimit(recentProjectLimit(element.clientHeight, next.heading, next.row));
   }, [projects.length]);
-  // Hiding keeps the measured heights, so a later resize can always bring the block back.
   const all = latestProjects(projects, 10),
     hidden = all.length === 0,
     shown = hidden ? [] : all.slice(0, limit);
   return (
-    <div
+    <nav
       className="sidebar-recent"
+      aria-label="历史项目"
       data-empty={hidden}
       ref={box}
-      style={{ flex: "1 1 auto", minHeight: hidden ? 0 : HEADING_HEIGHT }}
     >
-      {hidden ? null : (
-        <>
-          <button type="button" className="recent-projects-heading" ref={heading} onClick={() => setOpen(true)} aria-label="查看最近项目">
-            最近项目
-          </button>
-          {shown.map(p => (
-            <Link key={p.id} to="/projects/$projectId" params={{ projectId: p.id }} aria-label={`${p.project_set_name} · ${p.name}`}>
-              <BookOpen size={18} strokeWidth={1.5} aria-hidden="true" />
-              <span>{p.name}</span>
-            </Link>
-          ))}
-          <Dialog open={open} onOpenChange={setOpen} title="最近项目">
-            <ul className="recent-projects-list">
-              {all.map(p => <li key={p.id}><Link to="/projects/$projectId" params={{ projectId: p.id }} aria-label={`${p.project_set_name} · ${p.name}`} onClick={() => setOpen(false)}>
-                <BookOpen size={18} aria-hidden="true" /><span><strong>{p.name}</strong><small>{p.project_set_name}</small></span>
-              </Link></li>)}
-            </ul>
-          </Dialog>
-        </>
-      )}
-    </div>
+      {shown.map(p => (
+        <Link key={p.id} className="recent-project-link" to="/projects/$projectId" params={{ projectId: p.id }} aria-label={`${p.project_set_name} · ${p.name}`}>
+          <History size={16} aria-hidden="true" />
+          <span>{p.name}</span>
+        </Link>
+      ))}
+    </nav>
   );
 }

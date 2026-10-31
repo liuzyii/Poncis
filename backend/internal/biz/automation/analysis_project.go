@@ -12,11 +12,10 @@ import (
 
 // AnalyzeProject admits every eligible current image in the chapter's canonical order. Each submission
 // creates a fresh group and page jobs in the same transaction; page content is read when each job runs.
-func (s *Service) AnalyzeProject(ctx context.Context, admission Admission, projectID int64, in AnalyzeProjectArguments) ([]int64, error) {
-	if err := s.validateAnalysisAdmission(admission, in.Mode); err != nil {
+func (s *Service) AnalyzeProject(ctx context.Context, admission Admission, projectID int64) ([]int64, error) {
+	if err := s.validateAnalysisAdmission(admission); err != nil {
 		return nil, err
 	}
-	in.Mode = "text"
 	if projectID <= 0 {
 		return nil, &biz.Error{Code: biz.CodeInvalid, Message: "Invalid project"}
 	}
@@ -42,7 +41,14 @@ func (s *Service) AnalyzeProject(ctx context.Context, admission Admission, proje
 			if state.Page.AssetID == nil {
 				continue
 			}
-			if err = validateAnalysisPage(state); err != nil {
+			sources, err := w.LiveSources(ctx, state.Page.ID)
+			if err != nil {
+				return err
+			}
+			if len(sources) != 0 {
+				continue
+			}
+			if err = validateAnalysisPage(state, sources); err != nil {
 				return err
 			}
 			drafts = append(drafts, tasks.Draft{ProjectID: projectID, PageID: page.ID})

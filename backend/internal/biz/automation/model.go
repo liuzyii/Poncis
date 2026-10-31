@@ -17,6 +17,59 @@ const MaxReferenceBytes = 512 * 1024
 // ErrInvalidModelOutput identifies an unusable inference result independently of provider wording.
 var ErrInvalidModelOutput = errors.New("invalid model output")
 
+// ModelOutputError retains only a fixed diagnostic category, never provider text.
+type ModelOutputError uint8
+
+const (
+	ModelOutputEnvelope ModelOutputError = iota + 1
+	ModelOutputIncomplete
+	ModelOutputMessage
+	ModelOutputEmpty
+	ModelOutputCodeFence
+	ModelOutputJSONSyntax
+	ModelOutputJSONType
+	ModelOutputUnknownField
+	ModelOutputDuplicateField
+	ModelOutputFieldNameCase
+	ModelOutputMissingItems
+	ModelOutputMissingItemFields
+	ModelOutputTrailingData
+)
+
+func (e ModelOutputError) Error() string {
+	detail := "response did not match the required output contract"
+	switch e {
+	case ModelOutputEnvelope:
+		detail = "invalid model response envelope"
+	case ModelOutputIncomplete:
+		detail = "model response was not completed"
+	case ModelOutputMessage:
+		detail = "model returned unexpected output message"
+	case ModelOutputEmpty:
+		detail = "model returned no text"
+	case ModelOutputCodeFence:
+		detail = "response contains a Markdown code fence"
+	case ModelOutputJSONSyntax:
+		detail = "invalid JSON syntax"
+	case ModelOutputJSONType:
+		detail = "invalid JSON field type"
+	case ModelOutputUnknownField:
+		detail = "unexpected JSON field"
+	case ModelOutputDuplicateField:
+		detail = "duplicate JSON field"
+	case ModelOutputFieldNameCase:
+		detail = "incorrect JSON field name case"
+	case ModelOutputMissingItems:
+		detail = "missing items array"
+	case ModelOutputMissingItemFields:
+		detail = "item requires content and a complete position"
+	case ModelOutputTrailingData:
+		detail = "unexpected trailing data"
+	}
+	return ErrInvalidModelOutput.Error() + ": " + detail
+}
+func (e ModelOutputError) Unwrap() error { return ErrInvalidModelOutput }
+
 // RetryableModelError marks a temporary provider failure. The application owns
 // the total attempt budget; adapters never retry a paid inference themselves.
 type RetryableModelError struct{ Cause error }
@@ -80,10 +133,18 @@ type PageAnalysisInput struct {
 	Image          []byte
 	ContentType    string
 	SourceLanguage string
-	Sources        []ProviderSource
-	InitialPage    bool
-	Mode           string
-	Correction     string
+}
+
+// PageRecognition initializes an empty page in reading order. The application
+// assigns identities and order; the model supplies only original text and position.
+type OriginalRecognition struct {
+	Content      string
+	X            *float64
+	Y            *float64
+	PositionType *string
+}
+type PageRecognition struct {
+	Items []OriginalRecognition
 }
 type Item struct {
 	Order        *int64   `json:"order,omitempty"`
@@ -106,7 +167,7 @@ type ModelMetadata struct {
 	Attempts      int             `json:"attempts"`
 }
 type PageAnalyzer interface {
-	AnalyzePage(context.Context, PageAnalysisInput) (ModelResult, ModelMetadata, error)
+	AnalyzePage(context.Context, PageAnalysisInput) (PageRecognition, ModelMetadata, error)
 }
 type TranslationGenerator interface {
 	GenerateTranslations(context.Context, TranslationInput) (ModelResult, ModelMetadata, error)
@@ -148,16 +209,7 @@ type Admission struct {
 type StartInput struct {
 	ScopePageID *int64 `json:"scope_page_id,omitempty,string"`
 }
-type AnalyzeArguments struct {
-	PageID int64  `json:"page_id,string"`
-	Mode   string `json:"mode"`
-}
 
-// AnalyzeProjectArguments admits a whole chapter in its canonical page order.
-// Page and source versions are captured on the server, never supplied by the client.
-type AnalyzeProjectArguments struct {
-	Mode string `json:"mode"`
-}
 type CurrentText struct {
 	ID      int64
 	Content string
@@ -188,14 +240,11 @@ type AnalysisSnapshot struct {
 	PageID         int64 // Current page identity, held only during execution and delivery.
 	SourceLanguage string
 	AssetID        int64
-	Sources        []editing.Source
-	InitialPage    bool
 }
 type AnalysisTask struct {
 	tasks.Base
 	PageID int64
 	Scope  string // Derived from its task group; all execution belongs to the engine.
-	Mode   string // From the work run detail, never an arguments JSON column.
 	// Snapshot and Result are transient execution/delivery data, never stored in task tables.
 	Snapshot AnalysisSnapshot
 	Result   *ModelResult

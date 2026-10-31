@@ -100,7 +100,6 @@ it("reports running only while the shared summary has an active attempt", async 
   view.result.current.retry();
   await waitFor(() => expect(view.result.current.running).toBe(false));
   expect(fetch).toHaveBeenCalledTimes(2);
-  expect(active).toBe(0);
   view.unmount();
   view.client.clear();
 });

@@ -1,8 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { draftKey, sourceDraftKey, useWorkspace } from "../lib/store";
-import type { Page, PageDetail, ProjectDetail, Source, TermBase, TextCheckReport, Translation } from "../lib/types";
+import { draftKey, proofDraftKey, sourceDraftKey, useWorkspace } from "../lib/store";
+import type { Page, PageDetail, ProjectDetail, Source, TermBase, TextCheckField, TextCheckReport, Translation } from "../lib/types";
 import { TextCheckActions, TextCheckInline, TextCheckProvider, useTextCheckHighlights } from "./text-check";
 import { NoticeProvider } from "./ui";
 
@@ -60,7 +60,7 @@ const report: TextCheckReport = {
   page_id: "201",
   term_base_id: "701",
   term_base_version: 8,
-  lines: [{ source_id: "501", source: source.raw, translation_id: translation.id, target: translation.content }],
+  lines: [{ source_id: "501", source: source.raw, field: "translation", record_id: translation.id, target: translation.content }],
   findings: [
     {
       source_id: "501",
@@ -130,8 +130,10 @@ function mount(onLocate?: (sourceId: string) => void) {
       <NoticeProvider>
         <TextCheckProvider {...props}>
           <TextCheckActions />
-          <TextCheckInline sourceId="501" number={2} />
-          <HighlightProbe content={translation.content} />
+          <TextCheckInline sourceId="501" number={2} field="translation" />
+          <TextCheckInline sourceId="501" number={2} field="proof" />
+          <HighlightProbe content={translation.content} field="translation" />
+          <HighlightProbe content={props.sources.find(value => value.id === source.id)?.proof?.content || ""} field="proof" />
         </TextCheckProvider>
       </NoticeProvider>
     </QueryClientProvider>
@@ -142,12 +144,12 @@ function mount(onLocate?: (sourceId: string) => void) {
     rerender: (patch: Partial<typeof initial>) => view.rerender(subject({ ...initial, ...patch })),
   };
 }
-function HighlightProbe({ content }: { content: string }) {
-  const draft = useWorkspace((state) => state.drafts[draftKey("501", state.user?.id || "")]);
-  const ranges = useTextCheckHighlights("501", draft?.content ?? content);
-  return <output aria-label="高亮范围">{JSON.stringify(ranges)}</output>;
+function HighlightProbe({ content, field = "translation" }: { content: string; field?: TextCheckField }) {
+  const draft = useWorkspace((state) => state.drafts[(field === "proof" ? proofDraftKey : draftKey)("501", state.user?.id || "")]);
+  const ranges = useTextCheckHighlights("501", draft?.content ?? content, field);
+  return <output aria-label={field === "proof" ? "校对高亮范围" : "高亮范围"}>{JSON.stringify(ranges)}</output>;
 }
-const highlights = () => JSON.parse(screen.getByLabelText("高亮范围").textContent!) as { start: number; end: number }[];
+const highlights = (field: TextCheckField = "translation") => JSON.parse(screen.getByLabelText(field === "proof" ? "校对高亮范围" : "高亮范围").textContent!) as { start: number; end: number }[];
 async function check() {
   fireEvent.click(screen.getByRole("button", { name: "文本检查" }));
   return (await screen.findAllByRole("button", { name: "采纳第 2 条建议" }))[0];
@@ -164,6 +166,7 @@ it("checks the page, shows a finding and adopts it into the current account's dr
   );
   expect(useWorkspace.getState().selectedSource).toBe("501");
   expect(screen.queryByRole("button", { name: "采纳第 2 条建议" })).toBeNull();
+  expect(document.querySelector(".text-check-summary")).toBeNull();
   expect(JSON.parse(fetch.mock.calls[0][1]!.body as string)).toEqual({
     page_id: "201",
   });
@@ -172,6 +175,42 @@ it("checks the page, shows a finding and adopts it into the current account's dr
     paths.file,
     paths.bank,
     paths.project,
+  ]);
+});
+
+it("checks and adopts the proof without touching the translation, then falls back after clearing the proof", async () => {
+  const proof = { ...translation, id: "602" }, withProof = { ...source, proof }, proofKey = proofDraftKey(source.id, user.id);
+  const proofFile = { ...file, sources: [withProof] };
+  useWorkspace.getState().setDraft(key, { content: "待保存译文抵達东经。" });
+  useWorkspace.getState().setDraft(proofKey, { content: "校对抵達东经。" });
+  const proofReport: TextCheckReport = {
+    ...report,
+    lines: [{ ...report.lines[0], field: "proof", record_id: proof.id, target: proof.content, checked_target: "校对抵達东经。" }],
+    findings: [{ ...report.findings[0], replacement: "校对抵達東京。" }],
+  };
+  const fetch = mockRequests({ file: proofFile, project: { ...project, permissions: ["file.read", "translation.select"] } }, proofReport);
+  const view = mount();
+  view.rerender({ sources: [withProof] });
+  const suggestion = await check();
+  expect(highlights()).toEqual([]);
+  expect(highlights("proof")).toEqual([{ start: 4, end: 6 }]);
+  act(() => useWorkspace.getState().setDraft(key, { content: "继续修改译文抵達东经。" }));
+  fireEvent.click(suggestion);
+  await waitFor(() => expect(useWorkspace.getState().drafts[proofKey]?.content).toBe("校对抵達東京。"));
+  expect(useWorkspace.getState().drafts[key]?.content).toBe("继续修改译文抵達东经。");
+  expect(document.querySelector(".text-check-summary")).toBeNull();
+
+  act(() => useWorkspace.getState().setDraft(proofKey, { content: "" }));
+  const fallback: TextCheckReport = {
+    ...report,
+    lines: [{ ...report.lines[0], checked_target: "继续修改译文抵達东经。" }],
+  };
+  fetch.mockImplementation(async path => path === paths.check ? response(fallback) : response(proofFile));
+  await check();
+  expect(highlights("proof")).toEqual([]);
+  expect(highlights()).toEqual([{ start: 8, end: 10 }]);
+  expect(JSON.parse(fetch.mock.calls.at(-1)![1]!.body as string).drafts).toEqual([
+    { source_id: "501", target: "继续修改译文抵達东经。", proof: "" },
   ]);
 });
 
@@ -185,7 +224,7 @@ it.each([1, 0])("shows a clean check of %i lines only in a dismissible notice wi
   });
   mount();
   fireEvent.click(screen.getByRole("button", { name: "文本检查" }));
-  const message = count ? "已检查 1 条，未发现明确问题。" : "暂无可检查译文。";
+  const message = count ? "已检查 1 条，未发现明确问题。" : "暂无可检查正文。";
   const notice = await screen.findByText(message);
   expect(notice.closest(".notice")).toBeTruthy();
   expect(document.querySelector(".text-check-summary")).toBeNull();
@@ -267,7 +306,7 @@ it("marks a suggestion stale when the visible original changes before adoption",
   await waitFor(() =>
     expect(screen.queryByRole("button", { name: "采纳第 2 条建议" })).toBeNull(),
   );
-  expect(screen.getByText(/建议已过期/)).toBeTruthy();
+  expect(document.querySelector(".text-check-summary")).toBeNull();
   expect(useWorkspace.getState().drafts[key]).toBeUndefined();
 });
 
@@ -302,7 +341,7 @@ it("aborts a pending check when the login identity changes and ignores its resul
 });
 
 it("renders no findings or highlights without a provider", () => {
-  render(<><TextCheckInline sourceId="501" number={1} /><HighlightProbe content="抵達东经。" /></>);
+  render(<><TextCheckInline sourceId="501" number={1} field="translation" /><HighlightProbe content="抵達东经。" /></>);
   expect(highlights()).toEqual([]);
   expect(screen.queryByLabelText("第 1 条修改建议")).toBeNull();
 });

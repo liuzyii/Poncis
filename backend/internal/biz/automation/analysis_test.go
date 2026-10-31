@@ -17,9 +17,9 @@ import (
 	"poncis/backend/internal/biz/tasks"
 )
 
-type analysisModel func(context.Context, PageAnalysisInput) (ModelResult, ModelMetadata, error)
+type analysisModel func(context.Context, PageAnalysisInput) (PageRecognition, ModelMetadata, error)
 
-func (f analysisModel) AnalyzePage(ctx context.Context, in PageAnalysisInput) (ModelResult, ModelMetadata, error) {
+func (f analysisModel) AnalyzePage(ctx context.Context, in PageAnalysisInput) (PageRecognition, ModelMetadata, error) {
 	return f(ctx, in)
 }
 
@@ -51,86 +51,61 @@ func analysisExecutionPage() editing.PageState {
 	return state
 }
 
-func TestOriginalExtractionExecutionCapturesAllSavedEntriesAndReturnsOnlyTransientResult(t *testing.T) {
-	for _, empty := range []bool{false, true} {
-		t.Run(map[bool]string{false: "existing plus new", true: "empty page"}[empty], func(t *testing.T) {
+func TestOriginalExtractionInitializesEmptyPageWithTransientResult(t *testing.T) {
+	for _, hasText := range []bool{false, true} {
+		t.Run(fmt.Sprint(hasText), func(t *testing.T) {
 			call := AnalysisTask{Base: tasks.Base{ID: 31, ProjectID: 2, InitiatedBy: 9, Status: "running", QueuedAt: time.UnixMilli(1)},
-				PageID: 1,
-				Mode:   "both"}
+				PageID: 1}
 			f := &analysisExecutionFixture{workflowFixture: &workflowFixture{page: analysisExecutionPage(), analysis: call, claimedCall: call}}
-			if !empty {
-				f.sources = []editing.Source{{ID: 7, Raw: "saved", Order: 1, Requirement: "required", X: new(0.2), Y: new(0.3), PositionType: new("inside")}, {ID: 8, Raw: "", Order: 2, Requirement: "separator"}}
-			}
-			model := analysisModel(func(_ context.Context, in PageAnalysisInput) (ModelResult, ModelMetadata, error) {
-				if in.Mode != "text" || string(in.Image) != "image" || in.ContentType != "image/png" || in.SourceLanguage != "ja" || in.InitialPage != empty || !reflect.DeepEqual(in.Sources, providerSources(f.sources)) {
-					t.Fatal("model did not receive complete current page", in)
+			model := analysisModel(func(_ context.Context, in PageAnalysisInput) (PageRecognition, ModelMetadata, error) {
+				if string(in.Image) != "image" || in.ContentType != "image/png" || in.SourceLanguage != "ja" {
+					t.Fatal("model did not receive an empty current page", in)
 				}
-				items := []Item{}
-				if !empty {
-					items = []Item{analysisItem("saved", 1, new(int64(7)), "订正后的原文更完整"), analysisItem("new", 2, nil, "新原文"), analysisItem("completed", 3, new(int64(8)), "新たに読めた原文")}
+				answer := PageRecognition{}
+				if hasText {
+					answer.Items = []OriginalRecognition{recognitionOriginal("新原文")}
 				}
-				return ModelResult{Items: items}, ModelMetadata{}, nil
+				return answer, ModelMetadata{}, nil
 			})
-			s, _ := NewService(f, f, model, nil)
-			value, err := s.ExecuteAnalysis(context.Background(), 31)
-			if value.Result != nil && len(value.Result.Items) == 1 && value.Result.Items[0].Content != nil {
+			service, _ := NewService(f, f, model, nil)
+			value, err := service.ExecuteAnalysis(context.Background(), call.ID)
+			if err != nil || value.Status != "succeeded" || value.Result == nil || f.analysis.Result != nil || f.failed != 0 || f.writes != 0 || f.finishes != 1 {
+				t.Fatal("initialization wrote saved content or lost transient output", value, f, err)
 			}
-			if err != nil || value.Status != "succeeded" || value.Mode != "text" || value.Result == nil || f.analysis.Result != nil || len(f.analysis.Snapshot.Sources) != 0 || f.failed != 0 || f.writes != 0 || f.finishes != 1 {
-				t.Fatal("recognition wrote business content or lost transient output", value, f, err)
+			if hasText && (len(value.Result.Items) != 1 || value.Result.Items[0].SourceID != nil || deref(value.Result.Items[0].Content) != "新原文") {
+				t.Fatal("initialization did not return a new entry", value.Result)
 			}
-			if !empty && (len(value.Result.Items) != 3 || value.Result.Items[0].ItemKey != "existing:7" || value.Result.Items[1].SourceID != nil || value.Result.Items[2].SourceID == nil || *value.Result.Items[2].SourceID != 8 || deref(value.Result.Items[0].Content) != "订正后的原文更完整" || f.sources[0].Raw != "saved") {
-				t.Fatal("missing or unordered complete page", value.Result)
+			if !hasText && len(value.Result.Items) != 0 {
+				t.Fatal("blank image invented entries", value.Result)
 			}
 		})
 	}
 }
 
 func TestOriginalExtractionUsesCanonicalMarkerCoordinates(t *testing.T) {
-	call := AnalysisTask{Base: tasks.Base{ID: 31, ProjectID: 2, InitiatedBy: 9, Status: "running", QueuedAt: time.UnixMilli(1)},
-		PageID: 1,
-		Mode:   "text"}
-	x, y := 0.251234567, 0.401234567
-	f := &analysisExecutionFixture{workflowFixture: &workflowFixture{page: analysisExecutionPage(), analysis: call, claimedCall: call,
-		sources: []editing.Source{{ID: 7, Raw: "saved", Order: 1, X: &x, Y: &y, PositionType: new("inside")}}}}
-	model := analysisModel(func(_ context.Context, in PageAnalysisInput) (ModelResult, ModelMetadata, error) {
-		if len(in.Sources) != 1 || *in.Sources[0].X != 0.2512 || *in.Sources[0].Y != 0.4012 {
-			t.Fatal("model input did not use the shared marker precision", in.Sources)
-		}
-		existing := analysisItem("saved", 1, new(int64(7)), "recognized original")
-		existing.X, existing.Y = new(x), new(y)
-		discovered := analysisItem("new", 2, nil, "new original")
+	call := AnalysisTask{Base: tasks.Base{ID: 31, ProjectID: 2, InitiatedBy: 9, Status: "running", QueuedAt: time.UnixMilli(1)}, PageID: 1}
+	f := &analysisExecutionFixture{workflowFixture: &workflowFixture{page: analysisExecutionPage(), analysis: call, claimedCall: call}}
+	model := analysisModel(func(_ context.Context, in PageAnalysisInput) (PageRecognition, ModelMetadata, error) {
+		discovered := recognitionOriginal("new original")
 		discovered.X, discovered.Y = new(0.7123456), new(0.8234567)
-		return ModelResult{Items: []Item{existing, discovered}}, ModelMetadata{}, nil
+		return PageRecognition{Items: []OriginalRecognition{discovered}}, ModelMetadata{}, nil
 	})
-	s, _ := NewService(f, f, model, nil)
-	value, err := s.ExecuteAnalysis(context.Background(), call.ID)
-	if err != nil || value.Status != "succeeded" || value.Result == nil || len(value.Snapshot.Sources) != 1 || len(value.Result.Items) != 2 {
-		t.Fatal("canonical recognition result was not delivered", value, err)
-	}
-	if *value.Snapshot.Sources[0].X != 0.2512 || *value.Snapshot.Sources[0].Y != 0.4012 ||
-		*value.Result.Items[0].X != 0.2512 || *value.Result.Items[0].Y != 0.4012 ||
-		*value.Result.Items[1].X != 0.7123 || *value.Result.Items[1].Y != 0.8235 {
-		t.Fatal("snapshot and returned positions do not share coordinate precision", value.Snapshot, value.Result)
-	}
-	if *f.sources[0].X != 0.251234567 || *f.sources[0].Y != 0.401234567 || x != 0.251234567 || y != 0.401234567 {
-		t.Fatal("capturing or recognizing a page mutated repository input", f.sources)
+	service, _ := NewService(f, f, model, nil)
+	value, err := service.ExecuteAnalysis(context.Background(), call.ID)
+	if err != nil || value.Result == nil || len(value.Result.Items) != 1 || *value.Result.Items[0].X != 0.7123 || *value.Result.Items[0].Y != 0.8235 {
+		t.Fatal("initialization lost canonical marker precision", value, err)
 	}
 }
 
-func TestOriginalExtractionRepairsInvalidCompletionAndDropsCancelledLateOutput(t *testing.T) {
-	for _, phase := range []string{"cancelled before capture", "cancelled during model", "new generation", "incomplete output", "image replaced", "existing position moved", "existing relative order changed"} {
+func TestOriginalExtractionRejectsChangedSnapshotAndDropsCancelledLateOutput(t *testing.T) {
+	for _, phase := range []string{"cancelled before capture", "cancelled during model", "new generation", "invalid output", "image replaced", "source inserted"} {
 		t.Run(phase, func(t *testing.T) {
-			call := AnalysisTask{Base: tasks.Base{ID: 31, ProjectID: 2, InitiatedBy: 9, Status: "running", QueuedAt: time.UnixMilli(1)},
-				PageID: 1,
-				Mode:   "text"}
-			f := &analysisExecutionFixture{workflowFixture: &workflowFixture{page: analysisExecutionPage(), analysis: call, claimedCall: call, sources: []editing.Source{{ID: 7, Raw: "saved", X: new(0.2), Y: new(0.3), PositionType: new("inside")}}}}
+			call := AnalysisTask{Base: tasks.Base{ID: 31, ProjectID: 2, InitiatedBy: 9, Status: "running", QueuedAt: time.UnixMilli(1)}, PageID: 1}
+			f := &analysisExecutionFixture{workflowFixture: &workflowFixture{page: analysisExecutionPage(), analysis: call, claimedCall: call}}
 			if phase == "cancelled before capture" {
 				f.analysis.Status = "cancelled"
 			}
-			if phase == "existing relative order changed" {
-				f.sources = append(f.sources, editing.Source{ID: 8, Raw: "第二条原文"})
-			}
-			model := analysisModel(func(context.Context, PageAnalysisInput) (ModelResult, ModelMetadata, error) {
+			model := analysisModel(func(context.Context, PageAnalysisInput) (PageRecognition, ModelMetadata, error) {
 				if phase == "cancelled before capture" {
 					t.Fatal("cancelled work reached model")
 				}
@@ -143,73 +118,42 @@ func TestOriginalExtractionRepairsInvalidCompletionAndDropsCancelledLateOutput(t
 				if phase == "image replaced" {
 					f.page.Page.AssetID = new(int64(8))
 				}
-				items := []Item{analysisItem("saved", 1, new(int64(7)), "原文")}
-				if phase == "incomplete output" {
-					items = nil
+				if phase == "source inserted" {
+					f.sources = []editing.Source{{ID: 99, Order: 1}}
 				}
-				if phase == "existing position moved" {
-					items[0].X = new(0.4)
+				original := recognitionOriginal("原文")
+				if phase == "invalid output" {
+					original.Content = ""
 				}
-				if phase == "existing relative order changed" {
-					items[0].Order = new(int64(2))
-					items = append(items, analysisItem("second", 1, new(int64(8)), "第二条原文"))
-				}
-				return ModelResult{Items: items}, ModelMetadata{}, nil
+				return PageRecognition{Items: []OriginalRecognition{original}}, ModelMetadata{}, nil
 			})
-			s, _ := NewService(f, f, model, nil)
-			value, err := s.ExecuteAnalysis(context.Background(), 31)
-			if value.Result != nil && len(value.Result.Items) == 1 && value.Result.Items[0].Content != nil {
-			}
+			service, _ := NewService(f, f, model, nil)
+			value, err := service.ExecuteAnalysis(context.Background(), call.ID)
 			cancelled := strings.HasPrefix(phase, "cancelled")
 			ignored := cancelled || phase == "new generation"
-			repaired := phase == "existing position moved" || phase == "existing relative order changed"
-			if repaired {
-				if err != nil || value.Status != "succeeded" || value.Result == nil || f.failed != 0 {
-					t.Fatal("recoverable model deviation was not repaired", value, f.failed, err)
-				}
-				return
-			}
 			if (err == nil) != ignored || value.Result != nil || f.finishes != 0 || f.writes != 0 || (f.failed == 0) != ignored {
-				t.Fatal("invalid or cancelled result was delivered", value, f.failed, f.finishes, err)
+				t.Fatal("changed or cancelled result was delivered", value, f.failed, f.finishes, err)
 			}
 			if cancelled && value.Status != "cancelled" {
 				t.Fatal("cancelled receipt changed", value)
 			}
 			if phase == "new generation" && (value.Status != "running" || !value.QueuedAt.Equal(f.analysis.QueuedAt)) {
-				t.Fatal("an old execution changed or answered for the new task", value, f.analysis)
+				t.Fatal("old execution answered for new task", value)
 			}
 		})
 	}
 }
 
-func TestOriginalExtractionAdmissionRejectsRemovedModesAndNormalizesDefault(t *testing.T) {
-	for _, mode := range []string{"", "text", "markers", "both", "other"} {
-		f := &independentAnalysisFixture{workflowFixture: &workflowFixture{page: analysisExecutionPage()}}
-		s, _ := NewService(f, f, f, nil)
-		call, err := s.Analyze(context.Background(), Admission{Actor: biz.Actor{ID: 9}, CanEditSource: true}, 1, AnalyzeArguments{PageID: 1, Mode: mode})
-		if mode == "" || mode == "text" {
-			if err != nil || call.Mode != "text" || len(f.groups) != 1 {
-				t.Fatal("default was not normalized", call, f.groups, err)
-			}
-		} else if err == nil || len(f.groups) != 0 || f.taskJobs != 0 {
-			t.Fatal("removed mode was admitted", mode, call, err)
-		}
-	}
-}
-
-func TestOriginalExtractionCompletionLogsSafeCoverageCounts(t *testing.T) {
+func TestOriginalExtractionCompletionLogsSafeResultCount(t *testing.T) {
 	logs := captureLogs(t)
-	call := AnalysisTask{Base: tasks.Base{ID: 31, ProjectID: 2, InitiatedBy: 9, Status: "running", QueuedAt: time.UnixMilli(1)},
-		PageID: 1,
-		Mode:   "text"}
-	const original = "private original sentinel"
+	call := AnalysisTask{Base: tasks.Base{ID: 31, ProjectID: 2, InitiatedBy: 9, Status: "running", QueuedAt: time.UnixMilli(1)}, PageID: 1}
 	const newText = "private newly detected sentinel"
-	f := &analysisExecutionFixture{workflowFixture: &workflowFixture{page: analysisExecutionPage(), analysis: call, claimedCall: call, sources: []editing.Source{{ID: 7, Raw: original, Order: 1}, {ID: 8, Raw: "", Order: 2}}}}
-	model := analysisModel(func(context.Context, PageAnalysisInput) (ModelResult, ModelMetadata, error) {
-		return ModelResult{Items: []Item{analysisItem("saved", 1, new(int64(7)), original), analysisItem("completed", 2, new(int64(8)), "newly read original"), analysisItem("new", 3, nil, newText)}}, ModelMetadata{Model: "isolated-model", PromptVersion: "source-extraction-v10", RequestID: "isolated-request"}, nil
+	f := &analysisExecutionFixture{workflowFixture: &workflowFixture{page: analysisExecutionPage(), analysis: call, claimedCall: call}}
+	model := analysisModel(func(context.Context, PageAnalysisInput) (PageRecognition, ModelMetadata, error) {
+		return PageRecognition{Items: []OriginalRecognition{recognitionOriginal(newText)}}, ModelMetadata{Model: "isolated-model", PromptVersion: "test-prompt", RequestID: "isolated-request"}, nil
 	})
-	s, _ := NewService(f, f, model, nil)
-	result, err := s.ExecuteAnalysis(context.Background(), 31)
+	service, _ := NewService(f, f, model, nil)
+	result, err := service.ExecuteAnalysis(context.Background(), call.ID)
 	if err != nil || result.Status != "succeeded" {
 		t.Fatal(result, err)
 	}
@@ -217,29 +161,25 @@ func TestOriginalExtractionCompletionLogsSafeCoverageCounts(t *testing.T) {
 	if err = json.Unmarshal(logs.Bytes(), &entry); err != nil {
 		t.Fatal("completion log is not structured", logs.String(), err)
 	}
-	if entry["msg"] != "analysis completed" || entry["captured_count"] != float64(2) || entry["items"] != float64(3) || entry["new_count"] != float64(1) || entry["unread_count"] != float64(0) || entry["prompt_version"] != "source-extraction-v10" || entry["image_bytes"] != float64(5) {
-		t.Fatal("coverage statistics missing", entry)
+	if entry["msg"] != "analysis completed" || entry["items"] != float64(1) || entry["prompt_version"] != "test-prompt" || entry["image_bytes"] != float64(5) {
+		t.Fatal("result statistics missing", entry)
 	}
-	if strings.Contains(logs.String(), original) || strings.Contains(logs.String(), newText) {
+	if strings.Contains(logs.String(), newText) {
 		t.Fatal("original text leaked into completion statistics")
 	}
 }
 
-func TestOriginalExtractionRejectsBlankCapturedTextWithoutInventingContent(t *testing.T) {
+func TestOriginalExtractionRejectsBlankDetectedTextWithoutInventingContent(t *testing.T) {
 	for _, blank := range []string{"", " \n\t　"} {
 		t.Run(map[bool]string{true: "empty", false: "unicode whitespace"}[blank == ""], func(t *testing.T) {
 			logs := captureLogs(t)
 			call := AnalysisTask{Base: tasks.Base{ID: 31, ProjectID: 2, InitiatedBy: 9, Status: "running", QueuedAt: time.UnixMilli(1)},
-				PageID: 1,
-				Mode:   "text"}
-			f := &analysisExecutionFixture{workflowFixture: &workflowFixture{page: analysisExecutionPage(), analysis: call, claimedCall: call, sources: []editing.Source{{ID: 7, Order: 1, Raw: ""}}}}
+				PageID: 1}
+			f := &analysisExecutionFixture{workflowFixture: &workflowFixture{page: analysisExecutionPage(), analysis: call, claimedCall: call}}
 			attempts := 0
-			model := analysisModel(func(_ context.Context, input PageAnalysisInput) (ModelResult, ModelMetadata, error) {
+			model := analysisModel(func(_ context.Context, input PageAnalysisInput) (PageRecognition, ModelMetadata, error) {
 				attempts++
-				if attempts > 1 && (!strings.Contains(input.Correction, "original_text") || !strings.Contains(input.Correction, "source_id=7")) {
-					t.Fatal("retry lacks precise correction", input.Correction)
-				}
-				return ModelResult{Items: []Item{analysisItem("still blank", 1, new(int64(7)), blank)}}, ModelMetadata{Model: "test-model", PromptVersion: "source-extraction-v19", RequestID: "provider-request"}, nil
+				return PageRecognition{Items: []OriginalRecognition{recognitionOriginal(blank)}}, ModelMetadata{Model: "test-model", PromptVersion: "source-extraction-v19", RequestID: "provider-request"}, nil
 			})
 			s, _ := NewService(f, f, model, nil)
 			value, err := s.ExecuteAnalysis(context.Background(), 31)
@@ -255,7 +195,7 @@ func TestOriginalExtractionRejectsBlankCapturedTextWithoutInventingContent(t *te
 
 // This protects the user's single submission across mixed transport and content
 // failures. The fixture proves the bounded execution contract, not OCR accuracy.
-func TestOriginalExtractionCorrectsWithinOneSharedAttemptBudget(t *testing.T) {
+func TestOriginalExtractionRetriesFixedInputWithinOneSharedAttemptBudget(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		first    error
@@ -270,32 +210,28 @@ func TestOriginalExtractionCorrectsWithinOneSharedAttemptBudget(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			logs := captureLogs(t)
-			call := AnalysisTask{Base: tasks.Base{ID: 31, ProjectID: 2, InitiatedBy: 9, Status: "running", QueuedAt: time.UnixMilli(1)}, PageID: 1, Mode: "text"}
-			f := &analysisExecutionFixture{workflowFixture: &workflowFixture{page: analysisExecutionPage(), analysis: call, claimedCall: call,
-				sources: []editing.Source{{ID: 8, Order: 2, Raw: "", X: new(0.8), Y: new(0.9), PositionType: new("outside")}, {ID: 7, Order: 1, Raw: "private saved original", X: new(0.2), Y: new(0.3), PositionType: new("inside")}}}}
+			call := AnalysisTask{Base: tasks.Base{ID: 31, ProjectID: 2, InitiatedBy: 9, Status: "running", QueuedAt: time.UnixMilli(1)}, PageID: 1}
+			f := &analysisExecutionFixture{workflowFixture: &workflowFixture{page: analysisExecutionPage(), analysis: call, claimedCall: call}}
 			attempts := 0
-			model := analysisModel(func(_ context.Context, input PageAnalysisInput) (ModelResult, ModelMetadata, error) {
+			var firstInput PageAnalysisInput
+			model := analysisModel(func(_ context.Context, input PageAnalysisInput) (PageRecognition, ModelMetadata, error) {
 				attempts++
-				if len(input.Sources) != 2 || input.Sources[0].ID != 7 || input.Sources[1].ID != 8 || input.Sources[1].Content != "" {
-					t.Fatal("retry changed frozen sources", input.Sources)
-				}
-				if attempts == 1 && input.Correction != "" {
-					t.Fatal("first attempt has stale feedback", input.Correction)
+				if attempts == 1 {
+					firstInput = input
+				} else if !reflect.DeepEqual(input, firstInput) {
+					t.Fatal("retry changed the task instead of resubmitting the same input")
 				}
 				if attempts == 1 && tc.first != nil {
-					return ModelResult{}, ModelMetadata{RequestID: "attempt-1"}, tc.first
+					return PageRecognition{}, ModelMetadata{RequestID: "attempt-1"}, tc.first
 				}
 				businessAttempt := 1
 				if tc.first != nil {
 					businessAttempt++
 				}
 				if attempts == businessAttempt {
-					return ModelResult{}, ModelMetadata{RequestID: "missing-sources"}, nil
+					return PageRecognition{Items: []OriginalRecognition{recognitionOriginal("")}}, ModelMetadata{RequestID: "blank-text"}, nil
 				}
-				if !strings.Contains(input.Correction, "source_references") || strings.Contains(input.Correction, "private saved original") {
-					t.Fatal("correction lost safe failure detail", input.Correction)
-				}
-				return ModelResult{Items: []Item{analysisItem("8", 30, new(int64(8)), "補完"), analysisItem("new", 20, nil, "新しい"), analysisItem("7", 10, new(int64(7)), "認識")}}, ModelMetadata{RequestID: "corrected-response"}, nil
+				return PageRecognition{Items: []OriginalRecognition{recognitionOriginal("新しい")}}, ModelMetadata{RequestID: "corrected-response"}, nil
 			})
 			s, _ := NewService(f, f, model, nil)
 			value, err := s.ExecuteAnalysis(context.Background(), call.ID)
@@ -308,24 +244,88 @@ func TestOriginalExtractionCorrectsWithinOneSharedAttemptBudget(t *testing.T) {
 				}
 				return
 			}
-			if value.Status != "succeeded" || value.Result == nil || len(value.Result.Items) != 3 || value.Result.Items[1].SourceID != nil || deref(value.Result.Items[2].Content) != "補完" || f.finishes != 1 {
+			if value.Status != "succeeded" || value.Result == nil || len(value.Result.Items) != 1 || value.Result.Items[0].SourceID != nil || deref(value.Result.Items[0].Content) != "新しい" || f.finishes != 1 {
 				t.Fatal("corrected complete page was not delivered", value)
 			}
-			if strings.Contains(logs.String(), "private saved original") || !strings.Contains(logs.String(), "source_references") {
+			if strings.Contains(logs.String(), "private saved original") || !strings.Contains(logs.String(), "original text is blank") {
 				t.Fatal("attempt telemetry lost safety or cause", logs.String())
 			}
 		})
 	}
 }
 
-func TestOriginalExtractionStopsCorrectionAfterCancellation(t *testing.T) {
+func TestOriginalExtractionRejectsExistingEntriesAtAdmissionRetryAndCapture(t *testing.T) {
+	for _, source := range []editing.Source{
+		{ID: 7, Order: 1, Raw: "saved original"},
+		{ID: 7, Order: 1, Raw: ""},
+		{ID: 7, Order: 1, Raw: "", X: new(0.2), Y: new(0.3), Translation: &editing.Translation{ID: 8, Content: "existing translation"}, Proof: &editing.Proof{ID: 9, Content: "existing proof"}},
+		{ID: 7, Order: 1, Requirement: "separator"},
+	} {
+		for _, boundary := range []string{"admission", "retry", "capture"} {
+			t.Run(fmt.Sprintf("%s/%+v", boundary, source), func(t *testing.T) {
+				call := AnalysisTask{Base: tasks.Base{ID: 31, ProjectID: 2, InitiatedBy: 9, Status: tasks.StatusFailed, QueuedAt: time.UnixMilli(1)}, PageID: 1}
+				f := &analysisExecutionFixture{workflowFixture: &workflowFixture{page: analysisExecutionPage(), analysis: call, sources: []editing.Source{source}}}
+				model := analysisModel(func(context.Context, PageAnalysisInput) (PageRecognition, ModelMetadata, error) {
+					t.Fatal("nonempty page reached model")
+					return PageRecognition{}, ModelMetadata{}, nil
+				})
+				service, _ := NewService(f, f, model, nil)
+				actor := biz.Actor{ID: 9}
+				var err error
+				switch boundary {
+				case "admission":
+					// The admission fixture implements page lookup independently of execution.
+					admissionFixture := &independentAnalysisFixture{workflowFixture: f.workflowFixture}
+					service, _ = NewService(admissionFixture, f, model, nil)
+					_, err = service.Analyze(context.Background(), Admission{Actor: actor, CanEditSource: true}, 1)
+				case "retry":
+					_, _, err = service.RetryAnalysisBatch(context.Background(), actor, []int64{call.ID}, tasks.Admission{})
+				case "capture":
+					f.analysis.Status = tasks.StatusRunning
+					f.claimedCall = f.analysis
+					_, err = service.ExecuteAnalysis(context.Background(), call.ID)
+				}
+				var failure *biz.Error
+				if !errors.As(err, &failure) || failure.Code != biz.CodeInvalid || !strings.Contains(failure.Message, "无条目") || len(f.groups) != 0 || f.taskJobs != 0 || f.writes != 0 || f.finishes != 0 {
+					t.Fatal("nonempty page bypassed initialization boundary", boundary, err, f)
+				}
+			})
+		}
+	}
+}
+
+func TestOriginalExtractionRejectsPageFilledWhileQueued(t *testing.T) {
+	f := &analysisExecutionFixture{workflowFixture: &workflowFixture{page: analysisExecutionPage()}}
+	admissionFixture := &independentAnalysisFixture{workflowFixture: f.workflowFixture}
+	model := analysisModel(func(context.Context, PageAnalysisInput) (PageRecognition, ModelMetadata, error) {
+		t.Fatal("page filled while queued reached model")
+		return PageRecognition{}, ModelMetadata{}, nil
+	})
+	service, _ := NewService(admissionFixture, f, model, nil)
+	call, err := service.Analyze(context.Background(), Admission{Actor: biz.Actor{ID: 9}, CanEditSource: true}, 1)
+	if err != nil || call.Status != tasks.StatusQueued {
+		t.Fatal("empty page was not admitted", call, err)
+	}
+	f.sources = []editing.Source{{ID: 7, Order: 1, Raw: ""}}
+	f.analysis.Status = tasks.StatusRunning
+	f.analysis.QueuedAt = time.UnixMilli(1)
+	f.claimedCall = f.analysis
+	service, _ = NewService(f, f, model, nil)
+	value, err := service.ExecuteAnalysis(context.Background(), call.ID)
+	var failure *biz.Error
+	if !errors.As(err, &failure) || failure.Code != biz.CodeInvalid || value.Result != nil || f.failed != 1 || f.finishes != 0 || f.writes != 0 {
+		t.Fatal("queued page bypassed execution eligibility", value, err)
+	}
+}
+
+func TestOriginalExtractionStopsRetryAfterCancellation(t *testing.T) {
 	call := AnalysisTask{Base: tasks.Base{ID: 31, ProjectID: 2, InitiatedBy: 9, Status: "running", QueuedAt: time.UnixMilli(1)}, PageID: 1}
-	f := &analysisExecutionFixture{workflowFixture: &workflowFixture{page: analysisExecutionPage(), analysis: call, claimedCall: call, sources: []editing.Source{{ID: 7, Order: 1}}}}
+	f := &analysisExecutionFixture{workflowFixture: &workflowFixture{page: analysisExecutionPage(), analysis: call, claimedCall: call}}
 	attempts := 0
-	model := analysisModel(func(context.Context, PageAnalysisInput) (ModelResult, ModelMetadata, error) {
+	model := analysisModel(func(context.Context, PageAnalysisInput) (PageRecognition, ModelMetadata, error) {
 		attempts++
 		f.analysis.Status = "cancelled"
-		return ModelResult{}, ModelMetadata{}, nil
+		return PageRecognition{}, ModelMetadata{}, nil
 	})
 	s, _ := NewService(f, f, model, nil)
 	_, _ = s.ExecuteAnalysis(context.Background(), call.ID)
@@ -347,9 +347,9 @@ func TestOriginalExtractionBacksOffTemporaryFailuresWithinContext(t *testing.T) 
 				defer cancel()
 			}
 			var called []time.Time
-			model := analysisModel(func(context.Context, PageAnalysisInput) (ModelResult, ModelMetadata, error) {
+			model := analysisModel(func(context.Context, PageAnalysisInput) (PageRecognition, ModelMetadata, error) {
 				called = append(called, time.Now())
-				return ModelResult{}, ModelMetadata{RequestID: "temporary-failure"}, &RetryableModelError{Cause: errors.New("model returned HTTP 429")}
+				return PageRecognition{}, ModelMetadata{RequestID: "temporary-failure"}, &RetryableModelError{Cause: errors.New("model returned HTTP 429")}
 			})
 			s, _ := NewService(f, f, model, nil)
 			_, err := s.ExecuteAnalysis(ctx, call.ID)
@@ -383,6 +383,7 @@ func TestOriginalExtractionProtocolErrorsDoNotExposeResponseText(t *testing.T) {
 	}{
 		{"unknown key", fmt.Errorf("%w: json: unknown field %q", ErrInvalidModelOutput, private), "unexpected JSON field"},
 		{"wrong type", fmt.Errorf("%w: %w", ErrInvalidModelOutput, &json.UnmarshalTypeError{Value: private, Field: private}), "invalid JSON field type"},
+		{"classified protocol defect wrapped in private context", fmt.Errorf("%s: %w", private, ModelOutputCodeFence), "Markdown code fence"},
 		{"other protocol defect", fmt.Errorf("%w: %s", ErrInvalidModelOutput, private), "required output contract"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -390,12 +391,9 @@ func TestOriginalExtractionProtocolErrorsDoNotExposeResponseText(t *testing.T) {
 			call := AnalysisTask{Base: tasks.Base{ID: 31, ProjectID: 2, InitiatedBy: 9, Status: "running", QueuedAt: time.UnixMilli(1)}, PageID: 1}
 			f := &analysisExecutionFixture{workflowFixture: &workflowFixture{page: analysisExecutionPage(), analysis: call, claimedCall: call}}
 			attempts := 0
-			model := analysisModel(func(_ context.Context, input PageAnalysisInput) (ModelResult, ModelMetadata, error) {
+			model := analysisModel(func(_ context.Context, input PageAnalysisInput) (PageRecognition, ModelMetadata, error) {
 				attempts++
-				if strings.Contains(input.Correction, private) || (attempts > 1 && input.Correction == "") {
-					t.Fatal("unsafe or missing protocol feedback", input.Correction)
-				}
-				return ModelResult{}, ModelMetadata{}, tc.cause
+				return PageRecognition{}, ModelMetadata{}, tc.cause
 			})
 			s, _ := NewService(f, f, model, nil)
 			_, err := s.ExecuteAnalysis(context.Background(), call.ID)
@@ -411,13 +409,13 @@ func TestOriginalExtractionLateFailureCannotCloseReplacementGeneration(t *testin
 		t.Run(fmt.Sprintf("%v", cause), func(t *testing.T) {
 			logs := captureLogs(t)
 			call := AnalysisTask{Base: tasks.Base{ID: 31, ProjectID: 2, InitiatedBy: 9, Status: "running", QueuedAt: time.UnixMilli(1)}, PageID: 1}
-			f := &analysisExecutionFixture{workflowFixture: &workflowFixture{page: analysisExecutionPage(), analysis: call, claimedCall: call, sources: []editing.Source{{ID: 7, Order: 1}}}}
+			f := &analysisExecutionFixture{workflowFixture: &workflowFixture{page: analysisExecutionPage(), analysis: call, claimedCall: call}}
 			attempts := 0
-			model := analysisModel(func(context.Context, PageAnalysisInput) (ModelResult, ModelMetadata, error) {
+			model := analysisModel(func(context.Context, PageAnalysisInput) (PageRecognition, ModelMetadata, error) {
 				attempts++
 				f.analysis.QueuedAt = call.QueuedAt.Add(time.Millisecond)
-				// nil means a syntactically valid response with a missing saved source.
-				return ModelResult{}, ModelMetadata{}, cause
+				// nil means syntactically valid output with invalid empty text.
+				return PageRecognition{Items: []OriginalRecognition{recognitionOriginal("")}}, ModelMetadata{}, cause
 			})
 			s, _ := NewService(f, f, model, nil)
 			current, err := s.ExecuteAnalysis(context.Background(), call.ID)

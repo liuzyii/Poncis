@@ -306,11 +306,3 @@ func validateUpload(in UploadInput, limit int64) (string, error) {
 	}
 	return "", &biz.Error{Code: biz.CodeInvalid, Message: "Upload kind must be image or text"}
 }
-
-// availableImage reports whether one asset can be read as a source image right now.
-func availableImage(value Asset) error {
-	if value.Status != "ready" || value.AccessState != "open" || value.Purpose != "source_image" {
-		return &biz.Error{Code: biz.CodeConflict, Message: "Image is not available"}
-	}
-	return nil
-}

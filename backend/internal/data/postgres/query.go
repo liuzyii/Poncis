@@ -36,7 +36,6 @@ const (
 	Minimum
 	Maximum
 	BoolOr
-	JSONElements
 	RegexpReplace
 	TextLength
 	AdvisoryTransactionLock
@@ -76,8 +75,6 @@ func Call(function Function, arguments ...any) entsql.Querier {
 			b.Ident("pg_catalog").WriteByte('.').Ident("max")
 		case BoolOr:
 			b.Ident("pg_catalog").WriteByte('.').Ident("bool_or")
-		case JSONElements:
-			b.Ident("pg_catalog").WriteByte('.').Ident("jsonb_array_elements")
 		case RegexpReplace:
 			b.Ident("pg_catalog").WriteByte('.').Ident("regexp_replace")
 		case TextLength:
@@ -161,19 +158,6 @@ func Case(condition *entsql.Predicate, then, otherwise any) entsql.Querier {
 func Filter(value entsql.Querier, condition *entsql.Predicate) entsql.Querier {
 	return expression(func(b *entsql.Builder) {
 		b.Join(value).WriteString(" FILTER (WHERE ").Join(condition).WriteByte(')')
-	})
-}
-
-// JSONRows is a correlated JSON table expression for Selector.AppendFromExpr.
-// Its payload is a column node, and its alias is an internal query identifier.
-func JSONRows(column, alias string) entsql.Querier {
-	if !queryIdentifier(column) || !queryIdentifier(alias) || strings.Contains(alias, ".") {
-		return invalidExpression()
-	}
-	return expression(func(b *entsql.Builder) {
-		b.WriteString("LATERAL ").Join(Call(JSONElements, Column(column))).
-			WriteString(" WITH ORDINALITY AS ").Ident(alias).
-			WriteByte('(').IdentComma("value", "ordinality").WriteByte(')')
 	})
 }
 

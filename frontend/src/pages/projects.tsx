@@ -2,13 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  ArrowRight,
   Plus,
   Grid2X2,
   List,
   Upload,
   Download,
-  ChevronRight,
+  FileText,
   Settings2,
   ChartNoAxesCombined,
   MoreHorizontal,
@@ -22,10 +21,13 @@ import { sortUploadFiles, uploadDisplayName, uploadPage, uploadKind, validateUpl
 import { readTextLines } from "../lib/text";
 import { FilePreview } from "../components/file-preview";
 import { FileManagement } from "../components/file-management";
+import { CountPair } from "../components/count-pair";
 import { CharacterInput, CharacterTextarea } from "../components/character-input";
 import { SearchField } from "../components/search-field";
 import { BackLink } from "../components/back";
+import { LanguagePair } from "../components/language-pair";
 import { ProjectAutomation } from "../components/project-automation";
+import { TaskScopeLink } from "../components/task-navigation";
 import { visiblePages } from "../lib/page-order";
 import { pendingPages, useWorkspace } from "../lib/store";
 import { capturePageSave, saveProjectSnapshots, type PageSaveSnapshot } from "../lib/page-drafts";
@@ -58,8 +60,6 @@ import {
   Tooltip,
   useNotice,
 } from "../components/ui";
-import { TaskScopeLink } from "../components/task-navigation";
-import { language } from "../lib/language";
 import { useDirectoryView } from "../lib/directory-view";
 import { useNearViewport } from "../lib/near-viewport";
 import "./projects.css";
@@ -82,13 +82,15 @@ export function ProjectsPage({projectSetId,embedded=false}:{projectSetId:string;
   const canCreate=projectSet.data?.permissions.includes("project.create");
   return <div className={embedded?"projects-page":"page projects-page"}>
     <SectionTitle title={projectSet.data?.project_set.name||"项目集"}
-      description={projectSet.data && `${language(projectSet.data.project_set.source_language)} → ${language(projectSet.data.project_set.target_language)}`}/>
+      description={projectSet.data && <LanguagePair source={projectSet.data.project_set.source_language} target={projectSet.data.project_set.target_language}/>}/>
     <div className="list-toolbar project-list-toolbar">
       <div className="project-actions" role="group" aria-label="项目集操作">
-        {projectSet.data&&<Link to="/project-sets/$projectSetId/settings" params={{projectSetId}} className="button button-outline button-md"><Settings2 size={16}/>设置</Link>}
-        {projectSet.data&&<Link to="/project-sets/$projectSetId/terms" params={{projectSetId}} className="button button-outline button-md"><BookOpen size={16}/>术语表</Link>}
-        {projectSet.data&&<TaskScopeLink projectSetId={projectSetId}/>}
-        <Button size="md" disabled={!canCreate} onClick={()=>setCreate(true)}><Plus size={16}/>新建项目</Button>
+        <Button variant="outline" size="md" disabled={!canCreate} onClick={()=>setCreate(true)}><Plus size={16}/>新建</Button>
+        {projectSet.data&&<div className="toolbar-group" role="group" aria-label="项目集导航">
+          <Link to="/project-sets/$projectSetId/settings" params={{projectSetId}} className="button button-outline button-md"><Settings2 size={16} aria-hidden="true"/>设置</Link>
+          <Link to="/project-sets/$projectSetId/terms" params={{projectSetId}} className="button button-outline button-md"><BookOpen size={16} aria-hidden="true"/>术语表</Link>
+          <TaskScopeLink projectSetId={projectSetId} variant="outline"/>
+        </div>}
       </div>
       <SearchField label="搜索项目" value={search} onValueChange={setSearch}/>
     </div>
@@ -110,9 +112,8 @@ function ProjectRow({project}:{project:Project}) {
   return <Link ref={ref} to="/projects/$projectId" params={{projectId:project.id}} className="chapter-row">
     <BookOpen size={18}/>
     <span className="chapter-row-name">{project.name}</span>
-    {p&&<span className="chapter-row-progress">翻译 {p.translated_count}/{p.required_count}<span>校对 {p.proofread_count}/{p.required_count}</span></span>}
+    {p&&<span className="chapter-row-progress"><span>译文 <CountPair label="译文条目数" value={p.translated_count} total={p.required_count}/></span><span>校对 <CountPair label="校对条目数" value={p.proofread_count} total={p.required_count}/></span></span>}
     <span className={`chapter-row-status ${project.status==="completed"?"complete":""}`}>{project.status==="archived"?"已归档":project.status==="completed"?"已完成":"进行中"}</span>
-    <ChevronRight size={15}/>
   </Link>;
 }
 
@@ -172,15 +173,14 @@ function CreateProject({
             disabled={create.isPending}
           />
         </Field>
-        <p className="project-inherited-context">{projectSet.name}<span>·</span>{language(projectSet.source_language)} → {language(projectSet.target_language)}</p>
-        <Field label="项目说明">
+        <div className="project-inherited-context"><span>{projectSet.name}</span><LanguagePair source={projectSet.source_language} target={projectSet.target_language}/></div>
+        <Field label="项目说明（选填）">
           <CharacterTextarea
             rows={3}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             maxCharacters={10000}
             characterLabel="项目说明"
-            placeholder="选填"
             disabled={create.isPending}
           />
         </Field>
@@ -203,7 +203,6 @@ function CreateProject({
             disabled={!projectSet.id || !name.trim()}
           >
             创建项目
-            <ArrowRight size={16} />
           </Button>
         </div>
       </form>
@@ -361,20 +360,12 @@ export function ProjectPage() {
       </div>
       <SectionTitle
         title={detail.project.name}
-        description={detail.project.description}
-      />
-      <div className="project-detail-strip">
-        <span>
-          {language(detail.project_set?.source_language || detail.project.source_language)}
-          <ArrowRight size={14} />
-          <span>{language(detail.project_set?.target_language || "")}</span>
-        </span>
-        <div>
+        description={<>
+        <LanguagePair source={detail.project_set?.source_language || detail.project.source_language} target={detail.project_set?.target_language || ""}/>
+        <div className="project-header-progress">
           <span>
             已翻译{" "}
-            <strong>
-              {p?.translated_count ?? "—"} / {p?.required_count ?? "—"}
-            </strong>
+            <CountPair label="译文条目数" value={p?.translated_count} total={p?.required_count}/>
           </span>
           <ProgressBar
             value={p?.translated_count || 0}
@@ -382,10 +373,12 @@ export function ProjectPage() {
           />
           <span>
             <Check size={13} />
-            已校对 {p?.proofread_count ?? "—"}
+            已校对 <CountPair label="校对条目数" value={p?.proofread_count} total={p?.required_count}/>
           </span>
         </div>
-      </div>
+        {detail.project.description && <p className="project-description">{detail.project.description}</p>}
+        </>}
+      />
 
       <div className="list-toolbar file-toolbar">
         <div className="project-actions" role="group" aria-label="页面操作">
@@ -411,8 +404,8 @@ export function ProjectPage() {
               <List size={16} />
             </Button>
           </div>
-          <Link to="/projects/$projectId/settings" params={{projectId}}
-            className="button button-outline button-md"><ChartNoAxesCombined size={16}/>概况</Link>
+          <Link to="/projects/$projectId/settings" params={{projectId}} className="button button-outline button-md"><ChartNoAxesCombined size={16} aria-hidden="true"/>概览</Link>
+          <TaskScopeLink projectSetId={detail.project.project_set_id||undefined} projectId={projectId} variant="outline"/>
           {can("file.edit") && (
             <>
               <Tooltip text="支持批量选择；图片 JPG/PNG/GIF/WebP/BMP，单张 ≤16 MB；TXT 文本；项目最多 256 页。"><Button
@@ -437,26 +430,26 @@ export function ProjectPage() {
               />
             </>
           )}
-          {can("file.read") || can("file.export") ? <Link to="/projects/$projectId/exports" params={{ projectId }} className="button button-outline button-md">
-            <Download size={16}/>导出
-          </Link> : <Button variant="outline" size="md" disabled><Download size={16}/>导出</Button>}
-          {(can("source.edit") || can("translation.edit") || can("project.manage")) && <Button
-            variant={hasUnsaved ? "primary" : "outline"} size="md" busy={saveAll.isPending}
-            disabled={archived || !hasUnsaved || !workspace.draftHydrationReady}
+          {can("file.read") || can("file.export") ? <Link to="/projects/$projectId/exports" params={{projectId}} className="button button-outline button-md"><Download size={16} aria-hidden="true"/>导出</Link>
+            : <Button type="button" variant="outline" size="md" disabled><Download size={16} aria-hidden="true"/>导出</Button>}
+          {!archived && <ProjectAutomation key={uploadScope} projectId={projectId} projectSetId={detail.project.project_set_id || ""} permissions={permissions}
+            hasImages={orderedFiles.some(file => file.kind === "image" && !!file.asset_id)} ready={!files.isPending && !files.isError}/>}
+        </div>
+        <div className="project-toolbar-end">
+          {hasUnsaved && (can("source.edit") || can("translation.edit") || can("project.manage")) && <Button
+            variant="primary" size="md" busy={saveAll.isPending}
+            disabled={archived || !workspace.draftHydrationReady}
             onClick={() => {
               if (saveAll.isPending) return;
               // Capture every page before starting the first request; later typing is for the next save.
               const pages = pendingPages(useWorkspace.getState(), userId, teamId, projectId)
                 .map(page => capturePageSave(page));
               if (pages.length) saveAll.mutate({ scope: uploadScope, identityVersion: useWorkspace.getState().identityVersion, pages });
-            }}><Save size={16} />保存全部{hasUnsaved && <span className="save-all-count">
+            }}><Save size={16} />保存全部<span className="save-all-count">
               {dirtyPages.length} 页
-            </span>}</Button>}
-          {!archived && <ProjectAutomation key={uploadScope} projectId={projectId} projectSetId={detail.project.project_set_id || ""} permissions={permissions}
-            hasImages={orderedFiles.some(file => file.kind === "image" && !!file.asset_id)} ready={!files.isPending && !files.isError}/>}
-          <TaskScopeLink projectSetId={detail.project.project_set_id||undefined} projectId={projectId}/>
+            </span></Button>}
+          <SearchField label="搜索页面" value={search} onValueChange={setSearch}/>
         </div>
-        <SearchField label="搜索页面" value={search} onValueChange={setSearch}/>
       </div>
       {uploading && uploadProgress?.scope === uploadScope && <div className="upload-report-heading">
         <p className="muted small" role="status">正在上传 {uploadProgress.completed} / {uploadProgress.total} · {uploadDisplayName(uploadProgress.name)}</p>
@@ -470,7 +463,7 @@ export function ProjectPage() {
             <Button variant="ghost" size="sm" onClick={()=>setUploadReport(null)}>关闭</Button></div>
         </div>
         <details open={currentUploadReport.issues.length<=3}><summary>查看 {currentUploadReport.issues.length} 个未完成文件</summary><ul>{currentUploadReport.issues.map(issue=><li key={issue.file.name}>
-          <strong>{issue.file.name}</strong>：{issue.message}{issue.pageId&&<Link to="/projects/$projectId/pages/$pageId" params={{projectId,pageId:issue.pageId}}>打开页面</Link>}
+          <strong>{issue.file.name}</strong>：{issue.message}{issue.pageId&&<Link to="/projects/$projectId/pages/$pageId" params={{projectId,pageId:issue.pageId}} className="button button-ghost button-md"><FileText size={16} aria-hidden="true"/>打开页面</Link>}
         </li>)}</ul></details>
       </section>}
       <ErrorNotice error={files.error || (upload.variables?.scope === uploadScope ? upload.error : null)} />
@@ -552,11 +545,11 @@ function FileListRow({ file, number, onOpen, onManage, unsaved }: {
     unread = progress.isError ? "未能读取" : "—";
   return <div ref={ref} className="file-table-row" role="row">
     <span className="file-page-number" role="cell">{String(number).padStart(2, "0")}</span>
-    <span className="file-name-cell" role="cell"><button className="file-name" onClick={onOpen}>{file.display_name}</button></span>
+    <span className="file-name-cell" role="cell"><button className="file-name" onClick={onOpen}><span>{file.display_name}</span></button></span>
     <span className="file-progress file-progress-translation" role="cell">
-      {value ? value.required_count ? `${value.translated_count} / ${value.required_count}` : "—" : unread}
+      {value ? value.required_count ? <CountPair label="译文条目数" value={value.translated_count} total={value.required_count}/> : "—" : unread}
     </span>
-    <span className="file-progress file-progress-proofread" role="cell">{value ? value.required_count ? `${value.proofread_count} / ${value.required_count}` : "—" : unread}</span>
+    <span className="file-progress file-progress-proofread" role="cell">{value ? value.required_count ? <CountPair label="校对条目数" value={value.proofread_count} total={value.required_count}/> : "—" : unread}</span>
     <span className="file-actions" role="cell">{unsaved && <DraftIndicator name={file.display_name} />}{onManage && <Button variant="ghost" size="icon" aria-label={`管理 ${file.display_name}`} onClick={onManage}><MoreHorizontal size={17} /></Button>}</span>
   </div>;
 }

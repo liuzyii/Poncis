@@ -93,7 +93,7 @@ func readPrefillTask(ctx context.Context, db postgres.DBTX, id int64, lock bool)
 		FinishedAt: postgres.TimePointer(row.FinishedAt)}, PageID: row.PageID, Scope: row.Scope}, nil
 }
 
-// readAnalysisTask reads source extraction; its only mode is text.
+// readAnalysisTask reads a page initialization task.
 func readAnalysisTask(ctx context.Context, db postgres.DBTX, id int64, lock bool) (automation.AnalysisTask, error) {
 	taskTable := entsql.Table(task.Table).As("t")
 	run := entsql.Table("work_run").As("r")
@@ -133,7 +133,7 @@ func readAnalysisTask(ctx context.Context, db postgres.DBTX, id int64, lock bool
 		Kind: tasks.KindAnalysis, ID: row.ID, ProjectID: row.ProjectID, InitiatedBy: row.InitiatedBy,
 		Status: row.Status, RetryCount: row.RetryCount, StorageBytes: row.StorageBytes,
 		QueuedAt: postgres.Time(row.QueuedAt), StartedAt: postgres.TimePointer(row.StartedAt),
-		FinishedAt: postgres.TimePointer(row.FinishedAt)}, PageID: row.PageID, Scope: row.Scope, Mode: "text"}, nil
+		FinishedAt: postgres.TimePointer(row.FinishedAt)}, PageID: row.PageID, Scope: row.Scope}, nil
 }
 
 // Asset reads one asset for a task's own state check.

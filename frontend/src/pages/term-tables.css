@@ -1,6 +1,5 @@
-.glossary-page .term-library-content {
-  max-width: 1280px;
-}
+.glossary-page .term-form-actions { display: flex; justify-content: flex-start; flex-wrap: wrap; gap: var(--space-2); }
+.term-inline-form > .field { margin-bottom: var(--gap-form-actions); }
 .glossary-page .term-cell-tip {
   max-width: 42ch;
   font-size: var(--text-list-body);
@@ -71,12 +70,8 @@
   line-height: var(--leading-editor);
   overflow-wrap: anywhere;
 }
-.glossary-page .term-review-comparison a {
-  display: inline-block;
+.glossary-page .term-review-comparison .button {
   margin-left: var(--space-3);
-  color: var(--accent-ink);
-  font-family: var(--font-ui);
-  font-size: var(--text-list-meta);
 }
 .glossary-page .term-review-actions {
   display: flex;
@@ -93,6 +88,9 @@
   }
   .glossary-page .term-proposal-review {
     grid-column: 2 / -1;
+  }
+  .glossary-page .term-proposal-review > summary {
+    min-height: var(--control-touch);
   }
   .glossary-page .term-review-content {
     padding-left: var(--space-3);

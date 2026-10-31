@@ -210,11 +210,11 @@ it("matches each current original literally, excludes inactive lines and empty t
  expect(fetch.mock.calls[0][1]?.signal).toBeTruthy();
 });
 
-it("derives a new page's matches immediately from the shared bank without reading a neighboring page",async()=>{
+it("updates matches from changed visible sources without refetching the shared bank",async()=>{
  const fetch=vi.spyOn(globalThis,"fetch").mockResolvedValue(new Response(JSON.stringify(context([term("tokyo","東京"),term("osaka","大阪")]))));
  const view=mountPanel();
  await screen.findByRole("list",{name:"本页匹配术语"});
- view.rerender({sources:[original("next-source","大阪")]});
+ view.rerender({sources:[original("source","大阪")]});
  expect(screen.queryByText("東京")).toBeNull();
  expect(screen.getByText("大阪")).toBeTruthy();
  expect(fetch).toHaveBeenCalledOnce();
@@ -222,18 +222,6 @@ it("derives a new page's matches immediately from the shared bank without readin
  expect(screen.getByText("本页暂无匹配术语。")).toBeTruthy();
  expect(screen.getByText("0 条匹配")).toBeTruthy();
  expect(screen.queryByRole("list",{name:"本页匹配术语"})).toBeNull();
-});
-
-it("derives matches from the sources it is given, including an empty page",async()=>{
- vi.spyOn(globalThis,"fetch").mockResolvedValue(new Response(JSON.stringify(context([term("tokyo","東京"),term("osaka","大阪")]))));
- const {rerender}=mountPanel({sources:[original("source","東京")]});
- await screen.findByText("東京");
- expect(screen.queryByText("大阪")).toBeNull();
- rerender({sources:[original("source","大阪")]});
- expect(screen.queryByText("東京")).toBeNull();
- expect(screen.getByText("大阪")).toBeTruthy();
- rerender({sources:[]});
- expect(screen.getByText("本页暂无匹配术语。")).toBeTruthy();
 });
 
 it("hides the previous team's cached bank while the new authorized read is pending",async()=>{

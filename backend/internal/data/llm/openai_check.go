@@ -11,7 +11,7 @@ import (
 
 const textCheckPrompt = `# 任务
 
-校对当前页译文，报告术语不一致和明确的拼写、错字、错词。
+检查当前页的目标语言正文（译文或校对），报告术语不一致和明确的拼写、错字、错词。
 
 # 输入
 
@@ -40,23 +40,20 @@ const textCheckPrompt = `# 任务
 {"findings":[{"source_id":"7","kind":"typo","before":"天气睛朗","after":"天气晴朗","reason":"睛→晴"}]}`
 
 func (c *OpenAIClient) CheckText(ctx context.Context, in automation.TextCheckInput) ([]automation.TextCheckFinding, automation.ModelMetadata, error) {
-	meta := automation.ModelMetadata{Model: c.Model, PromptVersion: "text-check-v9"}
+	meta := automation.ModelMetadata{Model: c.Model, PromptVersion: "text-check-v10"}
 	type line struct {
 		SourceID string `json:"source_id"`
 		Source   string `json:"source"`
 		Target   string `json:"target"`
 	}
 	reference := struct {
-		SourceLanguage string      `json:"source_language"`
-		TargetLanguage string      `json:"target_language"`
-		Lines          []line      `json:"lines"`
-		Terms          []modelTerm `json:"terms"`
-	}{SourceLanguage: in.SourceLanguage, TargetLanguage: in.TargetLanguage, Lines: make([]line, len(in.Lines)), Terms: make([]modelTerm, len(in.Terms))}
+		SourceLanguage string                     `json:"source_language"`
+		TargetLanguage string                     `json:"target_language"`
+		Lines          []line                     `json:"lines"`
+		Terms          []automation.TermReference `json:"terms"`
+	}{SourceLanguage: in.SourceLanguage, TargetLanguage: in.TargetLanguage, Lines: make([]line, len(in.Lines)), Terms: append([]automation.TermReference{}, in.Terms...)}
 	for i, value := range in.Lines {
 		reference.Lines[i] = line{strconv.FormatInt(value.SourceID, 10), value.Source, value.Target}
-	}
-	for i, value := range in.Terms {
-		reference.Terms[i] = modelTerm{Source: value.Source, Target: value.Target, Tip: value.Tip, Type: value.Type}
 	}
 	raw, err := json.Marshal(reference)
 	if err != nil {

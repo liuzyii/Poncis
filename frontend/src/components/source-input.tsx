@@ -9,12 +9,12 @@ import { Select } from "./select";
 
 type Changes = NonNullable<Draft["sourceChanges"]>;
 
-export function SourceInput({ source, number, fileKind, editable, onSaveEntry, pageSaving = false, language, pageSources }: {
+export function SourceInput({ source, number, fileKind, editable, onSavePage, pageSaving = false, language, pageSources }: {
   source: Source;
   number: number;
   fileKind: string;
   editable: boolean;
-  onSaveEntry?: () => void;
+  onSavePage?: () => void;
   pageSaving?: boolean;
   language?: string;
   pageSources?: Source[];
@@ -73,12 +73,14 @@ export function SourceInput({ source, number, fileKind, editable, onSaveEntry, p
   return <div className="source-input-wrap inline-editor-panel">
     <label className="inline-panel-label" htmlFor={`${orderErrorId}-content`}>原文</label>
     <textarea id={`${orderErrorId}-content`} ref={input} className="translation-input original-input" rows={1} lang={language}
-      aria-label={`原文 · 第 ${number} 条`} placeholder="填写原文…" value={content} disabled={!editable}
+      aria-label={`原文 · 第 ${number} 条`} value={content} disabled={!editable}
+      aria-keyshortcuts={editable && onSavePage ? "Control+Enter Meta+Enter" : undefined}
+      title={editable && onSavePage ? "Ctrl / ⌘ + Enter 保存本页" : undefined}
       aria-invalid={contentError ? "true" : undefined}
       onChange={e => edit(e.target.value)}
       onKeyDown={e => {
-        if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && editable && onSaveEntry && !saving) {
-          e.preventDefault(); onSaveEntry?.();
+        if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && editable && onSavePage && !saving) {
+          e.preventDefault(); onSavePage?.();
         }
       }} />
     {(content.length>180||content.split("\n").length>4)&&<Button variant="ghost" size="dense" className="translation-expand" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>{expanded?"收起原文":"展开原文"}</Button>}

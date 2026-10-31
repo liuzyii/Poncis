@@ -219,6 +219,10 @@ func (w *saveOrderWriter) CreateSource(_ context.Context, _ PageState, value Sou
 	w.sources[value.ID] = value
 	return value, nil
 }
+func (w *saveOrderWriter) DeleteSource(_ context.Context, value Source) error {
+	delete(w.sources, value.ID)
+	return nil
+}
 func (w *saveOrderWriter) SetSourceOrder(_ context.Context, _ int64, ids []int64) error {
 	for i, id := range ids {
 		value := w.sources[id]
@@ -275,6 +279,77 @@ func TestPageSaveSettlesSourceOrdersTogetherAndRejectsUnavailablePositions(t *te
 		_, err := s.Save(context.Background(), biz.Actor{ID: 9}, SaveCommand{ProjectID: 2, Pages: []PageEdits{{PageID: 11, Entries: entries}}})
 		if err == nil || len(r.sources) != 3 || r.sources[10].Order != 1 || r.sources[20].Order != 2 {
 			t.Fatal("invalid positions committed a partial page", r.sources, err)
+		}
+	}
+}
+
+func TestPageSaveDeletesEntriesAlongsideAdditionsAndEdits(t *testing.T) {
+	for _, deleteFirst := range []bool{false, true} {
+		r := &saveOrderRepository{sources: map[int64]Source{
+			10: {ID: 10, ProjectID: 2, PageID: 11, Order: 1, Raw: "A"},
+			20: {ID: 20, ProjectID: 2, PageID: 11, Order: 2, Raw: "B"},
+			30: {ID: 30, ProjectID: 2, PageID: 11, Order: 3, Raw: "C"},
+			40: {ID: 40, ProjectID: 2, PageID: 11, Order: 4, Raw: "D"},
+		}}
+		entries := []EntryEdits{
+			{ClientKey: "new", Source: &SourcePatch{Raw: new("new")}},
+			{SourceID: 30, Source: &SourcePatch{Raw: new("edited"), Order: new(int64(2))}},
+			{SourceID: 10, Delete: true},
+			{SourceID: 20, Delete: true},
+		}
+		if deleteFirst {
+			entries = append(entries[2:4:4], entries[:2]...)
+		}
+		s, _ := NewService(r)
+		result, err := s.Save(context.Background(), biz.Actor{ID: 9}, SaveCommand{ProjectID: 2, Pages: []PageEdits{{PageID: 11, Entries: entries}}})
+		if err != nil || len(result.Pages) != 1 || !reflect.DeepEqual(sourceIDs(result.Pages[0].Sources), []int64{40, 30, 900}) {
+			t.Fatal("deletion/addition order changed the saved layout", result, err)
+		}
+		if len(r.sources) != 3 || r.sources[30].Raw != "edited" || result.Pages[0].SourceIDs["new"] != 900 {
+			t.Fatal("save lost its surviving edits or retained deleted entries", r.sources, result)
+		}
+		for i, source := range result.Pages[0].Sources {
+			if source.Order != int64(i+1) {
+				t.Fatal("survivors were not numbered continuously", result)
+			}
+		}
+	}
+}
+
+func TestPageSaveCanDeleteEveryEntry(t *testing.T) {
+	r := &saveOrderRepository{sources: map[int64]Source{
+		10: {ID: 10, ProjectID: 2, PageID: 11, Order: 1, Raw: "A"},
+		20: {ID: 20, ProjectID: 2, PageID: 11, Order: 2, Raw: "B"},
+	}}
+	s, _ := NewService(r)
+	result, err := s.Save(context.Background(), biz.Actor{ID: 9}, SaveCommand{ProjectID: 2, Pages: []PageEdits{{PageID: 11, Entries: []EntryEdits{
+		{SourceID: 10, Delete: true}, {SourceID: 20, Delete: true},
+	}}}})
+	if err != nil || len(result.Pages) != 1 || len(result.Pages[0].Sources) != 0 || len(r.sources) != 0 {
+		t.Fatal("whole-page deletion did not return the empty saved layout", result, r.sources, err)
+	}
+}
+
+func TestPageSaveRejectsInvalidDeletionWithoutPartialWrites(t *testing.T) {
+	for _, entries := range [][]EntryEdits{
+		{{SourceID: 10, Delete: true, Source: &SourcePatch{Raw: new("edited")}}},
+		{{SourceID: 10, Delete: true, Translation: &TranslationEdit{Content: "译文"}}},
+		{{SourceID: 10, Delete: true, Proof: &ProofEdit{Content: "校对"}}},
+		{{SourceID: 10, Delete: true, ClientKey: "new"}},
+		{{ClientKey: "new", Delete: true, Source: &SourcePatch{Raw: new("new")}}},
+		{{SourceID: 99, Delete: true}},
+		{{SourceID: 10, Delete: true}, {SourceID: 10, Delete: true}},
+		{{SourceID: 10, Delete: true}, {SourceID: 20, Source: &SourcePatch{Order: new(int64(2))}}},
+		{{SourceID: 10, Delete: true}, {SourceID: 20, Source: &SourcePatch{Raw: new(strings.Repeat("字", MaxBodyCharacters+1))}}},
+	} {
+		r := &saveOrderRepository{sources: map[int64]Source{
+			10: {ID: 10, ProjectID: 2, PageID: 11, Order: 1, Raw: "A"},
+			20: {ID: 20, ProjectID: 2, PageID: 11, Order: 2, Raw: "B"},
+		}}
+		s, _ := NewService(r)
+		_, err := s.Save(context.Background(), biz.Actor{ID: 9}, SaveCommand{ProjectID: 2, Pages: []PageEdits{{PageID: 11, Entries: entries}}})
+		if err == nil || len(r.sources) != 2 || r.sources[10].Raw != "A" || r.sources[20].Raw != "B" || r.sources[20].Order != 2 {
+			t.Fatal("invalid save committed a partial deletion", entries, r.sources, err)
 		}
 	}
 }

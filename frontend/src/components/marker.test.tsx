@@ -19,15 +19,16 @@ function show(onMove = vi.fn(async () => {}), editable = true) {
   button.setPointerCapture = vi.fn();
   return { button, onMove };
 }
-it("keeps the badge-to-anchor offset while dragging and saves image-relative coordinates", async () => {
+it("keeps the badge-to-anchor offset and saves rounded image-relative drag coordinates", async () => {
+  vi.mocked(Element.prototype.getBoundingClientRect).mockReturnValue({ x: 100, y: 100, left: 100, top: 100, right: 433, bottom: 877, width: 333, height: 777, toJSON: () => ({}) });
   const { button, onMove } = show();
-  // The pointer starts above the saved anchor (300, 500), on the raised badge.
+  // Preserve the pointer's offset from the saved anchor throughout the drag.
   fireEvent.pointerDown(button, { clientX: 300, clientY: 480, pointerId: 1, button: 0 });
-  fireEvent.pointerMove(button, { clientX: 340, clientY: 520, pointerId: 1 });
-  expect(button.style.left).toBe("60%");
-  expect(Number.parseFloat(button.style.top)).toBeCloseTo(55);
-  fireEvent.pointerUp(button, { clientX: 340, clientY: 520, pointerId: 1 });
-  await waitFor(() => expect(onMove).toHaveBeenCalledWith(0.6, 0.55));
+  fireEvent.pointerMove(button, { clientX: 343, clientY: 538, pointerId: 1 });
+  expect(Number.parseFloat(button.style.left)).toBeCloseTo(62.91);
+  expect(Number.parseFloat(button.style.top)).toBeCloseTo(57.46);
+  fireEvent.pointerUp(button, { clientX: 343, clientY: 538, pointerId: 1 });
+  await waitFor(() => expect(onMove).toHaveBeenCalledWith(.6291, .5746));
 });
 it("clamps an off-page drag and restores the original position after a failed save", async () => {
   const onMove = vi.fn(async () => { throw new Error("409"); });
@@ -55,12 +56,4 @@ it("does not move a read-only marker", () => {
   fireEvent.pointerUp(button, { clientX: 340, clientY: 520, pointerId: 1 });
   expect(button.style.top).toBe("50%");
   expect(onMove).not.toHaveBeenCalled();
-});
-
-it("writes four decimal coordinates for a drag on an uneven image size", async () => {
-  vi.mocked(Element.prototype.getBoundingClientRect).mockReturnValue({ x: 100, y: 100, left: 100, top: 100, right: 433, bottom: 877, width: 333, height: 777, toJSON: () => ({}) });
-  const { button, onMove } = show();
-  fireEvent.pointerDown(button, { clientX: 300, clientY: 480, pointerId: 1, button: 0 });
-  fireEvent.pointerUp(button, { clientX: 343, clientY: 538, pointerId: 1 });
-  await waitFor(() => expect(onMove).toHaveBeenCalledWith(.6291, .5746));
 });

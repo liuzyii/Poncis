@@ -21,6 +21,13 @@ it("commits changed records and removes deleted ones", async () => {
   expect((await readBrowserDrafts("alice", "first")).drafts).toEqual({ b: data.drafts.b });
 });
 
+it("preserves rejected result receipts across reloads without marking them received", async () => {
+  const data = emptyBrowserDrafts();
+  data.receivedResults["alice:team:analysis:task:generation"] = { received: false, reason: "stale_input" };
+  await writeBrowserDrafts("alice", "rejected-delivery", emptyBrowserDrafts(), data);
+  expect((await readBrowserDrafts("alice", "rejected-delivery")).receivedResults).toEqual(data.receivedResults);
+});
+
 it.each([
   { password: "do-not-store" }, { accessToken: "do-not-store" },
   { image: new File(["private"], "upload.png", { type: "image/png" }) },

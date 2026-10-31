@@ -123,15 +123,6 @@ func modelInput(input Input, image []byte, contentType string) TranslationInput 
 	return in
 }
 
-func providerSources(sources []editing.Source) []ProviderSource {
-	sources = editingSourcesInReadingOrder(sources)
-	values := make([]ProviderSource, len(sources))
-	for i, source := range sources {
-		values[i] = providerSource(source)
-	}
-	return values
-}
-
 func providerSource(source editing.Source) ProviderSource {
 	return ProviderSource{
 		ID: source.ID, Content: source.Raw, Order: source.Order,

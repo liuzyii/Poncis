@@ -281,27 +281,20 @@ it("keeps an edited conflict explanation through confirmation and saves it as an
 });
 
 
-it("keeps one work-scoped task entry outside the extraction control before, during and after admission",async()=>{
+it("keeps the work-scoped task link available while extraction is admitted",async()=>{
  serve();
  const extraction=await screen.findByRole("button",{name:"提取术语"});
  await waitFor(()=>expect((extraction as HTMLButtonElement).disabled).toBe(false));
- const task=screen.getByRole("link",{name:"任务"}),group=screen.getByRole("group",{name:"提取术语"});
+ const task=screen.getByRole("link",{name:"任务"});
  expect(task.getAttribute("href")).toBe("/tasks?projectSetId=work&kind=terms");
- expect(task.closest(".term-toolbar-actions")).toBeTruthy();
- expect(group.contains(task)).toBe(false);
- expect(group.children).toHaveLength(3);
  let finish!:(response:Response)=>void;
  const fetch=vi.mocked(globalThis.fetch),original=fetch.getMockImplementation()!;
  fetch.mockImplementation((input,options)=>String(input).endsWith("/extract-terms")?new Promise<Response>(resolve=>{finish=resolve;}):original(input,options));
  fireEvent.click(extraction);
  await waitFor(()=>expect((extraction as HTMLButtonElement).disabled).toBe(true));
- expect(extraction.querySelector(".spin")).toBeTruthy();
- expect(extraction.querySelectorAll("svg")).toHaveLength(1);
  expect(screen.getAllByRole("link",{name:"任务"})).toEqual([task]);
- expect(group.children).toHaveLength(3);
- expect(screen.queryByRole("link",{name:"查看任务"})).toBeNull();
  await act(async()=>finish(new Response(JSON.stringify({group_id:"run"}))));
- await waitFor(()=>expect(extraction.querySelector(".spin")).toBeNull());
+ await waitFor(()=>expect((extraction as HTMLButtonElement).disabled).toBe(false));
  fireEvent.change(screen.getByRole("combobox",{name:"提取来源项目"}),{target:{value:"all"}});
  expect(screen.getByRole("link",{name:"任务"})).toBe(task);
  expect(task.getAttribute("href")).toBe("/tasks?projectSetId=work&kind=terms");

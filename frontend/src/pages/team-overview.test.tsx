@@ -49,7 +49,7 @@ it("shows active members and visible project totals with work ordered by creatio
   expect(recent.getAllByRole("heading", { level: 3 }).map(heading => heading.textContent)).toEqual(["第 2 话", "第 3 话", "第 1 话"]);
   expect(recent.getAllByRole("link").filter(link => link.getAttribute("href")?.startsWith("/projects/")).map(link => link.getAttribute("href")))
     .toEqual(["/projects/2", "/projects/3", "/projects/1"]);
-  expect(recent.getByRole("link", { name: /全部项目集/ })).toBeTruthy();
+  expect(recent.queryByRole("link", { name: /全部项目集/ })).toBeNull();
   expect(recent.queryByText("第 4 话")).toBeNull();
   expect(screen.queryByText("第 5 话")).toBeNull();
 });
@@ -69,7 +69,7 @@ it.each([true, false])("keeps the full team ID selectable and handles clipboard 
   fireEvent.click(screen.getByRole("button", { name: "复制团队 ID" }));
   await screen.findByText(success ? "团队 ID 已复制。" : "复制失败，请手动选择团队 ID。");
   expect(writeText).toHaveBeenCalledExactlyOnceWith(team.id);
-  expect(screen.getByText(team.id).classList.contains("team-overview-id-value")).toBe(true);
+  expect(screen.getByText(team.id)).toBeTruthy();
 });
 
 it("does not display the previous team's delayed clipboard notice after a team switch", async () => {

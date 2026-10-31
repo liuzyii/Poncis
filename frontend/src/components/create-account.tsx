@@ -32,7 +32,7 @@ export function CreateAccount({ open, onOpenChange }: {
       if (!isCurrent(sent)) return;
       setPassword("");
       onOpenChange(false);
-      notice("账号已创建。可以邀请这位伙伴加入团队。");
+      notice("账号已创建。");
     },
   });
   useEffect(() => {
@@ -43,7 +43,7 @@ export function CreateAccount({ open, onOpenChange }: {
   }, [userId, context.identity, open, create.reset]);
   const resetKey = `${userId}:${context.identity}:${open}`;
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title="为伙伴创建一个账号">
+    <Dialog open={open} onOpenChange={value => { if (!create.isPending) onOpenChange(value); }} title="创建账号">
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -53,13 +53,14 @@ export function CreateAccount({ open, onOpenChange }: {
           }
         }}
       >
-        <TextField label="显示名称" value={name} onChange={(e) => setName(e.target.value)} resetKey={resetKey} />
+        <TextField label="显示名称" value={name} onChange={(e) => setName(e.target.value)} disabled={create.isPending} resetKey={resetKey} />
         <EmailField label="登录邮箱" value={email} onChange={(e) => setEmail(e.target.value)}
-          autoComplete="off" resetKey={resetKey} />
+          autoComplete="off" disabled={create.isPending} resetKey={resetKey} />
         <PasswordField label="初始密码" value={password} onChange={(e) => setPassword(e.target.value)}
-          hint="6 到 16 个字符，支持字母、数字和常见半角符号。" validation={newPasswordError} autoComplete="new-password" resetKey={resetKey} />
+          hint="6 到 16 个字符，支持字母、数字和常见半角符号。" validation={newPasswordError} autoComplete="new-password" disabled={create.isPending} resetKey={resetKey} />
         <ErrorNotice error={create.error} />
         <div className="dialog-footer">
+          <Button type="button" variant="ghost" disabled={create.isPending} onClick={() => onOpenChange(false)}>取消</Button>
           <Button type="submit" variant="primary" busy={create.isPending}>
             创建账号
           </Button>

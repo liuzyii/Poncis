@@ -79,7 +79,7 @@ it("does not replace new-account settings with an old account's late save receip
 });
 function languagesReadOnly() {
   expect(screen.queryAllByRole("combobox")).toHaveLength(0);
-  expect(screen.getByText("日语 → 繁体中文")).toBeTruthy();
+  expect(screen.getByRole("group", { name: "翻译语言：日语 → 繁体中文" })).toBeTruthy();
 }
 async function languagesEditable() {
   await waitFor(() => {
@@ -130,18 +130,11 @@ it("lets an empty work change the one source and target pair and preserves cache
   expect(client.getQueryData<{ permissions: string[] }>(["project-set", work.id])?.permissions).toEqual(permissions);
 });
 
-it("shows a reader the inherited languages and metadata without a write control", () => {
-  mount(<ProjectSetSettingsForm projectSet={work} editable={false} languageEditable />);
-  languagesReadOnly();
-  expect((screen.getByLabelText("项目集名称") as HTMLInputElement).readOnly).toBe(true);
-  expect((screen.getByLabelText("说明") as HTMLTextAreaElement).readOnly).toBe(true);
-  expect(screen.queryByRole("button", { name: "保存设置" })).toBeNull();
-  fireEvent.submit(screen.getByLabelText("项目集名称").closest("form")!);
-  expect(patches()).toHaveLength(0);
-});
-
 it("preserves a versioned draft until explicitly reloaded before saving against the newer version", async () => {
-  const view = mount(<ProjectSetSettingsForm projectSet={work} editable languageEditable />);
+  const view = mount(<ProjectSetSettingsForm projectSet={{ ...work, name: "旧作品名", version: 6 }} editable languageEditable />);
+  view.rerender(<ProjectSetSettingsForm projectSet={work} editable languageEditable />);
+  expect(screen.getByDisplayValue(work.name)).toBeTruthy();
+  expect((screen.getByRole("button", { name: "保存设置" }) as HTMLButtonElement).disabled).toBe(true);
   const recentKey = ["recent-projects", "owner-team", "work-reload"];
   view.client.setQueryData(recentKey, []);
   fireEvent.change(screen.getByLabelText("项目集名称"), { target: { value: "未保存的名称" } });
@@ -307,4 +300,15 @@ it("shows current metadata and removes write controls if a refreshed capability 
   expect(screen.queryByRole("button", { name: "保存设置" })).toBeNull();
   fireEvent.submit(screen.getByLabelText("项目集名称").closest("form")!);
   expect(patches()).toHaveLength(0);
+});
+
+
+it("restores project-set text after leaving and discards it independently", () => {
+  const first = mount(<ProjectSetSettingsForm projectSet={work} editable languageEditable />);
+  fireEvent.change(screen.getByLabelText("说明"), { target: { value: "尚未保存的说明" } });
+  first.unmount();
+  mount(<ProjectSetSettingsForm projectSet={work} editable languageEditable />);
+  expect(screen.getByDisplayValue("尚未保存的说明")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "撤销修改" }));
+  expect(screen.getByDisplayValue(work.description)).toBeTruthy();
 });

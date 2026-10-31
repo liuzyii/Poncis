@@ -51,7 +51,11 @@ func (s *Service) RetryAnalysisBatch(ctx context.Context, actor biz.Actor, ids [
 			if state.Page.ID != current.PageID || state.Page.ProjectID != current.ProjectID {
 				return &biz.Error{Code: biz.CodeNotFound, Message: "Resource not found"}
 			}
-			if err = validateAnalysisPage(state); err != nil {
+			sources, err := w.LiveSources(ctx, state.Page.ID)
+			if err != nil {
+				return err
+			}
+			if err = validateAnalysisPage(state, sources); err != nil {
 				return err
 			}
 			record.Drafts = append(record.Drafts, tasks.Draft{ProjectID: current.ProjectID, PageID: current.PageID})

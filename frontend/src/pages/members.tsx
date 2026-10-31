@@ -58,6 +58,7 @@ export function MembersPage() {
     [adding, setAdding] = useState(false),
     [newRole, setNewRole] = useState(false),
     [removing, setRemoving] = useState<Membership | null>(null),
+    [roleChange, setRoleChange] = useState<{ member: Membership; role: Role } | null>(null),
     [editingRole, setEditingRole] = useState<Role | null>(null),
     [deletingRole, setDeletingRole] = useState<Role | null>(null),
     [leaving, setLeaving] = useState(false),
@@ -139,7 +140,10 @@ export function MembersPage() {
       if (!isSameActor(sent)) return;
       // Role changes and removals change which projects this account can see.
       void client.invalidateQueries({ queryKey: ["recent-projects"] });
-      if (isCurrent(sent)) setRemoving(null);
+      if (isCurrent(sent)) {
+        setRemoving(null);
+        setRoleChange(null);
+      }
       void client.invalidateQueries({ queryKey: ["members", sent.kind, sent.id] });
       void client.invalidateQueries({ queryKey: ["access", sent.kind, sent.id] });
       void client.invalidateQueries({ queryKey: ["member-profiles", sent.kind, sent.id] });
@@ -149,6 +153,7 @@ export function MembersPage() {
   useEffect(() => {
     setAdding(false);
     setRemoving(null);
+    setRoleChange(null);
     setEditingRole(null);
     setDeletingRole(null);
     setNewRole(false);
@@ -192,12 +197,12 @@ export function MembersPage() {
               />
             </div>
             <div className="members-context-actions">
-              {tab === "members" && kind === "teams" && <Button variant="outline" size="md" disabled={!can || !id} onClick={() => setAdding(true)}>
+              {tab === "members" && kind === "teams" && <Tooltip text={!id ? "请先加入团队" : !can ? "需要成员管理权限" : "邀请成员"}><span tabIndex={!can || !id ? 0 : undefined}><Button variant="outline" size="md" disabled={!can || !id} onClick={() => setAdding(true)}>
                 <UserPlus size={16} />邀请
-              </Button>}
-              {tab === "roles" && <Button variant="outline" size="md" disabled={!can} onClick={() => setNewRole(true)}>
+              </Button></span></Tooltip>}
+              {tab === "roles" && <Tooltip text={!id ? "请先选择项目或团队" : !can ? "需要成员管理权限" : "创建自定义角色"}><span tabIndex={!can || !id ? 0 : undefined}><Button variant="outline" size="md" disabled={!can || !id} onClick={() => setNewRole(true)}>
                 <Plus size={16} />自定义角色
-              </Button>}
+              </Button></span></Tooltip>}
             </div>
           </div>
           {tab === "members" && <SearchField label="搜索成员" value={search} onValueChange={setSearch}/>}
@@ -246,7 +251,7 @@ export function MembersPage() {
           title={activeTeam ? "暂无项目" : "尚未加入团队"}
           description={activeTeam ? "创建项目后，会在这里展示参与编辑的成员。" : "加入团队后，便可以查看团队成员与权限。"}
         >
-          {!activeTeam && <Link to="/settings" search={{ panel: "requests" }} className="button button-outline button-md">加入与邀请</Link>}
+          {!activeTeam && <Link to="/settings" search={{ panel: "requests" }} className="button button-ghost button-md"><UserPlus size={16} aria-hidden="true" />加入与邀请</Link>}
         </Empty>
       ) : members.isPending || roles.isPending ? (
         <Loading />
@@ -259,10 +264,8 @@ export function MembersPage() {
         />
       ) : tab === "members" && kind === "projects" ? (
         contributors.isPending ? <Loading/> : contributors.error ? null :
-          <ContributorList contributors={visibleContributors} currentUserId={user?.id} searching={!!search.trim()} onClear={() => setSearch("")}/>
-      ) : tab === "members" ? !visible.length ? <Empty title={search.trim() ? "没有找到成员" : "暂无成员"}>
-        {search.trim() && <Button variant="outline" onClick={() => setSearch("")}>清除搜索</Button>}
-      </Empty> : (
+          <ContributorList contributors={visibleContributors} currentUserId={user?.id} searching={!!search.trim()}/>
+      ) : tab === "members" ? !visible.length ? <Empty title={search.trim() ? "没有找到成员" : "暂无成员"}/> : (
         <div className="members-table team-members-table" role="table" aria-label="团队成员">
           <div className="members-head" role="row">
             <span role="columnheader">翻译伙伴</span>
@@ -296,15 +299,14 @@ export function MembersPage() {
                       aria-label={`修改 ${name} 的角色`}
                       value={m.role_id}
                       disabled={update.isPending}
-                      size="sm"
-                      onValueChange={(roleId) =>
-                        update.mutate({
-                          ...mutationScope,
-                          member: m,
-                          roleId,
-                          active: m.active,
-                        })
-                      }
+                      onValueChange={(roleId) => {
+                        if (roleId === m.role_id) return;
+                        const role = grantable.find(role => role.id === roleId);
+                        if (role) {
+                          update.reset();
+                          setRoleChange({ member: m, role });
+                        }
+                      }}
                       options={grantable.map(role => ({value: role.id, label: role.name}))}
                     />
                   ) : (
@@ -396,7 +398,7 @@ export function MembersPage() {
       )}
       </div>
       {id && kind === "teams" && adding && <Dialog open onOpenChange={setAdding} title="邀请成员">
-        <InvitationForm id={id} roles={grantable} onSent={() => setAdding(false)}/>
+        <InvitationForm id={id} roles={grantable} onSent={() => setAdding(false)} onCancel={() => setAdding(false)}/>
       </Dialog>}
       {id && (newRole || editingRole) && (
         <RoleDialog
@@ -412,11 +414,21 @@ export function MembersPage() {
           }}
         />
       )}
+      {roleChange && <Dialog open onOpenChange={open => { if (!open && !update.isPending) setRoleChange(null); }} title="修改成员角色">
+        <p>将 <strong>{nameOf(roleChange.member.user_id, `ID ${roleChange.member.user_id}`)}</strong> 的角色从 <strong>{roles.data?.find(role => role.id === roleChange.member.role_id)?.name || "未分配角色"}</strong> 改为 <strong>{roleChange.role.name}</strong>？</p>
+        <ErrorNotice error={update.error}/>
+        <div className="dialog-footer">
+          <Button variant="ghost" disabled={update.isPending} onClick={() => setRoleChange(null)}>取消</Button>
+          <Button variant="primary" busy={update.isPending} disabled={!can} onClick={() => {
+            if (!update.isPending) update.mutate({ ...mutationScope, member: roleChange.member, roleId: roleChange.role.id, active: roleChange.member.active });
+          }}>确认修改</Button>
+        </div>
+      </Dialog>}
       {removing && <Dialog open onOpenChange={open => { if (!open && !update.isPending) setRemoving(null); }} title="移出团队">
         <p>将 <strong>{nameOf(removing.user_id, `ID ${removing.user_id}`)}</strong> 移出当前团队？该成员将无法继续访问团队项目，已有内容会保留。</p>
         <ErrorNotice error={update.error}/>
         <div className="dialog-footer">
-          <Button variant="outline" disabled={update.isPending} onClick={() => setRemoving(null)}>取消</Button>
+          <Button variant="ghost" disabled={update.isPending} onClick={() => setRemoving(null)}>取消</Button>
           <Button variant="danger" busy={update.isPending} onClick={() => update.mutate({ ...mutationScope, member: removing, roleId: removing.role_id, active: false })}>确认移出</Button>
         </div>
       </Dialog>}
@@ -449,8 +461,8 @@ export function MembersPage() {
     </div>
   );
 }
-function ContributorList({ contributors, currentUserId, searching, onClear }: { contributors: ProjectContributor[]; currentUserId?: string; searching: boolean; onClear: () => void }) {
-  if (!contributors.length) return searching ? <Empty title="没有找到参与者"><Button variant="outline" onClick={onClear}>清除搜索</Button></Empty> : <Empty title="暂无编辑成员" description="成员编辑过这个项目后，会自动显示在这里。"/>;
+function ContributorList({ contributors, currentUserId, searching }: { contributors: ProjectContributor[]; currentUserId?: string; searching: boolean }) {
+  if (!contributors.length) return searching ? <Empty title="没有找到参与者"/> : <Empty title="暂无编辑成员" description="成员编辑过这个项目后，会自动显示在这里。"/>;
   return <div className="members-table contributors-table" role="table" aria-label="项目编辑成员">
     <div className="members-head" role="row"><span role="columnheader">翻译伙伴</span><span role="columnheader">角色</span><span role="columnheader">最近编辑</span><span role="columnheader">状态</span></div>
     {contributors.map((member, index) => {
@@ -534,7 +546,7 @@ function RoleDialog({
               onChange={(e) => setName(e.target.value)}
             />
           </Field>
-          <Field label="管理级别" hint={`你的级别为 ${maxLevel}，可填写 1–${Math.max(1, maxLevel - 1)}。数值越大，可管理的下级角色越多。`}>
+          <Field label="管理级别" hint={`可填写 1–${Math.max(1, maxLevel - 1)}。级别越高，可管理的下级角色越多。`}>
             <input
               type="number"
               disabled={save.isPending}
@@ -570,6 +582,7 @@ function RoleDialog({
         </fieldset>
         <ErrorNotice error={save.error} />
         <div className="dialog-footer">
+          <Button type="button" variant="ghost" disabled={save.isPending} onClick={onClose}>取消</Button>
           <Button type="submit" variant="primary" busy={save.isPending}>
             保存角色
           </Button>

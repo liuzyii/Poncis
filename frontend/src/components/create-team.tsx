@@ -36,7 +36,7 @@ export function CreateTeamDialog({
       onOpenChange(false);
       setName("");
       setDescription("");
-      notice("团队已建立，可以开始创建项目了。");
+      notice("团队已建立。");
     },
   });
   useEffect(() => {
@@ -49,7 +49,6 @@ export function CreateTeamDialog({
       open={open}
       onOpenChange={value=>{if(!create.isPending)onOpenChange(value);}}
       title="新建团队"
-      description="创建后，你可以邀请成员、建立项目集。"
     >
       <form
         onSubmit={(e) => {
@@ -66,7 +65,6 @@ export function CreateTeamDialog({
             disabled={create.isPending}
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="团队名称"
           />
         </Field>
         <Field label="团队说明（选填）">

@@ -1,5 +1,4 @@
 .automation-help { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; }
-.automation-help:focus-visible { outline: 2px solid var(--input-line); outline-offset: 3px; border-radius: var(--radius-control); }
-.automation-help-tooltip { width: min(320px, calc(100vw - 24px)); }
-.automation-help-tooltip strong { display: block; color: var(--primary-text-color); font-weight: var(--weight-semibold); margin-bottom: var(--space-compact); }
+.automation-help:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 3px; border-radius: var(--radius-control); }
+.automation-help-tooltip { width: min(320px, calc(100vw - var(--space-6))); }
 .automation-help-tooltip p { margin: 0; }

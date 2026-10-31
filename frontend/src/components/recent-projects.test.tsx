@@ -24,32 +24,36 @@ it("breaks equal edit timestamps by exact descending decimal IDs including value
  expect(latestProjects([project("9",date),project("10",date),project("9007199254740992",date),project("9007199254740993",date)],10).map(p=>p.id))
   .toEqual(["9007199254740993","9007199254740992","10","9"]);
 });
-it("fits whole rows into remaining space with a title and a ten item maximum",()=>{
- expect(recentProjectLimit(432,32,40)).toBe(10);
- expect(recentProjectLimit(211,32,40)).toBe(4);
- expect(recentProjectLimit(71,32,40)).toBe(0);
- expect(recentProjectLimit(72,32,40)).toBe(1);
- expect(recentProjectLimit(0,32,40)).toBe(0);
- expect(recentProjectLimit(432,32,0)).toBe(0);
+it("fits whole rows into remaining space with a ten item maximum",()=>{
+ expect(recentProjectLimit(432,40)).toBe(10);
+ expect(recentProjectLimit(211,40)).toBe(5);
+ expect(recentProjectLimit(39,40)).toBe(0);
+ expect(recentProjectLimit(40,40)).toBe(1);
+ expect(recentProjectLimit(0,40)).toBe(0);
+ expect(recentProjectLimit(432,0)).toBe(0);
 });
 
 it("sorts timestamps across offsets as instants",()=>{
  expect(latestProjects([project("later-looking","2026-01-01T10:00:00+09:00"),project("earlier-looking","2026-01-01T02:00:00Z")],10).map(p=>p.id)).toEqual(["earlier-looking","later-looking"]);
 });
 
-it("recovers after empty loading and shrinking, and never renders a partial row",()=>{
+it("recovers after empty loading and shrinking without a section heading",()=>{
  let notify!:()=>void;let height=488;
  vi.stubGlobal("ResizeObserver",class {constructor(callback:()=>void){notify=callback}observe(){}disconnect(){}});
  vi.spyOn(HTMLElement.prototype,"clientHeight","get").mockImplementation(function(this: HTMLElement){return this.classList.contains("sidebar-recent")?height:0});
- vi.spyOn(HTMLElement.prototype,"offsetHeight","get").mockImplementation(function(this: HTMLElement){return this.tagName==="A"?44:this.classList.contains("recent-projects-heading")?48:0});
+ vi.spyOn(HTMLElement.prototype,"offsetHeight","get").mockImplementation(function(this: HTMLElement){return this.tagName==="A"?44:0});
  const data=Array.from({length:15},(_,i)=>project(String(i).padStart(2,"0"),new Date(2026,0,i+1).toISOString()));
  const view=render(<RecentProjects projects={[]}/>);
  act(()=>notify());expect(screen.queryAllByRole("link")).toHaveLength(0);
  view.rerender(<RecentProjects projects={data}/>);expect(screen.getAllByRole("link")).toHaveLength(10);
- height=150;act(()=>notify());expect(screen.getAllByRole("link")).toHaveLength(2);
- height=90;act(()=>notify());expect(screen.queryAllByRole("link")).toHaveLength(0);
+ height=150;act(()=>notify());expect(screen.getAllByRole("link")).toHaveLength(3);
+ height=40;act(()=>notify());expect(screen.queryAllByRole("link")).toHaveLength(0);
  height=488;act(()=>notify());expect(screen.getAllByRole("link")).toHaveLength(10);
  expect(screen.getAllByRole("link")[0].getAttribute("href")).toBe("/projects/14");
  expect(screen.getAllByRole("link")[0].hasAttribute("title")).toBe(false);
  expect(screen.getByRole("link",{name:"作品 · 14"})).toBeTruthy();
+ expect(screen.queryByRole("heading")).toBeNull();
+ expect(screen.getByRole("navigation",{name:"历史项目"})).toBeTruthy();
+ expect(screen.queryByRole("button")).toBeNull();
+ expect(screen.queryByRole("dialog")).toBeNull();
 });

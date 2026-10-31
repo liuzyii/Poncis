@@ -2,6 +2,7 @@ package api
 
 import (
 	"log/slog"
+	"slices"
 
 	"github.com/gin-gonic/gin"
 
@@ -10,13 +11,30 @@ import (
 )
 
 func (a *API) registerTextChecks(g *gin.RouterGroup) {
-	g.POST("/pages/:id/check-text", a.respond(200, a.requirePermission(iam.ResourcePage, iam.EditTranslation, iam.ReadPage), a.checkText))
+	g.POST("/pages/:id/check-text", a.respond(200, a.authorizeTextCheck, a.checkText))
+}
+
+func (a *API) authorizeTextCheck(c *gin.Context) error {
+	scope, err := a.Access.Resolve(c.Request.Context(), iam.Resource{Kind: iam.ResourcePage, ID: requestID(c.Param("id"))})
+	if err != nil {
+		return err
+	}
+	capabilities, err := a.Access.Capability(c.Request.Context(), serverActor(c), scope, iam.ReadPage)
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(capabilities.Permissions, iam.EditTranslation) && !slices.Contains(capabilities.Permissions, iam.Select) {
+		return forbidden()
+	}
+	c.Set("scopeAuthorization", scopeAuthorization{Scope: scope, Capabilities: capabilities})
+	return nil
 }
 
 type checkLineResponse struct {
 	SourceID      int64   `json:"source_id,string"`
 	Source        string  `json:"source"`
-	TranslationID int64   `json:"translation_id,string"`
+	Field         string  `json:"field"`
+	RecordID      int64   `json:"record_id,string"`
 	Target        string  `json:"target"`
 	CheckedSource *string `json:"checked_source,omitempty"`
 	CheckedTarget *string `json:"checked_target,omitempty"`
@@ -25,6 +43,7 @@ type checkDraftRequest struct {
 	SourceID int64   `json:"source_id,string"`
 	Source   *string `json:"source,omitempty"`
 	Target   *string `json:"target,omitempty"`
+	Proof    *string `json:"proof,omitempty"`
 }
 type checkFindingResponse struct {
 	SourceID    int64  `json:"source_id,string"`
@@ -64,7 +83,7 @@ func (a *API) checkText(c *gin.Context) (any, error) {
 		return nil, err
 	}
 	drafts := mapItems(in.Drafts, func(v checkDraftRequest) automation.CheckDraft {
-		return automation.CheckDraft{SourceID: v.SourceID, Source: v.Source, Target: v.Target}
+		return automation.CheckDraft{SourceID: v.SourceID, Source: v.Source, Target: v.Target, Proof: v.Proof}
 	})
 	report, err := a.TextChecks.Check(c.Request.Context(), automation.CheckRequest{PageID: in.PageID, Drafts: drafts})
 	if err != nil {
@@ -74,7 +93,7 @@ func (a *API) checkText(c *gin.Context) (any, error) {
 		"suggestions", len(report.Findings), "filtered", report.Filtered)
 	out := checkResponse{PageID: report.PageID, TermBaseID: report.TermBaseID, TermBaseVersion: report.TermBaseVersion, Filtered: report.Filtered, GlossaryTruncated: report.GlossaryTruncated}
 	out.Lines = mapItems(report.Lines, func(v automation.CheckLine) checkLineResponse {
-		return checkLineResponse{SourceID: v.SourceID, Source: v.Source, TranslationID: v.TranslationID, Target: v.Target, CheckedSource: v.CheckedSource, CheckedTarget: v.CheckedTarget}
+		return checkLineResponse{SourceID: v.SourceID, Source: v.Source, Field: v.Field, RecordID: v.RecordID, Target: v.Target, CheckedSource: v.CheckedSource, CheckedTarget: v.CheckedTarget}
 	})
 	out.Findings = mapItems(report.Findings, func(v automation.CheckFinding) checkFindingResponse {
 		return checkFindingResponse{v.SourceID, v.Kind, v.Before, v.After, v.Reason, v.Replacement}

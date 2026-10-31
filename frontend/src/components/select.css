@@ -18,9 +18,9 @@
   text-align: left;
   cursor: pointer;
 }
-.select-sm { height: var(--input-sm); font-size: var(--text-xs); padding-inline: var(--space-2); }
+.select-sm { height: var(--input-sm); font-size: var(--text-list-meta); padding-inline: var(--space-2); }
 .select-trigger:hover:not(:disabled), .select-trigger[data-state="open"] { background: var(--surface-hover); }
-.select-trigger:focus-visible { outline: 2px solid var(--input-line); outline-offset: 2px; border-color: var(--secondary-text-color); box-shadow: none; }
+.select-trigger:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; border-color: var(--secondary-text-color); box-shadow: none; }
 .select-trigger[data-placeholder] { color: var(--subtle); }
 .select-trigger:disabled { color: var(--secondary-text-color); cursor: not-allowed; opacity: .65; }
 .select-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -55,11 +55,12 @@
   outline: none;
 }
 .select-option[data-state="checked"] { color: var(--primary-text-color); background: var(--surface-hover); }
-.select-option[data-highlighted] { color: var(--primary-text-color); background: var(--surface-hover); box-shadow: inset 0 0 0 1px var(--input-line); }
+.select-option[data-highlighted] { color: var(--primary-text-color); background: var(--surface-hover); box-shadow: inset 0 0 0 2px var(--accent-ink); }
 .select-option[data-disabled] { color: var(--subtle); opacity: .65; cursor: not-allowed; }
 .select-indicator { position: absolute; right: var(--space-3); display: flex; }
 .select-scroll { display: flex; flex-shrink: 0; align-items: center; justify-content: center; height: var(--control-xs); color: var(--secondary-text-color); background: var(--surface-raised); }
-@media (max-width: 760px) {
+@media (max-width: 760px), (pointer: coarse) {
   .select-trigger { height: var(--control-touch); min-height: var(--control-touch); font-size: var(--text-form); }
   .select-option { min-height: var(--control-touch); }
+  .select-scroll { height: var(--control-touch); }
 }

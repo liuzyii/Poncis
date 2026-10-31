@@ -33,8 +33,9 @@ func TestAPITextChecks(t *testing.T) {
 	path := "/api/pages/" + pageID + "/check-text"
 	type line struct {
 		SourceID      string  `json:"source_id"`
+		Field         string  `json:"field"`
 		Source        string  `json:"source"`
-		TranslationID string  `json:"translation_id"`
+		RecordID      string  `json:"record_id"`
 		Target        string  `json:"target"`
 		CheckedSource *string `json:"checked_source"`
 		CheckedTarget *string `json:"checked_target"`
@@ -65,16 +66,21 @@ func TestAPITextChecks(t *testing.T) {
 	})
 
 	t.Run("real checking accepts empty originals and captures unsaved drafts without saving", func(t *testing.T) {
-		savedID := addSource()
-		saveEditing(t, client, w.projectID, pageEdit{PageID: pageID, Entries: []entryEdit{{SourceID: savedID, Translation: &textEdit{Content: savedTranslation}}}})
+		savedID, proofID := addSource(), addSource()
+		const savedProof, draftProof = "艾露玛。", "艾露玛，过来一下。"
+		saveEditing(t, client, w.projectID, pageEdit{PageID: pageID, Entries: []entryEdit{
+			{SourceID: savedID, Translation: &textEdit{Content: savedTranslation}},
+			{SourceID: proofID, Translation: &textEdit{Content: savedTranslation}, Proof: &textEdit{Content: savedProof}},
+		}})
 		before := readEditingPage(t, client, pageID)
 		drafts := []map[string]any{
 			{"source_id": savedID, "source": savedOriginal, "target": draftTranslation},
 			{"source_id": missingID, "target": savedTranslation},
+			{"source_id": proofID, "target": "不应检查的旧译文草稿", "proof": draftProof},
 		}
 		var result report
 		client.JSON(t, http.MethodPost, path, map[string]any{"page_id": pageID, "drafts": drafts}, http.StatusOK, &result)
-		if result.PageID != pageID || len(result.Lines) != 2 || result.Skipped.Missing != 0 || result.Skipped.Blank != 1 {
+		if result.PageID != pageID || len(result.Lines) != 3 || result.Skipped.Missing != 0 || result.Skipped.Blank != 1 {
 			t.Fatal("real check omitted an untranslated original's user draft or checked a blank translation", result)
 		}
 		checked := make(map[string]line, len(result.Lines))
@@ -82,18 +88,25 @@ func TestAPITextChecks(t *testing.T) {
 			checked[value.SourceID] = value
 		}
 		saved, exists := checked[savedID]
-		var savedRecord *savedText
+		var savedRecord, proofRecord *savedText
 		for _, value := range before {
 			if value.ID == savedID {
 				savedRecord = value.Translation
 			}
+			if value.ID == proofID {
+				proofRecord = value.Proof
+			}
 		}
-		if !exists || savedRecord == nil || saved.TranslationID != savedRecord.ID || saved.Source != savedOriginal || saved.Target != savedTranslation || saved.CheckedSource == nil || *saved.CheckedSource != savedOriginal || saved.CheckedTarget == nil || *saved.CheckedTarget != draftTranslation {
+		if !exists || savedRecord == nil || saved.Field != "translation" || saved.RecordID != savedRecord.ID || saved.Source != savedOriginal || saved.Target != savedTranslation || saved.CheckedSource == nil || *saved.CheckedSource != savedOriginal || saved.CheckedTarget == nil || *saved.CheckedTarget != draftTranslation {
 			t.Fatal("check did not preserve saved source/translation baseline and inspected overrides", saved)
 		}
 		missing, exists := checked[missingID]
-		if !exists || missing.TranslationID != "0" || missing.Target != "" || missing.CheckedSource != nil || missing.CheckedTarget == nil || *missing.CheckedTarget != savedTranslation {
+		if !exists || missing.Field != "translation" || missing.RecordID != "0" || missing.Target != "" || missing.CheckedSource != nil || missing.CheckedTarget == nil || *missing.CheckedTarget != savedTranslation {
 			t.Fatal("draft-only translation was confused with a saved translation", missing)
+		}
+		proof, exists := checked[proofID]
+		if !exists || proofRecord == nil || proof.Field != "proof" || proof.RecordID != proofRecord.ID || proof.Target != savedProof || proof.CheckedTarget == nil || *proof.CheckedTarget != draftProof {
+			t.Fatal("check did not select the current proof and its draft", proof)
 		}
 		for _, finding := range result.Findings {
 			value, known := checked[finding.SourceID]

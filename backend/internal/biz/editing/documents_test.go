@@ -319,42 +319,6 @@ func (w *pageCommandWriter) ReplacePageAsset(_ context.Context, state PageState,
 	w.page.Page = next
 	return next, nil
 }
-func (w *pageCommandWriter) PageSources(context.Context, int64) ([]Source, error) {
-	values := []Source{}
-	for _, source := range w.sources {
-		values = append(values, source)
-	}
-	return values, nil
-}
-func (w *pageCommandWriter) LoadSource(_ context.Context, id int64) (SourcePage, error) {
-	return SourcePage{Source: w.sources[id], Kind: w.page.Page.Kind, ProjectArchived: w.page.ProjectArchived}, nil
-}
-func (w *pageCommandWriter) StoreSource(_ context.Context, change Source) (Source, error) {
-	w.repository.sourceWrites++
-	if change.ID == w.repository.failSourceID {
-		return Source{}, errors.New("source history write failed")
-	}
-	stored := change
-	w.sources[stored.ID] = stored
-	return stored, nil
-}
-func (w *pageCommandWriter) DeleteSource(_ context.Context, value Source) error {
-	w.repository.sourceWrites++
-	if value.ID == w.repository.failSourceID {
-		return errors.New("source history write failed")
-	}
-	delete(w.sources, value.ID)
-
-	return nil
-}
-func (w *pageCommandWriter) SetSourceOrder(_ context.Context, _ int64, ids []int64) error {
-	for i, id := range ids {
-		value := w.sources[id]
-		value.Order = int64(i + 1)
-		w.sources[id] = value
-	}
-	return nil
-}
 func (w *pageCommandWriter) Notify(_ context.Context, projectID, objectID int64, kind string) error {
 	w.events = append(w.events, biz.Event{ProjectID: projectID, ObjectID: objectID, Kind: kind})
 	return w.repository.notifyErr
@@ -419,74 +383,5 @@ func TestReplaceAssetKeepsPageAndEntriesOrRollsBack(t *testing.T) {
 				t.Fatal("asset replacement altered page identity or entries", value, r.page, r.sources)
 			}
 		})
-	}
-}
-
-func TestClearSourcesValidatesEveryCapturedRowBeforeDeleting(t *testing.T) {
-	for _, row := range []struct {
-		name   string
-		change func(*pageCommandRepository, *ClearSourcesCommand)
-		code   biz.Code
-	}{
-		{"missing row", func(_ *pageCommandRepository, in *ClearSourcesCommand) { in.Sources = in.Sources[:1] }, biz.CodeConflict},
-		{"foreign row", func(_ *pageCommandRepository, in *ClearSourcesCommand) { in.Sources[1].ID = 99 }, biz.CodeConflict},
-		{"duplicate row", func(_ *pageCommandRepository, in *ClearSourcesCommand) { in.Sources[1] = in.Sources[0] }, biz.CodeInvalid},
-		{"missing page", func(_ *pageCommandRepository, in *ClearSourcesCommand) { in.PageID = 0 }, biz.CodeInvalid},
-		{"archived project", func(r *pageCommandRepository, _ *ClearSourcesCommand) { r.page.ProjectArchived = true }, biz.CodeConflict},
-		{"folder page", func(r *pageCommandRepository, _ *ClearSourcesCommand) { r.page.Page.Kind = "folder" }, biz.CodeInvalid},
-	} {
-		t.Run(row.name, func(t *testing.T) {
-			r := newPageCommandRepository()
-			in := ClearSourcesCommand{PageID: 11, Sources: []SourceExpectation{{ID: 31}, {ID: 32}}}
-			row.change(r, &in)
-			s, _ := NewService(r)
-			_, err := s.ClearSources(context.Background(), biz.Actor{ID: 88}, in)
-			var failure *biz.Error
-			if !errors.As(err, &failure) || failure.Code != row.code || r.commits != 0 || r.sourceWrites != 0 {
-				t.Fatal("invalid clear deleted before validating the entire snapshot", err, r.commits, r.sourceWrites)
-			}
-		})
-	}
-}
-
-func TestClearSourcesDeletesAtomically(t *testing.T) {
-	for _, failure := range []string{"success", "delete", "notification"} {
-		t.Run(failure, func(t *testing.T) {
-			r := newPageCommandRepository()
-			if failure == "delete" {
-				r.failSourceID = 31
-			} else if failure == "notification" {
-				r.notifyErr = errors.New("notification failed")
-			}
-			original, sources := r.page, r.sources
-			s, _ := NewService(r)
-			value, err := s.ClearSources(context.Background(), biz.Actor{ID: 88}, ClearSourcesCommand{PageID: 11, Sources: []SourceExpectation{{ID: 31}, {ID: 32}}})
-			if failure != "success" {
-				if err == nil || r.sourceWrites != 2 || r.commits != 0 || len(r.events) != 0 || !reflect.DeepEqual(r.page, original) || !reflect.DeepEqual(r.sources, sources) {
-					t.Fatal("failed clear partly committed the page or its notification", value, err)
-				}
-				return
-			}
-			if err != nil || r.commits != 1 || r.actorID != 88 || !reflect.DeepEqual(value.RemovedIDs, []int64{32, 31}) || !reflect.DeepEqual(r.page, original) || len(r.sources) != 0 {
-				t.Fatal("clear did not delete every live row in one transaction", value, r.page, r.sources, err)
-			}
-			if !reflect.DeepEqual(r.events, []biz.Event{{ProjectID: 2, ObjectID: 11, Kind: "page"}}) {
-				t.Fatal("clear did not publish one page invalidation", r.events)
-			}
-			if _, err := s.ClearSources(context.Background(), biz.Actor{ID: 88}, ClearSourcesCommand{PageID: 11}); err != nil || len(r.events) != 0 {
-				t.Fatal("clearing an empty page published a redundant notification", err, r.events)
-			}
-		})
-	}
-}
-
-func TestClearSourcesWithoutPageIdentityIsRejected(t *testing.T) {
-	r := newPageCommandRepository()
-	original, sources := r.page, r.sources
-	s, _ := NewService(r)
-	_, err := s.ClearSources(context.Background(), biz.Actor{ID: 88}, ClearSourcesCommand{Sources: []SourceExpectation{{ID: 31}}})
-	var failure *biz.Error
-	if !errors.As(err, &failure) || failure.Code != biz.CodeInvalid || r.commits != 0 || !reflect.DeepEqual(r.page, original) || !reflect.DeepEqual(r.sources, sources) {
-		t.Fatal("clear without a page entered the transaction", err)
 	}
 }

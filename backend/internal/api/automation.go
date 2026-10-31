@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"strconv"
 	"time"
@@ -28,6 +27,7 @@ type pageTaskResponse struct {
 	InitiatedBy     int64                   `json:"initiated_by,string"`
 	Result          *automation.ModelResult `json:"result"`
 	CapturedSources []sourceResponse        `json:"captured_sources"`
+	CapturedAssetID *int64                  `json:"captured_asset_id,omitempty,string"`
 }
 
 type capturedTranslationResponse struct {
@@ -74,17 +74,20 @@ func (a *API) registerAutomation(g *gin.RouterGroup) {
 	g.POST("/projects/:id/extracted-terms/apply", a.respond(200, a.authorizeAutomationEntry(iam.ResourceProject, iam.ManageProject, ""), a.applyProjectTerms))
 }
 
-// analysisDTO exposes the review result and the execution-time source baseline without private model
-// input. The page identity comes from the durable task; captured lines come from the in-memory
-// snapshot, so a delivered result always carries the exact baseline it was produced against.
+// analysisDTO exposes initialization drafts and the captured image identity.
+// Recognition starts from an empty page, so its source baseline is always empty.
 func analysisDTO(value automation.AnalysisTask) pageTaskResponse {
-	return pageTaskResponse{
+	out := pageTaskResponse{
 		taskResponseMeta: publicTaskMeta(value.Metadata()),
 		PageID:           value.PageID,
 		InitiatedBy:      value.InitiatedBy,
 		Result:           value.Result,
-		CapturedSources:  mapItems(value.Snapshot.Sources, sourceDTO),
+		CapturedSources:  []sourceResponse{},
 	}
+	if value.Snapshot.AssetID > 0 {
+		out.CapturedAssetID = new(value.Snapshot.AssetID)
+	}
+	return out
 }
 
 // prefillDTO exposes review baselines without the private model input or request metadata.
@@ -180,18 +183,11 @@ func authorizeTask[T tasks.Task](a *API, read func(context.Context, int64) (T, e
 
 // startAnalysis admits one page recognition call for the resolved file.
 func (a *API) startAnalysis(c *gin.Context) (any, error) {
-	in, err := decode[automation.AnalyzeArguments](c)
-	if err != nil {
+	if _, err := decode[struct{}](c); err != nil {
 		return nil, err
-	}
-	if err = requireID(in.PageID); err != nil {
-		return nil, err
-	}
-	if in.PageID != requestID(c.Param("id")) {
-		return nil, invalid("page_id does not match the requested page")
 	}
 	entry := c.MustGet("automationEntry").(automationEntry)
-	created, err := a.Automation.Analyze(c.Request.Context(), entry.Admission, in.PageID, in)
+	created, err := a.Automation.Analyze(c.Request.Context(), entry.Admission, requestID(c.Param("id")))
 	if err != nil {
 		return nil, err
 	}
@@ -203,12 +199,11 @@ func (a *API) startAnalysis(c *gin.Context) (any, error) {
 }
 
 func (a *API) startProjectAnalysis(c *gin.Context) (any, error) {
-	in, err := decode[automation.AnalyzeProjectArguments](c)
-	if err != nil {
+	if _, err := decode[struct{}](c); err != nil {
 		return nil, err
 	}
 	entry := c.MustGet("automationEntry").(automationEntry)
-	ids, err := a.Automation.AnalyzeProject(c.Request.Context(), entry.Admission, entry.ProjectID, in)
+	ids, err := a.Automation.AnalyzeProject(c.Request.Context(), entry.Admission, entry.ProjectID)
 	if err != nil {
 		return nil, err
 	}
@@ -378,7 +373,10 @@ func waitTask[T tasks.Task](ctx context.Context, read func(context.Context) (T, 
 			return latest, ctx.Err()
 		}
 		if err != nil {
-			if seen && wait.Err() == context.DeadlineExceeded && errors.Is(err, context.DeadlineExceeded) {
+			// Database drivers may surface an expired read as a socket timeout
+			// rather than wrapping context.DeadlineExceeded. Once our wait budget
+			// expires, preserve the accepted receipt so the client can keep polling.
+			if seen && wait.Err() == context.DeadlineExceeded {
 				return latest, nil
 			}
 			return value, err

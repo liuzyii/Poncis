@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { useCollaboration } from "./queries";
 import { sourceDraftKey, useWorkspace } from "./store";
 import { receiveAutomationResult } from "./automation-drafts";
-import type { AnalysisTask, PageDetail, Source } from "./types";
+import type { AnalysisTask, PageDetail } from "./types";
 
 class Socket {
   static instances: Socket[] = [];
@@ -62,18 +62,17 @@ it("coalesces a batch of collaboration events without cancelling active reads or
   expect(predicate({ queryKey: ["asset-ratio", "image"] } as never)).toBe(false);
   expect(predicate({ queryKey: ["progress", "chapter"] } as never)).toBe(true);
 });
-it("defers an early websocket result so the initiating HTTP command keeps its overwrite choice", async () => {
+it("defers an early websocket result so the initiating HTTP command receives initialization once", async () => {
   const { client, socket } = setup();
   vi.useRealTimers();
   useWorkspace.setState({ draftHydrationReady: true });
-  const source: Source = { id: "source", page_id: "page", raw: "已有原文", x: 0.2, y: 0.3, position_type: "inside", order: 1 };
   const detail: PageDetail = {
     page: { id: "page", project_id: "chapter", name: "page.jpg", display_name: "本页", kind: "image", order_key: 1, asset_id: "asset" },
-    sources: [source],
+    sources: [],
   };
   const task: AnalysisTask = {
     id: "task", queued_at: "2026-10-19T00:00:00Z", project_id: "chapter", page_id: "page", status: "succeeded",
-    captured_sources: [source], result: { items: [{ item_key: "source", source_id: "source", order: 1, content: "重新提取的原文", x:0.2,y:0.3,position_type:"inside", translation: "" }] },
+    captured_asset_id: "asset", captured_sources: [], result: { items: [{ item_key: "source", order: 1, content: "提取的原文", x:0.2,y:0.3,position_type:"inside", translation: "" }] },
   };
   const sent = { actorId: "account", teamId: "team-one", identity: useWorkspace.getState().identityVersion, projectId: "chapter", pageId: "page" };
   const context = { userId: sent.actorId, teamId: sent.teamId, identityVersion: sent.identity, projectId: sent.projectId };
@@ -84,7 +83,7 @@ it("defers an early websocket result so the initiating HTTP command keeps its ov
     mutationKey: ["page-automation", "analysis"],
     mutationFn: async (_input: typeof sent) => {
       await new Promise<void>(resolve => { finish = resolve; });
-      return receiveAutomationResult(client, "analysis", task, context, { overwrite: true, drafts: {} });
+      return receiveAutomationResult(client, "analysis", task, context);
     },
   });
   const work = mutation.execute(sent);
@@ -95,7 +94,8 @@ it("defers an early websocket result so the initiating HTTP command keeps its ov
   expect(useWorkspace.getState().receivedResults).toEqual({});
   expect(useWorkspace.getState().drafts).toEqual({});
   await act(async () => { finish(); expect(await work).toBe(1); });
-  expect(useWorkspace.getState().drafts[sourceDraftKey(source.id, sent.actorId)]).toEqual({ content: "重新提取的原文" });
+  expect(useWorkspace.getState().drafts[sourceDraftKey(`new:task:${task.queued_at}:source`, sent.actorId)])
+    .toMatchObject({ content: "提取的原文", newSource: { page_id: "page", order: 1 } });
   expect(useWorkspace.getState().receivedResults["account:team-one:analysis:task:2026-10-19T00:00:00Z"]).toEqual({ received: true });
 });
 

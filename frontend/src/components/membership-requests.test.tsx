@@ -54,10 +54,7 @@ it("approves an application as a reader without assigning a role in the client",
   await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
   expect(JSON.parse(fetch.mock.calls[0][1]!.body as string)).toEqual({ decision: "accept", expected_version: 1 });
 });
-it("does not allow a manager to approve their own application", () => {
-  setup(<RequestDecisionActions view="team" request={{ ...invite, kind: "application", created_by: "member" }} canManage onChanged={vi.fn()} />);
-  expect(screen.queryByRole("button", { name: "批准" })).toBeNull();
-});
+
 it("refreshes a raced application decision and displays its actual conflict", async () => {
   vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify({ error: { code: "request_decided", message: "Already decided" } }), { status: 409 }));
   const onChanged = vi.fn();

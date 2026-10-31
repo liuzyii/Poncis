@@ -9,13 +9,13 @@ import {
   createContext,
   cloneElement,
   useContext,
-  useId,
   useState,
   type ButtonHTMLAttributes,
   type ReactNode,
   type ReactElement,
 } from "react";
 import { errorMessage } from "../lib/api";
+import { HoverTooltip } from "./hover-tooltip";
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: "primary" | "outline" | "ghost" | "danger";
@@ -36,6 +36,7 @@ export function Button({
       {...props}
       className={`button button-${variant} ${size === "default" ? "" : `button-${size}`} ${className}`}
       disabled={busy || props.disabled}
+      aria-busy={busy || props["aria-busy"]}
     >
       {busy && <LoaderCircle size={16} className="spin" />}
       {children}
@@ -45,14 +46,9 @@ export function Button({
 export function Tooltip({ text, children, className = "" }: {
   text: string; children: ReactElement<{ "aria-describedby"?: string }>; className?: string;
 }) {
-  const id = useId(), [dismissed, setDismissed] = useState(false);
-  const description = [children.props["aria-describedby"], id].filter(Boolean).join(" ");
-  return <span className={`tooltip-wrap ${className}`} data-dismissed={dismissed || undefined}
-    onMouseEnter={() => setDismissed(false)} onFocus={() => setDismissed(false)}
-    onKeyDown={event => { if (event.key === "Escape") setDismissed(true); }}>
-    {cloneElement(children, { "aria-describedby": description })}
-    <span id={id} className="tooltip-text" role="tooltip">{text}</span>
-  </span>;
+  return <HoverTooltip content={text} className={`tooltip-wrap ${className}`} tooltipClassName="control-tooltip">
+    {id => cloneElement(children, { "aria-describedby": [children.props["aria-describedby"], id].filter(Boolean).join(" ") })}
+  </HoverTooltip>;
 }
 export function IconButton({ tooltip, active = false, size = "icon", className = "", busy, children, ...props }:
   Omit<ButtonProps, "variant" | "size" | "title"> & { tooltip: string; active?: boolean; size?: "icon-sm" | "icon" | "icon-lg" }) {
@@ -72,6 +68,7 @@ export function Dialog({
   children,
   trigger,
   wide = false,
+  showCloseButton = true,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -80,6 +77,7 @@ export function Dialog({
   children: ReactNode;
   trigger?: ReactNode;
   wide?: boolean;
+  showCloseButton?: boolean;
 }) {
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
@@ -100,11 +98,11 @@ export function Dialog({
                 {description || title}
               </DialogPrimitive.Description>
             </div>
-            <DialogPrimitive.Close asChild>
+            {showCloseButton && <DialogPrimitive.Close asChild>
               <Button variant="ghost" size="icon" aria-label="关闭弹窗">
                 <X size={20} />
               </Button>
-            </DialogPrimitive.Close>
+            </DialogPrimitive.Close>}
           </div>
           {children}
         </DialogPrimitive.Content>
@@ -157,10 +155,10 @@ export function ErrorNotice({
     </div>
   ) : null;
 }
-export function Loading({ label = "正在整理工作台…" }: { label?: string }) {
+export function Loading({ label = "正在加载…" }: { label?: string }) {
   return (
-    <div className="loading">
-      <LoaderCircle size={22} className="spin" />
+    <div className="loading" role="status">
+      <LoaderCircle size={22} className="spin" aria-hidden="true" />
       <span>{label}</span>
     </div>
   );
@@ -180,7 +178,7 @@ export function Empty({
         <BookOpen size={30} strokeWidth={1.2} />
       </div>
       <h3>{title}</h3>
-      <p>{description}</p>
+      {description && <p>{description}</p>}
       {children}
     </div>
   );
@@ -219,14 +217,14 @@ export function SectionTitle({
   description,
 }: {
   title: string;
-  description?: string;
+  description?: ReactNode;
 }) {
   return (
     <header className="section-title">
       <div>
         <h1>{title}</h1>
       </div>
-      {description && <p className="section-description">{description}</p>}
+      {description && <div className="section-description">{description}</div>}
     </header>
   );
 }

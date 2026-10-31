@@ -1,4 +1,4 @@
-.site-admin-toolbar { margin-top: var(--space-6); margin-bottom: var(--space-4); }
+.site-admin-toolbar { margin: 0 0 var(--gap-toolbar-content); }
 .site-admin-tools { display: flex; align-items: center; gap: var(--space-4); }
 .site-admin-tools > span { font-size: var(--text-list-meta); }
 .site-admin-toolbar > .search-field { margin-left: auto; }
@@ -26,7 +26,7 @@
 .site-admin-empty { padding-block: var(--space-6); color: var(--secondary-text-color); font-size: var(--text-sm); }
 .site-account-confirm-person { display: flex; align-items: center; gap: var(--space-3); margin-block: var(--space-4); }
 .site-account-confirm-person > div { min-width: 0; display: grid; gap: var(--space-1); }
-.site-account-confirm-person strong { font-family: var(--font-reading); font-size: var(--text-list-body); font-weight: var(--weight-title); }
+.site-account-confirm-person strong { font-family: var(--font-reading); font-size: var(--text-list-body); font-weight: var(--weight-title); overflow-wrap: anywhere; }
 .site-account-confirm-person > div > span { font-size: var(--text-list-meta); color: var(--secondary-text-color); overflow-wrap: anywhere; }
 .site-account-confirm-impact { font-family: var(--font-ui); font-size: var(--text-list-body); line-height: var(--leading-body); }
 @media (max-width: 1190px) {

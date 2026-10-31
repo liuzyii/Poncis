@@ -10,17 +10,17 @@ export function TaskScopeLink({
   kind,
   label = "任务",
   compact = false,
-}: TaskScope & { kind?: TaskKind; label?: string; compact?: boolean }) {
+  variant = "ghost",
+}: TaskScope & { kind?: TaskKind; label?: string; compact?: boolean; variant?: "ghost" | "outline" }) {
   return (
     <Link
       to="/tasks"
       search={{ projectSetId, projectId, pageId, kind }}
       className={
-        compact ? "task-scope-link" : "button button-outline button-md"
+        `button button-${variant} ${compact ? "button-sm task-scope-link" : "button-md"}`
       }
     >
-      <ListChecks size={compact ? 15 : 16} aria-hidden="true" />
-      {label}
+      <ListChecks size={16} aria-hidden="true" />{label}
     </Link>
   );
 }

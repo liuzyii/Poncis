@@ -37,6 +37,7 @@ type pageSource struct {
 type entryEdit struct {
 	SourceID    string         `json:"source_id,omitempty"`
 	ClientKey   string         `json:"client_key,omitempty"`
+	Delete      bool           `json:"delete,omitempty"`
 	Source      map[string]any `json:"source,omitempty"`
 	Translation *textEdit      `json:"translation,omitempty"`
 	Proof       *textEdit      `json:"proof,omitempty"`
@@ -199,7 +200,7 @@ func TestAPIEditing(t *testing.T) {
 		t.Fatalf("inserted/reordered page: got %v want %v", got, want)
 	}
 	assertCurrent("译文一", "校对一")
-	client.Must(t, http.MethodDelete, "/api/sources/"+ids["second"], nil, http.StatusNoContent)
+	saveEditing(t, client, projectID, pageEdit{pageID, []entryEdit{{SourceID: ids["second"], Delete: true}}})
 	if got := readEditingPage(t, client, pageID); len(got) != 3 || got[2].ID != ids["separator"] {
 		t.Fatalf("delete did not preserve remaining identities: %+v", got)
 	}
@@ -264,19 +265,15 @@ func TestAPIEditing(t *testing.T) {
 	comment = client.Map(t, http.MethodPost, "/api/sources/"+ids["first"]+"/comments", map[string]any{"content": "随条目一起清理"}, http.StatusCreated)
 	commentID, version = comment["id"].(string), comment["version"]
 
-	// A stale clear preview cannot remove newly inserted entries. A fresh clear
-	// removes the complete set and its dependent saved texts/comments.
-	client.Must(t, http.MethodPost, "/api/pages/"+pageID+"/clear-sources", map[string]any{"sources": []any{map[string]any{"id": ids["first"]}}}, http.StatusConflict)
-	if got := readEditingPage(t, client, pageID); len(got) != 3 {
-		t.Fatalf("stale clear removed sources: %+v", got)
-	}
-	expected := []map[string]string{}
+	// Saving the page's deletion drafts removes its entries and their dependent
+	// saved texts/comments through the same atomic editing request.
+	deletions := []entryEdit{}
 	for _, source := range readEditingPage(t, client, pageID) {
-		expected = append(expected, map[string]string{"id": source.ID})
+		deletions = append(deletions, entryEdit{SourceID: source.ID, Delete: true})
 	}
-	removed := client.Map(t, http.MethodPost, "/api/pages/"+pageID+"/clear-sources", map[string]any{"sources": expected}, http.StatusOK)
-	if got := readEditingPage(t, client, pageID); len(got) != 0 || len(removed["removed_ids"].([]any)) != 3 {
-		t.Fatalf("clear receipt/page disagree: %v %+v", removed, got)
+	saveEditing(t, client, projectID, pageEdit{pageID, deletions})
+	if got := readEditingPage(t, client, pageID); len(got) != 0 {
+		t.Fatalf("page save did not remove all deleted entries: %+v", got)
 	}
 	client.Must(t, http.MethodGet, "/api/sources/"+ids["first"]+"/translations", nil, http.StatusNotFound)
 	client.Must(t, http.MethodGet, "/api/sources/"+ids["first"]+"/comments", nil, http.StatusNotFound)

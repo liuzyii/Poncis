@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BookOpen, ChevronRight, FolderOpen, Plus } from "lucide-react";
 import { BackLink } from "../components/back";
+import { LanguagePair } from "../components/language-pair";
 import { SearchField } from "../components/search-field";
 import { api, ApiError, listAll } from "../lib/api";
 import { useMyTeam, useProjectSet, useProjectSets, useProjects } from "../lib/queries";
@@ -10,7 +11,7 @@ import type { Project, ProjectSet, Term } from "../lib/types";
 import { Button, Dialog, Empty, ErrorNotice, Field, Loading, SectionTitle, useNotice } from "../components/ui";
 import { CreateTeamDialog } from "../components/create-team";
 import { CharacterInput, CharacterTextarea } from "../components/character-input";
-import { language, languageOptions } from "../lib/language";
+import { languageOptions } from "../lib/language";
 import { Select } from "../components/select";
 import { ProjectsPage } from "./projects";
 import { useDirectoryView } from "../lib/directory-view";
@@ -28,8 +29,8 @@ export function ProjectSetsPage(){
  return <div className="page projects-page">
   <SectionTitle title="项目集" description={sets.data ? `${sets.data.length} 个项目集` : undefined}/>
   <div className="list-toolbar project-list-toolbar">
-   <div className="project-actions" role="group" aria-label="创建作品">{!team.data&&<Button variant="outline" size="md" onClick={()=>setTeamOpen(true)}>建立团队</Button>}<Button size="md" disabled={!team.data} onClick={()=>setCreate(true)}><Plus size={16}/>新建项目集</Button></div>
-   <SearchField label="搜索项目集" placeholder="搜索作品…" value={search} onValueChange={setSearch}/>
+   <div className="project-actions" role="group" aria-label="项目集操作">{!team.data&&<Button variant="outline" size="md" onClick={()=>setTeamOpen(true)}>建立团队</Button>}<Button size="md" disabled={!team.data} onClick={()=>setCreate(true)}><Plus size={16}/>新建项目集</Button></div>
+   <SearchField label="搜索项目集" value={search} onValueChange={setSearch}/>
   </div>
   <ErrorNotice error={sets.error||projects.error||team.error}/>
   {sets.isPending||projects.isPending?<Loading/>:!visible.length?<Empty title={search?"没有找到项目集":"暂无项目集"}/>:<div className="project-tree" aria-label="项目集与各话">
@@ -40,19 +41,16 @@ export function ProjectSetsPage(){
     const putAside=all.length-chapters.length;
     const open=!!needle||expanded===s.id;
     const matches=(needle?all:chapters).filter(p=>s.name.toLowerCase().includes(needle)||p.name.toLowerCase().includes(needle));
-    const shown=needle?matches:matches.slice(0,6);
     return <section key={s.id} className="project-tree-group">
      <div className="project-tree-heading">
       <button className="tree-toggle" aria-label={`${open?"收起":"展开"}${s.name}`} aria-expanded={open} aria-controls={`chapters-${s.id}`} onClick={()=>setDirectory({expanded:open?null:s.id})}><ChevronRight size={15} className={open?"expanded":""}/></button>
-      <FolderOpen size={19} className="tree-folder"/>
-      <Link to="/project-sets/$projectSetId" params={{projectSetId:s.id}} className="tree-name">{s.name}</Link>
-      <span className="tree-languages">{language(s.source_language)} → {language(s.target_language)}</span>
+      <Link to="/project-sets/$projectSetId" params={{projectSetId:s.id}} className="tree-name"><FolderOpen size={19} className="tree-folder" aria-hidden="true"/><span>{s.name}</span></Link>
+      <LanguagePair className="tree-languages" source={s.source_language} target={s.target_language}/>
       <span className="tree-count">{chapters.length} 话</span>
       {putAside>0&&<span className="tree-count">另有 {putAside} 话已归档</span>}
      </div>
      {open&&<div id={`chapters-${s.id}`} className="project-tree-chapters">
-      {shown.length?shown.map(p=><Link key={p.id} to="/projects/$projectId" params={{projectId:p.id}} className="project-tree-chapter"><BookOpen size={15}/><span>{p.name}</span>{p.status!=="active"&&<small>{p.status==="archived"?"已归档":"已完成"}</small>}<ChevronRight size={14}/></Link>):<p className="tree-empty">{needle?"没有匹配的项目":putAside?"项目均已归档":"暂无项目"}</p>}
-      {!needle&&(matches.length>shown.length||putAside>0)&&<Link to="/project-sets/$projectSetId" params={{projectSetId:s.id}} className="tree-view-all">查看全部 {all.length} 话<ChevronRight size={14}/></Link>}
+      {matches.length?matches.map(p=><Link key={p.id} to="/projects/$projectId" params={{projectId:p.id}} className="project-tree-chapter"><BookOpen size={15} aria-hidden="true"/><span>{p.name}</span>{p.status!=="active"&&<small>{p.status==="archived"?"已归档":"已完成"}</small>}</Link>):<p className="tree-empty">{needle?"没有匹配的项目":putAside?"项目均已归档":"暂无项目"}</p>}
      </div>}
     </section>;
    })}
@@ -85,10 +83,10 @@ function SetForm({open,onClose,teamId}:{open:boolean;onClose:()=>void;teamId:str
  return <Dialog open={open} onOpenChange={o=>{if(!o&&!save.isPending)close();}} title="新建项目集">
   <form onSubmit={e=>{e.preventDefault();if(name.trim()&&!save.isPending&&e.currentTarget.reportValidity()){
    save.mutate({...context,resourceTeamId:teamId,form:{...form},identity:useWorkspace.getState().identityVersion,acceptReceipt:accept,endSave:beginSave()});
-  }}}><Field label="项目集名称"><CharacterInput required autoFocus maxCharacters={200} characterLabel="项目集名称" placeholder="作品名称" value={name} disabled={save.isPending} onChange={e=>setForm({...form,name:e.target.value})}/></Field>
+  }}}><Field label="项目集名称"><CharacterInput required autoFocus maxCharacters={200} characterLabel="项目集名称" value={name} disabled={save.isPending} onChange={e=>setForm({...form,name:e.target.value})}/></Field>
   <div className="form-row"><Field label="原文语言"><Select value={source} disabled={save.isPending} onValueChange={value=>setForm({...form,source:value})} options={languageOptions}/></Field>
   <Field label="目标语言"><Select value={target} disabled={save.isPending} onValueChange={value=>setForm({...form,target:value})} options={languageOptions}/></Field></div>
-  <Field label="说明"><CharacterTextarea rows={3} placeholder="选填" value={description} disabled={save.isPending} maxCharacters={10000} characterLabel="说明" onChange={e=>setForm({...form,description:e.target.value})}/></Field><ErrorNotice error={save.error}/><div className="dialog-footer"><Button variant="primary" type="submit" size="md" busy={save.isPending} disabled={!name.trim()}>创建项目集</Button></div></form>
+  <Field label="说明（选填）"><CharacterTextarea rows={3} value={description} disabled={save.isPending} maxCharacters={10000} characterLabel="说明" onChange={e=>setForm({...form,description:e.target.value})}/></Field><ErrorNotice error={save.error}/><div className="dialog-footer"><Button type="button" variant="ghost" size="md" disabled={save.isPending} onClick={close}>取消</Button><Button variant="primary" type="submit" size="md" busy={save.isPending} disabled={!name.trim()}>创建项目集</Button></div></form>
  </Dialog>;
 }
 
@@ -122,7 +120,7 @@ export function ProjectSetInfoPage() {
       <aside className="project-info-aside" aria-label="作品内容">
         <h2 className="project-info-heading">作品内容</h2>
         <dl className="project-info-facts"><div><dt>项目</dt><dd>{count ?? "—"} 话</dd></div></dl>
-        <Link to="/project-sets/$projectSetId/terms" params={{ projectSetId }} className="button button-outline"><BookOpen size={15} />共享术语表</Link>
+        <Link to="/project-sets/$projectSetId/terms" params={{ projectSetId }} className="button button-ghost button-md"><BookOpen size={15} aria-hidden="true"/>共享术语表</Link>
       </aside>
     </div>
   </div>;
@@ -176,10 +174,10 @@ export function ProjectSetSettingsForm({ projectSet, editable, languageEditable 
       {editable&&languageEditable?<div className="form-row">
         <Field label="原文语言"><Select value={draft.source_language} disabled={pending} onValueChange={value => setDraft({ ...draft, source_language: value })} options={languageOptions}/></Field>
         <Field label="目标语言"><Select value={draft.target_language} disabled={pending} onValueChange={value => setDraft({ ...draft, target_language: value })} options={languageOptions}/></Field>
-      </div>:<p className="project-language-fact">{language(projectSet.source_language)} → {language(projectSet.target_language)}</p>}
+      </div>:<LanguagePair source={projectSet.source_language} target={projectSet.target_language}/>}
     </section>
     {stale && editable && <div className="conflict-notice" role="alert"><span>设置已更新，你的修改仍保留。</span><Button type="button" size="sm" variant="outline" disabled={save.isPending} busy={reload.isPending} onClick={() => reload.mutate(context)}>载入最新设置</Button></div>}
     <ErrorNotice error={reload.error || save.error} />
-    {editable && <div className="project-info-footer">{dirty&&<Button type="button" variant="ghost" disabled={pending} onClick={()=>{reset();setConflict(false);save.reset();}}>撤销修改</Button>}<Button variant="primary" type="submit" busy={save.isPending} disabled={!draft.name.trim() || !dirty || stale || reload.isPending}>保存设置</Button></div>}
+    {editable && <div className="project-info-footer"><Button variant="primary" type="submit" size="md" busy={save.isPending} disabled={!draft.name.trim() || !dirty || stale || reload.isPending}>保存设置</Button>{dirty&&<Button type="button" variant="ghost" size="md" disabled={pending} onClick={()=>{reset();setConflict(false);save.reset();}}>撤销修改</Button>}</div>}
   </form>;
 }

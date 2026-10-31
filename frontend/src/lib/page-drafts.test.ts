@@ -1,13 +1,14 @@
 import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, expect, it, vi } from "vitest";
 import {
-  captureEntrySave,
   capturePageSave,
   pageDraftCount,
   projectPageSources,
   reconcilePageOrderDrafts,
   revertEntryDraft,
-  saveEntrySnapshot,
+  revertPageDrafts,
+  removeSourceDrafts,
+  restoreSourceDraft,
   savePageSnapshot,
   saveProjectSnapshots,
 } from "./page-drafts";
@@ -111,7 +112,7 @@ it("saves original, translation, proof and coordinates in one page request", asy
   const query = client();
   useWorkspace.getState().setDraft(originalKey, {
     content: "新原文",
-    sourceChanges: { x: 0.8, y: 0.9 },
+    sourceChanges: { x: .123456789, y: .987654321 },
   });
   useWorkspace.getState().setDraft(translationKey, {
     content: "新译文",
@@ -129,7 +130,7 @@ it("saves original, translation, proof and coordinates in one page request", asy
           entries: [
             {
               source_id: "source",
-              source: { raw: "新原文", x: 0.8, y: 0.9 },
+              source: { raw: "新原文", x: .1235, y: .9877 },
               translation: { content: "新译文" },
               proof: { content: "新校对" },
             },
@@ -137,26 +138,25 @@ it("saves original, translation, proof and coordinates in one page request", asy
         },
       ],
     });
-    expect(body.request_key).toBeUndefined();
-    expect(body.pages[0].source_set_version).toBeUndefined();
     return receipt(
-      [{ ...source("source"), raw: "新原文", x: 0.8, y: 0.9 }],
+      [{ ...source("source"), raw: "新原文", x: .1235, y: .9877 }],
       [translation("translation", "新译文")],
       {},
       [proof("proof", "新校对")],
     );
   });
   expect(
-    await saveEntrySnapshot(query, captureEntrySave(scope, "source")),
+    await savePageSnapshot(query, capturePageSave(scope)),
   ).toMatchObject({ remaining: 0 });
   expect(fetch).toHaveBeenCalledOnce();
   expect(useWorkspace.getState().drafts).toEqual({});
   const detail = query.getQueryData<PageDetail>(["page", "page"]);
+  expect(detail?.sources[0]).toMatchObject({ raw: "新原文", x: .1235, y: .9877 });
   expect(detail?.sources[0].translation?.content).toBe("新译文");
   expect(detail?.sources[0].proof?.content).toBe("新校对");
 });
 
-it("Save All submits every frozen page as one transaction and keeps drafts on failure", async () => {
+it("Save All retains every page on failure and merges all receipts after a successful retry", async () => {
   const query = client();
   const other: PageDraftScope = {
     ...scope,
@@ -168,6 +168,8 @@ it("Save All submits every frozen page as one transaction and keeps drafts on fa
     sources: [{ ...source("second-source"), page_id: "second" }],
   });
   useWorkspace.getState().setDraft(originalKey, { content: "第一页" });
+  useWorkspace.getState().setDraft(translationKey, { content: "第一页译文" });
+  useWorkspace.getState().setDraft(proofKey, { content: "第一页校对" });
   useWorkspace.getState().setDraft(sourceDraftKey("second-source", "actor"), {
     content: "第二页",
   });
@@ -177,7 +179,7 @@ it("Save All submits every frozen page as one transaction and keeps drafts on fa
   useWorkspace.getState().setDraft(draftKey("second-source", "actor"), {
     content: "第二页译文",
   });
-  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
     new Response(JSON.stringify({ error: { code: "conflict", message: "冲突" } }), {
       status: 409,
     }),
@@ -188,9 +190,25 @@ it("Save All submits every frozen page as one transaction and keeps drafts on fa
   expect(fetch).toHaveBeenCalledOnce();
   const body = JSON.parse(fetch.mock.calls[0][1]!.body as string);
   expect(body.pages).toHaveLength(2);
-  expect(body.pages[0].entries[0].source).toEqual({ raw: "第一页" });
-  expect(body.pages[1].entries[0].proof).toEqual({ content: "第二页校对" });
-  expect(Object.keys(useWorkspace.getState().drafts)).toHaveLength(4);
+  expect(body.pages.map((value: { entries: unknown[] }) => value.entries[0])).toEqual([
+    { source_id: "source", source: { raw: "第一页" }, translation: { content: "第一页译文" }, proof: { content: "第一页校对" } },
+    { source_id: "second-source", source: { raw: "第二页" }, translation: { content: "第二页译文" }, proof: { content: "第二页校对" } },
+  ]);
+  expect(Object.keys(useWorkspace.getState().drafts)).toHaveLength(6);
+  fetch.mockResolvedValueOnce(new Response(JSON.stringify({ pages: [
+    { page_id: "page", sources: [{ ...source("source"), raw: "第一页" }],
+      translations: [translation("first-translation", "第一页译文")], proofs: [proof("first-proof", "第一页校对")], source_ids: {} },
+    { page_id: "second", sources: [{ ...source("second-source"), page_id: "second", raw: "第二页" }],
+      translations: [{ ...translation("second-translation", "第二页译文"), source_id: "second-source" }],
+      proofs: [{ ...proof("second-proof", "第二页校对"), source_id: "second-source" }], source_ids: {} },
+  ] })));
+  expect(await saveProjectSnapshots(query, [capturePageSave(scope), capturePageSave(other)])).toMatchObject({ remaining: 0 });
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(useWorkspace.getState().drafts).toEqual({});
+  for (const [pageId, expected] of [["page", "第一页"], ["second", "第二页"]]) {
+    const saved = query.getQueryData<PageDetail>(["page", pageId])?.sources[0];
+    expect(saved).toMatchObject({ raw: expected, translation: { content: `${expected}译文` }, proof: { content: `${expected}校对` } });
+  }
 });
 
 it("keeps typing that happened after the save click", async () => {
@@ -471,29 +489,112 @@ function insertedLayout(query: QueryClient) {
   });
   return { originals, all: { ...scope, sourceIds: ["first", "new:a", "new:b", "last"] } };
 }
-it("keeps a passive order change unsaved when its preceding new entries are not submitted", async () => {
-  const query = client(), { all } = insertedLayout(query), fetch = vi.spyOn(globalThis, "fetch");
-  expect(await saveEntrySnapshot(query, captureEntrySave(all, "last"))).toMatchObject({ remaining: 1 });
-  expect(fetch).not.toHaveBeenCalled();
-  expect(useWorkspace.getState().drafts[sourceDraftKey("last", "actor")]?.sourceChanges?.order).toBe(4);
-});
-it("saves a later new entry against the actual submitted set and retains the earlier insertion layout", async () => {
+it("reverts the entire inserted layout and every field without touching other pages or actors", () => {
   const query = client(), { originals, all } = insertedLayout(query);
-  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (_path, options) => {
-    const entries = JSON.parse(options!.body as string).pages[0].entries;
-    expect(entries).toHaveLength(2);
-    expect(entries).toContainEqual({ client_key: "new:b", source: { raw: "new:b", x: 0.2, y: 0.3, position_type: "inside", order: 2 } });
-    expect(entries).toContainEqual({ source_id: "last", source: { order: 3 } });
-    return receipt([originals[0], { ...source("created-b", "new:b"), order: 2 }, { ...originals[1], order: 3 }], [], { "new:b": "created-b" });
+  useWorkspace.getState().setDraft(sourceDraftKey("first", "actor"), {
+    content: "改过的原文", sourceChanges: { x: 0.8, y: 0.9 }, sourceOrderInput: "999",
   });
-  await saveEntrySnapshot(query, captureEntrySave(all, "new:b"));
-  const saved = query.getQueryData<PageDetail>(["page", "page"])!.sources;
-  expect(saved.map(value => [value.id, value.order])).toEqual([["first", 1], ["created-b", 2], ["last", 3]]);
-  expect(projectPageSources(saved, useWorkspace.getState().drafts, "actor", "page").map(value => [value.id, value.order])).toEqual([["first", 1], ["new:a", 2], ["created-b", 3], ["last", 4]]);
-  expect(useWorkspace.getState().drafts[sourceDraftKey("created-b", "actor")]?.sourceChanges?.order).toBe(3);
+  useWorkspace.getState().setDraft(draftKey("new:a", "actor"), { content: "新条目译文" });
+  useWorkspace.getState().setDraft(proofDraftKey("last", "actor"), { content: "校对修改" });
+  const preserved = {
+    [draftKey("other-page-source", "actor")]: { content: "另一页" },
+    [sourceDraftKey("new:other-page", "actor")]: { content: "另一页新增", newSource: { ...source("new:other-page"), page_id: "other-page" } },
+    [draftKey("first", "other-actor")]: { content: "另一用户" },
+  };
+  for (const [key, draft] of Object.entries(preserved)) useWorkspace.getState().setDraft(key, draft);
+  useWorkspace.setState({ receivedResults: { result: { received: true } } });
+  useWorkspace.getState().selectSource("new:a");
+  const fetch = vi.spyOn(globalThis, "fetch");
+  revertPageDrafts(all);
+  expect(useWorkspace.getState().drafts).toEqual(preserved);
+  expect(projectPageSources(originals, useWorkspace.getState().drafts, "actor", "page")).toEqual(originals);
+  expect(useWorkspace.getState().selectedSource).toBeNull();
+  expect(useWorkspace.getState().receivedResults).toEqual({ result: { received: true } });
+  expect(pageDraftCount(all)).toBe(0);
+  expect(query.getQueryData<PageDetail>(["page", "page"])?.sources).toEqual(originals);
+  expect(fetch).not.toHaveBeenCalled();
+});
+it("rejects a full-page revert after the account changes", () => {
+  useWorkspace.getState().setDraft(originalKey, { content: "待保留" });
+  const before = useWorkspace.getState().drafts;
+  expect(() => revertPageDrafts({ ...scope, userId: "other-actor" })).toThrow("登录状态已变化");
+  expect(useWorkspace.getState().drafts).toBe(before);
+});
+
+it("saves removals, text edits and the remaining layout in one page request", async () => {
+  const query = client(), originals = [source("first"), { ...source("last"), order: 2 }],
+    all = { ...scope, sourceIds: ["first", "last"] };
+  query.setQueryData<PageDetail>(["page", "page"], detail(originals));
+  useWorkspace.getState().setDraft(draftKey("first", "actor"), { content: "删除前的草稿" });
+  removeSourceDrafts(all, ["first"], originals);
+  useWorkspace.getState().setDraft(draftKey("last", "actor"), { content: "保留的修改" });
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (_path, options) => {
+    expect(JSON.parse(options!.body as string).pages[0].entries).toEqual([
+      { source_id: "first", delete: true },
+      { source_id: "last", translation: { content: "保留的修改" } },
+    ]);
+    return receipt([{ ...originals[1], order: 1 }]);
+  });
+  await savePageSnapshot(query, capturePageSave(all));
   expect(fetch).toHaveBeenCalledOnce();
-  revertEntryDraft({ ...all, sourceIds: ["first", "new:a", "created-b", "last"] }, "new:a", saved);
+  expect(query.getQueryData<PageDetail>(["page", "page"])?.sources.map(source => [source.id, source.order])).toEqual([["last", 1]]);
   expect(useWorkspace.getState().drafts).toEqual({});
+});
+
+it("restores removed new entries with their draft text and cancels unsaved creation on save", async () => {
+  const query = client(), { originals, all } = insertedLayout(query);
+  useWorkspace.getState().setDraft(draftKey("new:a", "actor"), { content: "新译文" });
+  removeSourceDrafts(all, ["new:a"], originals);
+  restoreSourceDraft(all, "new:a", originals);
+  expect(projectPageSources(originals, useWorkspace.getState().drafts, "actor", "page").map(source => source.id)).toEqual(["first", "new:a", "new:b", "last"]);
+  expect(useWorkspace.getState().drafts[draftKey("new:a", "actor")]?.content).toBe("新译文");
+  removeSourceDrafts(all, ["new:a", "new:b"], originals);
+  const fetch = vi.spyOn(globalThis, "fetch");
+  await savePageSnapshot(query, capturePageSave(all));
+  expect(fetch).not.toHaveBeenCalled();
+  // The passive layout settles when all of its insertions have been discarded.
+  expect(projectPageSources(originals, useWorkspace.getState().drafts, "actor", "page")).toEqual(originals);
+});
+it("restores an insertion at its removed position after other source edits compact the layout", () => {
+  const originals = ["first", "middle", "last"].map((id, index) => ({ ...source(id), order: index + 1 }));
+  const added = { ...source("new:inserted"), order: 2 }, addedKey = sourceDraftKey(added.id, "actor");
+  const all = { ...scope, sourceIds: [...originals.map(source => source.id), added.id] };
+  useWorkspace.getState().setDraft(addedKey, {
+    content: "新条目原文", newSource: added, sourceOrderInput: "2", sourceChanges: { x: 0.8 },
+  });
+  useWorkspace.getState().setDraft(draftKey(added.id, "actor"), { content: "新条目译文" });
+  useWorkspace.getState().setDraft(proofDraftKey(added.id, "actor"), { content: "新条目校对" });
+  useWorkspace.setState({ drafts: reconcilePageOrderDrafts(originals, useWorkspace.getState().drafts, "actor", "page") });
+
+  for (const content of ["第一次编辑其他条目", "第二次编辑其他条目"]) {
+    removeSourceDrafts(all, [added.id], originals);
+    const otherKey = sourceDraftKey("middle", "actor");
+    useWorkspace.getState().setDraft(otherKey, { ...useWorkspace.getState().drafts[otherKey], content });
+    useWorkspace.setState({ drafts: reconcilePageOrderDrafts(originals, useWorkspace.getState().drafts, "actor", "page") });
+    expect(projectPageSources(originals, useWorkspace.getState().drafts, "actor", "page").map(source => source.id))
+      .toEqual(["first", "middle", "last"]);
+
+    restoreSourceDraft(all, added.id, originals);
+    expect(projectPageSources(originals, useWorkspace.getState().drafts, "actor", "page").map(source => source.id))
+      .toEqual(["first", added.id, "middle", "last"]);
+    expect(useWorkspace.getState().drafts[addedKey]).toMatchObject({ content: "新条目原文", sourceChanges: { x: 0.8 } });
+    expect(useWorkspace.getState().drafts[draftKey(added.id, "actor")]?.content).toBe("新条目译文");
+    expect(useWorkspace.getState().drafts[proofDraftKey(added.id, "actor")]?.content).toBe("新条目校对");
+  }
+});
+it("restores a moved saved entry at its working position after editing another source", () => {
+  const originals = ["first", "middle", "last", "moved"].map((id, index) => ({ ...source(id), order: index + 1 }));
+  const all = { ...scope, sourceIds: originals.map(source => source.id) }, movedKey = sourceDraftKey("moved", "actor");
+  useWorkspace.getState().setDraft(movedKey, { content: "移动后原文", sourceOrderInput: "2" });
+  useWorkspace.setState({ drafts: reconcilePageOrderDrafts(originals, useWorkspace.getState().drafts, "actor", "page") });
+  removeSourceDrafts(all, ["moved"], originals);
+  useWorkspace.getState().setDraft(sourceDraftKey("first", "actor"), { content: "编辑另一条原文" });
+  useWorkspace.setState({ drafts: reconcilePageOrderDrafts(originals, useWorkspace.getState().drafts, "actor", "page") });
+
+  restoreSourceDraft(all, "moved", originals);
+  expect(projectPageSources(originals, useWorkspace.getState().drafts, "actor", "page").map(source => [source.id, source.order]))
+    .toEqual([["first", 1], ["moved", 2], ["middle", 3], ["last", 4]]);
+  expect(useWorkspace.getState().drafts[movedKey]?.content).toBe("移动后原文");
 });
 it("commits a full inserted layout in one ordinary page save without leaving passive dirty entries", async () => {
   const query = client(), { originals, all } = insertedLayout(query);
@@ -530,16 +631,4 @@ it("settles a valid manual order as source attributes so further text edits do n
   const drafts = reconcilePageOrderDrafts(originals, { [originalKey]: { content: "原文", sourceOrderInput: "3" } }, "actor", "page");
   expect(projectPageSources(originals, drafts, "actor", "page").map(value => [value.id, value.order])).toEqual([["middle", 1], ["last", 2], ["source", 3]]);
   expect(drafts[originalKey]).toEqual({ content: "原文", sourceChanges: { order: 3 } });
-});
-
-it("sends four decimal source coordinates and accepts the actual saved position", async () => {
-  const query = client();
-  useWorkspace.getState().setDraft(originalKey, { content: "原文", sourceChanges: { x: .123456789, y: .987654321 } });
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (_path, options) => {
-    expect(JSON.parse(options!.body as string).pages[0].entries[0].source).toEqual({ x: .1235, y: .9877 });
-    return receipt([{ ...source("source"), x: .1235, y: .9877 }]);
-  });
-  expect(await saveEntrySnapshot(query, captureEntrySave(scope, "source"))).toMatchObject({ remaining: 0 });
-  expect(query.getQueryData<PageDetail>(["page", "page"])?.sources[0]).toMatchObject({ x: .1235, y: .9877 });
-  expect(useWorkspace.getState().drafts).toEqual({});
 });

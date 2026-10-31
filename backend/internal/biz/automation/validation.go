@@ -2,7 +2,6 @@ package automation
 
 import (
 	"fmt"
-	"math"
 	"strings"
 	"unicode/utf8"
 
@@ -63,12 +62,6 @@ func validateResult(input Input, result ModelResult) error {
 		sourceReferences{sources: modelInput(input, nil, "").Sources}, translationText{},
 	}).Validate(result.Items)
 }
-func (input PageAnalysisInput) ValidateResult(result ModelResult) error {
-	return (ValidationRules[[]Item]{ResultLimit[Item](MaxModelItems), itemKeys{},
-		sourceReferences{sources: input.Sources, allowNew: true, requireAll: true},
-		originalText{}, readingOrder{sources: input.Sources}, sourcePositions{sources: input.Sources},
-	}).Validate(result.Items)
-}
 
 type itemKeys struct{}
 
@@ -84,9 +77,7 @@ func (itemKeys) Validate(items []Item) error {
 }
 
 type sourceReferences struct {
-	sources    []ProviderSource
-	allowNew   bool
-	requireAll bool
+	sources []ProviderSource
 }
 
 func (rule sourceReferences) Validate(items []Item) error {
@@ -96,9 +87,6 @@ func (rule sourceReferences) Validate(items []Item) error {
 	}
 	seen := make(map[int64]bool, len(rule.sources))
 	for _, item := range items {
-		if item.SourceID == nil && rule.allowNew {
-			continue
-		}
 		if item.SourceID == nil || !known[*item.SourceID] {
 			return invalidItem("source_references", item, "Model returned an unknown source")
 		}
@@ -106,13 +94,6 @@ func (rule sourceReferences) Validate(items []Item) error {
 			return invalidItem("source_references", item, "Model returned the same source twice")
 		}
 		seen[*item.SourceID] = true
-	}
-	if rule.requireAll {
-		for _, source := range rule.sources {
-			if !seen[source.ID] {
-				return invalidResult("source_references", "", source.ID, "Model omitted a saved source")
-			}
-		}
 	}
 	return nil
 }
@@ -123,21 +104,6 @@ func validateBody(strategy string, item Item, text, field string) error {
 	}
 	if utf8.RuneCountInString(text) > editing.MaxBodyCharacters {
 		return invalidItem(strategy, item, fmt.Sprintf("Model returned %s longer than %d characters", field, editing.MaxBodyCharacters))
-	}
-	return nil
-}
-
-type originalText struct{}
-
-func (rule originalText) Validate(items []Item) error {
-	for _, item := range items {
-		text := deref(item.Content)
-		if err := validateBody("original_text", item, text, "original text"); err != nil {
-			return err
-		}
-		if item.Translation != "" {
-			return invalidItem("original_text", item, "Original extraction cannot return translations")
-		}
 	}
 	return nil
 }
@@ -154,65 +120,4 @@ func (translationText) Validate(items []Item) error {
 		}
 	}
 	return nil
-}
-
-type readingOrder struct{ sources []ProviderSource }
-
-func (rule readingOrder) Validate(items []Item) error {
-	sources := providerSourcesInReadingOrder(rule.sources)
-	answered := make(map[int64]int64, len(rule.sources))
-	for index, item := range items {
-		if item.Order == nil || *item.Order != int64(index+1) {
-			return invalidItem("reading_order", item, "Model reading order must be ascending and contiguous from 1")
-		}
-		if item.SourceID != nil {
-			answered[*item.SourceID] = *item.Order
-		}
-	}
-	var previous int64
-	for _, source := range sources {
-		order := answered[source.ID]
-		if order <= previous {
-			return invalidResult("reading_order", "", source.ID, "Model reordered saved sources")
-		}
-		previous = order
-	}
-	return nil
-}
-
-type sourcePositions struct{ sources []ProviderSource }
-
-func (rule sourcePositions) Validate(items []Item) error {
-	known := make(map[int64]ProviderSource, len(rule.sources))
-	for _, source := range rule.sources {
-		known[source.ID] = source
-	}
-	for _, item := range items {
-		if item.X == nil || item.Y == nil || item.PositionType == nil {
-			return invalidItem("source_positions", item, "Model returned a marker without a position")
-		}
-		if math.IsNaN(*item.X) || math.IsInf(*item.X, 0) || *item.X < 0 || *item.X > 1 ||
-			math.IsNaN(*item.Y) || math.IsInf(*item.Y, 0) || *item.Y < 0 || *item.Y > 1 {
-			return invalidItem("source_positions", item, "Model returned a coordinate outside the page")
-		}
-		if *item.PositionType != "inside" && *item.PositionType != "outside" {
-			return invalidItem("source_positions", item, "Model returned an invalid position type")
-		}
-		if item.SourceID != nil {
-			source := known[*item.SourceID]
-			if source.X != nil && editing.RoundSourceCoordinate(*source.X) != editing.RoundSourceCoordinate(*item.X) ||
-				source.Y != nil && editing.RoundSourceCoordinate(*source.Y) != editing.RoundSourceCoordinate(*item.Y) ||
-				source.PositionType != nil && *source.PositionType != *item.PositionType {
-				return invalidItem("source_positions", item, "Model changed a saved source position")
-			}
-		}
-	}
-	return nil
-}
-
-func deref(value *string) string {
-	if value == nil {
-		return ""
-	}
-	return *value
 }

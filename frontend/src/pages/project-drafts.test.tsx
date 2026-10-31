@@ -110,7 +110,7 @@ it("keeps project terminology out of the page dirty state and save-all batch", a
   useWorkspace.getState().setTermDraft(terms.key, terms); mount();
   await screen.findByText("one");
   expect(screen.queryByRole("img", { name: /有未保存修改/ })).toBeNull();
-  expect((screen.getByRole("button", { name: "保存全部" }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.queryByRole("button", { name: "保存全部" })).toBeNull();
   expect(saves.capture).not.toHaveBeenCalled();
   expect(saves.save).not.toHaveBeenCalled();
 });

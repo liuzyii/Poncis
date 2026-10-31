@@ -22,6 +22,7 @@ type EntryEdits struct {
 	Proof       *ProofEdit
 	SourceID    int64
 	ClientKey   string
+	Delete      bool
 	Source      *SourcePatch
 	Translation *TranslationEdit
 }
@@ -79,7 +80,11 @@ func (s *Service) Save(ctx context.Context, actor biz.Actor, in SaveCommand) (Sa
 			}
 			pages[page.PageID] = current
 			for _, entry := range page.Entries {
-				if entry.Source == nil && entry.Translation == nil && entry.Proof == nil {
+				if entry.Delete {
+					if entry.SourceID <= 0 || entry.ClientKey != "" || entry.Source != nil || entry.Translation != nil || entry.Proof != nil {
+						return SaveResult{}, invalidSave()
+					}
+				} else if entry.Source == nil && entry.Translation == nil && entry.Proof == nil {
 					return SaveResult{}, invalidSave()
 				}
 				if entry.SourceID == 0 {
@@ -104,8 +109,29 @@ func (s *Service) Save(ctx context.Context, actor biz.Actor, in SaveCommand) (Sa
 			var err error
 			stored := SavedPage{PageID: page.PageID, SourceIDs: map[string]int64{}, Translations: []Translation{}, Proofs: []Proof{}}
 			current := pages[page.PageID]
+			removed := false
+			for _, entry := range page.Entries {
+				if !entry.Delete {
+					continue
+				}
+				if err = w.DeleteSource(ctx, sources[entry.SourceID].Source); err != nil {
+					return SaveResult{}, err
+				}
+				current = slices.DeleteFunc(current, func(source Source) bool { return source.ID == entry.SourceID })
+				removed = true
+			}
+			if removed {
+				// New entries append to the surviving layout regardless of request entry order.
+				current, err = ArrangeSources(current, nil)
+				if err != nil {
+					return SaveResult{}, err
+				}
+			}
 			positions := make(map[int64]int64)
 			for _, entry := range page.Entries {
+				if entry.Delete {
+					continue
+				}
 				id := entry.SourceID
 				if id == 0 {
 					patch := entry.Source
@@ -192,6 +218,11 @@ func (s *Service) Save(ctx context.Context, actor biz.Actor, in SaveCommand) (Sa
 			}
 			if err = w.SetSourceOrder(ctx, page.PageID, sourceIDs(layout)); err != nil {
 				return SaveResult{}, err
+			}
+			if removed {
+				if err = w.Notify(ctx, in.ProjectID, page.PageID, "page"); err != nil {
+					return SaveResult{}, err
+				}
 			}
 			stored.Sources, err = w.PageSources(ctx, page.PageID)
 			if err != nil {

@@ -1,19 +1,21 @@
 import { useState } from "react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, ChevronLeft, ChevronRight, Download, LoaderCircle, RotateCcw, Trash2, X } from "lucide-react";
+import { BookOpen, ChevronDown, ChevronLeft, ChevronRight, Download, FileText, LoaderCircle, RotateCcw, Trash2, X } from "lucide-react";
 import { api, errorMessage } from "../lib/api";
 import { useWorkspace, type Draft } from "../lib/store";
 import { useCommandContext, type CommandContext } from "../lib/command-context";
 import { useProjects, useProjectSets } from "../lib/queries";
 import { invalidateTaskQueries, useTaskDetail, useTaskRuns } from "../lib/task-queries";
-import { taskActive, taskKindNames, taskRunName, taskStateNames, type TaskActionResult, type TaskItem, type TaskRun, type TaskSearch, type TaskTimestamps } from "../lib/task-types";
+import { taskActive, taskKindNames, taskReceiptKey, taskRunName, taskStateNames, type TaskActionResult, type TaskItem, type TaskRun, type TaskSearch, type TaskTimestamps } from "../lib/task-types";
 import { formatBytes } from "../lib/file-size";
-import { receiveAutomationResult } from "../lib/automation-drafts";
-import type { SignedURL, Task } from "../lib/types";
+import { deliveryNotice, receiveAutomationResult } from "../lib/automation-drafts";
+import { projectPageSources } from "../lib/page-drafts";
+import type { PageDetail, Project, SignedURL, Task } from "../lib/types";
 import { BackLink } from "../components/back";
 import { Button, Dialog, Empty, ErrorNotice, Loading, SectionTitle, useNotice } from "../components/ui";
 import { Select } from "../components/select";
+import { useSaveBeforeAutomation } from "../components/save-before-automation";
 import "./tasks.css";
 
 const date=(value:string)=>new Date(value).toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false});
@@ -67,7 +69,7 @@ function TaskCenter(){
     {!team?<Empty title="请先选择团队"/>:query.isPending?<Loading label="正在读取任务…"/>:page&&<>
       <div className="task-center-count"><span>{page.total} 次任务</span>{page.active_count>0&&<span className="task-center-active"><LoaderCircle size={14} className="spin"/>{page.active_count} 次未完成</span>}
       </div>
-      {page.items.length?<div className="task-run-list">{page.items.map(run=><TaskRunRow key={run.id} run={run} search={search}
+      {page.items.length?<div className="task-run-list">{page.items.map(run=><TaskRunRow key={run.id} run={run} search={search} projectsReady={projects.isSuccess}
         onChange={patch=>change(patch,false)}/>)}</div>:<Empty title={search.status||search.kind?"暂无此类任务":"暂无任务"}/>}
       {(search.after||page.next_cursor)&&<nav className="task-center-pagination" aria-label="任务分页">
         {search.after&&<Button variant="ghost" disabled={query.isFetching} onClick={()=>change({after:history[search.after!],page:Math.max(0,(search.page||1)-1)||undefined},false)}>
@@ -86,7 +88,7 @@ function TaskCenter(){
 // A chapter-wide page operation remains a batch even when only one page is eligible.
 // A single-chapter terminology call and one export artifact are individual operations.
 const isBatchTask=(run:TaskRun)=>run.kind==="export"?false:run.kind==="terms"?run.scope==="project_set":run.scope!=="page";
-function TaskRunRow(props:{run:TaskRun;search:TaskSearch;onChange:(patch:Partial<TaskSearch>)=>void}){
+function TaskRunRow(props:{run:TaskRun;search:TaskSearch;projectsReady:boolean;onChange:(patch:Partial<TaskSearch>)=>void}){
   return isBatchTask(props.run)?<BatchTaskRunRow {...props}/>:<SingleTaskRunRow run={props.run}/>;
 }
 function SingleTaskRunRow({run}:{run:TaskRun}){
@@ -97,7 +99,7 @@ function SingleTaskRunRow({run}:{run:TaskRun}){
   return <section className="task-run task-run-single" data-status={current.status}>
     <div className="task-run-heading">
       <div className="task-run-copy">
-        <div className="task-run-title"><span className="task-run-name">{taskRunName(current)}{retry>0&&<small className="task-retry-count">第 {retry} 次重试</small>}</span><span className={`task-center-state task-center-state-${current.status}`}>{taskStateNames[current.status]}</span></div>
+        <div className="task-run-title"><span className="task-run-name">{taskRunName(current)}{retry>0&&<small className="task-retry-count">第 {retry} 次重试</small>}</span><TaskDeliveryState status={current.status} item={item}/></div>
         <div className="task-run-summary">
           {location&&<span className="task-run-location">{location}</span>}
           {(current.storage_bytes||0)>0&&<span>文件 {formatBytes(current.storage_bytes||0)}</span>}
@@ -113,8 +115,10 @@ function SingleTaskRunRow({run}:{run:TaskRun}){
     {item&&<TaskResultNote item={item}/>}
   </section>;
 }
-function BatchTaskRunRow({run,search,onChange}:{run:TaskRun;search:TaskSearch;onChange:(patch:Partial<TaskSearch>)=>void}){
+function BatchTaskRunRow({run,search,projectsReady,onChange}:{run:TaskRun;search:TaskSearch;projectsReady:boolean;onChange:(patch:Partial<TaskSearch>)=>void}){
   const expanded=search.run===run.id,counts=run.counts,notice=useNotice(),client=useQueryClient(),{context,isCurrent,isSameActor}=useCommandContext(["task-run",run.id]);
+  const before=useSaveBeforeAutomation(["task-run",run.id]);
+  const needsProjectList=run.scope==="project_set"||!run.project_id;
   const action=useMutation({mutationFn:({command}:{sent:CommandContext;command:"cancel"|"retry-failed"})=>api<TaskActionResult>(`/tasks/${run.id}/${command}`,{method:"POST",body:{}}),
     onSuccess:(result,{sent,command})=>{
       if(isSameActor(sent))invalidateTaskQueries(client,sent);
@@ -125,7 +129,14 @@ function BatchTaskRunRow({run,search,onChange}:{run:TaskRun;search:TaskSearch;on
         projectId:result.group.scope==="project_set"?undefined:result.group.project_id,pageId:result.group.scope==="page"?result.group.page_id:undefined,
         status:undefined,after:undefined,page:undefined,detailStatus:undefined,detailAfter:undefined,detailPage:undefined});
     },onError:(error,{sent})=>{if(isCurrent(sent))notice(errorMessage(error));}});
-  const send=(command:"cancel"|"retry-failed")=>action.mutate({sent:context,command});
+  const send=(command:"cancel"|"retry-failed")=>{
+    const execute=()=>action.mutate({sent:context,command});
+    if(command==="retry-failed"&&run.kind!=="export"){
+      const projects=client.getQueryData<Project[]>(["projects",context.teamId])||[];
+      const ids=needsProjectList?projects.filter(project=>project.project_set_id===run.project_set_id).map(project=>project.id):[run.project_id!];
+      void before.run(ids,execute);
+    }else execute();
+  };
   const unit=run.kind==="terms"?"话":run.kind==="export"?"份":"页",settled=counts.total-counts.queued-counts.running;
   return <section className="task-run" data-status={run.status}>
     <div className="task-run-heading">
@@ -147,7 +158,7 @@ function BatchTaskRunRow({run,search,onChange}:{run:TaskRun;search:TaskSearch;on
       </div>
       <div className="task-run-actions">
         {counts.failed>0&&<Button variant="ghost" size="sm" onClick={()=>onChange({run:run.id,detailStatus:"failed",detailAfter:undefined,detailPage:undefined})}>查看失败 {counts.failed}</Button>}
-        {run.can_retry&&<Button variant="outline" size="sm" busy={action.isPending&&action.variables?.command==="retry-failed"} disabled={action.isPending}
+        {run.can_retry&&<Button variant="outline" size="sm" busy={action.isPending&&action.variables?.command==="retry-failed"} disabled={action.isPending||(needsProjectList&&!projectsReady)}
           onClick={()=>send("retry-failed")}><RotateCcw size={14}/>重试失败项</Button>}
         {run.can_cancel&&counts.running>0&&<Button variant="ghost" size="sm" busy={action.isPending&&action.variables?.command==="cancel"} disabled={action.isPending}
           onClick={()=>send("cancel")}><X size={15}/>取消整批</Button>}
@@ -156,6 +167,7 @@ function BatchTaskRunRow({run,search,onChange}:{run:TaskRun;search:TaskSearch;on
     </div>
     {taskActive(run.status)&&counts.total>0&&<progress className="task-run-progress" value={settled} max={counts.total} aria-label={`已处理 ${settled} / ${counts.total}`}/>}
     {expanded&&<TaskRunItems run={run} search={search} onChange={onChange}/>}
+    {before.dialog}
   </section>;
 }
 
@@ -184,11 +196,18 @@ function TaskResultRow({item,run}:{item:TaskItem;run:TaskRun}){
     <div className="task-result-name">{item.name||taskKindNames[item.kind]}{item.retry_count>0&&item.retry_count!==run.retry_count&&<small className="task-retry-count">第 {item.retry_count} 次重试</small>}
       {item.available&&(item.storage_bytes||0)>0&&<small className="task-storage-size">文件 {formatBytes(item.storage_bytes||0)}</small>}
     </div>
-    <span className={`task-center-state task-center-state-${item.status}`}>{taskStateNames[item.status]}</span>
+    <TaskDeliveryState status={item.status} item={item}/>
     <div className="task-result-actions"><TaskResultActions item={item} run={run}/></div>
     <TaskResultNote item={item}/>
     <TaskTiming task={item} label={`${item.name||taskKindNames[item.kind]}的任务时间`}/>
   </div>;
+}
+function TaskDeliveryState({status,item}:{status:TaskItem["status"];item?:TaskItem}){
+  const delivery=useWorkspace(state=>item?.kind==="analysis"&&item.queued_at?state.receivedResults[
+    taskReceiptKey(state.user?.id||"",state.activeTeamId,item.kind,item.task_id,item.queued_at)
+  ]:undefined);
+  const unapplied=status==="succeeded"&&delivery?.received===false;
+  return <span className={`task-center-state task-center-state-${unapplied?"unapplied":status}`}>{unapplied?"未应用":taskStateNames[status]}</span>;
 }
 interface TaskItemCommand extends CommandContext {
   command: "cancel" | "retry";
@@ -201,10 +220,17 @@ interface TaskItemCommand extends CommandContext {
 }
 function TaskResultActions({item,run}:{item:TaskItem;run:TaskRun}){
   const client=useQueryClient(),notice=useNotice(),{context,isCurrent,isSameActor}=useCommandContext(["task-item",run.id,item.kind,item.task_id]);
+  const before=useSaveBeforeAutomation(["task-item",run.id,item.kind,item.task_id]);
   const action=useMutation({
     mutationKey: ["page-automation", item.kind],
-    mutationFn: ({command,kind,taskId}: TaskItemCommand) =>
-      api<Task>(`/${kind==="analysis"?"analysis-tasks":kind==="prefill"?"prefill-tasks":kind==="terms"?"term-tasks":"exports"}/${taskId}/${command}`,{method:"POST",body:{}}),
+    mutationFn: ({command,kind,taskId,pageId,actorId}: TaskItemCommand) => {
+      if (command === "retry" && kind === "analysis" && pageId) {
+        const detail = client.getQueryData<PageDetail>(["page", pageId]), state = useWorkspace.getState();
+        if (detail?.sources.length || projectPageSources(detail?.sources || [], state.drafts, actorId || "", pageId).length)
+          throw new Error("仅支持无条目的原稿页面，用于快速初始化。");
+      }
+      return api<Task>(`/${kind==="analysis"?"analysis-tasks":kind==="prefill"?"prefill-tasks":kind==="terms"?"term-tasks":"exports"}/${taskId}/${command}`,{method:"POST",body:{}});
+    },
     onSuccess: async (result, sent) => {
       if (!isSameActor(sent)) return;
       let changed = 0;
@@ -217,8 +243,11 @@ function TaskResultActions({item,run}:{item:TaskItem;run:TaskRun}){
         }, {drafts: sent.drafts});
       }
       if (!isCurrent(sent)) return;
+      const unapplied = sent.kind === "analysis" && result.status === "succeeded" && result.queued_at ? deliveryNotice(useWorkspace.getState().receivedResults[
+        taskReceiptKey(sent.actorId || "", sent.teamId, sent.kind, result.id, result.queued_at)
+      ]) : undefined;
       notice(sent.command==="cancel"||result.status==="cancelled"?"任务已取消。":result.status==="failed"?"重试失败，请查看原因。":result.status==="succeeded"?
-        ((sent.kind==="analysis"||sent.kind==="prefill")&&!result.result?"任务已完成，结果未保留，请重新执行。":changed?`已补充 ${changed} 个条目。`:"处理完成。"):
+        (unapplied || ((sent.kind==="analysis"||sent.kind==="prefill")&&!result.result?"任务已完成，结果未保留，请重新执行。":changed?`已${sent.kind === "analysis" ? "初始化" : "补充"} ${changed} 个条目。`:"处理完成。")):
         "已安排重试。");
     },
     onSettled: (_data, _error, sent) => {
@@ -229,7 +258,7 @@ function TaskResultActions({item,run}:{item:TaskItem;run:TaskRun}){
     },
   });
   const send = (command: "cancel" | "retry") => {
-    action.mutate({
+    const execute = () => action.mutate({
       ...context,
       command,
       kind: item.kind,
@@ -239,22 +268,30 @@ function TaskResultActions({item,run}:{item:TaskItem;run:TaskRun}){
       pageId: item.page_id,
       deferRecovery: command === "retry" && run.scope === "page" && (item.kind === "analysis" || item.kind === "prefill"),
     });
+    if(command==="retry"&&item.kind!=="export") void before.run([item.project_id],execute);
+    else execute();
   };
   const download=useMutation({mutationFn:async(sent:CommandContext)=>{
     const signed=await api<SignedURL>(`/assets/${item.artifact_asset_id}/access?variant=download`);if(!isCurrent(sent))return;
     const link=document.createElement("a");link.href=signed.url;link.rel="noopener noreferrer";document.body.appendChild(link);try{link.click();}finally{link.remove();}
   },onError:(error,sent)=>{if(isCurrent(sent))notice(errorMessage(error));}});
-  const pageLink=item.kind==="export"?<Link to="/projects/$projectId/exports" params={{projectId:item.project_id}} className="task-result-link">查看导出</Link>:
-    item.kind==="terms"?<Link to="/project-sets/$projectSetId/terms" params={{projectSetId:run.project_set_id}} search={{projectId:item.project_id,tab:"pending"}} className="task-result-link">查看术语</Link>:
-    item.page_id?<Link to="/projects/$projectId/pages/$pageId" params={{projectId:item.project_id,pageId:item.page_id}} className="task-result-link">打开页面</Link>:null;
+  const pageLink=item.kind==="export"?<Link to="/projects/$projectId/exports" params={{projectId:item.project_id}} className="button button-ghost button-sm"><Download size={16} aria-hidden="true"/>查看导出</Link>:
+    item.kind==="terms"?<Link to="/project-sets/$projectSetId/terms" params={{projectSetId:run.project_set_id}} search={{projectId:item.project_id,tab:"pending"}} className="button button-ghost button-sm"><BookOpen size={16} aria-hidden="true"/>查看术语</Link>:
+    item.page_id?<Link to="/projects/$projectId/pages/$pageId" params={{projectId:item.project_id,pageId:item.page_id}} className="button button-ghost button-sm"><FileText size={16} aria-hidden="true"/>打开页面</Link>:null;
   return <>{pageLink}
     {item.kind==="export"&&item.status==="succeeded"&&<Button variant="outline" size="sm" busy={download.isPending} disabled={!item.available||!item.artifact_asset_id} onClick={()=>download.mutate(context)}><Download size={14}/>下载</Button>}
     {item.can_retry&&<Button variant="ghost" size="sm" busy={action.isPending} onClick={()=>send("retry")}><RotateCcw size={14}/>重试</Button>}
     {item.can_cancel&&item.status==="running"&&<Button variant="ghost" size="sm" busy={action.isPending} onClick={()=>send("cancel")}><X size={14}/>取消</Button>}
+    {before.dialog}
   </>;
 }
 function TaskResultNote({item}:{item:TaskItem}){
+  const delivery = useWorkspace(state => state.receivedResults[
+    taskReceiptKey(state.user?.id || "", state.activeTeamId, item.kind, item.task_id, item.queued_at)
+  ]);
+  const unapplied = deliveryNotice(delivery);
   return <>{item.skipped_reason&&<p className="task-result-note">{taskSkipped(item.skipped_reason)}</p>}
+    {unapplied&&<p className="task-result-note" role="status">{unapplied}</p>}
     {item.kind==="export"&&item.status==="succeeded"&&!item.available&&<p className="task-result-note">文件已移除。</p>}
   </>;
 }

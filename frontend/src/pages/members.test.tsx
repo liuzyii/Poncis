@@ -107,7 +107,7 @@ it("uses shared scope selectors and limits the team selector to the active team"
   expect(screen.queryByText(/项目角色优先于团队继承权限/)).toBeNull();
 });
 
-it("keeps role grant boundaries and sends the observed membership version", async () => {
+it("confirms role changes before writing and keeps the current role on cancellation", async () => {
   const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (_path, options) =>
     new Response(JSON.stringify(options?.method === "PUT" ? memberships[1] : memberships)));
   const user = userEvent.setup();
@@ -118,7 +118,18 @@ it("keeps role grant boundaries and sends the observed membership version", asyn
   expect(screen.queryByRole("option", { name: "创建者" })).toBeNull();
   expect(screen.queryByRole("option", { name: "上级管理" })).toBeNull();
   await user.keyboard("{End}{Enter}");
+  expect(await screen.findByRole("dialog", { name: "修改成员角色" })).toBeTruthy();
+  expect(role.textContent).toBe("阅读者");
+  expect(fetch.mock.calls.some(([, options]) => options?.method === "PUT")).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "取消" }));
+  expect(screen.queryByRole("dialog", { name: "修改成员角色" })).toBeNull();
+  expect(role.textContent).toBe("阅读者");
+  role.focus();
+  await user.keyboard("{Enter}{End}{Enter}");
+  await screen.findByRole("dialog", { name: "修改成员角色" });
+  fireEvent.click(screen.getByRole("button", { name: "确认修改" }));
   await waitFor(() => expect(fetch.mock.calls.some(([, options]) => options?.method === "PUT")).toBe(true));
+  expect(fetch.mock.calls.filter(([, options]) => options?.method === "PUT")).toHaveLength(1);
   const [path, options] = fetch.mock.calls.find(([, options]) => options?.method === "PUT")!;
   expect(path).toBe("/api/teams/team/members");
   expect(JSON.parse(options!.body as string)).toEqual({ user_id: "peer-user", role_id: "custom", active: true, expected_version: 4 });

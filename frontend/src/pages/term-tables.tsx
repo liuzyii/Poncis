@@ -10,7 +10,7 @@ import type { Term } from "../lib/types";
 import { Button, Empty, ErrorNotice, Loading, SectionTitle, useNotice } from "../components/ui";
 import { Select } from "../components/select";
 import { TaskScopeLink } from "../components/task-navigation";
-import { language } from "../lib/language";
+import { LanguagePair } from "../components/language-pair";
 import { useWorkspace, type TermDraft } from "../lib/store";
 import { captureProjectTermSave, saveTermSnapshot, type TermSaveSnapshot } from "../lib/term-drafts";
 import { BatchExtractTermsButton, ExtractTermsButton, TermForm, TermProposals, TermRows, termGroupKey } from "../components/term-tables";
@@ -64,8 +64,8 @@ export function TermTablesPage(){
  if(set.isPending||base.isPending)return <div className="page glossary-page"><Loading/></div>;
  return <div className="page glossary-page">
   <BackLink to="/project-sets/$projectSetId" params={{projectSetId:projectSetId||""}}>返回项目集</BackLink>
-  <SectionTitle title="术语表" description={bank?`${set.data?.project_set.name} · 共享术语 · ${language(bank.source_language)} → ${language(bank.target_language)}`:undefined}/>
-  {!bank?<Empty title="暂无术语表" description="作品创建时会自动建立术语表。"/>:<section className="term-library-content">
+  <SectionTitle title="术语表" description={bank?<><span>{set.data?.project_set.name}</span><LanguagePair source={bank.source_language} target={bank.target_language}/></>:undefined}/>
+  {!bank?<Empty title="暂无术语表"/>:<section className="term-library-content">
    <div className="list-toolbar term-toolbar">
     <div className="term-toolbar-actions">
      {!!choices.length&&<div className="term-toolbar-extraction" role="group" aria-label="提取术语">

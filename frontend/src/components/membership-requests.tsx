@@ -126,7 +126,6 @@ export function JoinGroupForm() {
             value={target}
             disabled={apply.isPending}
             onChange={(e) => setTarget(e.target.value.trim())}
-            placeholder="输入团队 ID"
           />
         </Field>
         <Button
@@ -208,8 +207,8 @@ function MembershipRequestGroups({ requests, view, canManage, onChanged }: {
   </div>;
 }
 
-export function InvitationForm({ id, roles, onSent }: {
-  id: string; roles: Role[]; onSent?: () => void;
+export function InvitationForm({ id, roles, onSent, onCancel }: {
+  id: string; roles: Role[]; onSent?: () => void; onCancel?: () => void;
 }) {
   const client = useQueryClient(), notice = useNotice();
   const [account, setAccount] = useState("");
@@ -243,14 +242,18 @@ export function InvitationForm({ id, roles, onSent }: {
     if (account.trim() && grantable.some(role => role.id === roleId) && !invite.isPending) invite.mutate({ ...context, id, account: account.trim(), roleId });
   }}>
     <Field label="账号 ID 或邮箱"><input required value={account} autoComplete="off" disabled={invite.isPending}
-      onChange={event => setAccount(event.target.value)} placeholder="输入对方的 ID 或邮箱"/></Field>
+      onChange={event => setAccount(event.target.value)}/></Field>
     <Field label="分配角色"><Select required aria-label="分配角色" value={roleId} onValueChange={setRoleId} disabled={invite.isPending}
       placeholder="选择角色" options={grantable.map(role => ({ value: role.id, label: role.name }))}/></Field>
-    <Button type="submit" variant="outline" size="md" busy={invite.isPending} aria-busy={invite.isPending}
+    {!grantable.length && <p className="muted small">暂无可分配的角色。</p>}
+    <RequestError error={invite.variables && isSameActor(invite.variables) && invite.variables.scope === scope ? invite.error : null}/>
+    <div className={onCancel ? "dialog-footer" : "inline-form"}>
+    {onCancel && <Button type="button" variant="ghost" size="md" disabled={invite.isPending} onClick={onCancel}>取消</Button>}
+    <Button type="submit" variant={onCancel ? "primary" : "outline"} size="md" busy={invite.isPending} aria-busy={invite.isPending}
       disabled={!account.trim() || !grantable.some(role => role.id === roleId)}>
       {!invite.isPending && <Send size={16}/>}{invite.isPending ? "正在发出…" : "发出邀请"}
     </Button>
-    <RequestError error={invite.variables && isSameActor(invite.variables) && invite.variables.scope === scope ? invite.error : null}/>
+    </div>
   </form>;
 }
 

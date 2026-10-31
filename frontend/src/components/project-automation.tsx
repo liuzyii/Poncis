@@ -10,13 +10,14 @@ import { useAutomationRunning } from "../lib/task-batches";
 import { useTermExtraction } from "../lib/term-extraction";
 import { ActionMenu } from "./action-menu";
 import { Button, useNotice } from "./ui";
+import { useSaveBeforeAutomation } from "./save-before-automation";
 import "./project-automation.css";
 
 const descriptions = {
   analysis:
-    "为本项目全部图片页补全空白原文、按阅读顺序补入遗漏条目，不受搜索筛选影响。保留已有文字、位置和处理期间的手动修改，后续编号随插入顺延。检查后保存。",
+    "初始化本项目所有无条目的原稿图片，不受搜索筛选影响。结果可编辑后保存。",
   terms:
-    "从本话原文中整理人名、地名等常用词，帮助统一译法。完成后打开术语表，供你检查和保存。",
+    "提取本话人名、地名等术语，在术语表检查后保存。",
   retry: "更新本项目的任务进度，不会重新执行任务。",
 };
 interface Command {
@@ -43,6 +44,7 @@ export function ProjectAutomation({
   const client = useQueryClient(),
     notice = useNotice(),
     navigate = useNavigate();
+  const before = useSaveBeforeAutomation([projectId]);
   const descriptionId = useId(),
     [help, setHelp] = useState<keyof typeof descriptions>("analysis");
   const userId = useWorkspace((state) => state.user?.id || ""),
@@ -95,8 +97,8 @@ export function ProjectAutomation({
       if (!isCurrent(input)) return;
       notice(
         out.task_ids.length
-          ? `已安排 ${out.task_ids.length} 页原文提取，完成后请检查并保存。`
-          : "没有需要识别的图片页面。",
+          ? `已安排 ${out.task_ids.length} 页原文初始化，完成后请检查并保存。`
+          : "没有可初始化的无条目原稿页面。",
       );
     },
     onError: (error, input) => {
@@ -124,7 +126,7 @@ export function ProjectAutomation({
       : help === "analysis" && canAnalyze
         ? "analysis"
         : "terms";
-  return (
+  return (<>
     <ActionMenu label="自动化" icon={<Sparkles size={16} aria-hidden="true" />}>
       {(close) => (
         <>
@@ -158,18 +160,18 @@ export function ProjectAutomation({
                 variant="ghost"
                 size="md"
                 role="menuitem"
-                disabled={!ready || !hasImages || busy}
+                disabled={!ready || !hasImages || busy || before.saving}
                 aria-describedby={`${descriptionId}-analysis`}
                 onFocus={() => setHelp("analysis")}
                 onClick={() => {
                   close();
-                  analysis.mutate({
+                  void before.run([projectId], () => analysis.mutate({
                     scope,
                     userId,
                     teamId,
                     projectId,
                     identityVersion: useWorkspace.getState().identityVersion,
-                  });
+                  }));
                 }}
               >
                 <ScanText size={16} />
@@ -187,12 +189,13 @@ export function ProjectAutomation({
                 size="md"
                 role="menuitem"
                 aria-describedby={`${descriptionId}-terms`}
-                disabled={!terms.available || terms.pending}
+                disabled={!terms.available || terms.pending || before.saving}
                 busy={terms.pending}
                 onFocus={() => setHelp("terms")}
-                onClick={async () => {
+                onClick={() => {
                   if (!terms.available || terms.pending) return;
                   close();
+                  void before.run([projectId], async () => {
                   const result = await terms.extract();
                   if (!result) return;
                   notice("已安排本话术语提取。");
@@ -200,6 +203,7 @@ export function ProjectAutomation({
                     to: "/project-sets/$projectSetId/terms",
                     params: { projectSetId },
                     search: { projectId, tab: "pending" },
+                  });
                   });
                 }}
               >
@@ -242,5 +246,6 @@ export function ProjectAutomation({
         </>
       )}
     </ActionMenu>
-  );
+    {before.dialog}
+  </>);
 }

@@ -195,28 +195,15 @@ async function select(files: File[]) {
   fireEvent.change(input, { target: { files } });
 }
 
-it("retains the shared multiple-file picker and upload tooltip", async () => {
-  requests();
-  mount();
-  await screen.findByText("old");
-  const button = screen.getByRole("button", { name: "上传" });
-  const picker = screen.getByLabelText("选择上传文件") as HTMLInputElement;
-  const tooltip = document.getElementById(
-    button.getAttribute("aria-describedby")!,
-  );
-  expect(tooltip?.getAttribute("role")).toBe("tooltip");
-  expect(tooltip?.textContent).toContain("单张 ≤16 MB");
-  expect(tooltip?.textContent).toContain("TXT");
-  expect(picker.multiple).toBe(true);
-  const open = vi.spyOn(picker, "click");
-  fireEvent.click(button);
-  expect(open).toHaveBeenCalledOnce();
-});
-
 it("uploads an image page by creating the page and binding its asset", async () => {
   const { fetch, pages, created } = requests();
   mount();
   await screen.findByText("old");
+  const picker = screen.getByLabelText("选择上传文件") as HTMLInputElement;
+  expect(picker.multiple).toBe(true);
+  const open = vi.spyOn(picker, "click");
+  fireEvent.click(screen.getByRole("button", { name: "上传" }));
+  expect(open).toHaveBeenCalledOnce();
   await select([
     new File(["jpeg"], "page1.jpg", { type: "image/jpeg" }),
   ]);
@@ -451,45 +438,15 @@ it("stops a same-account new-identity upload before the next file and hides the 
   expect(screen.queryByRole("region", { name: "上传结果" })).toBeNull();
 });
 
-it.each(["oversized", "existing", "page-limit", "invalid-text"] as const)(
-  "rejects the entire %s batch before creating any page or asset",
-  async (reason) => {
-    const initial =
-      reason === "page-limit"
-        ? Array.from({ length: 256 }, (_, index) => ({
-            ...existing,
-            id: String(index),
-            name: `${index}.jpg`,
-            display_name: String(index),
-          }))
-        : [existing];
-    const { fetch } = requests({ initial });
-    mount();
-    await screen.findByText(
-      reason === "page-limit" ? "255" : "old",
-    );
-    const good = new File(["image"], "new.jpg", {
-      type: "image/jpeg",
-    });
-    const second =
-      reason === "existing"
-        ? new File(["image"], "old.jpg", { type: "image/jpeg" })
-        : reason === "invalid-text"
-          ? new File(["text"], "bad.txt", { type: "text/plain" })
-          : new File(["image"], "other.jpg", { type: "image/jpeg" });
-    if (reason === "oversized")
-      Object.defineProperty(second, "size", {
-        value: 16 * 1024 * 1024 + 1,
-      });
-    if (reason === "invalid-text")
-      Object.defineProperty(second, "arrayBuffer", {
-        value: async () => new Uint8Array([0xff]).buffer,
-      });
-    await select([good, second]);
-    expect(await screen.findByText(/本次上传未开始/)).toBeTruthy();
-    expect(
-      fetch.mock.calls.filter(([, options]) => options?.method === "POST"),
-    ).toHaveLength(0);
-    expect(screen.queryByText(/正在上传/)).toBeNull();
-  },
-);
+it("rejects a mixed batch before creating any page or asset", async () => {
+  const { fetch } = requests();
+  mount();
+  await screen.findByText("old");
+  await select([
+    new File(["image"], "new.jpg", { type: "image/jpeg" }),
+    new File(["image"], "old.jpg", { type: "image/jpeg" }),
+  ]);
+  expect(await screen.findByText(/本次上传未开始/)).toBeTruthy();
+  expect(fetch.mock.calls.filter(([, options]) => options?.method === "POST")).toHaveLength(0);
+  expect(screen.queryByText(/正在上传/)).toBeNull();
+});

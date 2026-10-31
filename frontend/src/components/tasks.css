@@ -1,5 +1,1 @@
-.export-dialog-status { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2) var(--space-4); margin-block: var(--space-4); font-family: var(--font-ui); font-size: var(--text-list-meta); }
-.export-dialog-status a { color: var(--accent-ink); text-decoration: underline; text-underline-offset: var(--space-half); }
-@media (max-width: 760px) {
-  .export-dialog-status a { display: inline-flex; align-items: center; min-height: var(--control-touch); }
-}
+.export-dialog-status { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2) var(--space-4); margin-block: var(--space-4); font-family: var(--font-ui); font-size: var(--text-list-meta); }

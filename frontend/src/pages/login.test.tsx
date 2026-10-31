@@ -23,18 +23,19 @@ function setup({ email = "reader@example.invalid", password = "isolated-test-pas
 it("opens the team overview after authenticating and clears the prior account's query data", async () => {
   const user: User = { id: "reader", name: "读者", email: "reader@example.invalid", admin: false, disabled: false, is_placeholder: false };
   const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ user })));
-  const client = setup();
+  const client = setup({ email: " reader@example.invalid ", password: " old " });
   await waitFor(() => expect(routing.navigate).toHaveBeenCalledExactlyOnceWith({ to: "/overview" }));
   expect(useWorkspace.getState().user).toEqual(user);
   expect(client.getQueryData(["me"])).toEqual(user);
   expect(client.getQueryData(["projects", "previous-team"])).toBeUndefined();
   expect(fetch.mock.calls[0][0]).toBe("/api/auth/login");
   expect(fetch.mock.calls[0][1]?.method).toBe("POST");
+  expect(JSON.parse(fetch.mock.calls[0][1]!.body as string)).toEqual({ email: "reader@example.invalid", password: " old " });
 });
 
-it.each(["", "invalid"])("blocks invalid sign-in email %j before requesting authentication", (email) => {
+it("blocks an invalid sign-in email before requesting authentication", () => {
   const fetch = vi.spyOn(globalThis, "fetch");
-  setup({ email });
+  setup({ email: "invalid" });
   expect(fetch).not.toHaveBeenCalled();
   const input = screen.getByLabelText("邮箱") as HTMLInputElement;
   expect(input.getAttribute("aria-invalid")).toBe("true");
@@ -46,14 +47,6 @@ it("requires a password before submitting", () => {
   setup({ password: "" });
   expect(fetch).not.toHaveBeenCalled();
   expect(screen.getByText("请输入密码。")).toBeTruthy();
-});
-
-it("preserves a legacy password and its surrounding spaces without imposing the new-password policy", async () => {
-  const user: User = { id: "reader", name: "读者", email: "reader@example.invalid", admin: false, disabled: false, is_placeholder: false };
-  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ user })));
-  setup({ email: " reader@example.invalid ", password: " old " });
-  await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
-  expect(JSON.parse(fetch.mock.calls[0][1]!.body as string)).toEqual({ email: "reader@example.invalid", password: " old " });
 });
 
 it("keeps failed sign-in on the login form without navigating to a team", async () => {

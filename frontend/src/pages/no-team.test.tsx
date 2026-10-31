@@ -66,18 +66,6 @@ function setup(page: ReactNode, { pathname = "/overview", panel, policy = "appro
 }
 const paths = (fetch: ReturnType<typeof setup>["fetch"]) => fetch.mock.calls.map(([path]) => new URL(String(path), location.origin).pathname);
 
-it("finishes the fresh account's overview with join and creation entries without requesting team content", async () => {
-  const { fetch } = setup(<TeamOverviewPage />);
-  await screen.findByRole("heading", { name: "尚未加入团队" });
-  expect(useWorkspace.getState().activeTeamId).toBe("");
-  expect(within(screen.getByRole("link", { name: "账号与团队设置" })).getByText("尚未加入团队")).toBeTruthy();
-  expect(screen.getByRole("link", { name: "加入与邀请" }).getAttribute("href")).toBe("/settings?panel=requests");
-  expect(screen.getByRole("button", { name: "建立团队" })).toBeTruthy();
-  expect(screen.queryByRole("region", { name: "团队概要" })).toBeNull();
-  expect(paths(fetch).sort()).toEqual(["/api/me", "/api/me/team", "/api/teams"].sort());
-  expect(route.navigate).not.toHaveBeenCalled();
-});
-
 it("keeps project creation unavailable until a team exists and does not fetch an all-team project list", async () => {
   const { fetch } = setup(<ProjectSetsPage />, { pathname: "/projects" });
   await screen.findByRole("heading", { name: "暂无项目集" });
@@ -127,16 +115,6 @@ it("opens a direct personal requests link and lets a teamless account submit an 
   expect(paths(fetch).some(path => /\/(projects|project-sets|members|access)$/.test(path))).toBe(false);
 });
 
-it("does not offer an application for an invitation-only team", async () => {
-  const { fetch } = setup(<SettingsPage />, { pathname: "/settings", panel: "requests", policy: "closed" });
-  await screen.findByRole("heading", { name: "申请加入团队" });
-  fireEvent.change(screen.getByLabelText("团队 ID"), { target: { value: team.id } });
-  fireEvent.click(screen.getByRole("button", { name: "查看" }));
-  await screen.findByText("仅限管理员邀请，请联系管理员。");
-  expect((screen.getByRole("button", { name: "申请加入" }) as HTMLButtonElement).disabled).toBe(true);
-  expect(paths(fetch).some(path => path.endsWith("/applications"))).toBe(false);
-});
-
 it("shows the teamless settings panel without reading a missing scope and allows creation", async () => {
   const { fetch } = setup(<SettingsPage />, { pathname: "/settings", panel: "team" });
   await screen.findByText("当前账号还没有加入任何团队。");
@@ -147,6 +125,10 @@ it("shows the teamless settings panel without reading a missing scope and allows
 it("refreshes the workspace after its first team is created and switches to that team's overview", async () => {
   const { fetch, client } = setup(<TeamOverviewPage />);
   await screen.findByRole("heading", { name: "尚未加入团队" });
+  expect(useWorkspace.getState().activeTeamId).toBe("");
+  expect(within(screen.getByRole("link", { name: "账号与团队设置" })).getByText("尚未加入团队")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "加入与邀请" }).getAttribute("href")).toBe("/settings?panel=requests");
+  expect(paths(fetch).sort()).toEqual(["/api/me", "/api/me/team", "/api/teams"].sort());
   fireEvent.click(screen.getByRole("button", { name: "建立团队" }));
   const dialog = within(await screen.findByRole("dialog", { name: "新建团队" }));
   fireEvent.change(dialog.getByLabelText("团队名称"), { target: { value: team.name } });

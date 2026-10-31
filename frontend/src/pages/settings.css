@@ -1,17 +1,17 @@
 .settings-page .settings-layout {
   gap: var(--space-12);
-  margin-top: var(--space-8);
+  margin-top: 0;
 }
 .settings-page .settings-menu { gap: var(--space-1); }
-.settings-page .settings-menu button { min-height: var(--control-touch); }
+.settings-page .settings-menu button { display: flex; align-items: center; gap: var(--space-3); min-height: var(--control-touch); }
+.settings-page .settings-menu button > svg { flex: none; }
 .settings-page .settings-menu button.active { color: var(--accent-ink); }
 .settings-page .settings-section > h2 {
   font-size: var(--text-section-title);
   font-weight: var(--weight-section-title);
-  margin-bottom: var(--space-6);
+  margin-bottom: var(--gap-section-content);
 }
-.settings-page .settings-section h3,
-.settings-page .team-spaces h3 {
+.settings-page .settings-section h3 {
   font-family: var(--font-ui);
   font-weight: var(--weight-control);
   line-height: var(--leading-body);
@@ -26,35 +26,43 @@
   padding-bottom: var(--space-6);
 }
 .settings-page .settings-form {
-  margin-top: var(--space-8);
+  margin-top: var(--gap-section);
   padding-top: 0;
 }
-.settings-page .settings-form > h3 { margin-bottom: var(--space-4); }
+.settings-page .settings-form > h3 { margin-bottom: var(--gap-section-content); }
 .settings-page .settings-form + .settings-form {
-  margin-top: var(--space-10);
-  padding-top: var(--space-8);
+  margin-top: var(--gap-section);
+  padding-top: var(--gap-section-content);
   border-top: 1px solid var(--line);
 }
 .settings-page .settings-form > h3 + p { margin-top: calc(-1 * var(--space-2)); }
-.settings-page .settings-actions { margin-top: var(--space-5); }
+.settings-page .settings-actions { margin-top: var(--gap-form-actions); }
+.settings-form > .field:has(+ .settings-actions),
+.settings-form > .form-row:has(+ .settings-actions) { margin-bottom: 0; }
 .settings-page .team-access,
 .settings-page .join-policy,
-.settings-page .settings-danger,
-.settings-page .team-spaces {
-  margin-top: var(--space-8);
-  padding-top: var(--space-6);
+.settings-page .settings-danger {
+  margin-top: var(--gap-section);
+  padding-top: var(--gap-section-content);
 }
 .settings-page .team-access-list dt { font-weight: var(--weight-control); }
 .settings-page .settings-danger h3 { color: var(--danger-ink); }
 .settings-page .settings-team-empty > p { margin-bottom: 0; }
+.settings-page .settings-section > .settings-permission-note { font-family: var(--font-ui); font-size: var(--text-sm); }
+.settings-page .settings-team-actions {
+  display: flex;
+  justify-content: flex-start;
+  margin-top: var(--gap-section);
+  padding-top: var(--gap-section-content);
+  border-top: 1px solid var(--line);
+}
 @media (max-width: 800px) {
-  .settings-page .settings-layout { gap: var(--space-6); margin-top: var(--space-6); }
+  .settings-page .settings-layout { gap: var(--gap-section); }
   .settings-page .settings-menu { padding: 0 0 var(--space-3); gap: var(--space-1); }
 }
 @media (max-width: 520px) {
-  .settings-page .settings-section > h2 { margin-bottom: var(--space-5); }
   .settings-page .settings-account-identity { align-items: flex-start; }
-  .settings-page .settings-form > .form-row { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .settings-page .settings-form > .form-row { grid-template-columns: minmax(0, 1fr); }
   .settings-page .settings-actions { flex-wrap: wrap; }
   .settings-page .settings-actions .button { max-width: 100%; white-space: normal; }
 }

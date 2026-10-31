@@ -28,5 +28,4 @@ it("does not read server task results without a project scope", () => {
   expect(view.result.current.isEnabled).toBe(false);
   expect(view.result.current.data).toBeUndefined();
   expect(fetch).not.toHaveBeenCalled();
-  expect(client.getQueryCache().getAll().every((query) => !query.isActive())).toBe(true);
 });

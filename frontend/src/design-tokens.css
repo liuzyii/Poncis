@@ -9,6 +9,14 @@
   --font-heading: var(--font-reading);
   --font-number: var(--font-latin), serif;
   --font-body: var(--font-ui);
+  --page-max-width: 1600px;
+  --gap-page-context: var(--space-6);
+  --gap-page-content: var(--space-10);
+  --gap-section: var(--space-8);
+  --gap-section-content: var(--space-4);
+  --gap-field: var(--space-5);
+  --gap-form-actions: var(--space-4);
+  --gap-toolbar-content: var(--space-6);
   --text-xs: 0.8125rem;
   --text-sm: 0.875rem;
   --text-md: 1rem;
@@ -134,7 +142,7 @@
   --layer-dialog: 61;
   --layer-select: 70;
   --layer-notice: 90;
-  --focus-ring: 0 0 0 2px #b96b501f;
+  --focus-ring: 0 0 0 2px var(--accent-ink);
   --shadow-xs: 0 1px 3px #33352e0d;
   --shadow-sm: 0 2px 8px #33352e12;
   --shadow-md: 0 8px 24px #33352e14;
@@ -144,4 +152,12 @@
   --shadow-paper-preview: 0 0 12px #35332f14, 0 8px 20px #35332f1f;
   --shadow-popover: var(--shadow-md);
   --shadow-dialog: var(--shadow-xl);
+}
+@media (max-width: 760px) {
+  :root {
+    --gap-page-context: var(--space-5);
+    --gap-page-content: var(--space-8);
+    --gap-section: var(--space-6);
+    --gap-toolbar-content: var(--space-5);
+  }
 }

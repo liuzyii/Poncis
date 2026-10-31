@@ -1,3 +1,19 @@
+.invite-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(140px, 200px) auto;
+  align-items: end;
+  gap: var(--space-3);
+  margin-block: var(--space-4) var(--space-5);
+  padding-block: var(--space-4);
+}
+.invite-form .field { min-width: 0; margin: 0; }
+.invite-form > .inline-form { justify-self: end; }
+.invite-form > [role="alert"], .invite-form > .muted { grid-column: 1 / -1; }
+.dialog-content .invite-form { display: block; margin: 0; padding: 0; }
+.dialog-content .invite-form .field { margin-bottom: var(--space-5); }
+@media (max-width: 800px) {
+  .invite-form { grid-template-columns: minmax(0, 1fr); }
+}
 .membership-request-groups {
   display: grid;
   gap: var(--space-8);
@@ -55,6 +71,7 @@
   white-space: nowrap;
 }
 .membership-request-groups .request-meta { line-height: var(--leading-body); column-gap: var(--space-3); }
+.membership-request-groups .request-main { overflow-wrap: anywhere; }
 .membership-request-groups .row-actions { gap: var(--space-1); }
 .membership-request-groups .request-status[data-state="待处理"] { color: var(--primary-text-color); }
 .request-history {
@@ -71,7 +88,7 @@
 }
 .request-history summary span { margin-left: var(--space-2); }
 .request-history summary:hover { color: var(--primary-text-color); }
-.request-history summary:focus-visible { outline: 2px solid var(--secondary-text-color); outline-offset: 3px; }
+.request-history summary:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 3px; }
 .request-confirm-target {
   margin: var(--space-5) 0;
   font-family: var(--font-reading);

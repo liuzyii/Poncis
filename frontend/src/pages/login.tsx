@@ -1,7 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight } from "lucide-react";
 import { api } from "../lib/api";
 import { currentPasswordError, emailError } from "../lib/validation";
 import { useWorkspace } from "../lib/store";
@@ -50,10 +49,8 @@ export function LoginPage() {
       </header>
       <div className="login-content">
         <section className="login-intro" aria-label="粉本漫画翻译工作台">
-          <p className="login-kicker">PONCIS WORKSPACE</p>
           <h2>漫画翻译工作台</h2>
           <p className="login-description">从原文标记到翻译校对，让团队在同一页协作。</p>
-          <p className="login-workflow"><span>原文标记</span><span>翻译与校对</span><span>团队协作</span></p>
         </section>
         <section className="login-panel" aria-labelledby="login-heading">
           <div className="login-form-content">
@@ -73,7 +70,6 @@ export function LoginPage() {
               <PasswordField
                 label="密码"
                 autoComplete="current-password"
-                placeholder="输入你的密码"
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
@@ -87,7 +83,6 @@ export function LoginPage() {
                 className="login-primary-action"
               >
                 进入工作空间
-                <ArrowRight size={17} />
               </Button>
             </form>
           </div>

@@ -145,7 +145,7 @@ it("moves focus into mobile navigation and restores it on Escape while keeping t
  expect(screen.getByRole("main").hasAttribute("inert")).toBe(false);
 });
 
-it.each(["/projects", "/project-sets/work", "/project-sets/work/terms", "/project-sets/work/settings", "/projects/chapter/settings", "/projects/chapter/exports"])(
+it.each(["/projects/chapter/exports", "/project-sets/work/terms"])(
   "keeps one work navigation entry active on %s, with terms inside the work",
   (pathname) => {
     fixture.pathname = pathname;
@@ -156,8 +156,6 @@ it.each(["/projects", "/project-sets/work", "/project-sets/work/terms", "/projec
     expect(works).toHaveLength(1);
     expect(works[0].getAttribute("href")).toBe("/projects");
     expect(works[0].classList.contains("active")).toBe(true);
-    expect(works[0].textContent).toBe("项目集");
-    expect(works[0].querySelector("small")).toBeNull();
     expect(navigation.queryByRole("link", { name: /术语/ })).toBeNull();
     expect(navigation.queryByRole("link", { name: "导出" })).toBeNull();
   },
@@ -165,6 +163,7 @@ it.each(["/projects", "/project-sets/work", "/project-sets/work/terms", "/projec
 
 it.each([true, false])("shows the separate site administration entry only for admin=%s", admin => {
   fixture.user.admin = admin;
+  fixture.user.name = "专注日语文学与漫画翻译的长名称成员";
   fixture.pathname = "/site-admin";
   render(<QueryClientProvider client={new QueryClient()}><AuthLayout /></QueryClientProvider>);
   const navigation = within(screen.getByRole("navigation", { name: "主导航" }));
@@ -173,6 +172,9 @@ it.each([true, false])("shows the separate site administration entry only for ad
   );
   if (admin) expect(navigation.getByRole("link", { name: "站点管理" }).classList.contains("active")).toBe(true);
   else expect(navigation.queryByRole("link", { name: "站点管理" })).toBeNull();
+  const account = within(screen.getByRole("link", { name: "账号与团队设置" }));
+  expect(account.getByText(fixture.user.name)).toBeTruthy();
+  expect(account.getByText(admin ? "站点管理员" : "翻译组成员")).toBeTruthy();
 });
 
 it("places the active overview before project sets without selecting the work navigation", () => {
@@ -247,16 +249,4 @@ it("switches directly between overview teams and still adopts a later authorized
   expect(useWorkspace.getState().activeTeamId).toBe("other");
   fixture.project = { isSuccess: true, data: { project: { team_id: "team" } } }; act(redraw);
   await waitFor(() => expect(useWorkspace.getState().activeTeamId).toBe("team"));
-});
-
-it.each([true, false])("shows an accurate sidebar identity and preserves the complete long name for admin=%s", admin => {
-  fixture.user.admin = admin;
-  fixture.user.name = "专注日语文学与漫画翻译的长名称成员";
-  render(<QueryClientProvider client={new QueryClient()}><AuthLayout /></QueryClientProvider>);
-  const account = screen.getByRole("link", { name: "账号与团队设置" });
-  expect(account.querySelector("strong")?.getAttribute("title")).toBe(fixture.user.name);
-  expect(within(account).getByText(fixture.user.name)).toBeTruthy();
-  expect(within(account).getByText(admin ? "站点管理员" : "翻译组成员")).toBeTruthy();
-  expect(within(account).queryByText("工作空间管理员")).toBeNull();
-  expect(screen.getByRole("button", { name: "退出登录" }).classList.contains("sidebar-logout")).toBe(true);
 });

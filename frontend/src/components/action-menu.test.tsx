@@ -92,15 +92,21 @@ it("keeps an action's progress when its menu closes and reopens", async () => {
 });
 
 function menuGeometry(viewportWidth: number, anchorLeft: number, naturalWidth = 200) {
-  const geometry = { viewportWidth, anchorLeft, naturalWidth };
+  const geometry = { viewportWidth, anchorLeft, naturalWidth, viewportHeight: 600, anchorTop: 80, naturalHeight: 180 };
   vi.spyOn(document.documentElement, "clientWidth", "get").mockImplementation(() => geometry.viewportWidth);
+  vi.spyOn(document.documentElement, "clientHeight", "get").mockImplementation(() => geometry.viewportHeight);
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (this: HTMLElement) {
+    return this.classList.contains("action-menu-popup") ? geometry.naturalHeight : 0;
+  });
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-    let left = geometry.anchorLeft, width = 130;
+    let left = geometry.anchorLeft, width = 130, top = geometry.anchorTop, height = 36;
     if (this.classList.contains("action-menu-popup")) {
       left += parseFloat(this.style.left) || 0;
       width = Math.min(geometry.naturalWidth, parseFloat(this.style.maxWidth) || geometry.naturalWidth);
+      height = Math.min(geometry.naturalHeight, parseFloat(this.style.maxHeight) || geometry.naturalHeight);
+      top += this.style.bottom && this.style.bottom !== "auto" ? -8 - height : 36 + 8;
     }
-    return { x: left, y: 80, left, right: left + width, width, top: 80, bottom: 116, height: 36, toJSON: () => ({}) };
+    return { x: left, y: top, left, right: left + width, width, top, bottom: top + height, height, toJSON: () => ({}) };
   });
   return geometry;
 }
@@ -131,4 +137,22 @@ it("keeps focus and avoids overflow after resizing and reopening", () => {
   geometry.anchorLeft = 28;
   fireEvent.click(trigger);
   expect(screen.getByRole("menu").getBoundingClientRect().right).toBeLessThanOrEqual(392);
+});
+
+it("keeps actions inside a short viewport when the trigger moves between its edges", () => {
+  const geometry = menuGeometry(392, 201);
+  geometry.viewportHeight = 300;
+  geometry.anchorTop = 240;
+  geometry.naturalHeight = 280;
+  render(sample());
+  fireEvent.click(screen.getByRole("button", { name: "更多操作" }));
+  const menu = screen.getByRole("menu"), action = screen.getByRole("menuitem", { name: "项目设置" });
+  action.focus();
+  expect(menu.getBoundingClientRect().top).toBeGreaterThanOrEqual(12);
+  expect(menu.getBoundingClientRect().bottom).toBeLessThanOrEqual(288);
+  geometry.anchorTop = 24;
+  fireEvent(window, new Event("scroll"));
+  expect(menu.getBoundingClientRect().top).toBeGreaterThanOrEqual(12);
+  expect(menu.getBoundingClientRect().bottom).toBeLessThanOrEqual(288);
+  expect(document.activeElement).toBe(action);
 });

@@ -200,24 +200,6 @@ func (s *AccessService) Authorize(ctx context.Context, actor biz.Actor, scope Sc
 	return err
 }
 
-// Permissions reports the capabilities and level of one scope for display and for callers that
-// need the level rather than a single decision.
-func (s *AccessService) Permissions(ctx context.Context, actor biz.Actor, scope Scope) ([]string, int, error) {
-	if err := scope.Validate(); err != nil {
-		return nil, 0, err
-	}
-	if actor.Admin {
-		c := administratorCapabilities(scope)
-		return c.Permissions, c.ManagementLevel, nil
-	}
-	grants, err := s.repository.Grants(ctx, actor.ID, scope)
-	if err != nil {
-		return nil, 0, err
-	}
-	permissions, level := grants.Permissions(scope)
-	return permissions, level, nil
-}
-
 // DefaultPermissions publishes a copy; callers cannot mutate shared authorization rules.
 func DefaultPermissions(kind string) []string {
 	return append([]string{}, defaultPermissions(kind)...)

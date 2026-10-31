@@ -116,3 +116,32 @@ func TestPermissionPolicyPublishesOnlyAuthorizedResolvedScope(t *testing.T) {
 		})
 	}
 }
+
+func TestTextCheckRequiresReadAndEitherEditingPermission(t *testing.T) {
+	for _, test := range []struct {
+		permissions []string
+		allowed     bool
+	}{
+		{[]string{iam.ReadPage, iam.EditTranslation}, true},
+		{[]string{iam.ReadPage, iam.Select}, true},
+		{[]string{iam.ReadPage}, false},
+		{[]string{iam.EditTranslation, iam.Select}, false},
+	} {
+		repository := &authorizationRepository{permissions: test.permissions}
+		access, err := iam.NewAccessService(repository)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a := &API{Dependencies: Dependencies{Access: access}}
+		request, _ := http.NewRequest(http.MethodPost, "/pages/43/check-text", nil)
+		c := &gin.Context{Request: request, Params: gin.Params{{Key: "id", Value: "43"}}}
+		c.Set("actor", iam.Account{ID: 7})
+		err = a.authorizeTextCheck(c)
+		if (err == nil) != test.allowed || repository.reads != 1 {
+			t.Fatalf("permissions=%v: allowed=%v, reads=%d, error=%v", test.permissions, test.allowed, repository.reads, err)
+		}
+		if _, published := c.Get("scopeAuthorization"); published != test.allowed {
+			t.Fatalf("denied check published an authorized scope: %v", test.permissions)
+		}
+	}
+}

@@ -1,9 +1,9 @@
-import type { Draft, TermDraft, PageDraftScope, FormDraft } from "./store";
+import type { Draft, TermDraft, PageDraftScope, FormDraft, ResultDelivery } from "./store";
 
 /** Browser storage is an adapter for the workspace, never a server-save queue. */
 export interface BrowserDraftData {
   drafts: Record<string, Draft>;
-  receivedResults: Record<string, { received: true }>;
+  receivedResults: Record<string, ResultDelivery>;
   termDrafts: Record<string, TermDraft>;
   formDrafts: Record<string, FormDraft>;
   pageScopes: Record<string, PageDraftScope>;

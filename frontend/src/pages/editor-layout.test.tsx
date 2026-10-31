@@ -135,24 +135,28 @@ function mount(detail: PageDetail, progress = { required_count: 1, translated_co
   return client;
 }
 
-it("does not freeze this page while another page is clearing its entries", async () => {
+it("does not freeze this page while another page is saving its entries", async () => {
   const client = mount(attached(source));
   fireEvent.click(screen.getByRole("button", { name: "编辑第 1 条原文" }));
   fireEvent.change(screen.getByRole("textbox", { name: "原文 · 第 1 条" }), { target: { value: "当前页的修改" } });
   const save = screen.getAllByRole("button", { name: "保存本页" })[0] as HTMLButtonElement;
   await waitFor(() => expect(save.disabled).toBe(false));
+  const snapshot = (pageId: string) => ({
+    identityVersion: useWorkspace.getState().identityVersion,
+    scope: { userId: "member", teamId: "team", projectId: "project", pageId, sourceIds: [] },
+  });
   let finish!: () => void;
   const mutation = client.getMutationCache().build(client, {
-    mutationKey: ["clear-sources", "second"], mutationFn: () => new Promise<void>(resolve => { finish = resolve; }),
+    mutationKey: ["save-page"], mutationFn: (_sent: ReturnType<typeof snapshot>) => new Promise<void>(resolve => { finish = resolve; }),
   });
   let pending!: Promise<void>;
-  await act(async () => { pending = mutation.execute(undefined); });
+  await act(async () => { pending = mutation.execute(snapshot("second")); });
   expect(save.disabled).toBe(false);
   await act(async () => { finish(); await pending; });
   const samePage = client.getMutationCache().build(client, {
-    mutationKey: ["clear-sources", "page"], mutationFn: () => new Promise<void>(resolve => { finish = resolve; }),
+    mutationKey: ["save-page"], mutationFn: (_sent: ReturnType<typeof snapshot>) => new Promise<void>(resolve => { finish = resolve; }),
   });
-  await act(async () => { pending = samePage.execute(undefined); });
+  await act(async () => { pending = samePage.execute(snapshot("page")); });
   await waitFor(() => expect(save.disabled).toBe(true));
   await act(async () => { finish(); await pending; });
 });
@@ -202,9 +206,8 @@ it("disables page edits and saves for an archived project", async () => {
   expect(screen.queryByRole("button", { name: "增加条目" })).toBeNull();
 });
 
-it("shows the proof text read-only in the proofreading stage", async () => {
+it("shows both body fields while respecting proof editing permission", async () => {
   mount(attached({ ...source, proof }));
-  fireEvent.click(screen.getByRole("tab", { name: "校对" }));
   const input = screen.getByRole("textbox", { name: "校对正文 · 第 1 条" }) as HTMLTextAreaElement;
   expect(input.value).toBe("校对后正文");
   expect(input.disabled).toBe(true);

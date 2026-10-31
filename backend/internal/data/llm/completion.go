@@ -77,6 +77,7 @@ func (c *OpenAIClient) completion(ctx context.Context, spec completionSpec, cont
 		}
 	}
 	var envelope struct {
+		ID     any    `json:"id"`
 		Status string `json:"status"`
 		Output []struct {
 			Type    string          `json:"type"`
@@ -97,7 +98,10 @@ func (c *OpenAIClient) completion(ctx context.Context, spec completionSpec, cont
 		return "", meta, classifyTransportFailure(ctx, "read model response", err)
 	}
 	if err := json.Unmarshal(responseBody, &envelope); err != nil {
-		return "", meta, fmt.Errorf("%w: invalid model response: %w", automation.ErrInvalidModelOutput, err)
+		return "", meta, automation.ModelOutputEnvelope
+	}
+	if meta.RequestID == "" {
+		meta.RequestID, _ = envelope.ID.(string)
 	}
 	meta.Usage = envelope.Usage
 	if envelope.Status != "completed" {
@@ -109,7 +113,7 @@ func (c *OpenAIClient) completion(ctx context.Context, spec completionSpec, cont
 			return "", meta, &automation.RetryableModelError{Cause: cause}
 		}
 		if envelope.Status == "incomplete" {
-			return "", meta, fmt.Errorf("%w: %w", automation.ErrInvalidModelOutput, cause)
+			return "", meta, automation.ModelOutputIncomplete
 		}
 		return "", meta, cause
 	}
@@ -119,14 +123,14 @@ func (c *OpenAIClient) completion(ctx context.Context, spec completionSpec, cont
 			continue
 		}
 		if item.Type != "message" || item.Status != "completed" || item.Role != "assistant" || answer != "" {
-			return "", meta, recognitionError("model returned unexpected output")
+			return "", meta, automation.ModelOutputMessage
 		}
 		var final []struct {
 			Type string `json:"type"`
 			Text string `json:"text"`
 		}
 		if err := json.Unmarshal(item.Content, &final); err != nil {
-			return "", meta, recognitionError("model returned unexpected output")
+			return "", meta, automation.ModelOutputMessage
 		}
 		for _, part := range final {
 			if part.Type == "refusal" {
@@ -134,12 +138,12 @@ func (c *OpenAIClient) completion(ctx context.Context, spec completionSpec, cont
 			}
 		}
 		if len(final) != 1 || final[0].Type != "output_text" || final[0].Text == "" {
-			return "", meta, recognitionError("model returned unexpected output")
+			return "", meta, automation.ModelOutputMessage
 		}
 		answer = final[0].Text
 	}
 	if answer == "" {
-		return "", meta, recognitionError("model returned no text")
+		return "", meta, automation.ModelOutputEmpty
 	}
 	return answer, meta, nil
 }
@@ -171,4 +175,21 @@ func decodeOutput(answer string, output any) error {
 		return errors.New("model output has trailing data")
 	}
 	return nil
+}
+
+func classifyOutputDecodeError(err error) error {
+	var syntax *json.SyntaxError
+	var fieldType *json.UnmarshalTypeError
+	switch {
+	case errors.As(err, &syntax), errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+		return automation.ModelOutputJSONSyntax
+	case errors.As(err, &fieldType):
+		return automation.ModelOutputJSONType
+	case strings.Contains(err.Error(), "unknown field"):
+		return automation.ModelOutputUnknownField
+	case strings.Contains(err.Error(), "trailing data"):
+		return automation.ModelOutputTrailingData
+	default:
+		return automation.ErrInvalidModelOutput
+	}
 }

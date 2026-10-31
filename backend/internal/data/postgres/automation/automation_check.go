@@ -11,6 +11,7 @@ import (
 	"poncis/backend/internal/biz/editing"
 	"poncis/backend/internal/data/postgres"
 	editingdata "poncis/backend/internal/data/postgres/editing"
+	"poncis/backend/internal/data/postgres/ent/currentproof"
 	"poncis/backend/internal/data/postgres/ent/currentterm"
 	"poncis/backend/internal/data/postgres/ent/currenttranslation"
 	"poncis/backend/internal/data/postgres/ent/page"
@@ -50,10 +51,10 @@ func (r *CheckRepository) CheckSnapshot(ctx context.Context, in automation.Check
 		}
 		ids := make([]int64, len(originals))
 		bySource := make(map[int64]int, len(originals))
-		out.Lines = make([]automation.CheckLine, len(originals))
+		out.Lines = make([]automation.CheckSource, len(originals))
 		for i, row := range originals {
 			ids[i], bySource[row.ID] = row.ID, i
-			out.Lines[i] = automation.CheckLine{SourceID: row.ID, Source: row.Raw}
+			out.Lines[i] = automation.CheckSource{SourceID: row.ID, Source: row.Raw}
 		}
 		if len(ids) > 0 {
 			// One current row per source: the view takes the newest saved text first, so an empty
@@ -67,6 +68,15 @@ func (r *CheckRepository) CheckSnapshot(ctx context.Context, in automation.Check
 			for _, row := range current {
 				line := &out.Lines[bySource[row.SourceID]]
 				line.TranslationID, line.Target = row.ID, row.Content
+			}
+			proofs, err := client.CurrentProof.Query().
+				Where(currentproof.ProjectIDEQ(page.ProjectID), currentproof.SourceIDIn(ids...)).All(ctx)
+			if err != nil {
+				return err
+			}
+			for _, row := range proofs {
+				line := &out.Lines[bySource[row.SourceID]]
+				line.ProofID, line.Proof = row.ID, row.Content
 			}
 		}
 		base, err := client.TermBase.Query().Where(termbase.ProjectSetIDEQ(chapter.ProjectSetID)).Only(ctx)

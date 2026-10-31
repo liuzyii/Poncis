@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { Plus } from "lucide-react";
+import { Inbox, Plus, UserRound, UsersRound, type LucideIcon } from "lucide-react";
 import { api } from "../lib/api";
 import { useMe, useMyTeam } from "../lib/queries";
 import { useWorkspace } from "../lib/store";
@@ -57,10 +57,10 @@ export function SettingsPage() {
     queryFn: () => api<ScopeAccess>(`/teams/${teamId}/access`),
     enabled: !!teamId,
   });
-  const panels: [SettingsPanel, string][] = [
-    ["account", "账号"],
-    ["team", "当前团队"],
-    ["requests", "加入与邀请"],
+  const panels: [SettingsPanel, string, LucideIcon][] = [
+    ["account", "账号", UserRound],
+    ["team", "当前团队", UsersRound],
+    ["requests", "加入与邀请", Inbox],
   ];
   const activePanel = requestedPanel;
   if (me.isPending) return <Loading />;
@@ -69,13 +69,14 @@ export function SettingsPage() {
       <SectionTitle title="设置" />
       <div className="settings-layout">
         <nav className="settings-menu" aria-label="设置分类">
-          {panels.map(([key, label]) => (
+          {panels.map(([key, label, Icon]) => (
             <button
               key={key}
               aria-current={activePanel === key ? "true" : undefined}
               className={activePanel === key ? "active" : ""}
               onClick={() => void navigate({ to: "/settings", search: { panel: key } })}
             >
+              <Icon size={16} aria-hidden="true" />
               {label}
             </button>
           ))}
@@ -97,10 +98,9 @@ export function SettingsPage() {
                 <section className="settings-section settings-team-empty"><h2>当前团队</h2><p className="muted">当前账号还没有加入任何团队。</p></section>
               )}
               <ErrorNotice error={access.error} />
-              <section className="team-spaces" aria-label="团队空间">
-                <div><h3>团队空间</h3><p>侧栏切换团队；项目与成员独立管理。</p></div>
+              <div className="settings-team-actions">
                 <Button variant="outline" onClick={()=>setTeamOpen(true)}><Plus size={15}/>新建团队</Button>
-              </section>
+              </div>
               <CreateTeamDialog open={teamOpen} onOpenChange={setTeamOpen} />
             </>
           )}
@@ -209,20 +209,21 @@ export function AccountSettings() {
         <EmailField label="登录邮箱"
           value={email} onChange={(e) => setForm({ ...form, email: e.target.value })} maxLength={254} autoComplete="off" resetKey={user?.id} />
         {emailChanged && (
-          <PasswordField label="当前密码" hint="确认修改登录邮箱，不发送验证邮件。"
+          <PasswordField label="当前密码" hint="修改登录邮箱需确认当前密码。"
             value={emailCurrent} onChange={(e) => setEmailCurrent(e.target.value)} autoComplete="current-password" resetKey={user?.id} />
         )}
         <ErrorNotice error={profile.error} />
         <div className="settings-actions">
-          {dirty && <Button type="button" variant="ghost" disabled={profile.isPending} onClick={() => { reset(); setEmailCurrent(""); profile.reset(); }}>撤销修改</Button>}
           <Button
             type="submit"
+            size="md"
             variant={dirty ? "primary" : "outline"}
             busy={profile.isPending}
             disabled={change.isPending || !dirty || !name.trim() || !email.trim() || (emailChanged && !emailCurrent)}
           >
             保存资料
           </Button>
+          {dirty && <Button type="button" variant="ghost" size="md" disabled={profile.isPending} onClick={() => { reset(); setEmailCurrent(""); profile.reset(); }}>撤销修改</Button>}
         </div>
       </form>
       <form
@@ -250,6 +251,7 @@ export function AccountSettings() {
         <div className="settings-actions">
           <Button
             type="submit"
+            size="md"
             variant="outline"
             busy={change.isPending}
             disabled={profile.isPending || !current || !password || !repeat}
@@ -300,6 +302,7 @@ export function TeamSettings({
   return (
     <div className="settings-section">
       <h2>当前团队</h2>
+      {!editable && <p className="muted settings-permission-note">只有具备团队管理权限的成员可以修改团队资料。</p>}
       <form
         className="settings-form"
         onSubmit={(e) => {
@@ -317,7 +320,7 @@ export function TeamSettings({
             disabled={!editable||save.isPending}
           />
         </Field>
-        <Field label="团队说明">
+        <Field label="团队说明（选填）">
           <CharacterTextarea
             value={description}
             onChange={(e) => setForm({...form,description:e.target.value})}
@@ -357,15 +360,16 @@ export function TeamSettings({
         )}
         <ErrorNotice error={save.error} />
         <div className="settings-actions">
-          {dirty && <Button type="button" variant="ghost" disabled={save.isPending} onClick={loadLatest}>撤销修改</Button>}
           <Button
             type="submit"
+            size="md"
             variant={dirty ? "primary" : "outline"}
             busy={save.isPending}
             disabled={!editable || !dirty || !name.trim() || stale}
           >
             保存团队资料
           </Button>
+          {dirty && <Button type="button" variant="ghost" size="md" disabled={save.isPending} onClick={loadLatest}>撤销修改</Button>}
         </div>
       </form>
       <TeamAccessSummary access={access} />
@@ -442,7 +446,7 @@ export function LeaveGroupDialog({
         已填写的原文、译文与修改记录都会保留，之后可以请管理员重新加入。
       </p>
       <ErrorNotice error={leave.error} />
-      <div className="dialog-footer split">
+      <div className="dialog-footer">
         <Button variant="ghost" onClick={onClose} disabled={leave.isPending}>
           取消
         </Button>
@@ -494,7 +498,7 @@ export function DeleteRoleDialog({
     >
       <p>删除后无法恢复。仍在使用的角色需要先把成员改派到其他角色。</p>
       <ErrorNotice error={remove.error} />
-      <div className="dialog-footer split">
+      <div className="dialog-footer">
         <Button variant="ghost" onClick={onClose} disabled={remove.isPending}>
           取消
         </Button>

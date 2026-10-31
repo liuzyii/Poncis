@@ -1,9 +1,9 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BookOpen, History, Pencil, Sparkles, Trash2, X } from "lucide-react";
+import { ArrowRight, BookOpen, History, Pencil, Sparkles, Trash2, X } from "lucide-react";
 import { api, ApiError, errorMessage } from "../lib/api";
-import type { Source, TermBase, Term } from "../lib/types";
+import type { Project, Source, TermBase, Term } from "../lib/types";
 import { useWorkspace, type TermDraft } from "../lib/store";
 import { useCommandContext, type CommandContext } from "../lib/command-context";
 import { Button, Dialog, ErrorNotice, Field, IconButton, useNotice } from "./ui";
@@ -16,6 +16,8 @@ import { identifyTermProposal, termProposalEvidence, useTermBatchExtraction, use
 import { normalizeTermType, TERM_TYPE_OPTIONS, termTypeLabel } from "../lib/term-types";
 import { discardTermProposals } from "../lib/term-drafts";
 import { usePageTerms } from "../lib/term-matches";
+import { useSaveBeforeAutomation } from "./save-before-automation";
+import "./terms-panel.css";
 
 export const termGroupKey = (baseId: string, source: string) => JSON.stringify([baseId, source]);
 
@@ -40,44 +42,53 @@ export function TermForm({bank,projectSetId,targetLanguage,initial,onClose,sourc
   save.reset();
  },[scope,save.reset]);
  return <form className="term-inline-form" onSubmit={e=>{e.preventDefault();if(!save.isPending&&source.trim()&&e.currentTarget.reportValidity())save.mutate({...context,baseId:bank.id,form:{...form},id:initial?.id,identity:useWorkspace.getState().identityVersion,acceptReceipt:accept,endSave:beginSave()});}}>
-  <div className="form-row"><Field label="术语原文"><CharacterInput lang={bank.source_language} required autoFocus maxCharacters={40} characterLabel="术语原文" disabled={save.isPending} value={source} onChange={e=>setForm({...form,source:e.target.value})}/></Field><Field label="术语译文"><CharacterInput lang={targetLanguage} maxCharacters={40} characterLabel="术语译文" disabled={save.isPending} placeholder="待补充" value={target} onChange={e=>setForm({...form,target:e.target.value})}/></Field></div>
+  <div className="form-row"><Field label="术语原文"><CharacterInput lang={bank.source_language} required autoFocus maxCharacters={40} characterLabel="术语原文" disabled={save.isPending} value={source} onChange={e=>setForm({...form,source:e.target.value})}/></Field><Field label="术语译文"><CharacterInput lang={targetLanguage} maxCharacters={40} characterLabel="术语译文" disabled={save.isPending} value={target} onChange={e=>setForm({...form,target:e.target.value})}/></Field></div>
   <div className="form-row"><Field label="术语类型"><Select aria-label="术语类型" value={String(normalizeTermType(form.type))} onValueChange={value=>setForm({...form,type:normalizeTermType(Number(value))})} options={TERM_TYPE_OPTIONS} disabled={save.isPending}/></Field>
   {initial?.id?<div className="term-form-origin"><span>来源</span><span>{initial.source_project_name||"未记录"}</span></div>:<Field label="来源话"><Select aria-label="来源话" value={form.sourceProjectId} disabled={save.isPending} onValueChange={id=>setForm({...form,sourceProjectId:id})} options={[{value:"",label:"未指定"},...sourceProjects.map(project=>({value:project.id,label:project.name}))]}/></Field>}</div>
   <Field label="术语说明"><CharacterInput lang={targetLanguage} maxCharacters={140} characterLabel="术语说明" disabled={save.isPending} value={tip} onChange={e=>setForm({...form,tip:e.target.value})}/></Field>
   <ErrorNotice error={save.variables?.scope===scope?save.error:null}/>
-  <div className="inline-form"><Button variant="primary" type="submit" size="sm" busy={save.isPending} disabled={!!initial?.id&&!dirty}>保存术语</Button><Button type="button" variant="ghost" size="sm" disabled={save.isPending} onClick={close}>取消</Button></div>
+  <div className="term-form-actions"><Button variant="primary" type="submit" size="md" busy={save.isPending} disabled={!source.trim() || !!initial?.id&&!dirty}>保存术语</Button><Button type="button" variant="ghost" size="md" disabled={save.isPending} onClick={close}>取消</Button></div>
  </form>;
 }
 export function ExtractTermsButton({projectId,enabled,onExtracted}:{projectId:string;enabled:boolean;onExtracted?:()=>void}){
  const notice=useNotice(),extraction=useTermExtraction({projectId,enabled,onError:error=>notice(errorMessage(error))});
+ const before=useSaveBeforeAutomation([projectId]);
  const extract=async()=>{
   const result=await extraction.extract();
   if(!result)return;
   notice("已安排本话术语提取。");onExtracted?.();
  };
- return <Button variant="outline" size="md" busy={extraction.pending} disabled={!extraction.available} onClick={()=>void extract()}>{!extraction.pending&&<Sparkles size={16}/>}提取术语</Button>;
+ return <><Button variant="outline" size="md" busy={extraction.pending||before.saving} disabled={!extraction.available} onClick={()=>void before.run([projectId],extract)}>{!extraction.pending&&<Sparkles size={16}/>}提取术语</Button>{before.dialog}</>;
 }
 export function BatchExtractTermsButton({projectSetId,enabled,onExtracted}:{projectSetId:string;enabled:boolean;onExtracted?:()=>void}){
  const notice=useNotice(),extraction=useTermBatchExtraction({projectSetId,enabled,onError:error=>notice(errorMessage(error))});
+ const before=useSaveBeforeAutomation([projectSetId]),client=useQueryClient();
  const extract=async()=>{
   const result=await extraction.extract();if(!result)return;
   notice("已安排全部话的术语提取。");onExtracted?.();
  };
- return <Button variant="outline" size="md" busy={extraction.pending} disabled={!extraction.available} onClick={()=>void extract()}>{!extraction.pending&&<Sparkles size={16}/>}提取术语</Button>;
+ return <><Button variant="outline" size="md" busy={extraction.pending||before.saving} disabled={!extraction.available} onClick={()=>{
+  const projects=client.getQueryData<Project[]>(["projects",useWorkspace.getState().activeTeamId])||[];
+  void before.run(projects.filter(project=>project.project_set_id===projectSetId).map(project=>project.id),extract);
+ }}>{!extraction.pending&&<Sparkles size={16}/>}提取术语</Button>{before.dialog}</>;
 }
 export function TermsPanel({projectId,projectSetId,sources,pageTerms}:{projectId:string;projectSetId?:string;sources:readonly Source[];pageTerms?:ReturnType<typeof usePageTerms>}){
  const ownTerms=usePageTerms(projectId,sources,!pageTerms),{query,context,matches}=pageTerms??ownTerms,
   workId=projectSetId||context?.base.project_set_id;
  return <section className="agent-section term-panel" aria-label="术语提示">
-  <div className="term-panel-heading"><h3><BookOpen size={14}/>术语{context&&<span className="muted small">{matches.length} 条匹配</span>}</h3>
-   {context&&workId&&<Link to="/project-sets/$projectSetId/terms" params={{projectSetId:workId}} search={{projectId}}>术语表</Link>}
+  <div className="term-panel-heading"><h3><BookOpen size={16}/>术语{context&&<span className="term-panel-count">{matches.length} 条匹配</span>}</h3>
+   {context&&workId&&<Link to="/project-sets/$projectSetId/terms" params={{projectSetId:workId}} search={{projectId}} className="button button-ghost button-sm"><BookOpen size={16} aria-hidden="true"/>术语表</Link>}
   </div>
   <ErrorNotice error={query.error}/>
   {context&&<>
    {!matches.length&&<p className="muted small">本页暂无匹配术语。</p>}
    {!!matches.length&&<div className="term-match-list" role="list" aria-label="本页匹配术语">{matches.map(t=><div className="term-match" role="listitem" key={t.id}>
-    <div className="term-match-row"><span className="term-with-type"><span className="reading-content" lang={context.base.source_language}>{t.source}</span><TermTypeTag type={t.type}/></span><span className="reading-content" lang={context.base.target_language}>{t.target||"待补充译文"}</span></div>
-    <div className="term-match-origin">来源 · {t.source_project_name||"未记录"}</div>
+    <div className="term-match-row">
+     <span className="reading-content" lang={context.base.source_language}>{t.source}</span>
+     <ArrowRight className="term-match-direction" size={14} aria-hidden="true"/>
+     <span className={t.target?"reading-content":"term-match-empty"} lang={context.base.target_language}>{t.target||"待补充译文"}</span>
+    </div>
+    <div className="term-match-meta"><span className="term-match-type">{termTypeLabel(t.type)}</span><span className="term-match-origin">来源：{t.source_project_name||"未记录"}</span></div>
    </div>)}</div>}
   </>}
  </section>;
@@ -133,7 +144,7 @@ export function TermProposals({ draft, editable, standardTerms={}, onEditStandar
     </label>
     <label className="term-proposal-input term-proposal-target">
      <CharacterInput lang={targetLanguage} aria-label={`候选 ${index + 1} 译文`} maxCharacters={40} characterLabel="术语译文" value={target}
-      placeholder="待补充" disabled={!editable} readOnly={!!standard} onChange={event => update(index, "target", event.target.value)}/>
+      disabled={!editable} readOnly={!!standard} onChange={event => update(index, "target", event.target.value)}/>
     </label>
     <div className="term-proposal-type">{standard?<TermTypeTag type={standard.type}/>:<Select aria-label={`候选 ${index+1} 类型`} value={String(normalizeTermType(term.type))} onValueChange={value=>updateType(index,value)} options={TERM_TYPE_OPTIONS} disabled={!editable}/>}</div>
     <div className="term-proposal-remove"><IconButton size="icon-sm" tooltip="丢弃此术语" aria-label={`丢弃候选 ${index + 1}`}
@@ -145,7 +156,7 @@ export function TermProposals({ draft, editable, standardTerms={}, onEditStandar
      <div className="term-review-content">
       <dl className="term-review-comparison">
        <div><dt>{standard?"已保存译法":"当前候选"}</dt><dd className="reading-content" lang={targetLanguage}>{target||"未填写"}</dd></div>
-       {evidence.map((occurrence,i)=><div key={`${occurrence.projectId}:${occurrence.proposed}:${i}`}><dt>本话用词</dt><dd className="reading-content" lang={targetLanguage}>{occurrence.proposed}<Link to="/projects/$projectId" params={{projectId:occurrence.projectId}}>查看原话</Link></dd></div>)}
+       {evidence.map((occurrence,i)=><div key={`${occurrence.projectId}:${occurrence.proposed}:${i}`}><dt>本话用词</dt><dd className="reading-content" lang={targetLanguage}>{occurrence.proposed}<Link to="/projects/$projectId" params={{projectId:occurrence.projectId}} className="button button-ghost button-sm"><BookOpen size={16} aria-hidden="true"/>查看原话</Link></dd></div>)}
       </dl>
       <div className="term-review-actions">
        <Button variant="outline" size="sm" disabled={!editable||!target.trim()} onClick={()=>confirm(index)}>{standard?"沿用已保存译法":"确认此译法"}</Button>

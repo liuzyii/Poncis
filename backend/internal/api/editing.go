@@ -14,8 +14,6 @@ import (
 func (a *API) registerEditing(g *gin.RouterGroup) {
 	g.POST("/projects/:id/edits", a.respond(200, a.authorizeSave, a.saveEdits))
 	g.POST("/pages/:id/sources", a.respond(201, a.requirePermission(iam.ResourcePage, iam.EditSource), a.addDocumentSource))
-	g.POST("/pages/:id/clear-sources", a.respond(200, a.requirePermission(iam.ResourcePage, iam.EditSource), a.clearDocumentSources))
-	g.DELETE("/sources/:id", a.respond(204, a.requirePermission(iam.ResourceSource, iam.EditSource), a.deleteSource))
 	g.GET("/sources/:id/translations", a.respond(200, a.requirePermission(iam.ResourceSource, iam.ReadPage), a.listTranslations))
 	g.POST("/sources/:id/translations/:recordId/restore", a.respond(200, a.requirePermission(iam.ResourceSource, iam.EditTranslation), a.restoreCurrentTranslation))
 	g.GET("/sources/:id/proofs", a.respond(200, a.requirePermission(iam.ResourceSource, iam.ReadPage), a.listSourceProofs))
@@ -88,10 +86,6 @@ func sourceDTO(value editing.Source) sourceResponse {
 
 func proofDTO(value editing.Proof) savedTextResponse { return savedTextResponse(value) }
 
-func (a *API) deleteSource(c *gin.Context) (any, error) {
-	return nil, a.Editing.DeleteSource(c.Request.Context(), serverActor(c), requestID(c.Param("id")))
-}
-
 type saveEditsRequest struct {
 	Pages []savePageRequest `json:"pages"`
 }
@@ -104,6 +98,7 @@ type savePageRequest struct {
 type saveEntryRequest struct {
 	SourceID    int64              `json:"source_id,string"`
 	ClientKey   string             `json:"client_key"`
+	Delete      bool               `json:"delete"`
 	Source      *sourceEditRequest `json:"source"`
 	Translation *saveTextRequest   `json:"translation"`
 	Proof       *saveTextRequest   `json:"proof"`
@@ -136,7 +131,7 @@ func (a *API) authorizeSave(c *gin.Context) error {
 	}
 	for _, page := range in.Pages {
 		for _, entry := range page.Entries {
-			if entry.Source != nil && !slices.Contains(caps.Permissions, iam.EditSource) {
+			if (entry.Source != nil || entry.Delete) && !slices.Contains(caps.Permissions, iam.EditSource) {
 				return forbidden()
 			}
 			if entry.Translation != nil && !slices.Contains(caps.Permissions, iam.EditTranslation) {
@@ -157,7 +152,7 @@ func (a *API) saveEdits(c *gin.Context) (any, error) {
 	for _, page := range in.Pages {
 		p := editing.PageEdits{PageID: page.PageID}
 		for _, entry := range page.Entries {
-			e := editing.EntryEdits{SourceID: entry.SourceID, ClientKey: entry.ClientKey}
+			e := editing.EntryEdits{SourceID: entry.SourceID, ClientKey: entry.ClientKey, Delete: entry.Delete}
 			if s := entry.Source; s != nil {
 				patch := editing.SourcePatch(*s)
 				e.Source = &patch
@@ -235,10 +230,6 @@ func (a *API) restoreProof(c *gin.Context) (any, error) {
 	return proofDTO(value), nil
 }
 
-type clearSourcesResponse struct {
-	RemovedIDs []string `json:"removed_ids"`
-}
-
 // addDocumentSource adds one original line to the page named by the path. Its requirement is
 // derived on read (a blank text page line is a separator), never accepted from the client.
 func (a *API) addDocumentSource(c *gin.Context) (any, error) {
@@ -272,30 +263,4 @@ func (a *API) addDocumentSource(c *gin.Context) (any, error) {
 		return nil, err
 	}
 	return sourceDTO(source), nil
-}
-
-func (a *API) clearDocumentSources(c *gin.Context) (any, error) {
-	in, err := decode[struct {
-		Sources []struct {
-			ID int64 `json:"id,string"`
-		} `json:"sources"`
-	}](c)
-	if err != nil {
-		return nil, err
-	}
-	if in.Sources == nil {
-		return nil, invalid("sources is required")
-	}
-	command := editing.ClearSourcesCommand{PageID: requestID(c.Param("id")), Sources: []editing.SourceExpectation{}}
-	for _, source := range in.Sources {
-		if err = requireID(source.ID); err != nil {
-			return nil, err
-		}
-		command.Sources = append(command.Sources, editing.SourceExpectation{ID: source.ID})
-	}
-	value, err := a.Editing.ClearSources(c.Request.Context(), serverActor(c), command)
-	if err != nil {
-		return nil, err
-	}
-	return clearSourcesResponse{RemovedIDs: wireIDs(value.RemovedIDs)}, nil
 }

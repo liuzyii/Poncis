@@ -1,16 +1,16 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useMutation } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import {
   TranslationCard,
   TermHighlightedText,
-  type EditorStage,
 } from "../components/translation-editor";
 import {
   capturePageSave,
   savePageSnapshot,
-  saveProjectSnapshots,
+  type PageSaveSnapshot,
 } from "../lib/page-drafts";
+import { ErrorNotice } from "./ui";
 import {
   draftKey,
   proofDraftKey,
@@ -115,7 +115,6 @@ function receipt({
 }
 
 function mount({
-  stage = "translation",
   permissions = ["source.edit", "translation.edit", "translation.select"],
   sourceValue = source,
   sourceLanguage = "ja",
@@ -124,8 +123,8 @@ function mount({
   persisted = true,
   onDiscard = vi.fn(),
   matchedTerms = [],
+  pageScope = scope,
 }: {
-  stage?: EditorStage;
   permissions?: string[];
   sourceValue?: Source;
   sourceLanguage?: string;
@@ -134,6 +133,7 @@ function mount({
   persisted?: boolean;
   onDiscard?: () => void | Promise<void>;
   matchedTerms?: readonly { source: string; target: string }[];
+  pageScope?: PageDraftScope;
 } = {}) {
   const client = new QueryClient({
     defaultOptions: {
@@ -145,39 +145,52 @@ function mount({
     page,
     sources: [sourceValue],
   });
-  const onRefresh = vi.fn();
-  const content = (
-    value: Source,
-    nextStage: EditorStage,
-    nextPermissions: string[],
-  ) => (
-    <QueryClientProvider client={client}>
+  function PageHarness({ value, nextPermissions }: {
+    value: Source; nextPermissions: string[];
+  }) {
+    const save = useMutation({
+      mutationKey: ["save-page"],
+      mutationFn: (snapshot: PageSaveSnapshot) => savePageSnapshot(client, snapshot),
+    });
+    return <>
       <TranslationCard
         source={value}
         number={1}
         editable={editable}
         permissions={nextPermissions}
-        stage={nextStage}
         fileKind="image"
-        scope={scope}
-        onRefresh={onRefresh}
+        scope={pageScope}
+        onSavePage={() => { if (!save.isPending) save.mutate(capturePageSave(pageScope)); }}
+        pageSaving={save.isPending}
         persisted={persisted}
         onDiscard={onDiscard}
         sourceLanguage={sourceLanguage}
         targetLanguage={targetLanguage}
         matchedTerms={matchedTerms}
       />
+      <ErrorNotice error={save.error}/>
+    </>;
+  }
+  const content = (
+    value: Source,
+    nextPermissions: string[],
+  ) => (
+    <QueryClientProvider client={client}>
+      <PageHarness value={value} nextPermissions={nextPermissions}/>
     </QueryClientProvider>
   );
-  const view = render(content(sourceValue, stage, permissions));
+  const view = render(content(sourceValue, permissions));
   return {
     ...view,
     client,
-    onRefresh,
     onDiscard,
-    changeStage: (nextStage: EditorStage, nextPermissions = permissions) =>
-      view.rerender(content(sourceValue, nextStage, nextPermissions)),
   };
+}
+
+function saveFromInput(field = "译文") {
+  fireEvent.keyDown(screen.getByRole("textbox", { name: `${field} · 第 1 条` }), {
+    key: "Enter", ctrlKey: true,
+  });
 }
 
 beforeEach(() => {
@@ -213,12 +226,12 @@ it("saves 1,000 mixed Unicode characters with the original whitespace intact", a
   fireEvent.change(input, { target: { value: content } });
   expect(input.value).toBe(content);
   expect(screen.queryByRole("alert")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "保存" }));
+  saveFromInput();
   await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
   await waitFor(() => expect(useWorkspace.getState().drafts).toEqual({}));
 });
 
-it("keeps an oversized translation draft and blocks the button and shortcut", () => {
+it("keeps an oversized translation draft and prevents a page request through the shortcut", () => {
   const fetch = vi.spyOn(globalThis, "fetch");
   const content = "𠮷".repeat(maxContentCharacters + 1);
   mount();
@@ -230,10 +243,7 @@ it("keeps an oversized translation draft and blocks the button and shortcut", ()
     "译文最多允许 1,000 个字符，当前有 1,001 个",
   );
   expect(input.getAttribute("aria-invalid")).toBe("true");
-  expect(
-    (screen.getByRole("button", { name: "保存" }) as HTMLButtonElement)
-      .disabled,
-  ).toBe(true);
+  expect(screen.queryByRole("button", { name: "保存" })).toBeNull();
   fireEvent.keyDown(input, { key: "Enter", metaKey: true });
   expect(fetch).not.toHaveBeenCalled();
   expect(useWorkspace.getState().drafts[translationKey].content).toBe(content);
@@ -267,7 +277,8 @@ it("edits a translation without creating or saving a proof draft", async () => {
   });
   expect(useWorkspace.getState().drafts[proofKey]).toBeUndefined();
   expect(useWorkspace.getState().drafts[originalKey]).toBeUndefined();
-  fireEvent.click(screen.getByRole("button", { name: "保存" }));
+  expect(screen.getByText("待保存")).toBeTruthy();
+  saveFromInput();
   await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
   await waitFor(() => expect(useWorkspace.getState().drafts).toEqual({}));
   const detail = view.client.getQueryData<PageDetail>(["page", "page"]);
@@ -275,11 +286,38 @@ it("edits a translation without creating or saving a proof draft", async () => {
   expect(detail?.sources[0].proof?.content).toBe("已校对正文");
 });
 
+it("uses the page shortcut from a clean entry to save another entry's draft", async () => {
+  const other = { ...source, id: "other", order: 2, translation: undefined, proof: null };
+  const otherTranslation = { ...translation, id: "other-translation", source_id: "other", content: "另一条译文" };
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (path, options) => {
+    expect(path).toBe("/api/projects/project/edits");
+    expect(JSON.parse(options!.body as string).pages[0].entries).toEqual([
+      { source_id: "other", translation: { content: "另一条译文" } },
+    ]);
+    return new Response(JSON.stringify({ pages: [{
+      page_id: "page", sources: [source, { ...other, translation: otherTranslation }],
+      translations: [otherTranslation], proofs: [], source_ids: {},
+    }] }));
+  });
+  const view = mount({ pageScope: { ...scope, sourceIds: ["source", "other"] } });
+  act(() => {
+    view.client.setQueryData<PageDetail>(["page", "page"], { page, sources: [source, other] });
+    useWorkspace.getState().setDraft(draftKey("other", "member"), { content: "另一条译文" });
+  });
+  expect(screen.queryByText("待保存")).toBeNull();
+  expect(screen.queryByRole("button", { name: "保存" })).toBeNull();
+  expect(screen.getByRole("textbox", { name: "译文 · 第 1 条" }).getAttribute("title")).toContain("保存本页");
+  saveFromInput();
+  await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+  await waitFor(() => expect(useWorkspace.getState().drafts).toEqual({}));
+});
+
 it("writes only the proof draft while proofreading", () => {
-  mount({ stage: "proofread", permissions: ["translation.select"] });
-  expect(
-    screen.queryByRole("textbox", { name: "译文 · 第 1 条" }),
-  ).toBeNull();
+  mount({ permissions: ["translation.select"] });
+  const reference = screen.getByRole("textbox", { name: "译文 · 第 1 条" }) as HTMLTextAreaElement;
+  expect(reference.value).toBe(translation.content);
+  expect(reference.lang).toBe("zh-TW");
+  expect(reference.disabled).toBe(true);
   const input = screen.getByRole("textbox", {
     name: "校对正文 · 第 1 条",
   }) as HTMLTextAreaElement;
@@ -290,37 +328,8 @@ it("writes only the proof draft while proofreading", () => {
   });
   expect(useWorkspace.getState().drafts[translationKey]).toBeUndefined();
   expect(useWorkspace.getState().drafts[originalKey]).toBeUndefined();
-  expect(screen.getByText("未保存")).toBeTruthy();
+  expect(screen.getByText("待保存")).toBeTruthy();
 });
-
-it.each(["original", "translation", "proof"] as const)(
-  "marks the entry dirty when the %s draft is present",
-  (kind) => {
-    mount({
-      stage: kind === "proof" ? "proofread" : "translation",
-    });
-    if (kind === "original")
-      act(() =>
-        useWorkspace.getState().setDraft(originalKey, {
-          content: "修改后的原文",
-        }),
-      );
-    else {
-      const input = screen.getByRole("textbox", {
-        name:
-          kind === "proof" ? "校对正文 · 第 1 条" : "译文 · 第 1 条",
-      });
-      fireEvent.change(input, {
-        target: { value: kind === "proof" ? "新校对" : "新译文" },
-      });
-    }
-    expect(screen.getByText("未保存")).toBeTruthy();
-    expect(
-      (screen.getByRole("button", { name: "保存" }) as HTMLButtonElement)
-        .disabled,
-    ).toBe(false);
-  },
-);
 
 it("saves translation and proof together and merges both receipts", async () => {
   const fetch = vi
@@ -348,7 +357,7 @@ it("saves translation and proof together and merges both receipts", async () => 
     state.setDraft(translationKey, { content: "合并译文" });
     state.setDraft(proofKey, { content: "合并校对" });
   });
-  fireEvent.click(screen.getByRole("button", { name: "保存" }));
+  saveFromInput();
   await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
   await waitFor(() => expect(useWorkspace.getState().drafts).toEqual({}));
   const detail = view.client.getQueryData<PageDetail>(["page", "page"]);
@@ -356,154 +365,7 @@ it("saves translation and proof together and merges both receipts", async () => 
   expect(detail?.sources[0].proof?.content).toBe("合并校对");
 });
 
-it("carries proof in a single-page save", async () => {
-  const view = mount();
-  act(() => {
-    const state = useWorkspace.getState();
-    state.setDraft(translationKey, { content: "整页译文" });
-    state.setDraft(proofKey, { content: "整页校对" });
-  });
-  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(
-    async (path, options) => {
-      expect(path).toBe("/api/projects/project/edits");
-      const body = JSON.parse(options!.body as string);
-      expect(body.pages[0].entries[0]).toEqual({
-        source_id: "source",
-        translation: { content: "整页译文" },
-        proof: { content: "整页校对" },
-      });
-      return receipt({
-        translationRecord: { ...translation, content: "整页译文" },
-        proofRecord: { ...proof, content: "整页校对" },
-        translations: [{ ...translation, content: "整页译文" }],
-        proofs: [{ ...proof, content: "整页校对" }],
-      });
-    },
-  );
-  await expect(
-    savePageSnapshot(view.client, capturePageSave(scope)),
-  ).resolves.toMatchObject({ remaining: 0 });
-  expect(fetch).toHaveBeenCalledOnce();
-});
-
-it("carries proof for every page in Save All", async () => {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
-  });
-  client.setQueryData<PageDetail>(["page", "page"], {
-    page,
-    sources: [source],
-  });
-  client.setQueryData<PageDetail>(["page", "second"], {
-    page: {
-      ...page,
-      id: "second",
-      name: "second.jpg",
-      display_name: "second",
-      order_key: 2,
-    },
-    sources: [
-      {
-        ...source,
-        id: "second-source",
-        page_id: "second",
-        raw: "第二页原文",
-        translation: {
-          ...translation,
-          id: "second-translation",
-          source_id: "second-source",
-        },
-        proof: { ...proof, id: "second-proof", source_id: "second-source" },
-      },
-    ],
-  });
-  act(() => {
-    const state = useWorkspace.getState();
-    state.setDraft(translationKey, { content: "第一页译文" });
-    state.setDraft(proofKey, { content: "第一页校对" });
-    state.setDraft(draftKey("second-source", "member"), {
-      content: "第二页译文",
-    });
-    state.setDraft(proofDraftKey("second-source", "member"), {
-      content: "第二页校对",
-    });
-  });
-  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(
-    async (path, options) => {
-      expect(path).toBe("/api/projects/project/edits");
-      const body = JSON.parse(options!.body as string);
-      expect(body.pages).toHaveLength(2);
-      expect(body.pages[0].entries[0].proof).toEqual({ content: "第一页校对" });
-      expect(body.pages[1].entries[0].proof).toEqual({ content: "第二页校对" });
-      return new Response(
-        JSON.stringify({
-          pages: [
-            {
-              page_id: "page",
-              sources: [source],
-              translations: [{ ...translation, content: "第一页译文" }],
-              proofs: [{ ...proof, content: "第一页校对" }],
-              source_ids: {},
-            },
-            {
-              page_id: "second",
-              sources: [
-                {
-                  ...source,
-                  id: "second-source",
-                  page_id: "second",
-                  raw: "第二页原文",
-                  translation: {
-                    ...translation,
-                    id: "second-translation",
-                    source_id: "second-source",
-                    content: "第二页译文",
-                  },
-                  proof: {
-                    ...proof,
-                    id: "second-proof",
-                    source_id: "second-source",
-                    content: "第二页校对",
-                  },
-                },
-              ],
-              translations: [
-                {
-                  ...translation,
-                  id: "second-translation",
-                  source_id: "second-source",
-                  content: "第二页译文",
-                },
-              ],
-              proofs: [
-                {
-                  ...proof,
-                  id: "second-proof",
-                  source_id: "second-source",
-                  content: "第二页校对",
-                },
-              ],
-              source_ids: {},
-            },
-          ],
-        }),
-      );
-    },
-  );
-  await expect(
-    saveProjectSnapshots(client, [
-      capturePageSave(scope),
-      capturePageSave({
-        ...scope,
-        pageId: "second",
-        sourceIds: ["second-source"],
-      }),
-    ]),
-  ).resolves.toMatchObject({ remaining: 0 });
-  expect(fetch).toHaveBeenCalledOnce();
-});
-
-it("prevents duplicate submission while an entry save is pending", async () => {
+it("prevents duplicate shortcuts and entry reverts while the page save is pending", async () => {
   let finish!: (value: Response) => void;
   const fetch = vi
     .spyOn(globalThis, "fetch")
@@ -515,19 +377,15 @@ it("prevents duplicate submission while an entry save is pending", async () => {
     name: "译文 · 第 1 条",
   }) as HTMLTextAreaElement;
   fireEvent.change(input, { target: { value: "请求中的译文" } });
-  fireEvent.click(screen.getByRole("button", { name: "保存" }));
+  saveFromInput();
   await waitFor(() => expect(finish).toBeDefined());
-  const save = screen.getByRole("button", {
-    name: "保存",
-  }) as HTMLButtonElement;
   const undo = screen.getByRole("button", {
     name: "撤销第 1 条草稿",
   }) as HTMLButtonElement;
-  expect(save.disabled).toBe(true);
+  expect(screen.queryByRole("button", { name: "保存" })).toBeNull();
   expect(undo.disabled).toBe(true);
   expect(input.disabled).toBe(false);
   fireEvent.click(undo);
-  fireEvent.click(save);
   fireEvent.keyDown(input, { key: "Enter", ctrlKey: true });
   await act(async () => {});
   expect(fetch).toHaveBeenCalledOnce();
@@ -571,12 +429,9 @@ it("retains clearing a first translation while its creation is pending", async (
   expect(input.value).toBe("");
   expect(screen.queryByRole("button", { name: "保存" })).toBeNull();
   fireEvent.change(input, { target: { value: "首次译文" } });
-  fireEvent.click(screen.getByRole("button", { name: "保存" }));
+  saveFromInput();
   await waitFor(() => expect(finish).toBeDefined());
-  expect(
-    (screen.getByRole("button", { name: "保存" }) as HTMLButtonElement)
-      .disabled,
-  ).toBe(true);
+  expect((screen.getByRole("button", { name: "撤销第 1 条草稿" }) as HTMLButtonElement).disabled).toBe(true);
   expect(input.disabled).toBe(false);
   fireEvent.change(input, { target: { value: "" } });
   await act(async () =>
@@ -631,10 +486,7 @@ it("saves directly over newer server data without a conflict choice", async () =
     } satisfies PageDetail),
   );
   expect(input.value).toBe("后保存的正文");
-  expect(
-    (screen.getByRole("button", { name: "保存" }) as HTMLButtonElement)
-      .disabled,
-  ).toBe(false);
+  expect(screen.queryByRole("button", { name: "保存" })).toBeNull();
   expect(screen.queryByText(/刚刚被修改过/)).toBeNull();
   fireEvent.keyDown(input, { key: "Enter", ctrlKey: true });
   await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
@@ -668,8 +520,7 @@ it("still clears a clean revert when there is no pending request", () => {
 });
 
 it("keeps translation read-only for a selection-only reviewer while proof stays editable", () => {
-  const view = mount({
-    stage: "translation",
+  mount({
     permissions: ["translation.select"],
   });
   const translationInput = screen.getByRole("textbox", {
@@ -677,7 +528,6 @@ it("keeps translation read-only for a selection-only reviewer while proof stays 
   }) as HTMLTextAreaElement;
   expect(translationInput.disabled).toBe(true);
   expect(screen.queryByRole("button", { name: "保存" })).toBeNull();
-  view.changeStage("proofread", ["translation.select"]);
   const proofInput = screen.getByRole("textbox", {
     name: "校对正文 · 第 1 条",
   }) as HTMLTextAreaElement;
@@ -685,15 +535,15 @@ it("keeps translation read-only for a selection-only reviewer while proof stays 
 });
 
 it("does not let translation.edit change the proof text", () => {
-  mount({ stage: "proofread", permissions: ["translation.edit"] });
+  mount({ permissions: ["translation.edit"] });
   const proofInput = screen.getByRole("textbox", {
     name: "校对正文 · 第 1 条",
   }) as HTMLTextAreaElement;
   expect(proofInput.disabled).toBe(true);
 });
 
-it("retains original and translation drafts across both stages and reopening the original editor", () => {
-  const view = mount({
+it("retains both body fields and their drafts while reopening the original editor", () => {
+  mount({
     permissions: ["source.edit", "translation.edit", "translation.select"],
   });
   fireEvent.click(
@@ -703,6 +553,7 @@ it("retains original and translation drafts across both stages and reopening the
     screen.getByRole("textbox", { name: "原文 · 第 1 条" }),
     { target: { value: "修正した原文草稿" } },
   );
+  expect(screen.getByText("待保存")).toBeTruthy();
   fireEvent.change(
     screen.getByRole("textbox", { name: "译文 · 第 1 条" }),
     { target: { value: "未保存的翻译" } },
@@ -713,7 +564,7 @@ it("retains original and translation drafts across both stages and reopening the
   expect(
     screen.queryByRole("textbox", { name: "原文 · 第 1 条" }),
   ).toBeNull();
-  view.changeStage("proofread");
+  expect((screen.getByRole("textbox", { name: "译文 · 第 1 条" }) as HTMLTextAreaElement).value).toBe("未保存的翻译");
   expect(
     (
       screen.getByRole("textbox", {
@@ -727,7 +578,6 @@ it("retains original and translation drafts across both stages and reopening the
   expect(useWorkspace.getState().drafts[originalKey]).toMatchObject({
     content: "修正した原文草稿",
   });
-  view.changeStage("translation");
   fireEvent.click(
     screen.getByRole("button", { name: "编辑第 1 条原文" }),
   );
@@ -748,36 +598,11 @@ it("retains original and translation drafts across both stages and reopening the
       }) as HTMLTextAreaElement
     ).value,
   ).toBe("未保存的翻译");
-});
-
-it("keeps clean required entries editable without position labels, badges or inactive save controls", () => {
-  const original = { ...source, raw: "日本語の台詞" };
-  mount({
-    permissions: ["source.edit", "translation.edit", "translation.select"],
-    sourceValue: original,
+  fireEvent.change(screen.getByRole("textbox", { name: "译文 · 第 1 条" }), {
+    target: { value: "" },
   });
-  const input = screen.getByRole("textbox", {
-    name: "译文 · 第 1 条",
-  }) as HTMLTextAreaElement;
-  expect(input.value).toBe(translation.content);
-  expect(input.disabled).toBe(false);
-  expect(screen.getByText(original.raw)).toBeTruthy();
-  expect(screen.queryByText(/^(框内|框外|原文|已选定|已保存|待填写)$/)).toBeNull();
-  expect(screen.queryByRole("button", { name: "保存" })).toBeNull();
-  expect(
-    screen.queryByRole("checkbox", { name: "第 1 条校对完成" }),
-  ).toBeNull();
-  expect(
-    screen.getByRole("button", { name: "编辑第 1 条原文" }),
-  ).toBeTruthy();
-  expect(
-    screen.getByRole("button", { name: "删除第 1 条" }),
-  ).toBeTruthy();
-  fireEvent.change(input, { target: { value: "临时修改" } });
-  expect(screen.getByRole("button", { name: "保存" })).toBeTruthy();
-  fireEvent.change(input, { target: { value: translation.content } });
-  expect(input.value).toBe(translation.content);
-  expect(screen.queryByRole("button", { name: "保存" })).toBeNull();
+  expect((screen.getByRole("textbox", { name: "译文 · 第 1 条" }) as HTMLTextAreaElement).value).toBe("");
+  expect(useWorkspace.getState().drafts[translationKey]?.content).toBe("");
 });
 
 it("retains the draft on a failed save and retries directly", async () => {
@@ -804,7 +629,7 @@ it("retains the draft on a failed save and retries directly", async () => {
     name: "译文 · 第 1 条",
   }) as HTMLTextAreaElement;
   fireEvent.change(input, { target: { value: "保留的草稿" } });
-  fireEvent.click(screen.getByRole("button", { name: "保存" }));
+  saveFromInput();
   await waitFor(() =>
     expect(screen.queryByText("服务出现错误，请稍后重试。")).toBeTruthy(),
   );
@@ -813,11 +638,8 @@ it("retains the draft on a failed save and retries directly", async () => {
   expect(useWorkspace.getState().drafts[translationKey]?.content).toBe(
     "保留的草稿",
   );
-  expect(
-    (screen.getByRole("button", { name: "保存" }) as HTMLButtonElement)
-      .disabled,
-  ).toBe(false);
-  fireEvent.click(screen.getByRole("button", { name: "保存" }));
+  expect(screen.queryByRole("button", { name: "保存" })).toBeNull();
+  saveFromInput();
   await waitFor(() => expect(useWorkspace.getState().drafts).toEqual({}));
   expect(fetch).toHaveBeenCalledTimes(2);
 });
@@ -832,7 +654,7 @@ it("preserves another account's draft and cache when an old save completes", asy
     screen.getByRole("textbox", { name: "译文 · 第 1 条" }),
     { target: { value: "旧账号草稿" } },
   );
-  fireEvent.click(screen.getByRole("button", { name: "保存" }));
+  saveFromInput();
   await waitFor(() => expect(finish).toBeDefined());
   act(() => {
     useWorkspace.getState().setUser({
@@ -873,7 +695,7 @@ it("preserves another account's draft and cache when an old save completes", asy
   ).toBe("新账号可见的译文");
 });
 
-it("submits a proof-only entry save", async () => {
+it("submits a proof-only page save from the proof input shortcut", async () => {
   const fetch = vi
     .spyOn(globalThis, "fetch")
     .mockImplementation(async (path, options) => {
@@ -890,27 +712,31 @@ it("submits a proof-only entry save", async () => {
         proofs: [{ ...proof, content: "只改校对" }],
       });
     });
-  mount({ stage: "proofread", permissions: ["translation.select"] });
+  mount({ permissions: ["translation.select"] });
   fireEvent.change(
     screen.getByRole("textbox", { name: "校对正文 · 第 1 条" }),
     { target: { value: "只改校对" } },
   );
-  fireEvent.click(screen.getByRole("button", { name: "保存" }));
+  saveFromInput("校对正文");
   await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
   await waitFor(() => expect(useWorkspace.getState().drafts).toEqual({}));
 });
 
-it("discards an unsaved new entry locally instead of deleting its synthetic id", async () => {
+it("deletes an unsaved new entry only in its local draft", () => {
   const fetch = vi.spyOn(globalThis, "fetch");
-  const onDiscard = vi.fn().mockResolvedValue(undefined);
-  mount({
-    sourceValue: { ...source, id: "new:task:item", translation: undefined },
+  const added = { ...source, id: "new:task:item", translation: undefined };
+  const view = mount({
+    sourceValue: added,
     persisted: false,
-    onDiscard,
+  });
+  act(() => {
+    view.client.setQueryData<PageDetail>(["page", "page"], { page, sources: [] });
+    useWorkspace.getState().setDraft(sourceDraftKey(added.id, user.id), { content: "新增原文", newSource: added });
   });
   fireEvent.click(screen.getByRole("button", { name: "删除第 1 条" }));
-  fireEvent.click(screen.getByRole("button", { name: "确认删除" }));
-  await waitFor(() => expect(onDiscard).toHaveBeenCalledOnce());
+  expect(useWorkspace.getState().drafts[sourceDraftKey(added.id, user.id)]).toMatchObject({
+    content: "新增原文", newSource: added, deleted: true,
+  });
   expect(fetch).not.toHaveBeenCalled();
 });
 
@@ -922,7 +748,6 @@ it("marks the original and target text with the project languages", () => {
   }) as HTMLTextAreaElement;
   expect(original.getAttribute("lang")).toBe("ja");
   expect(input.getAttribute("lang")).toBe("zh-TW");
-  expect(input.className).toContain("translation-input");
 });
 
 it("highlights literal original terms from current drafts without changing editable or saved text", () => {
@@ -944,7 +769,6 @@ it("highlights literal original terms from current drafts without changing edita
   expect(useWorkspace.getState().drafts[originalKey].content).toBe(changed);
 });
 
-
 it("shows the canonical translation of the hovered longest term in its target language without altering original text", () => {
   const text = " 前\n東京都 / 東京 / 東京都  ";
   const { container } = render(<p className="source-content" lang="ja"><TermHighlightedText text={text} targetLanguage="zh-TW"
@@ -957,7 +781,7 @@ it("shows the canonical translation of the hovered longest term in its target la
   const tooltip = screen.getByRole("tooltip");
   expect(tooltip.textContent).toBe("東京都政府");
   expect(tooltip.parentElement).toBe(document.body);
-  expect(tooltip.querySelector("[lang='zh-TW']")?.className).toBe("reading-content");
+  expect(tooltip.querySelector("[lang='zh-TW']")?.textContent).toBe("東京都政府");
   expect(marks[0].getAttribute("aria-describedby")).toBe(tooltip.id);
   expect(original.textContent).toBe(text);
   fireEvent.pointerEnter(marks[1].parentElement!);

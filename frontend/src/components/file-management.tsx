@@ -175,24 +175,24 @@ export function FileManagement({ file, projectFiles, editable = true, renamable 
         </div>
         {replacement && <div className="replacement-preview">
           {file.kind === "image" && preview && !previewFailed && <img src={preview} alt="更换图片预览" onError={() => setPreviewFailed(true)} />}
-          {file.kind === "image" && previewFailed && <p className="help-note">当前浏览器无法直接预览所选图片。仍可保存更换，下载文件保持原图。</p>}
+          {file.kind === "image" && previewFailed && <p className="help-note">当前浏览器无法预览此图片，仍可保存更换。</p>}
           <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => { setReplacement(null); }}><X size={14}/>取消更换</Button>
         </div>}
-        <p className="muted">{file.kind === "image" ? "更换图片不会影响既有的翻译条目" : "更换原稿只更新资产与真实文件名，不会清空或重建既有条目、译文与校对正文。"}</p>
+        <p className="muted small">更换原稿保留现有条目、译文和校对。</p>
       </>
       <ErrorNotice error={selectionError || save.error} />
-      <div className="dialog-footer split">
-        <Button type="button" variant="danger" disabled={busy || !editable}
+      <div className="dialog-footer">
+        <Button type="button" variant="outline" size="md" disabled={busy || !editable}
           onClick={() => { remove.reset(); setConfirmation(true); }}>
           <Trash2 size={16} />删除{label}
         </Button>
-        <Button variant="primary" type="submit" busy={save.isPending} disabled={!canSave || !dirty}><Save size={16} />保存</Button>
+        <Button variant="outline" size="md" type="submit" busy={save.isPending} disabled={!canSave || !dirty}><Save size={16} />保存</Button>
       </div>
     </form> : <>
       <p className="delete-source-preview">{file.display_name}</p>
       <ErrorNotice error={remove.error} />
       <div className="dialog-footer">
-        <Button type="button" variant="outline" disabled={busy} onClick={() => setConfirmation(false)}>取消</Button>
+        <Button type="button" variant="ghost" disabled={busy} onClick={() => setConfirmation(false)}>取消</Button>
         <Button type="button" variant="danger" busy={remove.isPending} disabled={!editable}
           onClick={() => { if (!busy) remove.mutate(command()); }}>确认删除</Button>
       </div>

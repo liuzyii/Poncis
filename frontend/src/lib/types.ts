@@ -202,6 +202,7 @@ export interface Task extends TaskTimestamps {
   page_id?: string;
   result?: ModelResult | null;
   captured_sources?: Source[];
+  captured_asset_id?: string;
   captured_translations?: Record<string,{id:string;content:string}|null>;
 }
 export interface ModelItem {
@@ -233,10 +234,12 @@ export interface AnalysisTask extends Task {
   page_id: string;
 }
 
+export type TextCheckField = "translation" | "proof";
 export interface TextCheckLine {
   source_id: string;
   source: string;
-  translation_id: string;
+  field: TextCheckField;
+  record_id: string;
   target: string;
   checked_source?: string;
   checked_target?: string;

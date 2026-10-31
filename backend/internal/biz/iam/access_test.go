@@ -271,9 +271,9 @@ func TestScopeWithoutActiveTeamPublishesNoCapabilities(t *testing.T) {
 					t.Fatal("platform administrator lost its exemption or reread memberships", permission, err)
 				}
 			}
-			permissions, level, err := service.Permissions(context.Background(), actor, scope)
-			if err != nil || permissions == nil || len(permissions) != 0 || level != 0 {
-				t.Fatal("scope without an active team advertised capabilities", permissions, level, err)
+			permissions, level := test.grants.Permissions(scope)
+			if permissions == nil || len(permissions) != 0 || level != 0 {
+				t.Fatal("scope without an active team advertised capabilities", permissions, level)
 			}
 			before := fixture.reads
 			var failure *biz.Error

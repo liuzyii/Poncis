@@ -30,7 +30,7 @@ func TestAPIValidation(t *testing.T) {
 		{"unknown fields are rejected", http.MethodPost, "/api/teams", map[string]any{"name": "must-not-exist", "unexpected": true}, http.StatusBadRequest},
 		{"invalid pagination is rejected", http.MethodGet, "/api/projects?limit=0", nil, http.StatusBadRequest},
 		{"invalid cursor is rejected", http.MethodGet, "/api/projects?after=not-a-number", nil, http.StatusBadRequest},
-		{"invalid analysis mode", http.MethodPost, "/api/projects/" + projectID + "/analysis", map[string]any{"mode": "invalid"}, http.StatusBadRequest},
+		{"obsolete analysis option is rejected", http.MethodPost, "/api/projects/" + projectID + "/analysis", map[string]any{"mode": "text"}, http.StatusBadRequest},
 		{"invalid prefill project", http.MethodPost, "/api/projects/not-a-number/prefill", map[string]any{}, http.StatusBadRequest},
 		{"invalid export project", http.MethodPost, "/api/projects/not-a-number/exports", map[string]any{}, http.StatusBadRequest},
 		{"missing page id", http.MethodGet, "/api/pages/999999999", nil, http.StatusNotFound},

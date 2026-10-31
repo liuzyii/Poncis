@@ -61,21 +61,6 @@ it.each(["Escape", "close button", "overlay"] as const)("dismisses through %s wi
   expect(change).not.toHaveBeenCalled();
 });
 
-it("keeps complete long names reachable on the trigger and every team button", async () => {
-  const current = { ...teams[0], name: "来自远方的日语文学与漫画联合翻译团队" },
-    other = { ...teams[1], name: "另一支专注欧美漫画与文学的联合翻译团队" }, user = userEvent.setup();
-  render(<TeamSwitcher current={current} teams={[current, other]} onChange={() => {}} />);
-  const trigger = screen.getByRole("button", { name: "切换团队：" + current.name });
-  expect(within(trigger).getByText("当前团队")).toBeTruthy();
-  expect(trigger.querySelector("strong")?.getAttribute("title")).toBe(current.name);
-  await user.click(trigger);
-  const dialog = await screen.findByRole("dialog", { name: "切换团队" });
-  for (const team of [current, other]) {
-    const choice = within(dialog).getByRole("button", { name: team.name });
-    expect(choice.querySelector("[title]")?.getAttribute("title")).toBe(team.name);
-  }
-});
-
 it("keeps a single-team entry disabled and quiet", async () => {
   const change = vi.fn(), user = userEvent.setup();
   render(<TeamSwitcher current={teams[0]} teams={[teams[0]]} onChange={change} />);

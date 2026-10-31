@@ -232,7 +232,7 @@ it("uploads the selected image only after saving and refreshes the page", async 
     screen.getByRole("img", { name: "更换图片预览" }).getAttribute("src"),
   ).toBe("blob:replacement-preview");
   expect(fetch).not.toHaveBeenCalled();
-  expect(screen.getByText("更换图片不会影响既有的翻译条目")).toBeTruthy();
+  expect(screen.getByText("更换原稿保留现有条目、译文和校对。")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "保存" }));
   await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
   expect(onClose).toHaveBeenCalledOnce();

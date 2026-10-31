@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useParams } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, Download, LoaderCircle, Plus, Trash2, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Info, LoaderCircle, Plus, Trash2, X } from "lucide-react";
 import { api, ApiError, errorMessage, listPage } from "../lib/api";
 import { useProject } from "../lib/queries";
 import { useWorkspace } from "../lib/store";
@@ -52,7 +52,7 @@ function ProjectExports({ user, teamId, projectId }: { user: User; teamId: strin
     <SectionTitle title="导出" description={project.isSuccess ? [project.data.project_set?.name, project.data.project.name].filter(Boolean).join(" · ") : undefined} />
     <div className="list-toolbar exports-toolbar">
       {readable && <><Button variant="primary" size="md" disabled={!canCreate} onClick={() => setCreating(true)}><Plus size={16} />新建导出</Button><TaskScopeLink projectId={projectId} kind="export" label="导出任务" compact /></>}
-      <Tooltip text="导出保留创建时的快照；每个项目最多保留 5 份成功文件。"><span tabIndex={0} className="exports-policy">保留规则</span></Tooltip>
+      <Tooltip text="导出保留创建时的快照；每个项目最多保留 5 份成功文件。"><span tabIndex={0} className="exports-policy"><Info size={14} aria-hidden="true"/>保留规则</span></Tooltip>
     </div>
     <ErrorNotice error={accessError} retry={() => void project.refetch()} />
     <ErrorNotice error={query.error} retry={() => void query.refetch()} />

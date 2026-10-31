@@ -42,31 +42,31 @@ beforeEach(() => {
   vi.restoreAllMocks();
 });
 
-function setup(editable = true, fileKind = "image", onSaveEntry = vi.fn()) {
+function setup(editable = true, fileKind = "image", onSavePage = vi.fn()) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity }, mutations: { retry: false } },
   });
   render(
     <QueryClientProvider client={client}>
       <NoticeProvider>
-        <SourceInput source={source} number={1} fileKind={fileKind} editable={editable} onSaveEntry={onSaveEntry} />
+        <SourceInput source={source} number={1} fileKind={fileKind} editable={editable} onSavePage={onSavePage} />
       </NoticeProvider>
     </QueryClientProvider>,
   );
   const original = screen.getByRole("textbox", { name: "原文 · 第 1 条" }) as HTMLTextAreaElement;
-  return { client, original, onSaveEntry };
+  return { client, original, onSavePage };
 }
 
 it("keeps a multiline original as a local draft and saves only through the page action", () => {
   const fetch = vi.spyOn(globalThis, "fetch");
-  const onSaveEntry = vi.fn();
-  const { original } = setup(true, "text", onSaveEntry);
+  const onSavePage = vi.fn();
+  const { original } = setup(true, "text", onSavePage);
   const content = "第一行\n\n第三行\n";
   fireEvent.change(original, { target: { value: content } });
   expect(useWorkspace.getState().drafts[key]).toMatchObject({ content });
   expect(fetch).not.toHaveBeenCalled();
   fireEvent.keyDown(original, { key: "Enter", ctrlKey: true });
-  expect(onSaveEntry).toHaveBeenCalledOnce();
+  expect(onSavePage).toHaveBeenCalledOnce();
 });
 
 it("preserves an oversized original draft and shows the character error", () => {
@@ -78,7 +78,7 @@ it("preserves an oversized original draft and shows the character error", () => 
   expect(useWorkspace.getState().drafts[key].content).toBe(content);
 });
 
-it("stores marker and order changes in the same draft", async () => {
+it("keeps text, marker and corrected order in the same draft", async () => {
   const user = userEvent.setup();
   const { original } = setup();
   const marker = screen.getByRole("combobox", { name: "标记类型 · 第 1 条" });
@@ -86,10 +86,16 @@ it("stores marker and order changes in the same draft", async () => {
   await user.keyboard("{Enter}");
   await screen.findByRole("listbox");
   await user.keyboard("{ArrowDown}{Enter}");
-  fireEvent.change(screen.getByRole("spinbutton", { name: "条目顺序 · 第 1 条" }), { target: { value: "7" } });
-  expect(original.value).toBe("あ…");
+  const order = screen.getByRole("spinbutton", { name: "条目顺序 · 第 1 条" });
+  fireEvent.change(original, { target: { value: "草稿原文" } });
+  fireEvent.change(order, { target: { value: "0" } });
+  expect(order.getAttribute("aria-invalid")).toBe("true");
+  expect(useWorkspace.getState().drafts[key].sourceOrderInput).toBe("0");
+  fireEvent.change(order, { target: { value: "7" } });
+  expect(order.getAttribute("aria-invalid")).toBeNull();
+  expect(original.value).toBe("草稿原文");
   expect(useWorkspace.getState().drafts[key]).toMatchObject({
-    content: "あ…",
+    content: "草稿原文",
     sourceChanges: { position_type: "outside" },
     sourceOrderInput: "7",
   });

@@ -14,13 +14,13 @@ describe("HTTP contract", () => {
     expect(dispatch).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: sessionExpiredEvent, detail: identityVersion }));
   });
   it.each([
-    ["/auth/login?returnTo=%2Fprojects", 401],
-    ["/projects/8", 503],
-  ])("does not expire a session for %s returning %s", async (path, status) => {
+    ["/auth/login?returnTo=%2Fprojects", 401, "unauthorized"],
+    ["/projects/8", 503, "unavailable"],
+  ])("does not expire a session for %s returning %s", async (path, status, code) => {
     useWorkspace.getState().setUser(user);
     const dispatch = vi.spyOn(window, "dispatchEvent");
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status }));
-    await expect(api(path)).rejects.toMatchObject({ status });
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ error: { code, message: "Request failed" } }), { status }));
+    await expect(api(path)).rejects.toMatchObject({ status, code });
     expect(dispatch).not.toHaveBeenCalled();
     expect(useWorkspace.getState().user).toEqual(user);
   });
@@ -106,12 +106,6 @@ describe("HTTP contract", () => {
     expect(await listAll("/projects")).toEqual([{ id: "a" }, { id: "b" }]);
     expect(String(fetch.mock.calls[1][0])).toContain("after=cursor-a");
   });
-  it("rejects a repeated cursor rather than looping forever", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(
-      async () => new Response("[]", { headers: { "X-Next-Cursor": "same" } }),
-    );
-    await expect(listAll("/projects")).rejects.toThrow("分页");
-  });
   it("rejects a cursor cycle across different pages", async () => {
     const fetch = vi.spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(new Response("[]", { headers: { "X-Next-Cursor": "a" } }))
@@ -120,20 +114,6 @@ describe("HTTP contract", () => {
       .mockResolvedValueOnce(new Response("[]"));
     await expect(listAll("/projects")).rejects.toThrow("分页");
     expect(fetch).toHaveBeenCalledTimes(3);
-  });
-  it("keeps a real server failure visible and never substitutes sample data", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(
-        '{"error":{"code":"unavailable","message":"Storage unavailable"}}',
-        { status: 503 },
-      ),
-    );
-    await expect(api("/projects")).rejects.toMatchObject({
-      status: 503,
-      code: "unavailable",
-    });
-    expect(fetch).toHaveBeenCalledOnce();
-    expect(vi.mocked(fetch).mock.calls[0][0]).toBe("/api/projects");
   });
   it("uses a browser generated multipart boundary and preserves the upload operation key", async () => {
     const fetch = vi
