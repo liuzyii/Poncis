@@ -20,10 +20,11 @@ export function ActionMenu({ label = "更多操作", icon, children }: {
       const viewportWidth = document.documentElement.clientWidth || window.innerWidth, margin = 12;
       const viewportHeight = document.documentElement.clientHeight || window.innerHeight;
       const availableWidth = Math.max(0, viewportWidth - margin * 2);
+      const bounds = anchor.getBoundingClientRect();
       popup.style.maxWidth = `${availableWidth}px`;
-      popup.style.minWidth = `${Math.min(200, availableWidth)}px`;
+      popup.style.minWidth = `${Math.min(bounds.width, availableWidth)}px`;
       popup.style.left = "0px";
-      const bounds = anchor.getBoundingClientRect(), panel = popup.getBoundingClientRect();
+      const panel = popup.getBoundingClientRect();
       const left = Math.max(margin, Math.min(bounds.left, viewportWidth - margin - panel.width));
       popup.style.left = `${left - bounds.left}px`;
       const below = Math.max(0, viewportHeight - bounds.bottom - margin - 8);

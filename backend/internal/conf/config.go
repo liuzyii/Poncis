@@ -48,7 +48,7 @@ type Config struct {
 	LLMBaseURL            string
 	LLMKey                string
 	LLMModel              string
-	LLMReasoningEffort    string
+	AutomationConfigDir   string
 	LLMConnectTimeout     time.Duration
 	StorageConnectTimeout time.Duration
 	TaskResultTTL         time.Duration
@@ -94,14 +94,12 @@ func Load() (Config, error) {
 		FilePrefix: env("STORAGE_FILE_PREFIX", "files/"), OutputPrefix: env("STORAGE_OUTPUT_PREFIX", "outputs/"),
 		CoverStyle: env("OSS_PROCESS_COVER_NAME", "cover"), ProbeKey: env("OSS_PROBE_OBJECT_KEY", ""),
 		LLMBaseURL: env("LLM_API_BASE_URL", ""), LLMKey: env("LLM_API_KEY", ""), LLMModel: env("LLM_MODEL", ""),
-		LLMReasoningEffort: env("LLM_REASONING_EFFORT", "none"),
-		HeartbeatFile:      env("WORKER_HEARTBEAT_FILE", "/tmp/worker-heartbeat.json"),
+		AutomationConfigDir: env("AUTOMATION_CONFIG_DIR", "configs/automation"),
+		HeartbeatFile:       env("WORKER_HEARTBEAT_FILE", "/tmp/worker-heartbeat.json"),
 	}
 	var port, connections, concurrency, ttl, limit int
-	switch c.LLMReasoningEffort {
-	case "none", "low", "high", "max":
-	default:
-		return c, errors.New("LLM_REASONING_EFFORT must be none, low, high or max")
+	if strings.TrimSpace(c.AutomationConfigDir) == "" {
+		return c, errors.New("AUTOMATION_CONFIG_DIR must not be blank")
 	}
 	if _, present := os.LookupEnv("DB_MAX_CONNECTIONS"); present {
 		return c, errors.New("DB_MAX_CONNECTIONS was removed; use PG_MAX_CONNECTIONS for the shared instance limit")

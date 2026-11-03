@@ -32,5 +32,5 @@ func StorageOptions(c conf.Config) storage.Config {
 }
 
 func ModelOptions(c conf.Config) llm.Config {
-	return llm.Config{LLMBaseURL: c.LLMBaseURL, LLMKey: c.LLMKey, LLMModel: c.LLMModel, ReasoningEffort: c.LLMReasoningEffort, ConnectTimeout: c.LLMConnectTimeout}
+	return llm.Config{LLMBaseURL: c.LLMBaseURL, LLMKey: c.LLMKey, LLMModel: c.LLMModel, AutomationConfigDir: c.AutomationConfigDir, ConnectTimeout: c.LLMConnectTimeout}
 }

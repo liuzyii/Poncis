@@ -1,7 +1,7 @@
 .project-inherited-context { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); margin: 0 0 var(--space-5); color: var(--secondary-text-color); font-size: var(--text-list-meta); }
 .toolbar-group { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); min-width: 0; }
 .toolbar-group:empty { display: none; }
-.list-toolbar > .search-field, .term-toolbar .select-trigger { min-height: var(--control-xl); }
+.term-toolbar .select-trigger { min-height: var(--control-xl); }
 .project-tree-heading .tree-name { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-touch); }
 .project-tree-heading .tree-name > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .project-tree-heading .tree-name > svg { flex: none; color: var(--secondary-text-color); }

@@ -20,6 +20,8 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
 FROM ${ALPINE_IMAGE}
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build --chmod=0555 /out/poncis /poncis
+COPY --from=build /src/configs/automation /configs/automation
+ENV AUTOMATION_CONFIG_DIR=/configs/automation
 RUN mkdir /data && chown 65532:65532 /data && chmod 0750 /data
 USER 65532:65532
 ENTRYPOINT ["/poncis"]

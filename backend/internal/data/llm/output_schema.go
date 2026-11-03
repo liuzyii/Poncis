@@ -86,12 +86,17 @@ func termOutputSchema() outputSchema {
 }
 
 func checkOutputSchema(lines []automation.CheckLine) outputSchema {
-	identities := make([]string, len(lines))
-	for i, line := range lines {
-		identities[i] = strconv.FormatInt(line.SourceID, 10)
+	identities := []string{}
+	known := map[int64]bool{}
+	for _, line := range lines {
+		if !known[line.SourceID] {
+			identities = append(identities, strconv.FormatInt(line.SourceID, 10))
+			known[line.SourceID] = true
+		}
 	}
 	return listSchema("text_check", "findings", automation.MaxCheckFindings, map[string]any{
 		"source_id": map[string]any{"type": "string", "enum": identities}, "kind": map[string]any{"type": "string", "enum": []string{"term", "typo"}},
+		"field":  map[string]any{"type": "string", "enum": []string{automation.CheckTranslation, automation.CheckProof}},
 		"before": map[string]any{"type": "string", "minLength": 1}, "after": stringSchema(), "reason": stringSchema(),
 	})
 }

@@ -47,7 +47,7 @@ func TestTextCheckReportsSuggestionsWithoutChangingSavedText(t *testing.T) {
 		if in.SourceLanguage != "ja" || in.TargetLanguage != "zh-CN" || !reflect.DeepEqual(in.Lines, []CheckLine{{SourceID: before.SourceID, Source: before.Source, Field: CheckTranslation, RecordID: before.TranslationID, Target: before.Target}}) || len(in.Terms) != 1 {
 			t.Fatalf("checker did not receive saved page text and its glossary: %+v", in)
 		}
-		return []TextCheckFinding{{SourceID: before.SourceID, Kind: "term", Before: "东惊", After: "东京", Reason: "术语表使用东京"}}, ModelMetadata{Model: "synthetic"}, nil
+		return []TextCheckFinding{{SourceID: before.SourceID, Field: CheckTranslation, Kind: "term", Before: "东惊", After: "东京", Reason: "术语表使用东京"}}, ModelMetadata{Model: "synthetic"}, nil
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -116,21 +116,21 @@ func TestTextCheckRejectsUnwritablePageAndBadScopeBeforeInference(t *testing.T) 
 }
 
 func TestTextCheckKeepsOnlyEvidenceAndLeavesRepeatedFragmentForManualEditing(t *testing.T) {
-	lines := []CheckLine{{SourceID: 1, Source: "Tokyo", Target: "东惊很热闹"}, {SourceID: 2, Target: "东惊，东惊"}, {SourceID: 3, Target: strings.Repeat("a", 99999) + "x"}}
+	lines := []CheckLine{{Field: CheckTranslation, SourceID: 1, Source: "Tokyo", Target: "东惊很热闹"}, {Field: CheckTranslation, SourceID: 2, Target: "东惊，东惊"}, {Field: CheckTranslation, SourceID: 3, Target: strings.Repeat("a", 99999) + "x"}}
 	terms := []TermReference{{Source: "Tokyo", Target: "东京", Type: 999}}
-	valid := TextCheckFinding{SourceID: 1, Kind: "term", Before: "东惊", After: "东京", Reason: "术语一致性"}
+	valid := TextCheckFinding{SourceID: 1, Field: CheckTranslation, Kind: "term", Before: "东惊", After: "东京", Reason: "术语一致性"}
 	duplicate := valid
 	duplicate.Reason = "同样的修正但理由不同"
 	findings := []TextCheckFinding{
 		valid, duplicate,
-		{SourceID: 2, Kind: "typo", Before: "东惊", After: "东京", Reason: "歧义位置"},
-		{SourceID: 99, Kind: "term", Before: "东惊", After: "东京", Reason: "其他页"},
-		{SourceID: 1, Kind: "style", Before: "东惊", After: "东京", Reason: "不属于检查范围"},
-		{SourceID: 1, Kind: "term", Before: "不存在", After: "东京", Reason: "没有证据"},
-		{SourceID: 1, Kind: "term", Before: "东惊", After: "东惊", Reason: "没有改动"},
-		{SourceID: 1, Kind: "term", Before: "东惊", After: " ", Reason: "空改动"},
-		{SourceID: 1, Kind: "term", Before: "东惊", After: "东京"},
-		{SourceID: 3, Kind: "typo", Before: "x", After: "xx", Reason: "会越过正文限制"},
+		{SourceID: 2, Field: CheckTranslation, Kind: "typo", Before: "东惊", After: "东京", Reason: "歧义位置"},
+		{SourceID: 99, Field: CheckTranslation, Kind: "term", Before: "东惊", After: "东京", Reason: "其他页"},
+		{SourceID: 1, Field: CheckTranslation, Kind: "style", Before: "东惊", After: "东京", Reason: "不属于检查范围"},
+		{SourceID: 1, Field: CheckTranslation, Kind: "term", Before: "不存在", After: "东京", Reason: "没有证据"},
+		{SourceID: 1, Field: CheckTranslation, Kind: "term", Before: "东惊", After: "东惊", Reason: "没有改动"},
+		{SourceID: 1, Field: CheckTranslation, Kind: "term", Before: "东惊", After: " ", Reason: "空改动"},
+		{SourceID: 1, Field: CheckTranslation, Kind: "term", Before: "东惊", After: "东京"},
+		{SourceID: 3, Field: CheckTranslation, Kind: "typo", Before: "x", After: "xx", Reason: "会越过正文限制"},
 	}
 	kept, filtered, err := checkFindings(findings, lines, terms)
 	if err != nil || len(kept) != 2 || filtered != 8 || kept[0].Replacement != "东京很热闹" || kept[1].Replacement != "" {
@@ -146,8 +146,8 @@ func TestTextCheckReplacementLimitCountsUnicodeCharacters(t *testing.T) {
 		t.Run(character.name, func(t *testing.T) {
 			text := " " + strings.Repeat(character.value, editing.MaxBodyCharacters-5) + "x\r\n "
 			for _, after := range []string{"正", "正𠮷"} {
-				findings := []TextCheckFinding{{SourceID: 1, Kind: "typo", Before: "x", After: after, Reason: "修改一个字符"}}
-				kept, filtered, err := checkFindings(findings, []CheckLine{{SourceID: 1, Target: text}}, nil)
+				findings := []TextCheckFinding{{SourceID: 1, Field: CheckTranslation, Kind: "typo", Before: "x", After: after, Reason: "修改一个字符"}}
+				kept, filtered, err := checkFindings(findings, []CheckLine{{Field: CheckTranslation, SourceID: 1, Target: text}}, nil)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -166,7 +166,7 @@ func TestTextCheckReplacementLimitCountsUnicodeCharacters(t *testing.T) {
 func TestTextCheckFindingFragmentsUseTheSavedCharacterLimit(t *testing.T) {
 	for _, field := range []string{"before", "after", "reason"} {
 		t.Run(field, func(t *testing.T) {
-			finding := TextCheckFinding{SourceID: 1, Kind: "typo", Before: "x", After: "正", Reason: "纠错"}
+			finding := TextCheckFinding{SourceID: 1, Field: CheckTranslation, Kind: "typo", Before: "x", After: "正", Reason: "纠错"}
 			text := "x"
 			oversized := strings.Repeat("文", 667) // 2,001 UTF-8 bytes, within the saved character limit.
 			switch field {
@@ -177,7 +177,7 @@ func TestTextCheckFindingFragmentsUseTheSavedCharacterLimit(t *testing.T) {
 			case "reason":
 				finding.Reason = oversized
 			}
-			kept, filtered, err := checkFindings([]TextCheckFinding{finding}, []CheckLine{{SourceID: 1, Target: text}}, nil)
+			kept, filtered, err := checkFindings([]TextCheckFinding{finding}, []CheckLine{{Field: CheckTranslation, SourceID: 1, Target: text}}, nil)
 			if err != nil || len(kept) != 1 || filtered != 0 {
 				t.Fatalf("an undocumented byte limit rejected a usable correction: findings=%d, filtered=%d, error=%v", len(kept), filtered, err)
 			}
@@ -190,8 +190,8 @@ func TestTextCheckAcceptsMinimalDeletionAndOptionalReason(t *testing.T) {
 		{"天气睛朗", "睛", "晴", "天气晴朗"},
 		{"好好早上好", "好好", "", "早上好"},
 	} {
-		finding := TextCheckFinding{SourceID: 1, Kind: "typo", Before: row.before, After: row.after}
-		kept, filtered, err := checkFindings([]TextCheckFinding{finding}, []CheckLine{{SourceID: 1, Target: row.target}}, nil)
+		finding := TextCheckFinding{SourceID: 1, Field: CheckTranslation, Kind: "typo", Before: row.before, After: row.after}
+		kept, filtered, err := checkFindings([]TextCheckFinding{finding}, []CheckLine{{Field: CheckTranslation, SourceID: 1, Target: row.target}}, nil)
 		if err != nil || filtered != 0 || len(kept) != 1 || kept[0].Replacement != row.expected {
 			t.Fatalf("valid correction required invented text or an explanation: %+v, %d, %v", kept, filtered, err)
 		}
@@ -199,8 +199,8 @@ func TestTextCheckAcceptsMinimalDeletionAndOptionalReason(t *testing.T) {
 }
 
 func TestTextCheckRestoresApprovedTermsAcrossWritingSystems(t *testing.T) {
-	finding := TextCheckFinding{SourceID: 1, Kind: "term", Before: "西德", After: "Sid"}
-	kept, filtered, err := checkFindings([]TextCheckFinding{finding}, []CheckLine{{SourceID: 1, Source: "シド", Target: "西德来了"}}, []TermReference{{Source: "シド", Target: "Sid"}})
+	finding := TextCheckFinding{SourceID: 1, Field: CheckTranslation, Kind: "term", Before: "西德", After: "Sid"}
+	kept, filtered, err := checkFindings([]TextCheckFinding{finding}, []CheckLine{{Field: CheckTranslation, SourceID: 1, Source: "シド", Target: "西德来了"}}, []TermReference{{Source: "シド", Target: "Sid"}})
 	if err != nil || filtered != 0 || len(kept) != 1 || kept[0].Replacement != "Sid来了" {
 		t.Fatalf("byte-length guessing rejected the approved translation: %+v, %d, %v", kept, filtered, err)
 	}
@@ -217,13 +217,13 @@ func TestTextCheckTermsFollowTheBankInsteadOfTheTargetWritingSystem(t *testing.T
 	snapshot.Terms = []TermReference{{Source: "新婚夫婦", Target: "新婚夫妇", Type: 999}, {Source: "Tokyo", Target: "东京", Type: 999}}
 	service, err := NewCheckService(&checkRepository{snapshot: snapshot}, checkModel(func(context.Context, TextCheckInput) ([]TextCheckFinding, ModelMetadata, error) {
 		return []TextCheckFinding{
-			{SourceID: 1, Kind: "term", Before: "新婚夫妇", After: "新婚夫婦", Reason: "目标语言是繁体"},
-			{SourceID: 1, Kind: "typo", Before: "夫妇", After: "夫婦", Reason: "误判正确术语为错别字"},
-			{SourceID: 1, Kind: "typo", Before: "婚夫", After: "婚蜜夫", Reason: "不可在正确术语内部插入文字"},
-			{SourceID: 1, Kind: "typo", Before: "妇』。错", After: "妇』。正", Reason: "修正术语之后的错别字"},
-			{SourceID: 2, Kind: "term", Before: "新婚夫婦", After: "新婚夫妇", Reason: "以术语表已定译法为准"},
-			{SourceID: 3, Kind: "term", Before: "东惊", After: "东京", Reason: "其他原文的术语不能套用本行"},
-			{SourceID: 3, Kind: "typo", Before: "东惊", After: "东京", Reason: "原文未命中术语时仍允许独立的错别字建议"},
+			{SourceID: 1, Field: CheckTranslation, Kind: "term", Before: "新婚夫妇", After: "新婚夫婦", Reason: "目标语言是繁体"},
+			{SourceID: 1, Field: CheckTranslation, Kind: "typo", Before: "夫妇", After: "夫婦", Reason: "误判正确术语为错别字"},
+			{SourceID: 1, Field: CheckTranslation, Kind: "typo", Before: "婚夫", After: "婚蜜夫", Reason: "不可在正确术语内部插入文字"},
+			{SourceID: 1, Field: CheckTranslation, Kind: "typo", Before: "妇』。错", After: "妇』。正", Reason: "修正术语之后的错别字"},
+			{SourceID: 2, Field: CheckTranslation, Kind: "term", Before: "新婚夫婦", After: "新婚夫妇", Reason: "以术语表已定译法为准"},
+			{SourceID: 3, Field: CheckTranslation, Kind: "term", Before: "东惊", After: "东京", Reason: "其他原文的术语不能套用本行"},
+			{SourceID: 3, Field: CheckTranslation, Kind: "typo", Before: "东惊", After: "东京", Reason: "原文未命中术语时仍允许独立的错别字建议"},
 		}, ModelMetadata{}, nil
 	}))
 	if err != nil {
@@ -262,7 +262,7 @@ func TestTextCheckRestoresTermsInsideCompositeNamesAndDrafts(t *testing.T) {
 				if input.Lines[0].Target != row.target {
 					t.Fatal("name correction inspected saved text instead of the live draft")
 				}
-				return []TextCheckFinding{{SourceID: snapshot.Lines[0].SourceID, Kind: "term", Before: row.before, After: row.after, Reason: "シド的已定译法是席德"}}, ModelMetadata{}, nil
+				return []TextCheckFinding{{SourceID: snapshot.Lines[0].SourceID, Field: CheckTranslation, Kind: "term", Before: row.before, After: row.after, Reason: "シド的已定译法是席德"}}, ModelMetadata{}, nil
 			}))
 			if err != nil {
 				t.Fatal(err)
@@ -293,8 +293,8 @@ func TestTextCheckTermCorrectionCannotRewriteTextOutsideTheRecoveredTerm(t *test
 		{"already correct term with unrelated insertion", "席德·克萊夫", "席德", "席德！"},
 	} {
 		t.Run(row.name, func(t *testing.T) {
-			findings := []TextCheckFinding{{SourceID: 1, Kind: "term", Before: row.before, After: row.after, Reason: "不能仅因结果含有席德就通过"}}
-			kept, filtered, err := checkFindings(findings, []CheckLine{{SourceID: 1, Source: "シド・クラフト", Target: row.target}}, []TermReference{{Source: "シド", Target: "席德", Type: 999}})
+			findings := []TextCheckFinding{{SourceID: 1, Field: CheckTranslation, Kind: "term", Before: row.before, After: row.after, Reason: "不能仅因结果含有席德就通过"}}
+			kept, filtered, err := checkFindings(findings, []CheckLine{{Field: CheckTranslation, SourceID: 1, Source: "シド・クラフト", Target: row.target}}, []TermReference{{Source: "シド", Target: "席德", Type: 999}})
 			if err != nil || filtered != 1 || len(kept) != 0 {
 				t.Fatalf("unrelated rewrite survived the terminology boundary: %+v, %d, %v", kept, filtered, err)
 			}
@@ -318,7 +318,7 @@ func TestTextCheckProtectsCorrectTermsBeyondTheModelGlossaryBudget(t *testing.T)
 		if len(input.Terms) != 8 {
 			t.Fatalf("test did not exercise the real glossary budget: %d terms", len(input.Terms))
 		}
-		return []TextCheckFinding{{SourceID: snapshot.Lines[0].SourceID, Kind: "typo", Before: "新婚夫妇", After: "新婚夫婦", Reason: "不得因预算截断破坏已定译法"}}, ModelMetadata{}, nil
+		return []TextCheckFinding{{SourceID: snapshot.Lines[0].SourceID, Field: CheckTranslation, Kind: "typo", Before: "新婚夫妇", After: "新婚夫婦", Reason: "不得因预算截断破坏已定译法"}}, ModelMetadata{}, nil
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -330,8 +330,8 @@ func TestTextCheckProtectsCorrectTermsBeyondTheModelGlossaryBudget(t *testing.T)
 }
 
 func TestTextCheckProtectsEveryCorrectOccurrenceOfAnAmbiguousFragment(t *testing.T) {
-	lines := []CheckLine{{SourceID: 1, Source: "Tokyo", Target: "东惊，东京"}}
-	findings := []TextCheckFinding{{SourceID: 1, Kind: "typo", Before: "东", After: "冬", Reason: "第一次不是术语但第二次已正确"}}
+	lines := []CheckLine{{Field: CheckTranslation, SourceID: 1, Source: "Tokyo", Target: "东惊，东京"}}
+	findings := []TextCheckFinding{{SourceID: 1, Field: CheckTranslation, Kind: "typo", Before: "东", After: "冬", Reason: "第一次不是术语但第二次已正确"}}
 	kept, filtered, err := checkFindings(findings, lines, []TermReference{{Source: "Tokyo", Target: "东京", Type: 999}})
 	if err != nil || filtered != 1 || len(kept) != 0 {
 		t.Fatalf("ambiguous fragment could damage an already-correct term: %+v, %d, %v", kept, filtered, err)
@@ -348,7 +348,7 @@ func TestTextCheckUsesUnsavedDraftsAndReturnsTheirSavedBaseline(t *testing.T) {
 		if len(input.Lines) != 1 || input.Lines[0].Source != source || input.Lines[0].Target != target || len(input.Terms) != 1 {
 			t.Fatalf("unsaved text did not reach inference and relevant glossary matching: %+v", input)
 		}
-		return []TextCheckFinding{{SourceID: before.SourceID, Kind: "term", Before: "新婚夫婦", After: "新婚夫妇", Reason: "术语表使用新婚夫妇"}}, ModelMetadata{}, nil
+		return []TextCheckFinding{{SourceID: before.SourceID, Field: CheckTranslation, Kind: "term", Before: "新婚夫婦", After: "新婚夫妇", Reason: "术语表使用新婚夫妇"}}, ModelMetadata{}, nil
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -377,7 +377,7 @@ func TestTextCheckUsesExtractedSourceContextWithoutChangingTheSavedSourceOrTrans
 		if len(input.Lines) != 1 || input.Lines[0].Source != extracted || input.Lines[0].Target != before.Target {
 			t.Fatalf("extracted source context did not reach the checker: %+v", input)
 		}
-		return []TextCheckFinding{{SourceID: before.SourceID, Kind: "typo", Before: "数", After: "输", Reason: "原文表达不想输，用字与原意不符"}}, ModelMetadata{}, nil
+		return []TextCheckFinding{{SourceID: before.SourceID, Field: CheckTranslation, Kind: "typo", Before: "数", After: "输", Reason: "原文表达不想输，用字与原意不符"}}, ModelMetadata{}, nil
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -431,52 +431,56 @@ func TestTextCheckTargetDraftCanSupplyMissingTranslations(t *testing.T) {
 	}
 }
 
-func TestTextCheckPrefersProofAndFallsBackToTranslationWhenCleared(t *testing.T) {
-	for _, row := range []struct {
-		name, field, baseline, inspected string
-		recordID                         int64
-		proofDraft                       *string
-	}{
-		{"saved proof", CheckProof, "东惊的校对", "东惊的校对", 41, nil},
-		{"edited proof", CheckProof, "东惊的校对", "东惊的新校对", 41, new("东惊的新校对")},
-		{"cleared proof", CheckTranslation, "东惊", "东惊", 31, new("")},
-	} {
-		t.Run(row.name, func(t *testing.T) {
-			snapshot := savedCheckSnapshot()
-			snapshot.Lines[0].ProofID, snapshot.Lines[0].Proof = 41, "东惊的校对"
-			before := snapshot.Lines[0]
-			service, err := NewCheckService(&checkRepository{snapshot: snapshot}, checkModel(func(_ context.Context, input TextCheckInput) ([]TextCheckFinding, ModelMetadata, error) {
-				if len(input.Lines) != 1 || input.Lines[0].Field != row.field || input.Lines[0].RecordID != row.recordID || input.Lines[0].Target != row.inspected {
-					t.Fatalf("wrong effective text sent to checker: %+v", input.Lines)
+func TestTextCheckChecksTranslationAndProofIndependently(t *testing.T) {
+	for _, draft := range []*string{nil, new("东惊的新校对"), new("")} {
+		snapshot := savedCheckSnapshot()
+		snapshot.Lines[0].ProofID, snapshot.Lines[0].Proof = 41, "东惊的校对"
+		before := snapshot.Lines[0]
+		expected := 2
+		if draft != nil && *draft == "" {
+			expected = 1
+		}
+		service, err := NewCheckService(&checkRepository{snapshot: snapshot}, checkModel(func(_ context.Context, input TextCheckInput) ([]TextCheckFinding, ModelMetadata, error) {
+			if len(input.Lines) != expected || input.Lines[0].Field != CheckTranslation || input.Lines[0].RecordID != before.TranslationID || input.Lines[0].Target != before.Target {
+				t.Fatalf("translation omitted: %+v", input.Lines)
+			}
+			findings := []TextCheckFinding{}
+			for _, line := range input.Lines {
+				if line.Field == CheckProof {
+					text := before.Proof
+					if draft != nil {
+						text = *draft
+					}
+					if line.RecordID != 41 || line.Target != text {
+						t.Fatalf("proof lost: %+v", line)
+					}
 				}
-				return []TextCheckFinding{{SourceID: before.SourceID, Kind: "term", Before: "东惊", After: "东京"}}, ModelMetadata{}, nil
-			}))
-			if err != nil {
-				t.Fatal(err)
+				findings = append(findings, TextCheckFinding{SourceID: line.SourceID, Field: line.Field, Kind: "term", Before: "东惊", After: "东京"})
 			}
-			request := CheckRequest{PageID: 11}
-			if row.proofDraft != nil {
-				request.Drafts = []CheckDraft{{SourceID: before.SourceID, Proof: row.proofDraft}}
-			}
-			report, err := service.Check(context.Background(), request)
-			if err != nil || len(report.Lines) != 1 || len(report.Findings) != 1 {
-				t.Fatalf("proof check failed: %+v, %v", report, err)
-			}
-			line := report.Lines[0]
-			if line.Field != row.field || line.RecordID != row.recordID || line.Target != row.baseline || snapshot.Lines[0] != before {
-				t.Fatalf("selected baseline lost: %+v", line)
-			}
-			if row.proofDraft != nil && row.field == CheckProof {
-				if line.CheckedTarget == nil || *line.CheckedTarget != row.inspected {
-					t.Fatal("edited proof was not recorded as the checked override")
-				}
-			} else if line.CheckedTarget != nil {
-				t.Fatal("proof selection fabricated a translation override")
-			}
-		})
+			return findings, ModelMetadata{}, nil
+		}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		request := CheckRequest{PageID: 11}
+		if draft != nil {
+			request.Drafts = []CheckDraft{{SourceID: before.SourceID, Proof: draft}}
+		}
+		report, err := service.Check(context.Background(), request)
+		if err != nil || len(report.Lines) != expected || len(report.Findings) != expected {
+			t.Fatalf("field findings merged: %+v, %v", report, err)
+		}
+		if report.Findings[0].Field != CheckTranslation || report.Findings[0].Replacement != "东京" {
+			t.Fatalf("wrong translation finding: %+v", report.Findings)
+		}
+		if expected == 2 && (report.Findings[1].Field != CheckProof || report.Lines[1].RecordID != 41) {
+			t.Fatalf("wrong proof finding: %+v", report)
+		}
+		if snapshot.Lines[0] != before {
+			t.Fatal("check mutated saved text")
+		}
 	}
 }
-
 func TestTextCheckRejectsInvalidDraftsBeforeInference(t *testing.T) {
 	snapshot := savedCheckSnapshot()
 	id := snapshot.Lines[0].SourceID

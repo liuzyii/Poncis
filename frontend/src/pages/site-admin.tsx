@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { KeyRound, Pause, Play, ShieldPlus, UserPlus } from "lucide-react";
 import { api, listAll } from "../lib/api";
 import { useCommandContext, type CommandContext } from "../lib/command-context";
@@ -95,7 +94,7 @@ export function AdminAccounts() {
       {users.isPending ? (
         <Loading label="正在读取账号…" />
       ) : visible.length ? (
-        <div className="site-accounts" role="table" aria-label="站点账号">
+        <div className="site-accounts people-table" role="table" aria-label="站点账号">
           <div className="site-account-head" role="row">
             <span role="columnheader">账号</span>
             <span role="columnheader">身份</span>
@@ -127,19 +126,11 @@ export function AdminAccounts() {
                 </Badge></span>
                 <span className="site-account-actions" role="cell">
                   {u.is_placeholder ? <Tooltip text="归档占位账号不能登录，无需管理登录凭据。"><span tabIndex={0} className="muted small">不可登录</span></Tooltip> : isMe ? (
-                    <Link to="/settings" search={{ panel: "account" }} className="button button-ghost button-sm"><KeyRound size={16} aria-hidden="true" />修改我的密码</Link>
+                    <span className="muted small">—</span>
                   ) : <>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={changing}
-                      onClick={() => setResetting(u)}
-                    >
-                      <KeyRound size={13} />
-                      重置密码
-                    </Button>
                     <ActionMenu label="管理">
                       {close => <>
+                        <button type="button" role="menuitem" disabled={changing} onClick={() => { close(); setResetting(u); }}><KeyRound size={14} />修改密码</button>
                         {!u.admin && !u.disabled && <button type="button" role="menuitem" disabled={changing} onClick={() => { close(); promote.reset(); setPromoting(u); }}><ShieldPlus size={14} />成为站点管理员</button>}
                         <button type="button" role="menuitem" disabled={changing} onClick={() => { close(); u.disabled ? toggle.mutate({ ...context, target: u }) : (toggle.reset(), setConfirming(u)); }}>
                           {u.disabled ? <Play size={13} /> : <Pause size={13} />}{u.disabled ? "启用账号" : "停用账号"}
@@ -254,7 +245,7 @@ export function ResetAccountPassword({
       onOpenChange={(o) => {
         if (!o && !reset.isPending) onClose();
       }}
-      title={`重置 ${user.name} 的密码`}
+      title={`修改 ${user.name} 的密码`}
     >
       <form
         onSubmit={(e) => {
@@ -277,7 +268,7 @@ export function ResetAccountPassword({
             variant="primary"
             busy={reset.isPending}
           >
-            确认重置
+            确认修改
           </Button>
         </div>
       </form>

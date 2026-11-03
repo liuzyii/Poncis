@@ -108,12 +108,13 @@ func (s checkRepairStats) Any() bool {
 }
 
 func repairCheckFindings(lines []CheckLine, values []TextCheckFinding) ([]TextCheckFinding, checkRepairStats) {
-	targets := make(map[int64]string, len(lines))
+	targets := make(map[checkTextKey]string, len(lines))
 	for _, line := range lines {
-		targets[line.SourceID] = line.Target
+		targets[checkTextKey{line.SourceID, line.Field}] = line.Target
 	}
 	type identity struct {
 		SourceID int64
+		Field    string
 		Kind     string
 		Before   string
 		After    string
@@ -122,7 +123,7 @@ func repairCheckFindings(lines []CheckLine, values []TextCheckFinding) ([]TextCh
 	out := make([]TextCheckFinding, 0, len(values))
 	var stats checkRepairStats
 	for _, value := range values {
-		target, ok := targets[value.SourceID]
+		target, ok := targets[checkTextKey{value.SourceID, value.Field}]
 		if !ok {
 			stats.DroppedUnknown++
 			continue
@@ -131,7 +132,7 @@ func repairCheckFindings(lines []CheckLine, values []TextCheckFinding) ([]TextCh
 			stats.DroppedInvalid++
 			continue
 		}
-		key := identity{value.SourceID, value.Kind, value.Before, value.After}
+		key := identity{value.SourceID, value.Field, value.Kind, value.Before, value.After}
 		if seen[key] {
 			stats.DroppedDuplicate++
 			continue

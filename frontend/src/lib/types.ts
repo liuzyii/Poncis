@@ -246,6 +246,7 @@ export interface TextCheckLine {
 }
 export interface TextCheckFinding {
   source_id: string;
+  field: TextCheckField;
   kind: "term" | "typo";
   before: string;
   after: string;

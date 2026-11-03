@@ -114,7 +114,7 @@ func TestExplicitInferenceCapabilities(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(providerEnvelope(finish, content))
 	}))
 	defer server.Close()
-	client, err := NewClient(Config{ReasoningEffort: "high", ConnectTimeout: 5 * time.Second, LLMBaseURL: server.URL, LLMKey: "isolated-key", LLMModel: "isolated-model"})
+	client, err := NewClient(Config{AutomationConfigDir: testTaskConfigs(t, "high"), ConnectTimeout: 5 * time.Second, LLMBaseURL: server.URL, LLMKey: "isolated-key", LLMModel: "isolated-model"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -240,7 +240,7 @@ func TestRecognitionSupportsTextFreePages(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(providerEnvelope("completed", `{"items":[]}`))
 	}))
 	defer server.Close()
-	client := &OpenAIClient{BaseURL: server.URL, HTTP: server.Client()}
+	client := &OpenAIClient{AutomationConfigDir: testTaskConfigDir, BaseURL: server.URL, HTTP: server.Client()}
 	input := automation.PageAnalysisInput{Image: recognitionImage(t, 80, 140), ContentType: "image/png", SourceLanguage: "en"}
 	result, _, err := client.AnalyzePage(context.Background(), input)
 	if err != nil || result.Items == nil || len(result.Items) != 0 {
@@ -294,7 +294,7 @@ func TestRecognitionSendsFullImageWithoutExposingDatabaseStructure(t *testing.T)
 		_ = json.NewEncoder(w).Encode(providerEnvelope("completed", `{"items":[{"content":"うん","x":0.7,"y":0.9,"position_type":"inside"},{"content":"ドン","x":0.8,"y":0.99,"position_type":"outside"}]}`))
 	}))
 	defer server.Close()
-	client, err := NewClient(Config{ReasoningEffort: "none", ConnectTimeout: 5 * time.Second, LLMBaseURL: server.URL, LLMKey: "isolated-key", LLMModel: "isolated-model"})
+	client, err := NewClient(Config{AutomationConfigDir: testTaskConfigDir, ConnectTimeout: 5 * time.Second, LLMBaseURL: server.URL, LLMKey: "isolated-key", LLMModel: "isolated-model"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -432,7 +432,7 @@ func TestTermExtractionProviderSupportsUntranslatedOriginalAndEmptyGlossary(t *t
 				_ = json.NewEncoder(w).Encode(providerEnvelope("completed", row.response))
 			}))
 			defer server.Close()
-			client, err := NewClient(Config{ReasoningEffort: "none", ConnectTimeout: 5 * time.Second, LLMBaseURL: server.URL, LLMKey: "isolated-key", LLMModel: "isolated-model"})
+			client, err := NewClient(Config{AutomationConfigDir: testTaskConfigDir, ConnectTimeout: 5 * time.Second, LLMBaseURL: server.URL, LLMKey: "isolated-key", LLMModel: "isolated-model"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -507,7 +507,7 @@ func TestTranslationBatchIncludesProjectAndSharedGlossary(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(providerEnvelope("completed", `{"items":[{"item_key":"1","source_id":"9007199254740993","translation":"席德"},{"item_key":"2","source_id":"9007199254740995","translation":"真是奇妙的故事。"}]}`))
 	}))
 	defer server.Close()
-	client, err := NewClient(Config{ReasoningEffort: "none", ConnectTimeout: 5 * time.Second, LLMBaseURL: server.URL, LLMKey: "isolated-key", LLMModel: "isolated-model"})
+	client, err := NewClient(Config{AutomationConfigDir: testTaskConfigDir, ConnectTimeout: 5 * time.Second, LLMBaseURL: server.URL, LLMKey: "isolated-key", LLMModel: "isolated-model"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -538,7 +538,7 @@ func TestExistingTranslationRejectsRecognitionOutputAndNeverRetries(t *testing.T
 				}
 			}))
 			defer server.Close()
-			client, err := NewClient(Config{ReasoningEffort: "none", ConnectTimeout: 5 * time.Second, LLMBaseURL: server.URL, LLMKey: "isolated-key", LLMModel: "isolated-model"})
+			client, err := NewClient(Config{AutomationConfigDir: testTaskConfigDir, ConnectTimeout: 5 * time.Second, LLMBaseURL: server.URL, LLMKey: "isolated-key", LLMModel: "isolated-model"})
 			if err != nil {
 				t.Fatal(err)
 			}

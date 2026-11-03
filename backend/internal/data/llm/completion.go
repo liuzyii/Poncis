@@ -18,8 +18,7 @@ import (
 // completionSpec keeps protocol settings with one inference capability. Content and the typed
 // output remain separate, so provider transport never needs application commands or business rules.
 type completionSpec struct {
-	prompt       string
-	version      string
+	service      taskService
 	outputSchema outputSchema
 }
 
@@ -27,7 +26,6 @@ type completionSpec struct {
 // failures and strict output-decoding failures. Capabilities validate their required fields after it.
 func (c *OpenAIClient) completeJSON(ctx context.Context, spec completionSpec, content any, output any) (automation.ModelMetadata, error) {
 	answer, meta, err := c.completion(ctx, spec, content)
-	meta.PromptVersion = spec.version
 	if err != nil {
 		return meta, err
 	}
@@ -40,14 +38,22 @@ func (c *OpenAIClient) completeJSON(ctx context.Context, spec completionSpec, co
 // completion owns the provider protocol shared by inference capabilities.
 func (c *OpenAIClient) completion(ctx context.Context, spec completionSpec, content any) (string, automation.ModelMetadata, error) {
 	meta := automation.ModelMetadata{Model: c.Model}
+	config, err := readTaskConfig(c.AutomationConfigDir, spec.service)
+	if err != nil {
+		return "", meta, err
+	}
+	if config.Model != "" {
+		meta.Model = config.Model
+	}
+	meta.PromptVersion = config.Version
 	payload := map[string]any{
-		"model":        c.Model,
-		"instructions": spec.prompt,
+		"model":        meta.Model,
+		"instructions": config.Prompt,
 		"input": []any{
 			map[string]any{"role": "user", "content": content},
 		},
 		"text":      map[string]any{"format": spec.outputSchema},
-		"reasoning": map[string]string{"effort": c.ReasoningEffort},
+		"reasoning": map[string]string{"effort": config.ReasoningEffort},
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil {

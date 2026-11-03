@@ -29,14 +29,14 @@ func TestLLMConnectTimeoutDoesNotLimitResponseGeneration(t *testing.T) {
 		var reasoning struct {
 			Effort string `json:"effort"`
 		}
-		if err := json.Unmarshal(payload["reasoning"], &reasoning); err != nil || reasoning.Effort != "none" {
-			t.Error("shared transport changed configured no reasoning", reasoning, err)
+		if err := json.Unmarshal(payload["reasoning"], &reasoning); err != nil || reasoning.Effort != "low" {
+			t.Error("shared transport changed configured low reasoning", reasoning, err)
 		}
 		time.Sleep(100 * time.Millisecond)
 		_ = json.NewEncoder(w).Encode(providerEnvelope("completed", `{}`))
 	}))
 	defer server.Close()
-	client, err := NewClient(Config{ReasoningEffort: "none", LLMBaseURL: server.URL, LLMKey: "isolated", LLMModel: "isolated", ConnectTimeout: 30 * time.Millisecond})
+	client, err := NewClient(Config{AutomationConfigDir: testTaskConfigs(t, "low"), LLMBaseURL: server.URL, LLMKey: "isolated", LLMModel: "isolated", ConnectTimeout: 30 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +47,7 @@ func TestLLMConnectTimeoutDoesNotLimitResponseGeneration(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	if _, _, err := client.completion(ctx, completionSpec{prompt: "prompt", outputSchema: checkOutputSchema(nil)}, "data"); err != nil {
+	if _, _, err := client.completion(ctx, completionSpec{service: checkService, outputSchema: checkOutputSchema(nil)}, "data"); err != nil {
 		t.Fatal("response generation was limited by the connection timeout", err)
 	}
 }
@@ -67,7 +67,7 @@ func TestLLMConfiguredTimeoutBoundsTLSSetup(t *testing.T) {
 			<-release
 		}
 	}()
-	client, err := NewClient(Config{ReasoningEffort: "none", LLMBaseURL: "https://" + listener.Addr().String(), LLMKey: "isolated", LLMModel: "isolated", ConnectTimeout: 30 * time.Millisecond})
+	client, err := NewClient(Config{AutomationConfigDir: testTaskConfigDir, LLMBaseURL: "https://" + listener.Addr().String(), LLMKey: "isolated", LLMModel: "isolated", ConnectTimeout: 30 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestLLMConfiguredTimeoutBoundsTLSSetup(t *testing.T) {
 
 func TestLLMRejectsInvalidConnectionTimeout(t *testing.T) {
 	for _, timeout := range []time.Duration{0, -time.Second} {
-		if _, err := NewClient(Config{ReasoningEffort: "none", LLMBaseURL: "https://model.example.test", LLMKey: "isolated", LLMModel: "isolated", ConnectTimeout: timeout}); err == nil {
+		if _, err := NewClient(Config{AutomationConfigDir: testTaskConfigDir, LLMBaseURL: "https://model.example.test", LLMKey: "isolated", LLMModel: "isolated", ConnectTimeout: timeout}); err == nil {
 			t.Fatal("invalid connection timeout silently accepted", timeout)
 		}
 	}
@@ -110,23 +110,23 @@ func TestLLMReasoningEffortUsesConfiguredValue(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(providerEnvelope("completed", `{}`))
 	}))
 	defer server.Close()
-	for _, effort := range []string{"none", "low", "high", "max"} {
+	for _, effort := range []string{"none", "low", "medium", "high", "xhigh", "max"} {
 		t.Run(effort, func(t *testing.T) {
-			client, err := NewClient(Config{ReasoningEffort: effort, LLMBaseURL: server.URL, LLMKey: "isolated", LLMModel: "isolated", ConnectTimeout: time.Second})
+			client, err := NewClient(Config{AutomationConfigDir: testTaskConfigs(t, effort), LLMBaseURL: server.URL, LLMKey: "isolated", LLMModel: "isolated", ConnectTimeout: time.Second})
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer client.HTTP.CloseIdleConnections()
-			if _, _, err := client.completion(context.Background(), completionSpec{prompt: "prompt", outputSchema: checkOutputSchema(nil)}, "data"); err != nil || captured != effort {
+			if _, _, err := client.completion(context.Background(), completionSpec{service: checkService, outputSchema: checkOutputSchema(nil)}, "data"); err != nil || captured != effort {
 				t.Fatal("configured reasoning effort was changed", captured, err)
 			}
 		})
 	}
 	before := calls.Load()
-	for _, effort := range []string{"", "default", "medium", "MAX"} {
+	for _, effort := range []string{"", " "} {
 		t.Run("invalid "+effort, func(t *testing.T) {
-			client, err := NewClient(Config{ReasoningEffort: effort, LLMBaseURL: server.URL, LLMKey: "isolated", LLMModel: "isolated", ConnectTimeout: time.Second})
-			if err == nil || client != nil || !strings.Contains(err.Error(), "LLM_REASONING_EFFORT") {
+			client, err := NewClient(Config{AutomationConfigDir: testTaskConfigs(t, effort), LLMBaseURL: server.URL, LLMKey: "isolated", LLMModel: "isolated", ConnectTimeout: time.Second})
+			if err == nil || client != nil || !strings.Contains(err.Error(), "reasoning_effort") {
 				t.Fatal("invalid reasoning effort was silently accepted", effort, err)
 			}
 		})
@@ -172,11 +172,11 @@ func TestCompletionAcceptsLargeResponsesAndValidatesEnvelope(t *testing.T) {
 				_, _ = w.Write([]byte(tc.body))
 			}))
 			defer server.Close()
-			client, err := NewClient(Config{ReasoningEffort: "none", ConnectTimeout: 5 * time.Second, LLMBaseURL: server.URL, LLMKey: "isolated", LLMModel: "isolated"})
+			client, err := NewClient(Config{AutomationConfigDir: testTaskConfigDir, ConnectTimeout: 5 * time.Second, LLMBaseURL: server.URL, LLMKey: "isolated", LLMModel: "isolated"})
 			if err != nil {
 				t.Fatal(err)
 			}
-			content, meta, err := client.completion(context.Background(), completionSpec{prompt: "prompt", outputSchema: checkOutputSchema(nil)}, "data")
+			content, meta, err := client.completion(context.Background(), completionSpec{service: checkService, outputSchema: checkOutputSchema(nil)}, "data")
 			if tc.wantError == "" {
 				if err != nil || content != "{}" {
 					t.Fatalf("valid completion: %q, %v", content, err)

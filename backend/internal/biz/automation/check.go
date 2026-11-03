@@ -30,8 +30,7 @@ const (
 	CheckProof       = "proof"
 )
 
-// CheckSource is the saved text available for one required source. The use case
-// selects its nonblank proof, or its translation when no proof has been written.
+// CheckSource contains both independently editable target texts for a source.
 type CheckSource struct {
 	SourceID      int64
 	Source        string
@@ -77,10 +76,16 @@ type TextCheckInput struct {
 
 type TextCheckFinding struct {
 	SourceID int64
+	Field    string
 	Kind     string
 	Before   string
 	After    string
 	Reason   string
+}
+
+type checkTextKey struct {
+	SourceID int64
+	Field    string
 }
 
 type TextChecker interface {
@@ -154,42 +159,49 @@ func (s *CheckService) Check(ctx context.Context, in CheckRequest) (CheckReport,
 	size := 0
 	for _, source := range snapshot.Lines {
 		draft := drafts[source.SourceID]
-		line := CheckLine{SourceID: source.SourceID, Source: source.Source,
-			Field: CheckTranslation, RecordID: source.TranslationID, Target: source.Target}
-		proof := source.Proof
-		if draft.Proof != nil {
-			proof = *draft.Proof
+		start := len(result.Lines)
+		for _, target := range []struct {
+			field string
+			id    int64
+			text  string
+			draft *string
+		}{
+			{CheckTranslation, source.TranslationID, source.Target, draft.Target},
+			{CheckProof, source.ProofID, source.Proof, draft.Proof},
+		} {
+			line := CheckLine{SourceID: source.SourceID, Source: source.Source, Field: target.field, RecordID: target.id, Target: target.text}
+			targetDraft := target.draft
+			checked := line
+			if draft.Source != nil {
+				line.CheckedSource = new(*draft.Source)
+				checked.Source = *draft.Source
+			}
+			if targetDraft != nil {
+				line.CheckedTarget = new(*targetDraft)
+				checked.Target = *targetDraft
+			}
+			switch {
+			case targetDraft == nil && line.RecordID == 0, strings.TrimSpace(checked.Target) == "":
+				continue
+			default:
+				result.Lines = append(result.Lines, line)
+				effective = append(effective, checked)
+				size += len(checked.Source) + len(checked.Target)
+			}
 		}
-		targetDraft := draft.Target
-		if strings.TrimSpace(proof) != "" {
-			line.Field, line.RecordID, line.Target = CheckProof, source.ProofID, source.Proof
-			targetDraft = draft.Proof
-		}
-		checked := line
-		if draft.Source != nil {
-			line.CheckedSource = new(*draft.Source)
-			checked.Source = *draft.Source
-		}
-		if targetDraft != nil {
-			line.CheckedTarget = new(*targetDraft)
-			checked.Target = *targetDraft
-		}
-		switch {
-		case targetDraft == nil && line.RecordID == 0:
-			result.Skipped.Missing++
-		case strings.TrimSpace(checked.Target) == "":
-			result.Skipped.Blank++
-		default:
-			result.Lines = append(result.Lines, line)
-			effective = append(effective, checked)
-			size += len(checked.Source) + len(checked.Target)
+		if len(result.Lines) == start {
+			if source.TranslationID == 0 && source.ProofID == 0 && draft.Target == nil && draft.Proof == nil {
+				result.Skipped.Missing++
+			} else {
+				result.Skipped.Blank++
+			}
 		}
 	}
 	if len(result.Lines) == 0 {
 		return result, nil
 	}
 	// Checked prose is never silently truncated: the report describes the exact text inspected.
-	if len(result.Lines) > MaxModelItems || size > MaxReferenceBytes {
+	if len(result.Lines) > 2*MaxModelItems || size > MaxReferenceBytes {
 		return CheckReport{}, &biz.Error{Code: biz.CodeInvalid, Message: "Page text is too large for one check"}
 	}
 	if s.checker == nil {
@@ -285,7 +297,7 @@ func checkFindings(findings []TextCheckFinding, lines []CheckLine, terms []TermR
 		value string
 		terms []TermReference
 	}
-	texts := make(map[int64]checkText, len(lines))
+	texts := make(map[checkTextKey]checkText, len(lines))
 	for _, line := range lines {
 		text := checkText{value: line.Target}
 		for _, term := range terms {
@@ -293,11 +305,12 @@ func checkFindings(findings []TextCheckFinding, lines []CheckLine, terms []TermR
 				text.terms = append(text.terms, term)
 			}
 		}
-		texts[line.SourceID] = text
+		texts[checkTextKey{line.SourceID, line.Field}] = text
 	}
 	kept := []CheckFinding{}
 	type identity struct {
 		SourceID int64
+		Field    string
 		Kind     string
 		Before   string
 		After    string
@@ -306,28 +319,28 @@ func checkFindings(findings []TextCheckFinding, lines []CheckLine, terms []TermR
 	filtered := 0
 	rules := ValidationRules[TextCheckFinding]{
 		ValidationRule[TextCheckFinding](func(finding TextCheckFinding) error {
-			line, known := texts[finding.SourceID]
+			line, known := texts[checkTextKey{finding.SourceID, finding.Field}]
 			if !known || (finding.Kind != "term" && finding.Kind != "typo") || finding.Before == "" || finding.Before == finding.After || !strings.Contains(line.value, finding.Before) {
 				return invalidResult("check_evidence", "", finding.SourceID, "A check must identify a supplied line, a supported kind and a changed fragment occurring in its translation")
 			}
 			return nil
 		}),
 		ValidationRule[TextCheckFinding](func(finding TextCheckFinding) error {
-			text := texts[finding.SourceID].value
+			text := texts[checkTextKey{finding.SourceID, finding.Field}].value
 			if utf8.RuneCountInString(text)-utf8.RuneCountInString(finding.Before)+utf8.RuneCountInString(finding.After) > editing.MaxBodyCharacters {
 				return invalidResult("check_body", "", finding.SourceID, "The corrected translation exceeds the saved body limit")
 			}
 			return nil
 		}),
 		ValidationRule[TextCheckFinding](func(finding TextCheckFinding) error {
-			line := texts[finding.SourceID]
+			line := texts[checkTextKey{finding.SourceID, finding.Field}]
 			if !checkTermFinding(finding, line.value, line.terms) {
 				return invalidResult("check_terminology", "", finding.SourceID, "A correction must preserve approved terms and restore a matched term for terminology findings")
 			}
 			return nil
 		}),
 		ValidationRule[TextCheckFinding](func(finding TextCheckFinding) error {
-			if seen[identity{finding.SourceID, finding.Kind, finding.Before, finding.After}] {
+			if seen[identity{finding.SourceID, finding.Field, finding.Kind, finding.Before, finding.After}] {
 				return invalidResult("check_unique", "", finding.SourceID, "The same correction must occur only once")
 			}
 			return nil
@@ -338,9 +351,9 @@ func checkFindings(findings []TextCheckFinding, lines []CheckLine, terms []TermR
 			filtered++
 			continue
 		}
-		seen[identity{finding.SourceID, finding.Kind, finding.Before, finding.After}] = true
+		seen[identity{finding.SourceID, finding.Field, finding.Kind, finding.Before, finding.After}] = true
 		value := CheckFinding{TextCheckFinding: finding}
-		text := texts[finding.SourceID].value
+		text := texts[checkTextKey{finding.SourceID, finding.Field}].value
 		if strings.Count(text, finding.Before) == 1 {
 			value.Replacement = strings.Replace(text, finding.Before, finding.After, 1)
 		}

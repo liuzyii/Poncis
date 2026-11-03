@@ -17,6 +17,8 @@
   --gap-field: var(--space-5);
   --gap-form-actions: var(--space-4);
   --gap-toolbar-content: var(--space-6);
+  --gap-settings-section: var(--space-12);
+  --gap-settings-content: var(--space-6);
   --text-xs: 0.8125rem;
   --text-sm: 0.875rem;
   --text-md: 1rem;
@@ -31,7 +33,7 @@
   --text-list-title: 1.125rem;
   --text-list-body: var(--text-md);
   --text-list-meta: var(--text-sm);
-  --text-table-heading: var(--text-sm);
+  --text-table-heading: var(--text-md);
   --text-navigation: var(--text-md);
   --text-form: var(--text-md);
   --text-editor-body: var(--text-md);
@@ -158,6 +160,8 @@
     --gap-page-context: var(--space-5);
     --gap-page-content: var(--space-8);
     --gap-section: var(--space-6);
+    --gap-settings-section: var(--space-8);
+    --gap-settings-content: var(--space-5);
     --gap-toolbar-content: var(--space-5);
   }
 }

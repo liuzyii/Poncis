@@ -266,7 +266,7 @@ export function MembersPage() {
         contributors.isPending ? <Loading/> : contributors.error ? null :
           <ContributorList contributors={visibleContributors} currentUserId={user?.id} searching={!!search.trim()}/>
       ) : tab === "members" ? !visible.length ? <Empty title={search.trim() ? "没有找到成员" : "暂无成员"}/> : (
-        <div className="members-table team-members-table" role="table" aria-label="团队成员">
+        <div className="members-table team-members-table people-table" role="table" aria-label="团队成员">
           <div className="members-head" role="row">
             <span role="columnheader">成员</span>
             <span role="columnheader">角色</span>
@@ -463,7 +463,7 @@ export function MembersPage() {
 }
 function ContributorList({ contributors, currentUserId, searching }: { contributors: ProjectContributor[]; currentUserId?: string; searching: boolean }) {
   if (!contributors.length) return searching ? <Empty title="没有找到参与者"/> : <Empty title="暂无编辑成员" description="成员编辑过这个项目后，会自动显示在这里。"/>;
-  return <div className="members-table contributors-table" role="table" aria-label="项目编辑成员">
+  return <div className="members-table contributors-table people-table" role="table" aria-label="项目编辑成员">
     <div className="members-head" role="row"><span role="columnheader">成员</span><span role="columnheader">角色</span><span role="columnheader">最近编辑</span><span role="columnheader">状态</span></div>
     {contributors.map((member, index) => {
       const active = member.team_active && !member.disabled && !member.is_placeholder && member.membership?.active !== false;

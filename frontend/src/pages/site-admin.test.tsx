@@ -71,8 +71,9 @@ it("shows a searchable site-wide account list with self and placeholder actions 
   await screen.findByText("4 个账号");
   expect(screen.getByRole("heading", { level: 1, name: "站点管理" })).toBeTruthy();
   const own = within(accountRow(admin.name)), archived = within(accountRow(placeholder.name));
-  expect(own.getByRole("link", { name: "修改我的密码" })).toBeTruthy();
-  expect(own.queryByRole("button", { name: "重置密码" })).toBeNull();
+  expect(own.queryAllByRole("link")).toHaveLength(0);
+  expect(own.queryAllByRole("button")).toHaveLength(0);
+  expect(within(accountRow(member.name)).queryByRole("button", { name: "修改密码" })).toBeNull();
   expect(archived.getByText("不可登录")).toBeTruthy();
   expect(archived.queryAllByRole("button")).toHaveLength(0);
   fireEvent.change(screen.getByRole("searchbox", { name: "搜索账号" }), { target: { value: "OTHER@EXAMPLE" } });
@@ -185,11 +186,11 @@ it("reuses account creation on the separate page and sends only the existing cre
 
 it("retains the existing password reset flow and only submits the target's password", async () => {
   const fetch = accounts();mount();await screen.findByText("4 个账号");
-  fireEvent.click(within(accountRow(member.name)).getByRole("button", { name: "重置密码" }));
-  const dialog = screen.getByRole("dialog", { name: "重置 伙伴 的密码" });
+  chooseAction(accountRow(member.name), "修改密码");
+  const dialog = screen.getByRole("dialog", { name: "修改 伙伴 的密码" });
   fireEvent.change(within(dialog).getByLabelText(/^新密码/), { target: { value: "Pass&word1234567" } });
   expect(writes(fetch)).toHaveLength(0);
-  fireEvent.click(within(dialog).getByRole("button", { name: "确认重置" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "确认修改" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(writes(fetch)[0][0]).toBe("/api/users/2");
   expect(JSON.parse((writes(fetch)[0][1] as RequestInit).body as string)).toEqual({ password: "Pass&word1234567" });
@@ -199,10 +200,10 @@ it("blocks an invalid administrator reset password before PATCH", async () => {
   const password = "pass word12";
   const error = "密码只允许英文字母、数字和常见半角符号，不含空格。";
   const fetch = accounts();mount();await screen.findByText("4 个账号");
-  fireEvent.click(within(accountRow(member.name)).getByRole("button", { name: "重置密码" }));
-  const dialog = within(screen.getByRole("dialog", { name: "重置 伙伴 的密码" }));
+  chooseAction(accountRow(member.name), "修改密码");
+  const dialog = within(screen.getByRole("dialog", { name: "修改 伙伴 的密码" }));
   fireEvent.change(dialog.getByLabelText("新密码"), { target: { value: password } });
-  fireEvent.submit(dialog.getByRole("button", { name: "确认重置" }).closest("form")!);
+  fireEvent.submit(dialog.getByRole("button", { name: "确认修改" }).closest("form")!);
   expect(dialog.getByLabelText("新密码").getAttribute("aria-invalid")).toBe("true");
   expect(writes(fetch)).toHaveLength(0);
   expect(dialog.getByText(error)).toBeTruthy();

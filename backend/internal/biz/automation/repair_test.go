@@ -47,13 +47,13 @@ func TestRepairProposedTermsDropsBlankDuplicatesAndInvalidFields(t *testing.T) {
 }
 
 func TestRepairCheckFindingsDropsUnsupportedAndDuplicateFindings(t *testing.T) {
-	lines := []CheckLine{{SourceID: 7, Target: "天气睛朗"}}
+	lines := []CheckLine{{Field: CheckTranslation, SourceID: 7, Target: "天气睛朗"}}
 	values := []TextCheckFinding{
-		{SourceID: 7, Kind: "typo", Before: "睛", After: "晴"},
-		{SourceID: 7, Kind: "typo", Before: "睛", After: "晴"},
-		{SourceID: 7, Kind: "typo", Before: "不存在", After: "晴"},
-		{SourceID: 8, Kind: "typo", Before: "睛", After: "晴"},
-		{SourceID: 7, Kind: "other", Before: "睛", After: "晴"},
+		{SourceID: 7, Field: CheckTranslation, Kind: "typo", Before: "睛", After: "晴"},
+		{SourceID: 7, Field: CheckTranslation, Kind: "typo", Before: "睛", After: "晴"},
+		{SourceID: 7, Field: CheckTranslation, Kind: "typo", Before: "不存在", After: "晴"},
+		{SourceID: 8, Field: CheckTranslation, Kind: "typo", Before: "睛", After: "晴"},
+		{SourceID: 7, Field: CheckTranslation, Kind: "other", Before: "睛", After: "晴"},
 	}
 	result, stats := repairCheckFindings(lines, values)
 	if len(result) != 1 || result[0].Before != "睛" {

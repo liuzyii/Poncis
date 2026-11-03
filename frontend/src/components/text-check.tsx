@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronLeft, ChevronRight, SpellCheck, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, LocateFixed, SpellCheck, X } from "lucide-react";
 import { api, ApiError, errorMessage } from "../lib/api";
 import { AutomationHelp } from "./automation-help";
 import { useCommandContext } from "../lib/command-context";
@@ -19,8 +19,7 @@ const copyDraft = (draft: DraftSnapshot | undefined): DraftSnapshot | undefined 
   draft && { content: draft.content };
 const targetDraftKey = (sourceId: string, userId: string, field: TextCheckField) =>
   field === "proof" ? proofDraftKey(sourceId, userId) : draftKey(sourceId, userId);
-const effectiveField = (source: Source, proofDraft: DraftSnapshot | undefined): TextCheckField =>
-  (proofDraft?.content ?? source.proof?.content ?? "").trim() ? "proof" : "translation";
+const checkKey = (sourceId: string, field: TextCheckField) => `${sourceId}:${field}`;
 
 type TextCheckProps = {
   projectId: string;
@@ -93,12 +92,15 @@ export function TextCheckProvider({ projectId, projectSetId, pageId, pageKind, s
   };
   const draftsMatch = (sourceId: string, checked: CheckedDrafts | undefined, live = useWorkspace.getState().drafts) => {
     const source = current.current.sources.find(value => value.id === sourceId);
-    return !!source && !!checked && effectiveField(source, live[proofDraftKey(sourceId, userId)]) === checked.field &&
-      sameDraft(live[targetDraftKey(sourceId, userId, checked.field)], checked.target) &&
+    if (!source || !checked) return false;
+    const adopted = (completed?.report.findings || []).filter((finding, index) => resolved[index] === "adopted" && finding.source_id === sourceId && finding.field === checked.field);
+    const expected = adopted.reduce((text, finding) => text.replace(finding.before, finding.after), checked.targetContent);
+    const target = live[targetDraftKey(sourceId, userId, checked.field)];
+    return (adopted.length ? target?.content === expected : sameDraft(target, checked.target)) &&
       sameDraft(live[sourceDraftKey(sourceId, userId)], checked.source) &&
       (live[sourceDraftKey(sourceId, userId)]?.content ?? current.current.visibleSources.find(source => source.id === sourceId)?.raw) === checked.sourceContent;
   };
-  const draftsUnchanged = (sourceId: string, live = useWorkspace.getState().drafts) => draftsMatch(sourceId, completed?.drafts[sourceId], live);
+  const draftsUnchanged = (sourceId: string, field: TextCheckField, live = useWorkspace.getState().drafts) => draftsMatch(sourceId, completed?.drafts[checkKey(sourceId, field)], live);
   const locate = (sourceId: string) => {
     if (onLocate) onLocate(sourceId);
     else useWorkspace.getState().selectSource(sourceId);
@@ -113,15 +115,17 @@ export function TextCheckProvider({ projectId, projectSetId, pageId, pageKind, s
   };
   const lineCurrent = (line: TextCheckLine) => {
     const source = sources.find(source => source.id === line.source_id);
-    return available && validSource(source, line) && draftsUnchanged(line.source_id, drafts) &&
+    return available && validSource(source, line) && draftsUnchanged(line.source_id, line.field, drafts) &&
       validRecord(source, line);
   };
   const statusOf = (finding: TextCheckFinding, index: number): FindingStatus => {
     if (resolved[index]) return resolved[index];
-    const lineIndex = report?.lines.findIndex(line => line.source_id === finding.source_id) ?? -1,
+    const lineIndex = report?.lines.findIndex(line => line.source_id === finding.source_id && line.field === finding.field) ?? -1,
       line = report?.lines[lineIndex];
     if (!line || !lineCurrent(line)) return "stale";
-    return finding.replacement ? "ready" : "manual";
+    const text = drafts[targetDraftKey(line.source_id, userId, line.field)]?.content ?? line.checked_target ?? line.target;
+    if (!text.includes(finding.before)) return "stale";
+    return finding.replacement && text.split(finding.before).length === 2 ? "ready" : "manual";
   };
 
   const check = async () => {
@@ -143,12 +147,12 @@ export function TextCheckProvider({ projectId, projectSetId, pageId, pageKind, s
       const original = copyDraft(ownDrafts[sourceDraftKey(source.id, userId)]),
         translation = copyDraft(ownDrafts[draftKey(source.id, userId)]),
         proof = copyDraft(ownDrafts[proofDraftKey(source.id, userId)]),
-        field = effectiveField(source, proof),
-        target = field === "proof" ? proof : translation,
-        record = field === "proof" ? source.proof : source.translation,
         sourceContent = original?.content ?? checkedVisibleSources.find(visible => visible.id === source.id)?.raw ?? source.raw,
         sourceOverride = original !== undefined || sourceContent !== source.raw;
-      captured[source.id] = { source: original, target, sourceContent, field, targetContent: target?.content ?? record?.content ?? "" };
+      for (const field of ["translation", "proof"] as const) {
+        const target = field === "proof" ? proof : translation, record = field === "proof" ? source.proof : source.translation;
+        captured[checkKey(source.id, field)] = { source: original, target, sourceContent, field, targetContent: target?.content ?? record?.content ?? "" };
+      }
       return sourceOverride || translation || proof ? [{ source_id: source.id,
         ...(sourceOverride ? { source: sourceContent } : {}), ...(translation ? { target: translation.content } : {}),
         ...(proof ? { proof: proof.content } : {}) }] : [];
@@ -164,19 +168,20 @@ export function TextCheckProvider({ projectId, projectSetId, pageId, pageKind, s
       if (!result || controller.signal.aborted || ticket !== sequence.current || !isCurrent(requestScope)) return;
       if (result.page_id !== pageId)
         throw new Error("页面已变化，请重新检查。");
-      if (result.lines.some(line => line.field !== captured[line.source_id]?.field ||
-        (line.checked_source ?? line.source) !== captured[line.source_id]?.sourceContent ||
-        (line.checked_target ?? line.target) !== captured[line.source_id]?.targetContent))
+      if (result.lines.some(line => line.field !== captured[checkKey(line.source_id, line.field)]?.field ||
+        (line.checked_source ?? line.source) !== captured[checkKey(line.source_id, line.field)]?.sourceContent ||
+        (line.checked_target ?? line.target) !== captured[checkKey(line.source_id, line.field)]?.targetContent))
         throw new Error("检查内容与当前页面不一致，请重新检查。");
       if (!result.findings.length) {
         if (result.lines.some(line => {
           const source = current.current.sources.find(source => source.id === line.source_id);
-          return !validSource(source, line) || !validRecord(source, line) || !draftsMatch(line.source_id, captured[line.source_id]);
+          return !validSource(source, line) || !validRecord(source, line) || !draftsMatch(line.source_id, captured[checkKey(line.source_id, line.field)]);
         })) {
           notice("内容已变化，请重新检查。");
           return;
         }
-        notice(result.lines.length ? `已检查 ${result.lines.length} 条，未发现明确问题。` : "暂无可检查正文。");
+        const checkedCount = new Set(result.lines.map(line => line.source_id)).size;
+        notice(checkedCount ? `已检查 ${checkedCount} 条，未发现明确问题。` : "暂无可检查正文。");
         return;
       }
       setCompleted({ scope: requestScope, report: result, drafts: captured });
@@ -193,7 +198,7 @@ export function TextCheckProvider({ projectId, projectSetId, pageId, pageKind, s
     setError(null);
   };
   const adopt = async (finding: TextCheckFinding, index: number) => {
-    const line = report?.lines.find(line => line.source_id === finding.source_id);
+    const line = report?.lines.find(line => line.source_id === finding.source_id && line.field === finding.field);
     if (!report || !line || statusOf(finding, index) !== "ready" || applying !== null) return;
     const controller = new AbortController(), requestScope = scope, ticket = sequence.current;
     adoption.current = controller;
@@ -218,15 +223,15 @@ export function TextCheckProvider({ projectId, projectSetId, pageId, pageKind, s
       client.setQueryData(["project", projectId], project);
       if (file.page.id !== pageId || file.page.project_id !== projectId ||
         !validSource(source, line) || !validRecord(source, line) ||
-        effectiveField(source, useWorkspace.getState().drafts[proofDraftKey(source.id, userId)]) !== line.field ||
         bank.id !== report.term_base_id || bank.version !== report.term_base_version ||
         project.project.team_id !== teamId || project.project.project_set_id !== projectSetId ||
-        !project.permissions.includes(line.field === "proof" ? "translation.select" : "translation.edit") || !draftsUnchanged(line.source_id)) {
+        !project.permissions.includes(line.field === "proof" ? "translation.select" : "translation.edit") || !draftsUnchanged(line.source_id, line.field)) {
         setResolved(previous => ({ ...previous, [index]: "stale" }));
         return;
       }
+      const text = useWorkspace.getState().drafts[targetDraftKey(line.source_id, userId, line.field)]?.content ?? line.checked_target ?? line.target;
       useWorkspace.getState().setDraft(targetDraftKey(line.source_id, userId, line.field), {
-        content: finding.replacement,
+        content: text.replace(finding.before, finding.after),
       });
       locate(line.source_id);
       setResolved(previous => ({ ...previous, [index]: "adopted" }));
@@ -251,7 +256,7 @@ export function TextCheckProvider({ projectId, projectSetId, pageId, pageKind, s
 
 function CheckRangeNote({ report }: { report: TextCheckReport }) {
   const skipped = report.skipped.missing + report.skipped.blank + report.skipped.stale,
-    withoutSource = report.lines.filter(line => !(line.checked_source ?? line.source).trim()).length;
+    withoutSource = new Set(report.lines.filter(line => !(line.checked_source ?? line.source).trim()).map(line => line.source_id)).size;
   return (skipped > 0 || report.glossary_truncated || withoutSource > 0) && <p className="text-check-meta">
     {[skipped > 0 && `${skipped} 条空白或待核对正文未检查`,
       report.glossary_truncated && "本次未涵盖全部术语",
@@ -273,7 +278,7 @@ function TextCheckControls({ children }: { children?: ReactNode }) {
   return <>
     <div className="text-check-actions">
       <AutomationHelp label="文本检查" disabled={!available || applying !== null || checking}
-        description="优先检查校对，校对为空时检查译文。采纳后保存。">
+        description="分别检查本页译文和校对，逐处确认建议后保存。">
         {descriptionId => <Button type="button" variant="outline" size="md" aria-describedby={descriptionId} busy={checking} disabled={!available || applying !== null} onClick={() => void check()}>
           <SpellCheck size={16} />文本检查
         </Button>}
@@ -284,13 +289,15 @@ function TextCheckControls({ children }: { children?: ReactNode }) {
     <ErrorNotice error={error instanceof ApiError && error.status === 503
       ? new Error("文本检查未完成，你的草稿仍保留，请重试。") : error} />
     {report && pending.length > 0 && <div aria-live="polite">
-      <p className="text-check-summary">检查 {report.lines.length} 条{" · "}
-        <button type="button" className="text-check-pending-link" aria-label="定位首处建议" onClick={() => locate(pending[0].source_id)}>{pending.length} 处待确认</button></p>
-      {locations.length>1&&<nav className="text-check-navigation" aria-label="检查建议导航">
-        <IconButton size="icon-sm" tooltip="上一条建议" disabled={location<=0} onClick={()=>locate(locations[location-1])}><ChevronLeft size={15}/></IconButton>
-        <span>{Math.max(1,location+1)} / {locations.length} 条</span>
-        <IconButton size="icon-sm" tooltip="下一条建议" disabled={location>=locations.length-1} onClick={()=>locate(locations[location+1])}><ChevronRight size={15}/></IconButton>
-      </nav>}
+      <div className="text-check-result">
+        <p className="text-check-summary" role="status"><strong>{pending.length}</strong> 处待确认</p>
+        <nav className="text-check-navigation" aria-label="检查建议导航">
+          {locations.length === 1 ? <IconButton size="icon-sm" tooltip="定位建议" onClick={() => locate(locations[0])}><LocateFixed size={16}/></IconButton> : <>
+          <IconButton size="icon-sm" tooltip="上一条建议" disabled={location <= 0} onClick={() => locate(locations[location - 1])}><ChevronLeft size={16}/></IconButton>
+          <IconButton size="icon-sm" tooltip="下一条建议" disabled={location >= locations.length - 1} onClick={() => locate(locations[location + 1])}><ChevronRight size={16}/></IconButton>
+          </>}
+        </nav>
+      </div>
       <CheckRangeNote report={report} />
     </div>}
   </>;
@@ -302,21 +309,22 @@ export function TextCheckActions({ children }: { children?: ReactNode }) {
 
 export function TextCheckInline({ sourceId, number, language, field }: { sourceId: string; number: number; language?: string; field: TextCheckField }) {
   const context = useContext(TextCheckContext);
-  if (!context?.report || context.report.lines.find(line => line.source_id === sourceId)?.field !== field) return null;
+  if (!context?.report) return null;
   const { report, statusOf, applying, adopt, dismiss } = context;
   const suggestions = report.findings.flatMap((finding, index) => {
     const status = statusOf(finding, index);
-    return finding.source_id === sourceId && (status === "ready" || status === "manual") ? [{ finding, index, status }] : [];
+    return finding.source_id === sourceId && finding.field === field && (status === "ready" || status === "manual") ? [{ finding, index, status }] : [];
   });
   if (!suggestions.length) return null;
-  return <div className="text-check-inline-suggestions" aria-label={`第 ${number} 条修改建议`}>
+  const fieldName = field === "proof" ? "校对" : "译文";
+  return <div className="text-check-inline-suggestions" role="group" aria-label={`第 ${number} 条${fieldName}修改建议`}>
     {suggestions.map(({ finding, index, status }) => <div className="text-check-inline-suggestion" key={index}>
       <Tooltip text={finding.reason||"检查建议"}><span className="text-check-inline-change reading-content" lang={language} tabIndex={0}><del>{finding.before}</del><span aria-hidden="true">→</span><ins>{finding.after}</ins></span></Tooltip>
       <div className="text-check-inline-actions">
-        <IconButton size="icon-sm" aria-label={`采纳第 ${number} 条建议`}
+        <IconButton size="icon-sm" aria-label={`采纳第 ${number} 条${fieldName}建议 ${index + 1}`}
           tooltip={status === "manual" ? "这段文字重复出现，请手动修改。" : "采纳建议"}
           busy={applying === index} disabled={status !== "ready" || applying !== null} onClick={() => void adopt(finding, index)}><Check size={14} /></IconButton>
-        <IconButton size="icon-sm" aria-label={`忽略第 ${number} 条建议`} tooltip="忽略建议"
+        <IconButton size="icon-sm" aria-label={`忽略第 ${number} 条${fieldName}建议 ${index + 1}`} tooltip="忽略建议"
           disabled={applying !== null} onClick={() => dismiss(index)}><X size={14} /></IconButton>
       </div>
     </div>)}
@@ -325,9 +333,8 @@ export function TextCheckInline({ sourceId, number, language, field }: { sourceI
 
 export function useTextCheckHighlights(sourceId: string, content: string, field: TextCheckField): { start: number; end: number }[] {
   const context = useContext(TextCheckContext), ranges: { start: number; end: number }[] = [];
-  if (context?.report?.lines.find(line => line.source_id === sourceId)?.field !== field) return ranges;
   context?.report?.findings.forEach((finding, index) => {
-    if (finding.source_id !== sourceId || !finding.before) return;
+    if (finding.source_id !== sourceId || finding.field !== field || !finding.before) return;
     const status = context.statusOf(finding, index);
     if (status !== "ready" && status !== "manual") return;
     for (let start = content.indexOf(finding.before); start >= 0; start = content.indexOf(finding.before, start + 1)) {

@@ -47,6 +47,7 @@ type checkDraftRequest struct {
 }
 type checkFindingResponse struct {
 	SourceID    int64  `json:"source_id,string"`
+	Field       string `json:"field"`
 	Kind        string `json:"kind"`
 	Before      string `json:"before"`
 	After       string `json:"after"`
@@ -96,7 +97,7 @@ func (a *API) checkText(c *gin.Context) (any, error) {
 		return checkLineResponse{SourceID: v.SourceID, Source: v.Source, Field: v.Field, RecordID: v.RecordID, Target: v.Target, CheckedSource: v.CheckedSource, CheckedTarget: v.CheckedTarget}
 	})
 	out.Findings = mapItems(report.Findings, func(v automation.CheckFinding) checkFindingResponse {
-		return checkFindingResponse{v.SourceID, v.Kind, v.Before, v.After, v.Reason, v.Replacement}
+		return checkFindingResponse{v.SourceID, v.Field, v.Kind, v.Before, v.After, v.Reason, v.Replacement}
 	})
 	out.Skipped.Missing, out.Skipped.Blank, out.Skipped.Stale = report.Skipped.Missing, report.Skipped.Blank, report.Skipped.Stale
 	return out, nil

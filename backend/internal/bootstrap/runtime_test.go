@@ -200,6 +200,9 @@ func TestArchitectureDependencyBoundaries(t *testing.T) {
 		{"configuration", "../../internal/conf", func(_ string, dependency string) bool {
 			return strings.HasPrefix(dependency, "poncis/") || strings.Contains(dependency, ".")
 		}},
+		{"configfile", "../../internal/configfile", func(_ string, dependency string) bool {
+			return strings.HasPrefix(dependency, "poncis/")
+		}},
 		{"data", "../../internal/data", func(path string, dependency string) bool {
 			consumer := strings.Split(filepath.ToSlash(path), "/")[0]
 			if consumer == "redis" && strings.HasPrefix(dependency, "poncis/backend/internal/data/") && dependency != "poncis/backend/internal/data/redis" {
@@ -214,7 +217,7 @@ func TestArchitectureDependencyBoundaries(t *testing.T) {
 			}
 			return dependency != business && !strings.HasPrefix(dependency, business+"/") &&
 				dependency != "poncis/backend/internal/data" && !strings.HasPrefix(dependency, "poncis/backend/internal/data/") &&
-				dependency != "poncis/backend/db"
+				dependency != "poncis/backend/db" && dependency != "poncis/backend/internal/configfile"
 		}},
 		{"entrypoint", "../../cmd", func(_ string, dependency string) bool {
 			for _, prefix := range []string{"poncis/backend/internal/data", "poncis/backend/internal/api", "github.com/", "entgo.io/", "database/"} {

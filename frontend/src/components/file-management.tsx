@@ -143,7 +143,7 @@ export function FileManagement({ file, projectFiles, editable = true, renamable 
     description={confirmation
       ? "原稿图片、原文、译文、校对、备注和修改记录将一并删除，无法恢复。共享术语表保留。"
       : undefined}>
-    {!confirmation ? <form onSubmit={event => {
+    {!confirmation ? <form className="file-settings-form" onSubmit={event => {
       event.preventDefault();
       if (canSave && !busy && displayName.trim() && dirty && event.currentTarget.reportValidity())
         save.mutate({ ...command(), file, displayName: nextDisplayName, replacement, form: { ...form }, acceptReceipt:accept, endSave:beginSave() });
@@ -151,7 +151,7 @@ export function FileManagement({ file, projectFiles, editable = true, renamable 
       <Field label="显示名称"><CharacterInput value={displayName} maxCharacters={255} characterLabel="显示名称" required
         disabled={busy || !canSave} onChange={event => setForm({ ...form, displayName: event.target.value })} /></Field>
       <>
-        <div className="field">
+        <div className="field file-replacement-field">
           <span>{file.kind === "image" ? "更换图片" : "更换原稿"}</span>
           <input ref={picker} type="file" hidden aria-label={file.kind === "image" ? "更换图片" : "更换原稿"} accept={file.kind === "image" ? imageUploadAccept : ".txt,text/plain"} disabled={busy || !canSave} onChange={event => {
             const selected = event.target.files?.[0];

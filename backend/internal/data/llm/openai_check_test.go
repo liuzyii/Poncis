@@ -13,11 +13,13 @@ import (
 )
 
 func TestTextCheckProviderContract(t *testing.T) {
+	directory := testTaskConfigs(t, "low")
+	writeTaskConfig(t, directory, checkService, taskConfig{Version: "contract-fixture", ReasoningEffort: "low", Prompt: `{"mission":"Check the supplied text."}`})
 	for _, tc := range []struct {
 		name, answer string
 		bad          bool
 	}{
-		{"valid", `{"findings":[{"source_id":"9007199254740993","kind":"typo","before":"睛朗","after":"晴朗","reason":"错别字"}]}`, false},
+		{"valid", `{"findings":[{"source_id":"9007199254740993","field":"translation","kind":"typo","before":"睛朗","after":"晴朗","reason":"错别字"}]}`, false},
 		{"clean", `{"findings":[]}`, false},
 		{"missing array", `{}`, true},
 		{"null array", `{"findings":null}`, true},
@@ -53,18 +55,18 @@ func TestTextCheckProviderContract(t *testing.T) {
 				_ = json.NewEncoder(w).Encode(providerEnvelope("completed", tc.answer))
 			}))
 			defer server.Close()
-			client, err := NewClient(Config{ReasoningEffort: "none", ConnectTimeout: 5 * time.Second, LLMBaseURL: server.URL, LLMKey: "isolated", LLMModel: "isolated"})
+			client, err := NewClient(Config{AutomationConfigDir: directory, ConnectTimeout: 5 * time.Second, LLMBaseURL: server.URL, LLMKey: "isolated", LLMModel: "isolated"})
 			if err != nil {
 				t.Fatal(err)
 			}
-			out, meta, err := client.CheckText(context.Background(), automation.TextCheckInput{SourceLanguage: "ja", TargetLanguage: "zh-CN", Lines: []automation.CheckLine{{SourceID: 9007199254740993, Source: "injected-private-text", Target: "天气睛朗"}}})
+			out, meta, err := client.CheckText(context.Background(), automation.TextCheckInput{SourceLanguage: "ja", TargetLanguage: "zh-CN", Lines: []automation.CheckLine{{Field: automation.CheckTranslation, SourceID: 9007199254740993, Source: "injected-private-text", Target: "天气睛朗"}}})
 			if (err != nil) != tc.bad {
 				t.Fatalf("bad=%v err=%v", tc.bad, err)
 			}
 			if !tc.bad && tc.name == "valid" && (len(out) != 1 || out[0].SourceID != 9007199254740993) {
 				t.Fatal("ID changed", out)
 			}
-			if meta.RequestID != "check-contract" || meta.PromptVersion != "text-check-v10" {
+			if meta.RequestID != "check-contract" || !strings.HasPrefix(meta.PromptVersion, "contract-fixture@") {
 				t.Fatal("metadata lost")
 			}
 		})
@@ -79,7 +81,7 @@ func TestProviderHTTPAndCancellationBoundaries(t *testing.T) {
 				_, _ = w.Write([]byte("private provider diagnostic"))
 			}))
 			defer server.Close()
-			client, _ := NewClient(Config{ReasoningEffort: "none", ConnectTimeout: 5 * time.Second, LLMBaseURL: server.URL, LLMKey: "isolated", LLMModel: "isolated"})
+			client, _ := NewClient(Config{AutomationConfigDir: testTaskConfigDir, ConnectTimeout: 5 * time.Second, LLMBaseURL: server.URL, LLMKey: "isolated", LLMModel: "isolated"})
 			_, _, err := client.CheckText(context.Background(), automation.TextCheckInput{})
 			if err == nil || strings.Contains(err.Error(), "private provider diagnostic") {
 				t.Fatal("provider failure leaked diagnostic or succeeded", err)
@@ -98,7 +100,7 @@ func TestProviderHTTPAndCancellationBoundaries(t *testing.T) {
 		}))
 		defer server.Close()
 		defer close(release)
-		client, _ := NewClient(Config{ReasoningEffort: "none", ConnectTimeout: 5 * time.Second, LLMBaseURL: server.URL, LLMKey: "isolated", LLMModel: "isolated"})
+		client, _ := NewClient(Config{AutomationConfigDir: testTaskConfigDir, ConnectTimeout: 5 * time.Second, LLMBaseURL: server.URL, LLMKey: "isolated", LLMModel: "isolated"})
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan error, 1)
 		go func() { _, _, err := client.CheckText(ctx, automation.TextCheckInput{}); done <- err }()

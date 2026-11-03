@@ -19,6 +19,7 @@ x-app: &app
   user: "65532:65532"
   volumes:
     - local-storage:/data
+    - ${PONCIS_SHARED_DIR-/opt/poncis/shared}/automation:/configs/automation:ro
   tmpfs:
     - /tmp:rw,nosuid,nodev,noexec,size=128m,mode=1777
   networks: [backend]
@@ -57,7 +58,7 @@ x-env: &env
   LLM_API_BASE_URL: ${LLM_API_BASE_URL-}
   LLM_API_KEY: ${LLM_API_KEY-}
   LLM_MODEL: ${LLM_MODEL-}
-  LLM_REASONING_EFFORT: ${LLM_REASONING_EFFORT-none}
+  AUTOMATION_CONFIG_DIR: /configs/automation
   TASK_RESULT_TTL: ${TASK_RESULT_TTL-600}
   LLM_REQUEST_TIMEOUT: ${LLM_REQUEST_TIMEOUT-5}
   STORAGE_REQUEST_TIMEOUT: ${STORAGE_REQUEST_TIMEOUT-5}
@@ -147,6 +148,7 @@ services:
     volumes:
       - local-storage:/data
       - worker-tmp:/tmp
+      - ${PONCIS_SHARED_DIR-/opt/poncis/shared}/automation:/configs/automation:ro
     tmpfs: []
     environment:
       <<: *env

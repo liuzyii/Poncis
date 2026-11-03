@@ -55,7 +55,7 @@ func TestRecognitionReturnsOneAttemptWithClassifiedFailure(t *testing.T) {
 				_, _ = io.WriteString(w, tc.body)
 			}))
 			defer server.Close()
-			client := &OpenAIClient{BaseURL: server.URL, Model: "isolated", HTTP: server.Client()}
+			client := &OpenAIClient{AutomationConfigDir: testTaskConfigDir, BaseURL: server.URL, Model: "isolated", HTTP: server.Client()}
 			_, meta, err := client.AnalyzePage(context.Background(), automation.PageAnalysisInput{})
 			var temporary *automation.RetryableModelError
 			if err == nil || errors.As(err, &temporary) != tc.retryable || errors.Is(err, automation.ErrInvalidModelOutput) != tc.invalid {
@@ -108,7 +108,7 @@ func TestRecognitionRepeatedAttemptRetainsIdenticalInput(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(providerEnvelope("completed", answer))
 	}))
 	defer server.Close()
-	client := &OpenAIClient{BaseURL: server.URL, Model: "isolated", HTTP: server.Client()}
+	client := &OpenAIClient{AutomationConfigDir: testTaskConfigDir, BaseURL: server.URL, Model: "isolated", HTTP: server.Client()}
 	if _, meta, err := client.AnalyzePage(context.Background(), input); !errors.Is(err, automation.ErrInvalidModelOutput) || meta.Attempts != 1 || len(references) != 1 {
 		t.Fatal("invalid answer must return control after one request", meta, err)
 	}

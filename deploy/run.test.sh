@@ -160,3 +160,24 @@ done
 record_release "$release"
 [[ "$(wc -l < "$release")" == 3 ]]
 printf 'Atomic release manifest replacement and failure cleanup passed.\n'
+
+# A failed image read must leave all currently active task configurations intact.
+(
+ source "$run_script"
+ PONCIS_SHARED_DIR="$audit_root/shared"
+ APP_IMAGE=backend-diagnostic
+ config_version=old
+ docker(){
+  local source="${@: -1}"
+  [[ "${fail_profile-}" != "$source" ]] || return 47
+  printf 'profile: %s\nversion: %s\n' "$source" "$config_version"
+ }
+ publish_automation_config
+ before="$(sha256sum "$PONCIS_SHARED_DIR/automation/"*.yaml)"
+ config_version=new
+ fail_profile=/configs/automation/term-extraction.yaml
+ if publish_automation_config;then echo 'Failed task config read was ignored.' >&2;exit 1;fi
+ [[ "$(sha256sum "$PONCIS_SHARED_DIR/automation/"*.yaml)" == "$before" ]]
+ [[ -z "$(find "$PONCIS_SHARED_DIR/automation" -maxdepth 1 -name '.release.*' -print -quit)" ]]
+)
+printf 'Task configuration publication and failed-read isolation passed.\n'

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { draftKey, proofDraftKey, sourceDraftKey, useWorkspace } from "../lib/store";
 import type { Page, PageDetail, ProjectDetail, Source, TermBase, TextCheckField, TextCheckReport, Translation } from "../lib/types";
@@ -64,6 +64,7 @@ const report: TextCheckReport = {
   findings: [
     {
       source_id: "501",
+      field: "translation",
       kind: "term",
       before: "东经",
       after: "東京",
@@ -152,20 +153,23 @@ function HighlightProbe({ content, field = "translation" }: { content: string; f
 const highlights = (field: TextCheckField = "translation") => JSON.parse(screen.getByLabelText(field === "proof" ? "校对高亮范围" : "高亮范围").textContent!) as { start: number; end: number }[];
 async function check() {
   fireEvent.click(screen.getByRole("button", { name: "文本检查" }));
-  return (await screen.findAllByRole("button", { name: "采纳第 2 条建议" }))[0];
+  return (await screen.findAllByRole("button", { name: /采纳第 2 条.*建议/ }))[0];
 }
 
 it("checks the page, shows a finding and adopts it into the current account's draft", async () => {
   const fetch = mockRequests();
   mount();
   const suggestion = await check();
+  expect(document.querySelector(".text-check-summary")?.textContent).toBe("1 处待确认");
+  fireEvent.click(screen.getByRole("button", { name: "定位建议" }));
+  expect(useWorkspace.getState().selectedSource).toBe("501");
   expect(highlights()).toEqual([{ start: 2, end: 4 }]);
   fireEvent.click(suggestion);
   await waitFor(() =>
     expect(useWorkspace.getState().drafts[key]).toEqual({ content: "抵達東京。" }),
   );
   expect(useWorkspace.getState().selectedSource).toBe("501");
-  expect(screen.queryByRole("button", { name: "采纳第 2 条建议" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /采纳第 2 条.*建议/ })).toBeNull();
   expect(document.querySelector(".text-check-summary")).toBeNull();
   expect(JSON.parse(fetch.mock.calls[0][1]!.body as string)).toEqual({
     page_id: "201",
@@ -178,7 +182,7 @@ it("checks the page, shows a finding and adopts it into the current account's dr
   ]);
 });
 
-it("checks and adopts the proof without touching the translation, then falls back after clearing the proof", async () => {
+it("checks and adopts the proof independently, then checks translation after clearing proof", async () => {
   const proof = { ...translation, id: "602" }, withProof = { ...source, proof }, proofKey = proofDraftKey(source.id, user.id);
   const proofFile = { ...file, sources: [withProof] };
   useWorkspace.getState().setDraft(key, { content: "待保存译文抵達东经。" });
@@ -186,7 +190,7 @@ it("checks and adopts the proof without touching the translation, then falls bac
   const proofReport: TextCheckReport = {
     ...report,
     lines: [{ ...report.lines[0], field: "proof", record_id: proof.id, target: proof.content, checked_target: "校对抵達东经。" }],
-    findings: [{ ...report.findings[0], replacement: "校对抵達東京。" }],
+    findings: [{ ...report.findings[0], field: "proof", replacement: "校对抵達東京。" }],
   };
   const fetch = mockRequests({ file: proofFile, project: { ...project, permissions: ["file.read", "translation.select"] } }, proofReport);
   const view = mount();
@@ -304,7 +308,7 @@ it("marks a suggestion stale when the visible original changes before adoption",
   expect(fetch).toHaveBeenCalledOnce();
   view.rerender({ sources: [separator, { ...source, raw: "変更済み" }] });
   await waitFor(() =>
-    expect(screen.queryByRole("button", { name: "采纳第 2 条建议" })).toBeNull(),
+    expect(screen.queryByRole("button", { name: /采纳第 2 条.*建议/ })).toBeNull(),
   );
   expect(document.querySelector(".text-check-summary")).toBeNull();
   expect(useWorkspace.getState().drafts[key]).toBeUndefined();
@@ -321,7 +325,7 @@ it("aborts a pending check when the target changes and ignores its result", asyn
   view.rerender({ pageId: "202" });
   expect(fetch.mock.calls[0][1]!.signal!.aborted).toBe(true);
   await act(async () => finish(response({ ...report, findings: [] })));
-  expect(screen.queryByRole("button", { name: "定位首处建议" })).toBeNull();
+  expect(document.querySelector(".text-check-result")).toBeNull();
   expect(screen.queryByText("已检查 1 条，未发现明确问题。")).toBeNull();
 });
 
@@ -336,7 +340,7 @@ it("aborts a pending check when the login identity changes and ignores its resul
   act(() => useWorkspace.setState(state => ({ identityVersion: state.identityVersion + 1 })));
   expect(fetch.mock.calls[0][1]!.signal!.aborted).toBe(true);
   await act(async () => finish(response({ ...report, findings: [] })));
-  expect(screen.queryByRole("button", { name: "定位首处建议" })).toBeNull();
+  expect(document.querySelector(".text-check-result")).toBeNull();
   expect(screen.queryByText("已检查 1 条，未发现明确问题。")).toBeNull();
 });
 
@@ -344,4 +348,46 @@ it("renders no findings or highlights without a provider", () => {
   render(<><TextCheckInline sourceId="501" number={1} field="translation" /><HighlightProbe content="抵達东经。" /></>);
   expect(highlights()).toEqual([]);
   expect(screen.queryByLabelText("第 1 条修改建议")).toBeNull();
+});
+
+it("keeps both fields' multiple findings independent and composes consecutive adoptions", async () => {
+ const text="东经的天气睛朗。", translated={...translation,content:text}, proof={...translated,id:"602"};
+ const both={...source,translation:translated,proof}, bothFile={...file,sources:[both]};
+ const result:TextCheckReport={...report,
+  lines:(["translation","proof"] as const).map(field=>({...report.lines[0],field,record_id:field==="proof"?proof.id:translated.id,target:text})),
+  findings:(["translation","proof"] as const).flatMap(field=>[
+   {...report.findings[0],field,replacement:"東京的天气睛朗。"},
+   {...report.findings[0],field,kind:"typo" as const,before:"睛朗",after:"晴朗",replacement:"东经的天气晴朗。"},
+  ]),
+ };
+ mockRequests({file:bothFile,project:{...project,permissions:["file.read","translation.edit","translation.select"]}},result);
+ const view=mount();view.rerender({sources:[both]});await check();
+ expect(within(screen.getByRole("group",{name:"第 2 条译文修改建议"})).getAllByRole("button")).toHaveLength(4);
+ expect(within(screen.getByRole("group",{name:"第 2 条校对修改建议"})).getAllByRole("button")).toHaveLength(4);
+ fireEvent.click(screen.getByRole("button",{name:"采纳第 2 条译文建议 2"}));
+ await waitFor(()=>expect(useWorkspace.getState().drafts[key]?.content).toBe("东经的天气晴朗。"));
+ expect(screen.getByRole("button",{name:"采纳第 2 条译文建议 1"})).toBeTruthy();
+ fireEvent.click(screen.getByRole("button",{name:"采纳第 2 条译文建议 1"}));
+ await waitFor(()=>expect(useWorkspace.getState().drafts[key]?.content).toBe("東京的天气晴朗。"));
+ const proofKey=proofDraftKey(source.id,user.id);
+ expect(useWorkspace.getState().drafts[proofKey]).toBeUndefined();
+ fireEvent.click(screen.getByRole("button",{name:"采纳第 2 条校对建议 3"}));
+ await waitFor(()=>expect(useWorkspace.getState().drafts[proofKey]?.content).toBe("東京的天气睛朗。"));
+ fireEvent.click(screen.getByRole("button",{name:"采纳第 2 条校对建议 4"}));
+ await waitFor(()=>expect(useWorkspace.getState().drafts[proofKey]?.content).toBe("東京的天气晴朗。"));
+ expect(useWorkspace.getState().drafts[key]?.content).toBe("東京的天气晴朗。");
+ expect(document.querySelector(".text-check-summary")).toBeNull();
+});
+
+it("keeps proof suggestions when the translation is edited manually", async () => {
+ const proof={...translation,id:"602"}, both={...source,proof};
+ const result:TextCheckReport={...report,
+  lines:[report.lines[0],{...report.lines[0],field:"proof",record_id:proof.id}],
+  findings:[report.findings[0],{...report.findings[0],field:"proof"}],
+ };
+ mockRequests({file:{...file,sources:[both]}},result);
+ const view=mount();view.rerender({sources:[both]});await check();
+ act(()=>useWorkspace.getState().setDraft(key,{content:"手工修改译文"}));
+ expect(screen.queryByRole("group",{name:"第 2 条译文修改建议"})).toBeNull();
+ expect(screen.getByRole("group",{name:"第 2 条校对修改建议"})).toBeTruthy();
 });

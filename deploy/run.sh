@@ -78,6 +78,7 @@ dev_config(){
  fixed_config DB_HOST 127.0.0.1 || return
  fixed_config REDIS_ADDRESS 127.0.0.1:56379 || return
  fixed_config REDIS_PASSWORD '' || return
+ fixed_config AUTOMATION_CONFIG_DIR "$repo_dir/backend/configs/automation" || return
  fixed_config WORKER_HEARTBEAT_FILE "$state_dir/worker-heartbeat.json" || return
  redis_image="${REDIS_IMAGE-$redis_image}"
  export APP_PUBLIC_URL="${APP_PUBLIC_URL-http://localhost:5173}"
@@ -109,6 +110,7 @@ production_config(){
  fixed_config APP_PUBLIC_URL https://poncis.example.org || return
  fixed_config WORKER_HEARTBEAT_FILE /tmp/worker-heartbeat.json || return
  fixed_config PONCIS_SHARED_DIR /opt/poncis/shared || return
+ fixed_config AUTOMATION_CONFIG_DIR /configs/automation || return
 }
 production_resources(){
  [[ "$(docker info --format '{{.CgroupDriver}} {{.CgroupVersion}}')" == 'systemd 2' ]] || {
@@ -439,6 +441,23 @@ check_release_images(){
  done
  echo "发布版本：$previous"
 }
+publish_automation_config(){
+ local directory="$PONCIS_SHARED_DIR/automation" service staging
+ mkdir -p "$directory"
+ chmod 0755 "$directory"
+ staging="$(mktemp -d "$directory/.release.XXXXXX")"
+ for service in source-extraction translation term-extraction text-check;do
+  if ! docker run --rm --network none --read-only --entrypoint cat "$APP_IMAGE" \
+   "/configs/automation/$service.yaml" > "$staging/$service.yaml";then
+   rm -f -- "$staging/"*.yaml;rmdir "$staging";return 1
+  fi
+ done
+ chmod 0644 "$staging/"*.yaml
+ for service in source-extraction translation term-extraction text-check;do
+  mv -f -- "$staging/$service.yaml" "$directory/$service.yaml"
+ done
+ rmdir "$staging"
+}
 production(){
  [[ "$EUID" == 0 && "$deploy_dir" == /opt/poncis/control ]] || {
   echo '生产操作仅从服务器 /opt/poncis/control/run.sh 运行。' >&2;return 1;
@@ -457,6 +476,7 @@ production(){
   production_resources
   prod_compose pull postgres redis server nginx
   check_release_images
+  publish_automation_config
   prod_compose run --rm --no-deps server storage check --timeout=30s
   prod_compose up -d --remove-orphans --wait --wait-timeout 180
   record_release /opt/poncis/active.env
