@@ -46,14 +46,6 @@ HEALTHCHECK --interval=15s --timeout=3s --start-period=5s --retries=3 \
 ENTRYPOINT ["/usr/local/bin/poncis-nginx"]
 CMD ["-g", "daemon off;"]
 
-# CI supplies only dist from this commit's successful validation job. This target
-# does not execute the Node build stage or include its dependency/source layers.
-FROM runtime-base AS validated
-COPY --from=frontend-dist / /usr/share/nginx/html
-COPY --from=runtime-base /usr/share/poncis-revision.txt /usr/share/nginx/html/poncis-revision.txt
-COPY --from=runtime-base /usr/share/poncis-version.json /usr/share/nginx/html/poncis-version.json
-
-# Keep the normal local Docker build self-contained and source-based.
 FROM runtime-base AS runtime
 COPY --from=build /app/dist /usr/share/nginx/html
 COPY --from=runtime-base /usr/share/poncis-revision.txt /usr/share/nginx/html/poncis-revision.txt

@@ -1,12 +1,13 @@
-bin
-coverage
-coverage.out
+# Only build inputs enter the builder or its layer cache.
+**
+!go.mod
+!go.sum
+!cmd/**/*.go
+!internal/**/*.go
+!db/*.go
+!db/*.sql
+!configs/automation/source-extraction.yaml
+!configs/automation/term-extraction.yaml
+!configs/automation/text-check.yaml
+!configs/automation/translation.yaml
 **/*_test.go
-.tmp
-.env
-**/.env
-.git
-
-configs/*.env
-configs/.env.*
-!configs/.env.example

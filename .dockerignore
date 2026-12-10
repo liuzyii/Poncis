@@ -11,7 +11,13 @@
 !frontend/src/
 !frontend/src/**
 !frontend/public/
-!frontend/public/**
+frontend/public/**
+!frontend/public/favicon.svg
+!frontend/public/fonts/
+frontend/public/fonts/**
+!frontend/public/fonts/han-sans-OFL.txt
+!frontend/public/fonts/source-han-serif-OFL.txt
+!frontend/public/fonts/source-serif-LICENSE.md
 !deploy/
 !deploy/nginx/
 !deploy/nginx/nginx.conf
@@ -27,3 +33,6 @@ tmp/
 **/*.private.*
 **/*.pem
 **/*.key
+frontend/src/**/*.md
+frontend/src/**/*.txt
+frontend/src/**/docs/

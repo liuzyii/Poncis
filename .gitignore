@@ -35,4 +35,39 @@ backend/configs/*.env
 backend/configs/.env*
 !backend/configs/.env.example
 
+# Internal notes and credentials stay local, including within source directories.
+*.md
+*.mdx
+*.rst
+*.adoc
+*.txt
+*.doc
+*.docx
+*.pdf
+*.pptx
+*.xlsx
+*.pem
+*.key
+*.env
+*.env.*
+.env
+.env.*
+!backend/configs/.env.example
+!/README.md
+!/SECURITY.md
+!/deploy/README.md
+!/frontend/public/fonts/han-sans-OFL.txt
+!/frontend/public/fonts/source-han-serif-OFL.txt
+!/frontend/public/fonts/source-serif-LICENSE.md
+!/backend/internal/biz/delivery/testdata/README.md
+
+# Vite publishes every file under public/.
+/frontend/public/*
+!/frontend/public/favicon.svg
+!/frontend/public/fonts/
+/frontend/public/fonts/*
+!/frontend/public/fonts/han-sans-OFL.txt
+!/frontend/public/fonts/source-han-serif-OFL.txt
+!/frontend/public/fonts/source-serif-LICENSE.md
+
 docs/
