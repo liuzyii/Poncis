@@ -107,7 +107,10 @@ production_config(){
  fixed_config DB_SSLMODE disable || return
  fixed_config REDIS_ADDRESS redis:6379 || return
  fixed_config LOCAL_STORAGE_DIR /data || return
- fixed_config APP_PUBLIC_URL https://poncis.example.org || return
+ local label='[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?'
+ [[ "${APP_PUBLIC_URL-}" =~ ^https://${label}(\.${label})*$ && ${#APP_PUBLIC_URL} -le 261 ]] || {
+  echo '生产 APP_PUBLIC_URL 应为 https:// 加站点域名。' >&2;return 1
+ }
  fixed_config WORKER_HEARTBEAT_FILE /tmp/worker-heartbeat.json || return
  fixed_config PONCIS_SHARED_DIR /opt/poncis/shared || return
  fixed_config AUTOMATION_CONFIG_DIR /configs/automation || return

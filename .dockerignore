@@ -15,6 +15,7 @@
 !deploy/
 !deploy/nginx/
 !deploy/nginx/nginx.conf
+!deploy/nginx/start.sh
 # Keep credentials and local files excluded even inside allowed source paths.
 private/
 docs/

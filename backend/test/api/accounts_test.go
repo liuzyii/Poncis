@@ -69,7 +69,7 @@ func TestAPIAccountLifecycle(t *testing.T) {
 	path := "/api/users/" + id
 	t.Cleanup(func() {
 		// Accounts have no delete API. Keep only this journey's account disabled;
-		// the four development identities and their credentials remain untouched.
+		// the configured test identities and their credentials remain untouched.
 		updated := admin.Map(t, http.MethodPatch, path, map[string]any{"disabled": true}, http.StatusOK)
 		if updated["disabled"] != true {
 			t.Error("test account must remain disabled after the journey")

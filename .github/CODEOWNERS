@@ -1,0 +1,6 @@
+/.github/ @liuzyii
+/deploy/ @liuzyii
+/backend/Dockerfile @liuzyii
+/frontend/Dockerfile @liuzyii
+/.dockerignore @liuzyii
+/backend/.dockerignore @liuzyii

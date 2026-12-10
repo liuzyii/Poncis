@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -25,7 +26,7 @@ const (
 	originURL = "http://localhost:5173"
 )
 
-// Account is one fixed development account used by the API suite. The suite is
+// Account identifies a local API test user. The suite is
 // intentionally allowed to select different identities so permission and
 // visibility behavior is exercised against the real API, not a fake client.
 type Account struct {
@@ -34,16 +35,19 @@ type Account struct {
 	Password string
 }
 
-// Accounts are the fixed real development identities used by the API suite.
-// They are embedded here so the suite has no environment or private-file setup.
+// Accounts are supplied by the operator of an isolated local test instance.
 func Accounts(t *testing.T) []Account {
 	t.Helper()
-	return []Account{
-		{Name: "Fixture 1", Email: "fixture1@example.invalid", Password: "unused-historical-fixture-1"},
-		{Name: "Fixture 2", Email: "fixture2@example.invalid", Password: "unused-historical-fixture-2"},
-		{Name: "Fixture 3", Email: "fixture3@example.invalid", Password: "unused-historical-fixture-3"},
-		{Name: "Fixture 4", Email: "fixture4@example.invalid", Password: "unused-historical-fixture-4"},
+	accounts := make([]Account, 0, 2)
+	for _, role := range []string{"ADMIN", "MEMBER"} {
+		prefix := "PONCIS_TEST_" + role
+		email, password := os.Getenv(prefix+"_EMAIL"), os.Getenv(prefix+"_PASSWORD")
+		if email == "" || password == "" {
+			t.Fatalf("set %s_EMAIL and %s_PASSWORD for the local API suite", prefix, prefix)
+		}
+		accounts = append(accounts, Account{Name: role, Email: email, Password: password})
 	}
+	return accounts
 }
 
 // Client is the small request client shared by all api/ subtest files.

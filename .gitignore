@@ -3,9 +3,13 @@
 !/.gitignore
 !/.gitattributes
 !/.dockerignore
+!/LICENSE
+!/SECURITY.md
+!/README.md
 !/VERSION
 !/.github/
 /.github/*
+!/.github/CODEOWNERS
 !/.github/workflows/
 /.github/workflows/*
 !/.github/workflows/ci.yml
