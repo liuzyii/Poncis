@@ -15,8 +15,9 @@ import { loginReturn } from "../lib/login-return";
 const previews = import.meta.glob<string>("../assets/login-{workspace,pages}.webp", {
   eager: true, query: "?url", import: "default",
 });
-const workspacePreview = previews["../assets/login-workspace.webp"];
-const pagesPreview = previews["../assets/login-pages.webp"];
+const externalPreviews = import.meta.env.VITE_LOGIN_PREVIEWS === "1";
+const workspacePreview = externalPreviews ? "/previews/login-workspace.webp" : previews["../assets/login-workspace.webp"];
+const pagesPreview = externalPreviews ? "/previews/login-pages.webp" : previews["../assets/login-pages.webp"];
 
 function LoginPreview() {
   const frame = useRef<HTMLDivElement>(null);

@@ -85,3 +85,7 @@ docs/
 # Local previews and deployment settings stay outside the source release.
 /frontend/src/assets/login-pages.webp
 /frontend/src/assets/login-workspace.webp
+
+/deploy/compose.local.yaml
+__pycache__/
+*.pyc

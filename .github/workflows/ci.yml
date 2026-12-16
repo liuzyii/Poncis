@@ -2,6 +2,7 @@ name: Poncis CI
 run-name: Validate Poncis.
 
 on:
+  workflow_dispatch:
   pull_request:
     branches: [main]
   push:
@@ -12,7 +13,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.repository }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
   run:
@@ -28,7 +29,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: Check public files and commit history
-        run: python3 -I .github/check-public.py
+        run: python3 -I .github/check-public.py >/dev/null 2>&1
 
   validate-backend:
     runs-on: ubuntu-24.04
@@ -40,6 +41,7 @@ jobs:
       - name: Read application version
         id: version
         run: |
+          exec > /dev/null 2>&1
           version="$(cat VERSION)"
           [[ "$version" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
           printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
@@ -50,6 +52,7 @@ jobs:
       - name: Check and test backend
         working-directory: backend
         run: |
+          exec > /dev/null 2>&1
           test -z "$(gofmt -l .)"
           go vet ./...
           go test -race ./... >/dev/null
@@ -60,6 +63,7 @@ jobs:
       - name: Check the independent migration tool
         working-directory: migration
         run: |
+          exec > /dev/null 2>&1
           test -z "$(gofmt -l .)"
           go vet ./...
           go test ./... >/dev/null
@@ -71,6 +75,7 @@ jobs:
           POSTGRES_IMAGE: pgvector/pgvector@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
           APP_PUBLIC_URL: https://poncis.example.org
         run: |
+          exec > /dev/null 2>&1
           # Disposable values for Compose interpolation only.
           DB_PASSWORD=$(openssl rand -hex 32)
           PG_ADMIN_PASSWORD=$(openssl rand -hex 32)
@@ -80,6 +85,8 @@ jobs:
           export PONCIS_SHARED_DIR="$RUNNER_TEMP/shared"
           mkdir -p "$PONCIS_SHARED_DIR/tls"
           bash -n deploy/run.sh
+          bash -n deploy/release.sh
+          python3 -I deploy/receive_test.py
           bash -n deploy/postgres-bootstrap.sh
           docker compose --env-file /dev/null -f deploy/compose.yaml config --quiet
 
@@ -96,11 +103,39 @@ jobs:
           package-manager-cache: false
       - name: Install frontend dependencies
         working-directory: frontend
-        run: npm ci --ignore-scripts --prefer-offline --no-audit --no-fund --silent
+        run: npm ci --ignore-scripts --prefer-offline --no-audit --no-fund --silent >/dev/null 2>&1
       - name: Test frontend
         working-directory: frontend
-        run: npm test >/dev/null
+        run: npm test >/dev/null 2>&1
       - name: Build checked frontend assets
         working-directory: frontend
         run: |
+          exec > /dev/null 2>&1
           npm run build >/dev/null
+
+  publish:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.RELEASE_ENABLED == 'true'
+    needs: [check-public, validate-backend, validate-frontend]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    environment: production
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build release
+        id: build
+        env:
+          SITE_PREVIEWS: ${{ vars.SITE_PREVIEWS }}
+        run: bash deploy/release.sh build >/dev/null 2>&1
+      - name: Deliver privately
+        if: "!cancelled() && steps.build.outcome != 'skipped'"
+        env:
+          BUILD_RESULT: ${{ steps.build.outcome }}
+          RELEASE_HOST: ${{ secrets.RELEASE_HOST }}
+          RELEASE_HOST_KEY: ${{ secrets.RELEASE_HOST_KEY }}
+          RELEASE_KEY: ${{ secrets.RELEASE_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash deploy/release.sh deliver >/dev/null 2>&1
