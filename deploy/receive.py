@@ -29,9 +29,8 @@ def parse(line):
     if not re.fullmatch("[0-9]{1,7}", size) or int(size) > 2 * 1024 * 1024:
         raise ValueError("Invalid log size")
     if action == "publish":
-        if not (len(images) == 4 and images[0].isdecimal() and 0 < int(images[0]) <= LIMIT
-                and re.fullmatch("[0-9a-f]{64}", images[1])
-                and all(re.fullmatch("sha256:[0-9a-f]{64}", img) for img in images[2:])):
+        if not (len(images) == 2 and images[0].isdecimal() and 0 < int(images[0]) <= LIMIT
+                and re.fullmatch("[0-9a-f]{64}", images[1])):
             raise ValueError("Invalid release images")
     elif action != "failure" or images:
         raise ValueError("Invalid release type")
@@ -63,7 +62,7 @@ def apply(manifest, log):
 
 
 def publish(stream, tmp, images, sha, log):
-    size, checksum, *ids = images
+    size, checksum = images
     if shutil.disk_usage(ROOT).free < 2 * 1024**3:
         raise RuntimeError("Insufficient disk space")
     with (tmp / "images.gz").open("w+b") as archive:
@@ -73,13 +72,20 @@ def publish(stream, tmp, images, sha, log):
         subprocess.run(["docker", "load", "--quiet"], stdin=archive, stdout=log,
                        stderr=subprocess.STDOUT, check=True, timeout=240)
     lines = [f"COMMIT={sha}"]
-    for role, image in zip(("backend", "frontend"), ids):
+    # The sender and receiver may use different Docker image stores.
+    for role in ("backend", "frontend"):
+        staged = f"localhost/poncis-build/{role}:{sha}"
+        image = subprocess.check_output(["docker", "image", "inspect", "--format", "{{.Id}}", staged],
+                                        stderr=log).decode().strip()
+        if not re.fullmatch("sha256:[a-f0-9]{64}", image):
+            raise ValueError("Invalid local image ID")
         label = '{{index .Config.Labels "org.opencontainers.image.revision"}}'
         if subprocess.check_output(["docker", "image", "inspect", "--format", label, image],
                                    stderr=log).decode().strip() != sha:
             raise ValueError("Unexpected image revision")
         name = f"localhost/poncis/{role}:{image[7:]}"
         subprocess.run(["docker", "tag", image, name], check=True, stderr=log)
+        subprocess.run(["docker", "image", "rm", staged], stdout=log, stderr=log)
         lines.append(f"{'APP' if role == 'backend' else 'FRONTEND'}_IMAGE={name}")
     manifest = ("\n".join(lines) + "\n").encode()
     previous = ACTIVE.read_bytes() if ACTIVE.exists() else None
@@ -125,7 +131,12 @@ def main():
             receive(stream, log, size)
             log.write(b"\n")
             if images:
-                publish(stream, Path(tmp), images, sha, log)
+                try:
+                    publish(stream, Path(tmp), images, sha, log)
+                    log.write(b"Release applied.\n")
+                except Exception as exc:
+                    log.write(f"Release failed: {exc}\n".encode())
+                    raise
 
 
 if __name__ == "__main__":

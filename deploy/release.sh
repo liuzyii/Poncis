@@ -15,7 +15,6 @@ build() {
    --label "org.opencontainers.image.revision=$sha" \
    --label "org.opencontainers.image.version=$version" \
    --build-arg "PONCIS_REVISION=$sha" "$@" -f "$service/Dockerfile" -t "$name" "$context"
- docker image inspect --format '{{.Id}}' "$name" > "$dir/$service.id"
 }
 
 case "$phase" in
@@ -26,7 +25,7 @@ case "$phase" in
   [[ "$version" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
   build backend backend --build-arg "APP_VERSION=$version"
   build frontend . --build-arg "VITE_LOGIN_PREVIEWS=${SITE_PREVIEWS:-0}"
-  docker save "$(cat "$dir/backend.id")" "$(cat "$dir/frontend.id")" | gzip -1 > "$dir/images.gz"
+  docker save "localhost/poncis-build/backend:$sha" "localhost/poncis-build/frontend:$sha" | gzip -1 > "$dir/images.gz"
   sha256sum "$dir/images.gz" | cut -d' ' -f1 > "$dir/hash"
   ;;
  deliver)
@@ -47,8 +46,8 @@ case "$phase" in
   if [[ "${BUILD_RESULT:-}" == success ]]; then
     [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" == "$sha" ]]
     {
-      printf 'publish %s %s %s %s %s %s %s\n' "$sha" "$GITHUB_RUN_ID" "$(stat -c%s "$dir/log")" \
-        "$(stat -c%s "$dir/images.gz")" "$(cat "$dir/hash")" "$(cat "$dir/backend.id")" "$(cat "$dir/frontend.id")"
+      printf 'publish %s %s %s %s %s\n' "$sha" "$GITHUB_RUN_ID" "$(stat -c%s "$dir/log")" \
+        "$(stat -c%s "$dir/images.gz")" "$(cat "$dir/hash")"
       cat "$dir/log" "$dir/images.gz"
     } | transfer
   else

@@ -17,12 +17,12 @@ DIGEST = hashlib.sha256(b"mock").hexdigest()
 
 class ReleaseTests(unittest.TestCase):
     def test_protocol(self):
-        header = f"publish {SHA} 1 0 4 {DIGEST} {ID} {ID}\n".encode()
-        self.assertEqual(receiver.parse(header)[3], ["4", DIGEST, ID, ID])
+        header = f"publish {SHA} 1 0 4 {DIGEST}\n".encode()
+        self.assertEqual(receiver.parse(header)[3], ["4", DIGEST])
         self.assertEqual(receiver.parse(f"failure {SHA} 42 300\n".encode())[3], [])
         for bad in (header[:-1], header.replace(b"publish", b"unknown"),
                     header.replace(b" 1 ", b" ../ "), header.replace(b" 4 ", b" 999999999 "),
-                    header.replace(b" 0 ", b" 9999999 "), header.replace(b"sha256:", b"tag:")):
+                    header.replace(b" 0 ", b" 9999999 "), header.replace(DIGEST.encode(), b"invalid")):
             with self.assertRaises(ValueError):
                 receiver.parse(bad)
 
@@ -31,7 +31,7 @@ class ReleaseTests(unittest.TestCase):
                 mock.patch.object(subprocess, "run") as run:
             for content in (b"no", b"bad!", b"mock!"):
                 with self.assertRaises((ValueError, EOFError)):
-                    receiver.publish(io.BytesIO(content), Path(root), ["4", DIGEST, ID, ID], SHA, io.BytesIO())
+                    receiver.publish(io.BytesIO(content), Path(root), ["4", DIGEST], SHA, io.BytesIO())
             run.assert_not_called()
 
     def test_rollback_restores_custom_settings(self):
@@ -49,9 +49,9 @@ class ReleaseTests(unittest.TestCase):
             with mock.patch.multiple(receiver, ROOT=root, CONFIG=root, ACTIVE=active), \
                     mock.patch.object(receiver, "apply", side_effect=deploy) as apply, \
                     mock.patch.object(subprocess, "run"), \
-                    mock.patch.object(subprocess, "check_output", return_value=SHA.encode()):
+                    mock.patch.object(subprocess, "check_output", side_effect=[ID.encode(), SHA.encode()] * 2):
                 with self.assertRaises(subprocess.CalledProcessError):
-                    receiver.publish(io.BytesIO(b"mock"), root / "tmp", ["4", DIGEST, ID, ID], SHA, io.BytesIO())
+                    receiver.publish(io.BytesIO(b"mock"), root / "tmp", ["4", DIGEST], SHA, io.BytesIO())
                 self.assertEqual(apply.call_count, 2)
                 self.assertEqual(config.read_bytes(), b"custom")
 
