@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# 由 PostgreSQL 官方 entrypoint 在空数据卷初始化时执行。
+# The official PostgreSQL entrypoint runs this script when initializing an empty volume.
 : "${APP_DB_USER:?}"
 : "${APP_DB_PASSWORD:?}"
 : "${DB_INIT_USER:?}"
 : "${DB_INIT_PASSWORD:?}"
 
 if [[ "$APP_DB_USER" == "$DB_INIT_USER" || "$APP_DB_USER" == "$POSTGRES_USER" || "$DB_INIT_USER" == "$POSTGRES_USER" ]]; then
-    echo 'runtime、initializer、admin 三种数据库角色必须不同。' >&2
+    echo 'The runtime, initializer and administrator must use distinct database roles.' >&2
     exit 1
 fi
 
@@ -35,5 +35,5 @@ SELECT format('ALTER ROLE %I IN DATABASE %I SET search_path = app, public', :'in
 COMMIT;
 SQL
 
-# 防止初始化脚本失败后，下次容器启动误报数据库已经就绪。
+# Mark the database ready only after successful initialization, even across container restarts.
 touch "$PGDATA/.bootstrap-complete"

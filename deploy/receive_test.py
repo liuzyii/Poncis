@@ -34,6 +34,29 @@ class ReleaseTests(unittest.TestCase):
                     receiver.publish(io.BytesIO(content), Path(root), ["4", DIGEST], SHA, io.BytesIO())
             run.assert_not_called()
 
+    def test_retry_preserves_last_distinct_release_and_its_images(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            active = root / "active.env"
+            rollback = root / "previous.env"
+            tmp = root / "tmp"
+            tmp.mkdir()
+            old_image = "localhost/poncis/backend:" + "c" * 64
+            old = f"COMMIT={'d' * 40}\nAPP_IMAGE={old_image}\n".encode()
+            active.write_bytes(old)
+            def deploy(manifest, log):
+                active.write_bytes(manifest)
+            for _ in range(2):
+                with mock.patch.multiple(receiver, ROOT=root, CONFIG=root, ACTIVE=active), \
+                        mock.patch.object(receiver, "apply", side_effect=deploy), \
+                        mock.patch.object(subprocess, "run") as run, \
+                        mock.patch.object(subprocess, "check_output",
+                                          side_effect=[ID.encode(), SHA.encode()] * 2 + [old_image.encode()]):
+                    receiver.publish(io.BytesIO(b"mock"), tmp, ["4", DIGEST], SHA, io.BytesIO())
+                    self.assertEqual(rollback.read_bytes(), old)
+                    self.assertNotIn(["docker", "image", "rm", old_image],
+                                     [call.args[0] for call in run.call_args_list])
+
     def test_rollback_restores_custom_settings(self):
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)

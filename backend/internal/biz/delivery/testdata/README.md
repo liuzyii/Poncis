@@ -1,8 +1,8 @@
-# 上传格式测试文件
+# Upload test fixtures
 
-`upload.webp` 为 golang.org/x/image v0.46.0 的 testdata/gopher-doc.1bpp.lossless.webp，保留用于验证真实 WebP 内容。
+The WebP upload test uses `upload.webp`, a copy of `testdata/gopher-doc.1bpp.lossless.webp` from `golang.org/x/image` v0.46.0.
 
-PNG/JPEG/GIF/BMP 在测试中用对应编码器生成。
+The tests generate PNG, JPEG, GIF, and BMP files with their respective encoders.
 
 Copyright 2009 The Go Authors.
 

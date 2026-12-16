@@ -1,8 +1,10 @@
-# 自托管粉本
+# Self-hosting Poncis
 
-## 在本机试用
+[Try Poncis locally](#try-poncis-locally) or [deploy it on a server](#deploy-on-a-server). Both options use local file storage by default. Object storage and AI features are optional.
 
-在启用 systemd 的 WSL 2 中安装 Git、Docker、OpenSSL、Go 和 Node.js 24.11 或更高的 24.x 版本。Go 版本见 [go.mod](../backend/go.mod)。以下命令在克隆后的仓库根目录执行。
+## Try Poncis locally
+
+Use WSL 2 with systemd enabled. Install Git, Docker, OpenSSL, the Go version listed in [go.mod](../backend/go.mod), and Node.js 24.11 or a later 24.x release. Run the commands below from the repository root.
 
 ```bash
 mkdir -p deploy/env
@@ -10,26 +12,30 @@ cp -n backend/configs/.env.example deploy/env/dev.env
 chmod 600 deploy/env/dev.env
 ```
 
-在 `deploy/env/dev.env` 填写 `DB_PASSWORD`、`PG_ADMIN_PASSWORD`、`DB_INIT_PASSWORD` 和 `SESSION_SECRET`。每个值各用一次 `openssl rand -hex 32` 生成。默认使用本机文件存储，试用时可将 OSS 和 AI 配置留空。
+In `deploy/env/dev.env`, set `DB_PASSWORD`, `PG_ADMIN_PASSWORD`, `DB_INIT_PASSWORD`, and `SESSION_SECRET`. Run `openssl rand -hex 32` separately for each value.
+
+If another instance already uses the default database or Redis ports, set `DB_PORT` and `REDIS_ADDRESS` to unused local ports. Run `export PONCIS_DEV_INSTANCE=trial` before all local commands to give this instance its own containers, database volume, and files. Ports 5173 and 8080 must still be free.
+
+Start the services and create the first administrator account. Replace `admin@example.org` with your email address. The password must contain 6 to 16 printable ASCII characters with no spaces.
 
 ```bash
 bash deploy/run.sh dev up
-read -rsp '首个管理员密码（6 至 16 个字符）: ' PONCIS_USER_PASSWORD
+read -rsp 'Administrator password: ' PONCIS_USER_PASSWORD
 echo
 export PONCIS_USER_PASSWORD
-bash deploy/run.sh dev cli user create --name=管理员 --email=admin@example.org --admin
+bash deploy/run.sh dev cli user create --name=Admin --email=admin@example.org --admin
 unset PONCIS_USER_PASSWORD
 ```
 
-将示例邮箱替换为自己的邮箱，在 <http://localhost:5173> 登录。使用 `bash deploy/run.sh dev down` 停止本机服务。数据库和上传文件保存在本机。
+Sign in at <http://localhost:5173>. Run `bash deploy/run.sh dev down` to stop the services. The database and uploaded files remain on your machine.
 
-如果本机已有另一套数据库和 Redis，请在所有本机命令前先设置 `export PONCIS_DEV_INSTANCE=trial`，并在新配置中将 `DB_PORT` 和 `REDIS_ADDRESS` 改为未使用的本机端口。实例使用独立容器、数据卷和本地文件。应用端口 5173 和 8080 仍需空闲。
+## Deploy on a server
 
-## 部署到自己的服务器
+Use a Linux server with systemd, cgroup v2, and Docker Compose. Point your domain at the server and obtain a TLS certificate. Give the server read-only access to your container registry.
 
-准备支持 systemd、cgroup v2 和 Docker Compose 的 Linux 服务器，将自己的域名解析到该主机并准备 TLS 证书。为服务器配置自己镜像仓库的只读凭据。
+### Build the images
 
-在干净的 Linux amd64 构建机上登录自己的容器仓库，从仓库根目录构建两个镜像。将下方命名空间替换为你可以推送的地址。
+On a Linux amd64 build machine, sign in to your registry and start with a clean checkout. Replace `ghcr.io/<owner>/<repository>` with a registry namespace you can push to. Use the same namespace on the server.
 
 ```bash
 set -e
@@ -49,7 +55,9 @@ for service in backend frontend; do
 done
 ```
 
-在服务器上以 root 安装运行文件。以下命令从源码根目录执行。
+### Configure the server
+
+Check out the same commit on the server. As root, run the following commands from the repository root. Replace the two certificate paths with your own.
 
 ```bash
 install -d -m 755 /opt/poncis/control /opt/poncis/shared/tls
@@ -58,11 +66,11 @@ install -m 755 deploy/postgres-bootstrap.sh /opt/poncis/control/
 install -m 644 deploy/compose.yaml deploy/poncis.slice /opt/poncis/control/
 install -m 644 /path/to/fullchain.pem /opt/poncis/shared/tls/fullchain.pem
 install -m 640 -o root -g 101 /path/to/privkey.pem /opt/poncis/shared/tls/privkey.pem
+docker pull pgvector/pgvector:pg16
+docker image inspect pgvector/pgvector:pg16 --format '{{index .RepoDigests 0}}'
 ```
 
-在服务器上使用同一提交的源码，先在命令行运行 `docker pull pgvector/pgvector:pg16` 和 `docker image inspect pgvector/pgvector:pg16 --format '{{index .RepoDigests 0}}'`，将得到的完整镜像引用填入下方的 `POSTGRES_IMAGE`。
-
-在服务器创建权限为 `0600` 的 `/opt/poncis/shared/product.env`，每行一个 `KEY=value`。使用以下最小配置时，请替换所有占位值，分别生成三个数据库密码，并确保镜像命名空间与发布清单中的镜像路径一致。
+Create `/opt/poncis/shared/product.env` with permissions `0600`. Use one `KEY=value` per line. Set `POSTGRES_IMAGE` to the full image reference printed above. Replace the example domain and all placeholders. Generate a separate value for each password and the session secret with `openssl rand -hex 32`.
 
 ```dotenv
 APP_PUBLIC_URL=https://poncis.example.org
@@ -75,7 +83,12 @@ SESSION_SECRET=<at-least-32-random-bytes>
 STORAGE_PROVIDER=local
 ```
 
+### Start the services
+
+Pull both images and pin their digests in `release.env`. Verify that all services are healthy before creating an account.
+
 ```bash
+set -e
 commit=$(git rev-parse HEAD)
 namespace='ghcr.io/<owner>/<repository>'
 for service in backend frontend; do docker pull "$namespace/$service:$commit"; done
@@ -84,17 +97,30 @@ printf 'COMMIT=%s\nAPP_IMAGE=%s\nFRONTEND_IMAGE=%s\n' "$commit" \
   "$(docker image inspect --format '{{index .RepoDigests 0}}' "$namespace/frontend:$commit")" > release.env
 bash /opt/poncis/control/run.sh prod apply < release.env
 bash /opt/poncis/control/run.sh prod status
-read -rsp '首个管理员密码（6 至 16 个字符）: ' PONCIS_USER_PASSWORD
+```
+
+On first deployment, replace the example email address below and create an administrator account. Choose a password of 6 to 16 printable ASCII characters with no spaces. Sign in at your HTTPS domain.
+
+```bash
+read -rsp 'Administrator password: ' PONCIS_USER_PASSWORD
 echo
 export PONCIS_USER_PASSWORD
 bash /opt/poncis/control/run.sh prod compose exec -T -e PONCIS_USER_PASSWORD server \
-  /poncis user create --name=管理员 --email=admin@example.org --admin
+  /poncis user create --name=Admin --email=admin@example.org --admin
 unset PONCIS_USER_PASSWORD
 ```
 
-打开自己的 HTTPS 域名登录。更新前备份数据库、上传文件和私有配置，核对版本所需的运行文件，再用新版本的 `release.env` 执行 `prod apply`。证书续期后更新上述两个文件，再执行 `prod compose exec -T nginx nginx -s reload`（经同一 `run.sh` 入口）。
+### Update an installation
 
-## 可选服务
+Back up the database, uploads, and private configuration before each upgrade. Build and push the new images, update the runtime files from the same commit, then repeat [Start the services](#start-the-services) with the new image digests. Skip account creation.
 
-- **阿里云 OSS**。将 `STORAGE_PROVIDER` 设为 `oss`，按[配置模板](../backend/configs/.env.example)填写账号自己的区域、端点、桶和凭据。为缩略图配置桶内对应的图片样式。
-- **AI 辅助**。在使用服务的主机上设置 `LLM_API_BASE_URL`、`LLM_API_KEY` 和 `LLM_MODEL`。原文提取需要支持图片输入的模型。
+After renewing your certificate, replace both TLS files with the permissions shown above and reload Nginx.
+
+```bash
+bash /opt/poncis/control/run.sh prod compose exec -T nginx nginx -s reload
+```
+
+## Optional services
+
+- **Alibaba Cloud OSS** — Set `STORAGE_PROVIDER=oss` and enter your region, endpoint, bucket, and credentials using the [configuration template](../backend/configs/.env.example). Create the matching thumbnail image style in the bucket.
+- **AI assistance** — Set `LLM_API_BASE_URL`, `LLM_API_KEY`, and `LLM_MODEL` on the host running Poncis. Source text extraction requires a model that accepts images.
