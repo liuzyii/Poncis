@@ -105,10 +105,14 @@ def publish(stream, tmp, images, sha, log):
                 saved.replace(path)
         raise
     if previous:
-        old = tmp / "previous.env"
-        old.write_bytes(previous)
-        old.replace(ROOT / "previous.env")
-        # Keep current and previous images. Only retire tags created by this receiver.
+        # Retrying a revision must not displace the last distinct rollback target.
+        rollback = ROOT / "previous.env"
+        if previous.startswith(f"COMMIT={sha}\n".encode()):
+            previous = rollback.read_bytes() if rollback.exists() else b""
+        else:
+            old = tmp / "previous.env"
+            old.write_bytes(previous)
+            old.replace(rollback)
         keep = set((manifest + previous).decode().splitlines())
         refs = subprocess.check_output(["docker", "image", "ls", "--format",
                                         "{{.Repository}}:{{.Tag}}"], stderr=log).decode()
