@@ -416,24 +416,35 @@ dev(){
  esac
 }
 prod_compose(){
+ local -a files=(-f "$deploy_dir/compose.yaml")
+ if [[ -f "$deploy_dir/compose.local.yaml" ]];then files+=(-f "$deploy_dir/compose.local.yaml");fi
  docker compose --project-name poncis-production --project-directory "$deploy_dir" \
-  --env-file /dev/null -f "$deploy_dir/compose.yaml" "$@"
+  --env-file /dev/null "${files[@]}" "$@"
+}
+local_release(){
+ [[ "$APP_IMAGE" =~ ^localhost/poncis/backend:[a-f0-9]{64}$ &&
+    "$FRONTEND_IMAGE" =~ ^localhost/poncis/frontend:[a-f0-9]{64}$ ]]
 }
 prod_manifest(){
- # The forced SSH command accepts only this bounded, declarative CI payload.
- local manifest key value index=0 LC_ALL=C fields=(COMMIT APP_IMAGE FRONTEND_IMAGE)
- manifest="$(timeout 15s head -c 2049)" || return
+ # Keep trailing newlines for the size check and reject embedded NUL bytes.
+ local manifest LC_ALL=C
+ local -a lines
+ manifest="$(timeout 15s head -c 2049 | tr '\000' '\001' && printf .)" || return
+ manifest="${manifest%.}"
  [[ ${#manifest} -le 2048 ]] || { echo '发布清单过大。' >&2;return 1; }
- while IFS='=' read -r key value;do
-  [[ "$index" -lt 3 && "$key" == "${fields[index]}" ]] || { echo '发布清单字段错误。' >&2;return 1; }
-  export "$key=$value";index=$((index+1))
- done <<< "$manifest"
- [[ "$index" == 3 && "$COMMIT" =~ ^[a-f0-9]{40}$ &&
+ mapfile -t lines <<< "${manifest%$'\n'}"
+ [[ ${#lines[@]} == 3 && "${lines[0]}" =~ ^COMMIT=[a-f0-9]{40}$ &&
+    "${lines[1]}" == APP_IMAGE=* && "${lines[2]}" == FRONTEND_IMAGE=* ]] || {
+  echo '发布清单字段错误。' >&2;return 1;
+ }
+ export COMMIT="${lines[0]#*=}" APP_IMAGE="${lines[1]#*=}" FRONTEND_IMAGE="${lines[2]#*=}"
+ if local_release;then return 0;fi
+ [[ -n "${PONCIS_IMAGE_NAMESPACE-}" &&
     "$APP_IMAGE" == "$PONCIS_IMAGE_NAMESPACE/backend@sha256:"* &&
     "${APP_IMAGE#"$PONCIS_IMAGE_NAMESPACE/backend@sha256:"}" =~ ^[a-f0-9]{64}$ &&
     "$FRONTEND_IMAGE" == "$PONCIS_IMAGE_NAMESPACE/frontend@sha256:"* &&
     "${FRONTEND_IMAGE#"$PONCIS_IMAGE_NAMESPACE/frontend@sha256:"}" =~ ^[a-f0-9]{64}$ ]] || {
-  echo '发布清单需要本项目的 commit 和两个镜像 digest。' >&2;return 1;
+  echo '发布清单需要一对本地镜像 ID 或指定仓库的镜像摘要。' >&2;return 1;
  }
 }
 record_release()(
@@ -443,11 +454,21 @@ record_release()(
  printf 'COMMIT=%s\nAPP_IMAGE=%s\nFRONTEND_IMAGE=%s\n' "$COMMIT" "$APP_IMAGE" "$FRONTEND_IMAGE" > "$temp"
  mv -f -- "$temp" "$target"
 )
+prepare_release_images(){
+ local -a services=(postgres redis)
+ if ! local_release;then services+=(server nginx);fi
+ prod_compose pull --policy missing "${services[@]}" || return
+ check_release_images
+}
 check_release_images(){
- local image version revision previous=''
+ local image id version revision previous=''
  for image in "$APP_IMAGE" "$FRONTEND_IMAGE";do
-  revision="$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")"
-  version="$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$image")"
+  if local_release;then
+   id="$(docker image inspect --format '{{.Id}}' "$image")" || return
+   [[ "$id" == "sha256:${image##*:}" ]] || { echo '本地镜像 ID 与发布清单不一致。' >&2;return 1; }
+  fi
+  revision="$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" || return
+  version="$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$image")" || return
   [[ "$revision" == "$COMMIT" && "$version" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || {
    echo '镜像的版本或提交标识与发布清单不一致。' >&2;return 1;
   }
@@ -462,7 +483,7 @@ publish_automation_config(){
  chmod 0755 "$directory"
  staging="$(mktemp -d "$directory/.release.XXXXXX")"
  for service in source-extraction translation term-extraction text-check;do
-  if ! docker run --rm --network none --read-only --entrypoint cat "$APP_IMAGE" \
+  if ! docker run --pull=never --rm --network none --read-only --entrypoint cat "$APP_IMAGE" \
    "/configs/automation/$service.yaml" > "$staging/$service.yaml";then
    rm -f -- "$staging/"*.yaml;rmdir "$staging";return 1
   fi
@@ -479,7 +500,6 @@ production(){
  }
  load_env /opt/poncis/shared/product.env
  production_config
- : "${PONCIS_IMAGE_NAMESPACE:?生产配置缺少 PONCIS_IMAGE_NAMESPACE}"
  local action="${1:-status}"
  case "$action" in
  apply)
@@ -489,11 +509,10 @@ production(){
   flock -n 9 || { echo '已有发布正在运行。' >&2;return 1; }
   prod_compose config --quiet
   production_resources
-  prod_compose pull postgres redis server nginx
-  check_release_images
+  prepare_release_images
   publish_automation_config
-  prod_compose run --rm --no-deps server storage check --timeout=30s
-  prod_compose up -d --remove-orphans --wait --wait-timeout 180
+  prod_compose run --pull never --rm --no-deps server storage check --timeout=30s
+  prod_compose up --pull never -d --remove-orphans --wait --wait-timeout 180
   record_release /opt/poncis/active.env
   echo "Poncis 已发布：$COMMIT"
   ;;

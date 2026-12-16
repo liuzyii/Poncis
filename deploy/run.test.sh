@@ -181,3 +181,66 @@ printf 'Atomic release manifest replacement and failure cleanup passed.\n'
  [[ -z "$(find "$PONCIS_SHARED_DIR/automation" -maxdepth 1 -name '.release.*' -print -quit)" ]]
 )
 printf 'Task configuration publication and failed-read isolation passed.\n'
+
+# Exercise both delivery paths without talking to a registry or a Docker daemon.
+(
+ source "$run_script"
+ commit=$(printf 'a%.0s' {1..40})
+ backend=$(printf 'b%.0s' {1..64})
+ frontend=$(printf 'c%.0s' {1..64})
+ local_app="localhost/poncis/backend:$backend"
+ local_web="localhost/poncis/frontend:$frontend"
+ namespace=registry.example.org/team/app
+ remote_app="$namespace/backend@sha256:$backend"
+ remote_web="$namespace/frontend@sha256:$frontend"
+ manifest(){ printf 'COMMIT=%s\nAPP_IMAGE=%s\nFRONTEND_IMAGE=%s\n' "$commit" "$1" "$2"; }
+ reject(){
+  if prod_manifest 2>/dev/null;then echo 'Invalid release manifest accepted.' >&2;exit 1;fi
+ }
+ prod_compose(){ printf '%s\n' "$*" > "$audit_root/pull"; }
+ docker(){
+  [[ "$1 $2 $3" == 'image inspect --format' ]] || return 1
+  case "$4" in
+   '{{.Id}}')
+    if [[ "$5" == "$local_app" ]];then echo "sha256:$backend"
+    elif [[ "$5" == "$local_web" ]];then echo "sha256:${web_id-$frontend}"
+    else return 1;fi;;
+   *revision*) echo "${image_commit-$commit}";;
+   *version*) if [[ "$5" == "$FRONTEND_IMAGE" ]];then echo "${web_version-0.17}";else echo 0.17;fi;;
+   *) return 1;;
+  esac
+ }
+ unset PONCIS_IMAGE_NAMESPACE
+ prod_manifest < <(manifest "$local_app" "$local_web")
+ prepare_release_images
+ [[ "$(cat "$audit_root/pull")" == 'pull --policy missing postgres redis' ]]
+ if web_id="$backend" check_release_images 2>/dev/null;then echo 'Wrong image ID accepted.' >&2;exit 1;fi
+ if web_version=0.18 check_release_images 2>/dev/null;then echo 'Version mismatch accepted.' >&2;exit 1;fi
+ if image_commit=wrong check_release_images 2>/dev/null;then echo 'Revision mismatch accepted.' >&2;exit 1;fi
+ PONCIS_IMAGE_NAMESPACE="$namespace"
+ reject < <(manifest "$local_app" "$remote_web")
+ reject < <(manifest "$remote_app" "$local_web")
+ reject < <(manifest "$local_web" "$local_app")
+ reject < <(manifest "${local_app%?}" "$local_web")
+ reject < <(manifest "$local_app" "localhost/poncis/frontend:${frontend^^}")
+ reject < <(manifest "$local_app" "$local_web=")
+ reject < <(manifest "$local_app" "$local_web";printf '\0')
+ reject < <(manifest "$local_app" "$local_web";echo)
+ reject < <(manifest "$remote_app" "registry.example.org/other/frontend@sha256:$frontend")
+ prod_manifest < <(manifest "$remote_app" "$remote_web")
+ prepare_release_images
+ [[ "$(cat "$audit_root/pull")" == 'pull --policy missing postgres redis server nginx' ]]
+)
+printf 'Local image IDs, label validation, pull isolation and remote rollback passed.\n'
+
+(
+ source "$run_script"
+ deploy_dir="$audit_root/deploy"
+ mkdir "$deploy_dir"
+ docker(){ printf '%s\n' "$*"; }
+ args="compose --project-name poncis-production --project-directory $deploy_dir --env-file /dev/null -f $deploy_dir/compose.yaml"
+ [[ "$(prod_compose config --quiet)" == "$args config --quiet" ]]
+ touch "$deploy_dir/compose.local.yaml"
+ [[ "$(prod_compose config --quiet)" == "$args -f $deploy_dir/compose.local.yaml config --quiet" ]]
+)
+printf 'Optional production Compose override passed.\n'

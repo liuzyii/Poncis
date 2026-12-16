@@ -38,6 +38,8 @@ def allowed(path):
         return False
     if any(part.lower() in {"docs", "private", ".ssh", ".git", "node_modules", "env"} for part in p.parts):
         return False
+    if path == "deploy/compose.local.yaml":
+        return False
     if path.startswith("frontend/public/") and path not in {"frontend/public/favicon.svg", "frontend/public/fonts/source-serif-4-roman.woff2"}:
         return False
     if path.startswith("frontend/src/assets/login-") and p.name != "login-jiuzhaigou-book.webp":

@@ -1,5 +1,4 @@
 # syntax=docker/dockerfile:1.7
-# CI resolves both base images to immutable digests before building.
 ARG NODE_IMAGE=node:24-alpine
 ARG NGINX_IMAGE=nginx:1.28-alpine
 FROM ${NODE_IMAGE} AS build
@@ -9,6 +8,7 @@ RUN --mount=type=cache,target=/root/.npm npm ci --ignore-scripts
 COPY frontend/index.html frontend/tsconfig.json frontend/vite.config.ts ./
 COPY frontend/src ./src
 COPY frontend/public ./public
+ARG VITE_LOGIN_PREVIEWS=0
 RUN npm run build
 
 FROM ${NGINX_IMAGE} AS runtime-base
