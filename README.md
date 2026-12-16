@@ -1,5 +1,5 @@
-# 粉本 · Poncis
+# Poncis
 
-粉本是面向漫画翻译团队的协作工作台。成员可以在原稿上标记对白，逐条翻译、校对，共享术语并导出译稿。
+Poncis is a self-hosted workspace for manga translation teams. Mark dialogue on the original page, then translate and proofread each line alongside the artwork. A shared glossary helps everyone use the same names and terms across chapters.
 
-[自托管说明](deploy/README.md) · [安全问题反馈](SECURITY.md) · [MIT 许可证](LICENSE)
+[Self-hosting guide](deploy/README.md) · [Report a security issue](SECURITY.md) · [MIT license](LICENSE)

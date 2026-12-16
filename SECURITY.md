@@ -1,5 +1,5 @@
-# 安全问题反馈
+# Reporting a security issue
 
-如果发现可能影响账号、团队数据或部署凭据的问题，请通过 GitHub 仓库的 **Security → Report a vulnerability** 私下联系维护者。若此入口暂不可用，可在 Issue 中仅请求私下联系渠道。
+If you find a vulnerability in Poncis, open the repository’s **Security** tab and select **Report a vulnerability** to contact the maintainers privately. If that option is unavailable, open a public issue asking for a private contact channel. Keep the vulnerability details out of the issue.
 
-请提供受影响版本、影响范围和使用虚构数据的复现步骤。提交公开 Issue 或截图前，请移除真实账号、漫画原稿、会话令牌、签名链接及部署配置。
+Include the affected version, the impact, and steps to reproduce the problem with fictional data in your private report. Remove account details, original artwork, session tokens, signed URLs, and deployment settings from examples and screenshots.
