@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight } from "lucide-react";
@@ -8,9 +8,50 @@ import { useWorkspace } from "../lib/store";
 import type { User } from "../lib/types";
 import { Button, ErrorNotice, Logo } from "../components/ui";
 import { EmailField, PasswordField } from "../components/auth-fields";
-import loginHero from "../assets/login-jiuzhaigou-book.webp";
+import loginBook from "../assets/login-jiuzhaigou-book.webp";
 import "./login.css";
 import { loginReturn } from "../lib/login-return";
+
+const previews = import.meta.glob<string>("../assets/login-{workspace,pages}.webp", {
+  eager: true, query: "?url", import: "default",
+});
+const workspacePreview = previews["../assets/login-workspace.webp"];
+const pagesPreview = previews["../assets/login-pages.webp"];
+
+function LoginPreview() {
+  const frame = useRef<HTMLDivElement>(null);
+  const [showPages, setShowPages] = useState(false);
+
+  useEffect(() => {
+    const element = frame.current;
+    if (!element) return;
+    const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    const timer = window.setInterval(() => {
+      // Let a turn finish before pausing, so the preview always rests on a full page.
+      if (document.hidden || reducedMotion?.matches || !element.offsetWidth ||
+          element.matches(":hover") || element.closest(".login-shell")?.matches(":focus-within")) return;
+      if ([...element.querySelectorAll("img")].every(image => image.naturalWidth > 0)) {
+        setShowPages(value => !value);
+      }
+    }, 7000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  return (
+    <section className="login-showcase" aria-labelledby="preview-title">
+      <div className="login-showcase-inner">
+        <h2 id="preview-title">漫画翻译工作台</h2>
+        <p>和团队一起对照原稿，逐句翻译、校对。</p>
+        <div ref={frame} className="login-screenshot">
+          <img src={workspacePreview} width={1920} height={960} loading="lazy"
+            alt="翻译工作台中的原稿标记、译文和校对栏" aria-hidden={showPages} />
+          <img src={pagesPreview} width={1920} height={960} loading="lazy"
+            alt="按页排列的漫画缩略图和对白条目数" aria-hidden={!showPages} />
+        </div>
+      </div>
+    </section>
+  );
+}
 
 export function LoginPage() {
   const search = useSearch({ strict: false }) as { returnTo?: string };
@@ -46,9 +87,6 @@ export function LoginPage() {
   };
   return (
     <main className="login-shell">
-      <div className="login-artwork" aria-hidden="true">
-        <img src={loginHero} width={1729} height={910} alt="" decoding="async" />
-      </div>
       <div className="login-content">
         <header className="login-page-header">
           <Logo />
@@ -92,6 +130,11 @@ export function LoginPage() {
           <p>账号问题请联系站点管理员。</p>
         </footer>
       </div>
+      {workspacePreview && pagesPreview ? <LoginPreview /> : (
+        <div className="login-artwork" aria-hidden="true">
+          <img src={loginBook} width={1729} height={910} alt="" decoding="async" />
+        </div>
+      )}
     </main>
   );
 }
