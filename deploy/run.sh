@@ -76,7 +76,11 @@ dev_config(){
  (( REDIS_MAX_MEMORY < REDIS_MEMORY_LIMIT )) || { echo 'REDIS_MAX_MEMORY 必须小于 REDIS_MEMORY_LIMIT，为 Redis 运行开销留出空间。' >&2;return 1; }
  (( PG_MEMORY_SWAP_LIMIT >= PG_MEMORY_LIMIT )) || { echo 'PG_MEMORY_SWAP_LIMIT 不得小于 PG_MEMORY_LIMIT。' >&2;return 1; }
  fixed_config DB_HOST 127.0.0.1 || return
- fixed_config REDIS_ADDRESS 127.0.0.1:56379 || return
+ export REDIS_ADDRESS="${REDIS_ADDRESS-127.0.0.1:56379}"
+ [[ "$REDIS_ADDRESS" =~ ^127\.0\.0\.1:([1-9][0-9]{0,4})$ && "${BASH_REMATCH[1]}" -le 65535 ]] || {
+  echo 'REDIS_ADDRESS 应为本机回环地址和有效端口。' >&2;return 1;
+ }
+ redis_port="${REDIS_ADDRESS##*:}"
  fixed_config REDIS_PASSWORD '' || return
  fixed_config AUTOMATION_CONFIG_DIR "$repo_dir/backend/configs/automation" || return
  fixed_config WORKER_HEARTBEAT_FILE "$state_dir/worker-heartbeat.json" || return
@@ -290,7 +294,7 @@ start_database(){
   if docker exec "$db_container" sh -c 'test -f /var/lib/postgresql/data/.bootstrap-complete && pg_isready -q -h 127.0.0.1 -U postgres -d "$POSTGRES_DB"';then return;fi
   sleep 1
  done
- echo '数据库尚未就绪，请查看 docker logs poncis-wsl-dev-db。' >&2;return 1
+ echo "数据库尚未就绪，请查看 docker logs $db_container。" >&2;return 1
 }
 start_redis(){
  local attempt maximum limit expected_command
@@ -298,7 +302,7 @@ start_redis(){
  expected_command="[\"--save\",\"\",\"--appendonly\",\"no\",\"--maxmemory\",\"$maximum\",\"--maxmemory-policy\",\"noeviction\",\"--protected-mode\",\"no\"]"
  if docker container inspect "$redis_container" >/dev/null 2>&1;then
   [[ "$(docker inspect --format '{{index .Config.Labels "poncis.mode"}}' "$redis_container")" == wsl-development ]] || { echo '同名 Redis 不属于开发环境。' >&2;return 1; }
-  [[ "$(docker inspect --format '{{range (index .HostConfig.PortBindings "6379/tcp")}}{{.HostIp}}:{{.HostPort}}{{end}}' "$redis_container")" == 127.0.0.1:56379 ]] || { echo '开发 Redis 端口不匹配。' >&2;return 1; }
+  [[ "$(docker inspect --format '{{range (index .HostConfig.PortBindings "6379/tcp")}}{{.HostIp}}:{{.HostPort}}{{end}}' "$redis_container")" == "$REDIS_ADDRESS" ]] || { echo '开发 Redis 端口不匹配。' >&2;return 1; }
   if [[ "$(docker inspect --format '{{json .Config.Cmd}}' "$redis_container")" != "$expected_command" ||
         "$(docker inspect --format '{{.HostConfig.Memory}}' "$redis_container")" != "$limit" ||
         "$(docker inspect --format '{{.HostConfig.MemorySwap}}' "$redis_container")" != "$limit" ||
@@ -311,11 +315,11 @@ start_redis(){
  if docker container inspect "$redis_container" >/dev/null 2>&1;then
   docker start "$redis_container" >/dev/null
  else
-  if port_in_use 56379;then echo '56379 已被其他服务占用。' >&2;return 1;fi
+  if port_in_use "$redis_port";then echo "Redis 端口已被其他服务占用。" >&2;return 1;fi
   docker run -d --name "$redis_container" --label poncis.mode=wsl-development --restart unless-stopped \
    --log-driver journald --log-opt 'tag={{.Name}}' \
    --memory "$limit" --memory-swap "$limit" --pids-limit 32 --read-only --cap-drop ALL --security-opt no-new-privileges \
-   --entrypoint redis-server --user redis --tmpfs /data:rw,nosuid,nodev,noexec,size=1m -p 127.0.0.1:56379:6379 \
+   --entrypoint redis-server --user redis --tmpfs /data:rw,nosuid,nodev,noexec,size=1m -p "$REDIS_ADDRESS:6379" \
    "$redis_image" --save '' --appendonly no --maxmemory "$maximum" --maxmemory-policy noeviction --protected-mode no >/dev/null
  fi
  for ((attempt=0;attempt<30;attempt++));do
@@ -335,6 +339,14 @@ wait_process(){
  echo "$name 尚未就绪；日志：journalctl -t poncis-wsl-dev-$name -n 80 --no-pager。" >&2;return 1
 }
 dev(){
+ local instance="${PONCIS_DEV_INSTANCE:-}"
+ if [[ -n "$instance" ]];then
+  [[ "$instance" =~ ^[a-z0-9][a-z0-9-]{0,30}$ ]] || { echo '本地实例名只能包含小写字母、数字和连字符。' >&2;return 1; }
+  db_container+="-$instance"
+  redis_container+="-$instance"
+  db_volume+="-$instance"
+  state_dir+="/instances/$instance"
+ fi
  local action="${1:-up}" attempt
  mkdir -p "$state_dir";chmod 700 "$state_dir"
  case "$action" in up|restart|down) exec 9>"$state_dir/dev.lock";flock -n 9 || { echo '已有开发启停正在运行。' >&2;return 1; };; esac

@@ -1,0 +1,106 @@
+name: Poncis CI
+run-name: Validate Poncis.
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check-public:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check public files and commit history
+        run: python3 -I .github/check-public.py
+
+  validate-backend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read application version
+        id: version
+        run: |
+          version="$(cat VERSION)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: backend/go.mod
+          cache: false
+      - name: Check and test backend
+        working-directory: backend
+        run: |
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go test -race ./... >/dev/null
+          go vet -tags=api ./test/...
+          go test -tags=api ./test/... -run '^$' >/dev/null
+          make -s build
+          bin/poncis version >/dev/null
+      - name: Check the independent migration tool
+        working-directory: migration
+        run: |
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go test ./... >/dev/null
+          go build ./cmd/import ./cmd/metadata
+      - name: Validate self-hosted Compose
+        env:
+          APP_IMAGE: ghcr.io/example/poncis/backend@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          FRONTEND_IMAGE: ghcr.io/example/poncis/frontend@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+          POSTGRES_IMAGE: pgvector/pgvector@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+          APP_PUBLIC_URL: https://poncis.example.org
+        run: |
+          # Disposable values for Compose interpolation only.
+          DB_PASSWORD=$(openssl rand -hex 32)
+          PG_ADMIN_PASSWORD=$(openssl rand -hex 32)
+          DB_INIT_PASSWORD=$(openssl rand -hex 32)
+          SESSION_SECRET=$(openssl rand -hex 32)
+          export DB_PASSWORD PG_ADMIN_PASSWORD DB_INIT_PASSWORD SESSION_SECRET
+          export PONCIS_SHARED_DIR="$RUNNER_TEMP/shared"
+          mkdir -p "$PONCIS_SHARED_DIR/tls"
+          bash -n deploy/run.sh
+          bash -n deploy/postgres-bootstrap.sh
+          docker compose --env-file /dev/null -f deploy/compose.yaml config --quiet
+
+  validate-frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.x'
+          package-manager-cache: false
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci --ignore-scripts --prefer-offline --no-audit --no-fund --silent
+      - name: Test frontend
+        working-directory: frontend
+        run: npm test >/dev/null
+      - name: Build checked frontend assets
+        working-directory: frontend
+        run: |
+          npm run build >/dev/null

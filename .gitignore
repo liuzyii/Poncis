@@ -10,6 +10,7 @@
 !/.github/
 /.github/*
 !/.github/CODEOWNERS
+!/.github/check-public.py
 !/.github/workflows/
 /.github/workflows/*
 !/.github/workflows/ci.yml
@@ -46,6 +47,15 @@ backend/configs/.env*
 *.pdf
 *.pptx
 *.xlsx
+*.p12
+*.pfx
+*.sqlite*
+*.dump
+*.bak
+*.bundle
+*.tar
+*.tar.gz
+*.zip
 *.pem
 *.key
 *.env
@@ -71,3 +81,7 @@ backend/configs/.env*
 !/frontend/public/fonts/source-serif-LICENSE.md
 
 docs/
+
+# Local previews and deployment settings stay outside the source release.
+/frontend/src/assets/login-pages.webp
+/frontend/src/assets/login-workspace.webp
